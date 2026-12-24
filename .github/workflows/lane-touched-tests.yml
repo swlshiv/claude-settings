@@ -156,7 +156,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux or Windows shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
+    # A shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -165,7 +165,7 @@ jobs:
     # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
     # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
-    # One entry for macOS and one per Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
+    # One entry per macOS, Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
     # system out when its list is empty.
     strategy:
       fail-fast: false
@@ -239,7 +239,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The Windows map of path to interpreter.
           COMMANDS: ${{ needs.touched.outputs.commands_windows }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -257,7 +257,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -281,7 +281,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -294,7 +294,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
           COMMANDS: ${{ needs.touched.outputs.commands_macos }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -312,7 +312,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -334,7 +334,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -352,7 +352,7 @@ jobs:
           MUTATE_SINCE: ${{ fromJSON(matrix.env || '{}').MUTATE_SINCE }}
           # The base the scope differential compares against; no other suite reads it. checks.yml runs that suite on Linux only.
           SCOPE_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
           # One log per job: bin/verdict appends each suite's printed lines under a header, which the names check below reads.
@@ -366,7 +366,7 @@ jobs:
           list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
           [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
           # The command is text from a workflow file, so only these fixed forms run, as an array and never through
-          # eval. Any other command is printed and the file is red. A reached suite's command also names the changed modules,
+          # eval. Any other command is printed and the file is red. The never-raise suite's command also names the changed modules,
           # `python3 --modules <path>...`: they are split with read, checked, and passed after the file.
           pick_cmd() {
             extra=()
@@ -380,7 +380,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -403,7 +403,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 

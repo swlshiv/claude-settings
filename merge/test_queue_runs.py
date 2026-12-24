@@ -148,7 +148,7 @@ def row(run_id, event="merge_group", branch=None, status="in_progress", name="ch
     """One unfinished run as host.unfinished_runs() lists it. The branch defaults to the queue branch of pr; the head to head_of(run_id)."""
     if branch is None:
         branch = queue_branch(pr)
-    # copy-of: merge/merge.py: the gh run fields unfinished_runs builds for its reader, plus headSha, the head each run is judged by
+    # copy-of: merge/merge_host.py: the gh run fields unfinished_runs builds for its reader, plus headSha, the head each run is judged by
     return {"databaseId": run_id, "name": name, "event": event, "headBranch": branch, "status": status,
             "headSha": head_of(run_id) if head is None else head}
 

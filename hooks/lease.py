@@ -20,9 +20,10 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         `--topic` records a `topic:` line. The holder taking again under a different topic is refused and nothing changes; with no topic, or onto a
         record that has none, it is `own`. One retake writes: a plain take by the holder of a live act lease (a record with `pid:`) that records no
         other topic rewrites it as a standing lease and is `taken`; the new record has the topic given, else the one recorded.
-        A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
-        role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
-        A take of `coordinator` then prints one delegate-first line (`DELEGATE_FIRST`).
+        A take of a hat (`coordinator`, `triage`, `consultant`) that ends `taken` or `own` also prints the paths of the hat's
+        role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
+        file and starts no process. A read that fails prints no bullet and the take still exits 0.
+        A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
@@ -31,24 +32,33 @@ run     takes the lease with this process's pid, records the `child:` pid, runs 
         (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
         CMD starts ends the stand-in: the run gives back, exits 128 plus the signal, and says CMD never ran.
 
+Tracking ref: after `take`, `give back` or `lift` of a hat on the remote `origin`, whatever the result and also after an UNKNOWN, the command
+(never the library calls, never `show` or `run`) fetches the hat's ref into refs/remotes/origin/lease/<hat>, which local readers of a hat read.
+A failed fetch, one of an absent ref included, prints one stderr line, keeps the exit code and leaves the tracking ref as it was. A take, give
+back or lift made from another clone, machine or cloud session stays unseen until the next fetch.
+
 Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
 Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, other-topic, not-holder),
-2 UNKNOWN (a read or push that failed or ran past its time) or a bad argument. A read that fails is UNKNOWN, never free.
+2 UNKNOWN (a read or push that failed or was stopped) or a bad argument. A read that fails is UNKNOWN, never free.
+Time: a read has no total time. Each of its git calls stops only on a hang: the silence window of hooks/git_reads.silence_window
+(decision hang-stop). A push keeps PUSH_TIMEOUT_S (30 s) for each of its git calls.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
+records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds.
 A sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the records at those shas, so a record
 is always the tip the fetch got, never an older sha the `ls-remote` saw. A git without `--porcelain` (older than 2.41) exits 129 on the dry-run fetch, so a clean read starts git 5 times
 (`ls-remote`, the dry-run fetch, a plain fetch into refs of the read's own under refs/lease-read/, `for-each-ref` to read them, and one `update-ref --stdin` that deletes them). That
-`update-ref` runs under PUSH_TIMEOUT_S (30 s), outside READ_BUDGET_S. A push (take, give back or lift) starts git six times: `remote get-url`,
+`update-ref` runs under PUSH_TIMEOUT_S. A push (take, give back or lift) starts git six times: `remote get-url`,
 `for-each-ref` (before), `mktree`, `commit-tree`, `push` and `for-each-ref` (after), plus one `update-ref -d` per new tracking ref; a take also starts `config` once. The push
 goes to the remote's URL, and a second remote of the same URL rides on the push command (`-c`, never written to config). A push by URL writes no
 remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
 (by its full name and its new value), and a ref that was there before is left as git moved it, to the pushed record. Newer git is reported,
 unverified, to pair a bare push URL with the one configured remote of that URL; the second remote makes that pairing not unique. A snapshot that
-fails skips the clean-up. No timer, no process left running, no other file written.
+fails skips the clean-up. The command's take, give back or lift of a hat on origin adds one `fetch`, which stops only on a hang, as a read does, and
+writes the hat's tracking ref and its objects. No timer, no process left running, no other file written.
 """
 import argparse
 import os
@@ -65,15 +75,14 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
 
-READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
-BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
 STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
-HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+HATS = STANDING_HATS  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
+DELEGATE_HATS = ("coordinator", "triage")  # the hats whose take prints DELEGATE_FIRST
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
 HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
@@ -118,24 +127,28 @@ def host_local_id():
     return value if re.fullmatch(own_session._LOCAL_ID, value) else None
 
 
-def _git(repo, args, timeout, input=None):
-    """One git child, through the no-window wrapper, with a time limit. -> (code, stdout, stderr). A start that fails or runs past `timeout` is Unknown."""
-    if timeout <= 0:
-        raise Unknown("the time for reading the lease ran out")
+def _git(repo, args, timeout=None, input=None):
+    """One git child, through the no-window wrapper. -> (code, stdout, stderr). With `timeout` None, a read, it stops only on a hang
+    (git_reads.silence_window); else it may run `timeout` seconds. A start that fails or a stop is Unknown."""
+    if timeout is None:
+        import git_reads  # lazy: only a lease read needs the window
+        bound = {"hang": git_reads.silence_window()}
+    else:
+        bound = {"timeout": timeout}
     try:
         done = _nowindow.run(["git", *args], cwd=repo, input=input, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=timeout, env=dict(os.environ, **GIT_ENV))
-    except subprocess.TimeoutExpired:
-        raise Unknown("git %s ran past %.0fs" % (args[0], timeout)) from None
+                             errors="replace", env=dict(os.environ, **GIT_ENV), **bound)
+    except subprocess.TimeoutExpired as err:  # _nowindow.ChildHung is one: its own text says it hung
+        raise Unknown("git %s: %s" % (args[0], err if timeout is None else "ran past %.0fs" % timeout)) from None
     except OSError as err:
         raise Unknown("git did not start: %s" % err) from None
     return done.returncode, done.stdout.strip(), done.stderr.strip()
 
 
-def _tip(repo, remote, name, deadline):
+def _tip(repo, remote, name):
     """The ref's sha on the remote, or '' when the ref is absent. A failed read is Unknown."""
     ref = ref_of(name)
-    code, out, err = _git(repo, ["ls-remote", remote, ref], deadline - time.monotonic())
+    code, out, err = _git(repo, ["ls-remote", remote, ref])
     if code:
         raise Unknown("cannot read %s on %s: %s" % (ref, remote, err or out))
     for line in out.splitlines():
@@ -154,7 +167,7 @@ def _parse(sha, message):
     return Record(sha, fields, fields.get("expires") == "0")
 
 
-def _fetched_tips(repo, remote, pattern, deadline):
+def _fetched_tips(repo, remote, pattern):
     """-> {lease name: (sha, message)} of the lease refs `pattern` names (one lease name, or a name prefix and `*`), as one fetch got them, with
     their commits' objects in the repo. Writes no ref: a dry-run fetch prints the tips it got, so two reads in one clone share no ref lock, and
     the message is None. An old git with no --porcelain fetches into refs of this read's own, reads the messages there, then deletes those refs."""
@@ -163,9 +176,9 @@ def _fetched_tips(repo, remote, pattern, deadline):
     token = "%d.%s" % (os.getpid(), os.urandom(4).hex())
     own = READ_REF_PREFIX + (token + "/*" if star else "%s.%s" % (pattern, token))
     start = own.rstrip("*")
-    for _ in range(FETCH_TRIES):  # one lost race must not read as Unknown: fetch once more, within the read's budget
+    for _ in range(FETCH_TRIES):  # one lost race must not read as Unknown: fetch once more
         code, out, err = _git(repo, ["fetch", "--dry-run", "--porcelain", "--no-write-fetch-head", "--refmap=", remote,
-                                     "+%s:%s" % (ref, own)], deadline - time.monotonic())
+                                     "+%s:%s" % (ref, own)])
         if code == GIT_USAGE_EXIT:
             break
         if not code:
@@ -174,16 +187,14 @@ def _fetched_tips(repo, remote, pattern, deadline):
     else:
         raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
     for _ in range(FETCH_TRIES):  # git older than 2.41: no --porcelain
-        code, out, err = _git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", remote, "+%s:%s" % (ref, own)],
-                              deadline - time.monotonic())
+        code, out, err = _git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", remote, "+%s:%s" % (ref, own)])
         if not code:
             break
     else:
         raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
     found, made = {}, []
     try:
-        code, out, err = _git(repo, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(contents)%00", start.rstrip("/")],
-                              deadline - time.monotonic())
+        code, out, err = _git(repo, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(contents)%00", start.rstrip("/")])
         if code:
             raise Unknown("cannot read the fetched lease %s: %s" % (ref, err or out))
         parts = out.split("\0")
@@ -200,14 +211,14 @@ def _fetched_tips(repo, remote, pattern, deadline):
     return found
 
 
-def _records_at(repo, remote, pattern, seen, deadline):
+def _records_at(repo, remote, pattern, seen):
     """-> {name: (sha, message)} of the records of the leases in `seen`, {name: the sha the ls-remote saw}, all named by `pattern`. A ref
     that moved since reads as the sha the fetch got. A sha new to this process costs one fetch of `pattern` and one log, however many leases
     `seen` holds. Cached by (repo, sha): a commit never changes."""
     top = os.path.realpath(repo)
     if all((top, sha) in _records for sha in seen.values()):
         return {name: (sha, _records[top, sha]) for name, sha in seen.items()}
-    fetched = _fetched_tips(repo, remote, pattern, deadline)
+    fetched = _fetched_tips(repo, remote, pattern)
     missing = [name for name in seen if name not in fetched]
     if missing:  # listed, then not fetched: never read as free
         raise Unknown("cannot read the tip of %s that the fetch from %s got" % (ref_of(missing[0]), remote))
@@ -217,8 +228,7 @@ def _records_at(repo, remote, pattern, seen, deadline):
             _records[top, sha] = message.rstrip()
     unread = [fetched[name][0] for name in seen if (top, fetched[name][0]) not in _records]
     if unread:  # the shas go in on stdin, so the command line does not grow with the leases
-        code, out, err = _git(repo, ["log", "--no-walk=unsorted", "-z", "--format=%H%n%B", "--stdin"], deadline - time.monotonic(),
-                              input="\n".join(unread))
+        code, out, err = _git(repo, ["log", "--no-walk=unsorted", "-z", "--format=%H%n%B", "--stdin"], input="\n".join(unread))
         if code:
             raise Unknown("cannot read the fetched lease %s: %s" % (ref_of(pattern), err or out))
         for entry in out.split("\0"):
@@ -228,20 +238,18 @@ def _records_at(repo, remote, pattern, seen, deadline):
     return {name: (fetched[name][0], _records[top, fetched[name][0]]) for name in seen}
 
 
-def read(repo, remote, name, budget_s=READ_BUDGET_S):
-    """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or runs past budget_s."""
-    deadline = time.monotonic() + budget_s
-    sha = _tip(repo, remote, name, deadline)
+def read(repo, remote, name):
+    """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or hangs."""
+    sha = _tip(repo, remote, name)
     if not sha:
         return None
-    return record_of(repo, remote, name, sha, deadline - time.monotonic())
+    return record_of(repo, remote, name, sha)
 
 
-def listed(repo, remote, prefix, budget_s=READ_BUDGET_S):
+def listed(repo, remote, prefix):
     """{lease name: sha} of every lease ref whose name starts with `prefix`, the released and the dead ones too, from one `ls-remote`. It
     reads no record. Raises Unknown when the read fails."""
-    deadline = time.monotonic() + budget_s
-    code, out, err = _git(repo, ["ls-remote", remote, REF_PREFIX + prefix + "*"], deadline - time.monotonic())
+    code, out, err = _git(repo, ["ls-remote", remote, REF_PREFIX + prefix + "*"])
     if code:
         raise Unknown("cannot list %s on %s: %s" % (REF_PREFIX + prefix + "*", remote, err or out))
     found = {}
@@ -252,20 +260,26 @@ def listed(repo, remote, prefix, budget_s=READ_BUDGET_S):
     return found
 
 
-def tips(repo, remote, prefix, budget_s=READ_BUDGET_S):
+def tips(repo, remote, prefix):
     """{lease name: Record} of the live leases whose name starts with `prefix` (see `live`). Cost: one `ls-remote`, and when any record is new
-    to this process one `fetch` and one `log` for all of them, inside one budget. Raises Unknown when the read fails, or when a lease under the
+    to this process one `fetch` and one `log` for all of them. Raises Unknown when the read fails, or when a lease under the
     prefix is an act's on another host, which cannot be told free."""
-    deadline = time.monotonic() + budget_s
-    seen = listed(repo, remote, prefix, budget_s)
-    found = _records_at(repo, remote, prefix + "*", seen, deadline)
+    seen = listed(repo, remote, prefix)
+    found = _records_at(repo, remote, prefix + "*", seen)
     records = {name: _parse(*got) for name, got in found.items()}
     return {name: record for name, record in records.items() if live(record, name)}
 
 
-def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
+def records(repo, remote, names):
+    """{lease name: Record} of those of `names` whose ref the remote holds, released ones too. It judges no record and fetches no other
+    lease. Cost: one `ls-remote`, then record_of for each of those names. Raises Unknown when a read fails; the first ends the group."""
+    seen = listed(repo, remote, "")
+    return {name: record_of(repo, remote, name, seen[name]) for name in names if name in seen}
+
+
+def record_of(repo, remote, name, sha):
     """The Record of lease NAME for a sha that `listed` gave: the same fetch and cache as `read`, with no second `ls-remote`."""
-    return _parse(*_records_at(repo, remote, name, {name: sha}, time.monotonic() + budget_s)[name])
+    return _parse(*_records_at(repo, remote, name, {name: sha})[name])
 
 
 def _pid_alive(pid):
@@ -315,9 +329,9 @@ def _host():
     return _line(socket.gethostname())
 
 
-def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S):
+def holds(repo, remote, name, holder):
     """True only when the lease is live and its holder line is `holder`. Raises Unknown on a failed read."""
-    record = read(repo, remote, name, budget_s)
+    record = read(repo, remote, name)
     return bool(holder) and record is not None and live(record, name) and record.fields.get("holder") == holder
 
 
@@ -490,13 +504,13 @@ def lift(repo, remote, name):
     """The owner lifts the lease whoever holds it, even a record whose message is junk. -> `lifted` or `free` (no ref). Raises Unknown.
     It reads only the ref's sha."""
     for _ in range(3):
-        sha = _tip(repo, remote, name, time.monotonic() + READ_BUDGET_S)
+        sha = _tip(repo, remote, name)
         if not sha:
             return "free"
         code, out, _ = _push_record(repo, remote, name, sha, _released_message(name, "lift"))
         if not code:
             return "lifted"
-        if _tip(repo, remote, name, time.monotonic() + READ_BUDGET_S) == sha:
+        if _tip(repo, remote, name) == sha:
             raise Unknown("the remote refused the push that lifts lease %s: %s" % (name, out))
     raise Unknown("lease %s kept changing while it was lifted" % name)
 
@@ -564,6 +578,30 @@ def _start_act(cmd):
     return child, go, lambda: os.close(wait_write), forward
 
 
+def _refresh_hat_ref(repo, remote, name):
+    """Fetch a hat's lease ref from origin into its tracking ref, which local readers of a hat read (own_session.LEASE_TRACKING).
+    No other name and no other remote writes one. It starts no auto maintenance, which would outlive the command. It never raises: a
+    failure is one stderr line."""
+    if name not in HATS or remote != "origin":
+        return
+    try:
+        code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,
+                                     "+%s:%s%s" % (ref_of(name), own_session.LEASE_TRACKING, name)])
+        why = (err or out or "git exited %d" % code) if code else ""
+    except Unknown as unknown:
+        why = str(unknown)
+    if why:
+        print("lease: the tracking ref of %s was not refreshed: %s" % (name, _line(why)), file=sys.stderr)
+
+
+def _then_refresh(act, repo, remote, name, *args, **kwargs):
+    """act(repo, remote, name, ...), then the hat's tracking ref is refreshed, also when `act` raised: its push may have landed."""
+    try:
+        return act(repo, remote, name, *args, **kwargs)
+    finally:
+        _refresh_hat_ref(repo, remote, name)
+
+
 def run_act(repo, remote, name, holder, cmd, roster=None):
     """Hold lease NAME for the length of one act. Take it with this process's pid, run `cmd`, and give it back when `cmd` ends, whatever its code.
     -> (exit code, message for stderr). A lease that is held refuses with 1 and never runs `cmd`, whoever holds it: a second run under the holder of a
@@ -621,8 +659,25 @@ def role_paths(hat):
     return (os.path.join(TEMPLATES, ROLE_TEXT_FILE), label, os.path.join(TEMPLATES, "brief-%s.md" % hat))
 
 
+def _bullet(path, label):
+    """The lines of the bullet that starts `label` in the file `path`: that line and each indented line after it. [] when the file cannot be
+    read, is not UTF-8 or holds no such bullet: a take never fails over its role text."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeError):
+        return []
+    for at, line in enumerate(lines):
+        if line.startswith(label):
+            end = at + 1
+            while end < len(lines) and lines[end].startswith("  "):
+                end += 1
+            return lines[at:end]
+    return []
+
+
 def _role_lines(hat):
-    """The lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
+    """The two lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
     paths = role_paths(hat)
     if paths is None:
         return []
@@ -681,7 +736,7 @@ def main(argv=None):
             print(_show(read(args.repo_dir, args.remote, args.name), args.name))
             return 0
         if args.verb == "lift":
-            print("lease %s: %s" % (args.name, lift(args.repo_dir, args.remote, args.name)))
+            print("lease %s: %s" % (args.name, _then_refresh(lift, args.repo_dir, args.remote, args.name)))
             return 0
         if not holder:
             print("lease: UNKNOWN: no holder id; pass --holder, or run in a session that has CLAUDE_CODE_SESSION_ID", file=sys.stderr)
@@ -692,12 +747,12 @@ def main(argv=None):
                 print(note, file=sys.stderr)
             return code
         if args.verb == "give":
-            got = give_result(args.repo_dir, args.remote, args.name, holder)
+            got = _then_refresh(give_result, args.repo_dir, args.remote, args.name, holder)
             if got.output:
                 print(got.output, file=sys.stderr)
             print("lease %s: %s" % (args.name, got.status))
             return 1 if got.status == "not-holder" else 0
-        got = take(args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic)
+        got = _then_refresh(take, args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic)
         if got.output:
             print(got.output, file=sys.stderr)
         if got.status == "held":
@@ -708,9 +763,11 @@ def main(argv=None):
                   file=sys.stderr)
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
-        for line in _role_lines(args.name):
-            print(line)
-        if args.name == "coordinator":
+        paths = role_paths(args.name)
+        for line in _role_lines(args.name) + (_bullet(*paths[:2]) if paths else []):
+            encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
+            print(line.encode(encoding, "replace").decode(encoding))
+        if args.name in DELEGATE_HATS:
             print(DELEGATE_FIRST)
         return 0
     except Unknown as err:
@@ -719,4 +776,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

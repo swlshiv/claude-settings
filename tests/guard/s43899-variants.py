@@ -112,8 +112,8 @@ OPEN_REFUSED_TODAY = {
         "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "pick-cites-ruling",
         "playwright-browsers-path", "playwright-install", "pr-body-empty-edit-guard", "pr-create-session-link",
         "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push", "relay-grant-words",
-        "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route",
-        "simulator-boot-twin", "verdict-claim-needs-run", "wsl-allow-list"}),
+        "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-route",
+        "simulator-boot-twin", "verdict-claim-needs-run", "waiting-raw-commit", "wsl-allow-list"}),
 }
 
 # A shape that another rule's refusal stops before the canonical's own rule: its variant prints that refuser, not the

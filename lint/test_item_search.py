@@ -987,6 +987,100 @@ class PriorWorkTests(unittest.TestCase):
         self.assertEqual(self.git_verbs(), ["for-each-ref", "log", "rev-list"],
                          "a change of one ref cost git reads %s" % self.git_verbs())
 
+    def bulk_tips(self, count, tag):
+        """`count` commits, each on its own branch under refs/heads/bulk-<tag>/, built by one fast-import so the fixture is one git start."""
+        lines = []
+        for number in range(count):
+            message = "%sbulk %s-%d, commit-marker-%s%d" % ("Prune " if number == count - 1 else "", tag, number, tag, number)  # only the last holds the search word, so the hits stay under the display cut
+            lines += ["commit refs/heads/bulk-%s/%d" % (tag, number), "committer fixture <fixture@example.invalid> %d +0000" % (1000 + number),
+                      "data %d" % len(message.encode()), message, ""]
+        done = subprocess.run(["git", "-C", self.repo, "fast-import", "--quiet"], input=("\n".join(lines) + "\n").encode(),
+                              capture_output=True, env=ENV)  # bytes: text mode would write CRLF on Windows and fast-import reads it into the ref name
+        self.assertEqual(done.returncode, 0, "the fixture import failed: %s" % done.stderr[-300:].decode())
+
+    def test_prior_work_names_no_tip_on_a_git_command_line_so_a_clone_with_many_refs_still_reads(self):
+        # Catches: tips named as git arguments (the first read, the `--not` read of the old tips, the count), so a clone with
+        # thousands of refs passes the 32,767-character Windows command line and git never starts: `unknown: commit messages` on
+        # every run (q_max, 7,541 refs). The case below reads the argument length with a faked git start, because the stand-in's log stays empty on Windows.
+        self.assert_tool()
+        self.bulk_tips(900, "a")  # 900 tips of 41 characters each pass the limit when named as arguments
+        _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-a899" in line for line in first), "the first read lost a commit of a bulk ref: %s" % first[:3])
+        self.assertFalse(any(line.startswith("unknown:") and "commit messages" in line for line in first), "commit messages read unknown: %s" % first[:3])
+        self.bulk_tips(1, "b")
+        self.fresh_log()
+        _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-b0" in line for line in second), "the incremental read lost the new commit: %s" % second[:3])
+
+    def test_prior_work_reads_commits_with_the_tips_on_input_not_as_arguments(self):
+        # Catches: a tip named as a git argument in the first read, the `--not` read of the old tips, or the count, so a clone with
+        # thousands of refs passes the 32,767-character Windows command line. The case fakes the git start, so it reads the
+        # arguments and input of each call on any OS, where the stand-in's log stays empty on Windows.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        old = {"refs/heads/old": "%040x" % 1}
+        tips = {"refs/heads/old": "%040x" % 1}
+        for number in range(2, 902):
+            tips["refs/heads/n%d" % number] = "%040x" % number
+        calls = []
+
+        def fake(where, *args, stdin=None, **kwargs):
+            calls.append((args, stdin))
+            if args[0] == "rev-list":
+                return subprocess.CompletedProcess(["git"], 0, stdout="2\n", stderr="")
+            return subprocess.CompletedProcess(["git"], 0, stdout="\x1eabc1234\x1fnew commit\n", stderr="")
+
+        real = git_reads._git
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = fake
+        index = {"tips": old, "commits": [["def5678", "old commit"]]}
+        rows, why = search_claims._indexed_commits(self.repo, index, tips)
+        self.assertIsNone(why, "the incremental read failed: %s" % why)
+        self.assertEqual([call[0][0] for call in calls], ["log", "rev-list"], "the incremental read made calls %s" % [c[0][0] for c in calls])
+        for args, stdin in calls:
+            self.assertLess(len(" ".join(args)), 32767, "git %s was started with %d characters of arguments" % (args[0], len(" ".join(args))))
+            self.assertIn("--stdin", args)
+            self.assertTrue(all(tip in stdin for tip in tips.values()), "git %s was not given every tip on its input" % args[0])
+        self.assertIn("^%040x" % 1, calls[0][1], "the old tip is not excluded on the log's input")
+
+    def test_prior_work_names_a_timeout_and_a_failed_start_apart(self):
+        # Catches: one text for a git read that ran past its timeout and a git that never started, which hid a 32,767-character
+        # command line (q_max) behind a line that read as a slow clone.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        real = git_reads._git
+
+        def failing(error):
+            def fake(where, *args, why=None, **kwargs):
+                why.append(error)
+                return None
+            return fake
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = failing(subprocess.TimeoutExpired("git", 60))
+        slow = search_claims._child(["git", "log"], self.repo)
+        git_reads._git = failing(FileNotFoundError(206, "The filename or extension is too long"))
+        broken = search_claims._child(["git", "log"], self.repo)
+        self.assertIn("did not finish", slow)
+        self.assertIn("could not start", broken)
+        self.assertNotEqual(slow, broken)
+        # A silent child is stopped on a hang, with no total limit, and reads as a read that did not finish.
+        git_reads._git = real
+        sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))
+        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+        rows = (("git", ["git", "log", "-1"], lambda argv: "log" in argv),
+                ("gh", ["gh", "pr", "list"], lambda argv: os.path.basename(argv[0]).split(".")[0] == "gh"))
+        for label, args, picks in rows:
+            with self.subTest(read=label):
+                with stand_in.silent_child(git_reads._nowindow, picks, "[]") as reached:
+                    answer = search_claims._child(args, self.repo)
+                self.assertTrue(reached, "scope: no %s start was picked" % label)
+                self.assertTrue(isinstance(answer, str) and "did not finish" in answer,
+                                "a silent %s was not stopped on a hang and read as unfinished" % label)
+
     def test_prior_work_rebuilds_the_index_when_a_ref_is_deleted(self):
         # Catches: an index that keeps the commits of a deleted branch, so a prior-work run reports work that is gone.
         self.assert_tool()
@@ -1440,6 +1534,71 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(unknown, "no `unknown` line names the roadmap source for a bad record-branch key: %s" % lines)
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d for a run whose roadmap source did not run" % (searched, total))
+
+
+class WrappedSearchTests(unittest.TestCase):
+    def test_a_search_behind_a_command_wrapper_is_read_as_the_search(self):
+        # Catches: `_item_call` and `_segment_hit` read only tokens[0], so a search behind `timeout`, `env`, `nice` or
+        # `verdict` is unseen and the spawn it backs is refused. The wrapper is guard_core.resolve_command's to unwrap.
+        for command in ("timeout 60 bin/item-search a b", "env X=1 bin/item-search a b",
+                        "nice -n 5 bin/item-search a b", "verdict bin/item-search a b"):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, ["a", "b"], "a wrapped item-search is not read as a search of a b: %r" % (got,))
+        # Catches: the same blind spot for a grep. The patterns come out of the wrapped call, as they do from a bare one.
+        command = "timeout 60 grep -rn foo docs"
+        hit = search_claims._segment_hit(command, search_claims._tokens(command, guard_core), guard_core)
+        self.assertIsNotNone(hit, "a grep behind `timeout 60` is not read as a search")
+        self.assertEqual(hit[0][0], ["foo"], "the wrapped grep's pattern is read as %r" % (hit[0][0],))
+
+    def test_a_wrapper_around_another_command_or_no_command_is_no_search(self):
+        # The control beside the wrapped rows, green on old and new code. The item-search path here is an argument of `ls`,
+        # so the wrapper must not make it a search. A bare `timeout`, and `timeout 60` with no command behind it, keep the
+        # fallback: the tokens as they stand, which run no item-search.
+        for command in ("timeout 60 ls bin/item-search", "timeout", "timeout 60"):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertIsNone(got, "%r is read as a search of %r" % (command, got))
+
+
+class BackgroundSearchTests(unittest.TestCase):
+    """The spawn guard's read of a --prior-work call that ran in the background (hooks/guard_brief.py spawn_search_check)."""
+    BRIEF = "Build the widget gadget.\n\nPrior work: #12 (merged) widget gadget"
+    BACKGROUND = "Command running in background with ID: bk1. Output is being written to: /tmp/bk1.output"
+    FOREGROUND = "sources searched: 11/11\n3 hits in docs for widget gadget"
+
+    def refusal(self, result):
+        """The refusal reason (None when the spawn passes) of a Workflow agent() spawn with BRIEF, in a session whose one
+        --prior-work call of `widget gadget` got `result` as its Bash result."""
+        import guard_brief
+        use = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "bin/item-search --prior-work widget gadget"}}
+        recs = [{"type": "assistant", "sessionId": "s1", "timestamp": "2026-12-22T10:00:00Z", "message": {"content": [use]}},
+                {"type": "user", "sessionId": "s1", "timestamp": "2026-12-22T10:00:01Z",
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": result}]}}]
+        folder = tempfile.mkdtemp(dir=RUN)
+        path = os.path.join(folder, "session.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("".join(json.dumps(rec) + "\n" for rec in recs))
+        script = "agent({prompt: %s, agentType: 'builder'})" % json.dumps(self.BRIEF)
+        found = guard_brief.spawn_search_check("Workflow", {"script": script}, path, "s1")
+        return None if found is None else found[0]
+
+    def test_a_background_search_is_refused_and_the_refusal_names_it(self):
+        # Catches: a refusal that never says why a `--prior-work` run in the transcript backs nothing. A background run's
+        # result holds no `sources searched` line, so the spawn is still refused, but the reason must name the background
+        # call and say to run it in the foreground. The old reason holds neither word.
+        reason = self.refusal(self.BACKGROUND)
+        self.assertIsNotNone(reason, "a spawn resting on a background --prior-work run passed")
+        self.assertIn("background", reason, "the refusal does not name the background run: %s" % reason)
+        self.assertIn("foreground", reason, "the refusal does not say to rerun it in the foreground: %s" % reason)
+
+    def test_the_background_sentence_is_only_for_a_background_run(self):
+        # The control beside it, green on old and new code: a full foreground run backs the spawn, and a session with a
+        # foreground run that read too little is refused with no word about the background.
+        self.assertIsNone(self.refusal(self.FOREGROUND), "a spawn resting on a full foreground run was refused")
+        reason = self.refusal("sources searched: 3/11\nunknown: gh (no network)")
+        self.assertIsNotNone(reason, "a partial foreground run backed the spawn")
+        self.assertNotIn("background", reason, "the refusal blames a background run for a foreground one: %s" % reason)
 
 
 class WordWeightHomeTests(unittest.TestCase):

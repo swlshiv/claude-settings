@@ -66,7 +66,7 @@ def inner_limits():
     module = call_judge_module()
     with mock.patch("time.monotonic", return_value=0.0):
         found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
-    found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    found["past-ruling git read"] = hooks_module("limits").limit("hook-read-silence-seconds")
     return found
 
 
@@ -354,7 +354,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers ArtifactComments: %r" % matchers)
 
     def test_guard_matcher_covers_trust_card_tools(self):
-        # Rule trust-card-in-build refuses these two calls in a cs-build session, so the first guard.py
+        # Rule trust-card-in-build refuses these two calls in every session, so the first guard.py
         # matcher must fire on both full tool names.
         matcher = guard_matchers()[0]
         for tool in ("mcp__claude-code-remote__confirm_repository_trust",
@@ -621,7 +621,9 @@ class ProseJudgeRow(unittest.TestCase):
 
 # A prompt or agent hook names its model. The evaluator rejects the bare alias "haiku" (stderr
 # unrecognized_model, query_source hook_prompt), so each judge would fail and let calls through.
-# A full id starts with "claude-".
+# A call_judge.py row names a family, never a version, so it follows the newest model (decision agent-model-cap). A prompt
+# or agent hook in settings.json names a full id (starts "claude-"): its evaluator rejects an alias (haiku-prompt-hooks).
+FAMILIES = ("haiku", "sonnet", "opus")
 JUDGE_TYPES = ("prompt", "agent")
 
 
@@ -642,33 +644,35 @@ def judge_hooks():
 
 
 class JudgeModelIds(unittest.TestCase):
-    def test_every_judge_names_a_full_model_id(self):
+    def test_every_judge_names_a_model_family(self):
         # Each call_judge.py judge names its row's key, and the row's model is the judge's model. Any prompt or agent
-        # hook that comes back to settings.json is held to the same rule.
-        found, bad = 0, []
+        # hook that comes back to settings.json is held to the full-id rule.
+        found, bad, short = 0, [], []
         for tool, judge in call_judge_judges().items():
             found += 1
             model = judge_model(judge[1])
-            if not (isinstance(model, str) and model.startswith("claude-")):
+            if model not in FAMILIES:
                 bad.append("call_judge.py %s row=%r model=%r" % (tool, judge[1], model))
         for label, hook in judge_hooks():
             model = hook.get("model")
             if not (isinstance(model, str) and model.startswith("claude-")):
-                bad.append("%s (%s) model=%r" % (label, hook["type"], model))
+                short.append("%s (%s) model=%r" % (label, hook["type"], model))
         if not found:
             self.fail("call_judge.py holds no judge, so the scan proves nothing")
         if bad:
-            self.fail("model is not a full id (must start claude-): " + "; ".join(bad))
+            self.fail("row model is not a family name %s: " % (FAMILIES,) + "; ".join(bad))
+        if short:
+            self.fail("hook model is not a full id (must start claude-): " + "; ".join(short))
 
     def test_the_agent_judge_runs_sonnet(self):
         key = call_judge_judges()["Agent"][1]
         model = judge_model(key)
         self.assertIsNotNone(model, "the Agent judge's row %r is not in the model record" % key)
-        self.assertTrue(model.startswith("claude-sonnet-"), "the Agent spawn judge runs %r, want Sonnet" % model)
+        self.assertEqual(model, "sonnet", "the Agent spawn judge runs %r, want sonnet" % model)
 
 
-# decision-watch runs as the mod (an enabled plugin), not as a Stop row. The reply judge and the
-# AskUserQuestion check keep their own calls. The Stop rows are pinned by script name, not by index.
+# No plugin or Stop row runs decision_watch.py. The reply judge and the AskUserQuestion check keep their
+# own calls. The Stop rows are pinned by script name, not by index.
 DECISION_WATCH_PLUGIN = "decision-watch@claude-settings"
 STOP_SCRIPTS_AFTER_SWAP = sorted([
     "stall_watch.py", "report_guard.py", "config_watch.py", "ruling_home.py",
@@ -696,8 +700,8 @@ class DecisionWatchSwap(unittest.TestCase):
         with open(SETTINGS, encoding="utf-8") as f:
             self.settings = json.load(f)
 
-    def test_decision_watch_plugin_is_enabled(self):
-        self.assertIs(self.settings["enabledPlugins"].get(DECISION_WATCH_PLUGIN), True)
+    def test_decision_watch_plugin_is_not_enabled(self):
+        self.assertNotIn(DECISION_WATCH_PLUGIN, self.settings["enabledPlugins"], "settings.json still names the deleted mod")
 
     def test_no_stop_row_runs_decision_watch(self):
         self.assertEqual(decision_watch_stop_rows(self.settings), [], "a Stop row still runs decision_watch.py")
@@ -723,14 +727,13 @@ class ModsAutoUpdate(unittest.TestCase):
 
 
 # The question reviewer: ONE agent hook on PreToolUse AskUserQuestion, model
-# pinned to an Opus id, the rubric in the hook prompt. It replaces the prompt judge and
+# pinned to opus, the rubric in the hook prompt. It replaces the prompt judge and
 # hooks/question_outcome.py. A failed or timed-out model call lets the question through. Code reads the
 # form lines and the marks on each option (hooks/question_form.py), so the prompt text is the only home of
 # the items code cannot decide, and these cases pin that text.
 # An agent hook takes only these keys (probed on Claude Code 2.1.296 on Windows). The prompt
 # hooks beside it carry `continueOnBlock`, which is not one of them.
 COMMAND_HOOK_KEYS = {"type", "command", "if", "timeout", "statusMessage", "once", "async"}
-OPUS_PREFIX = "claude-opus-"
 # Each rubric item the prompt must name, with the patterns that must all match the prompt. The prompt is
 # whitespace-folded and matched without case. Code reads that the Goal, Problem and Based on lines are there
 # (question_form.chat_hit); the prompt judges how they read, and never names a line.
@@ -819,12 +822,11 @@ class QuestionReviewer(unittest.TestCase):
                if h.get("type") in JUDGE_TYPES]
         self.assertEqual(bad, [], "a prompt or agent hook runs on ArtifactData: %s" % bad)
 
-    def test_the_reviewer_runs_an_opus_id(self):
+    def test_the_reviewer_runs_opus(self):
         key = call_judge_judges()["AskUserQuestion"][1]
         model = judge_model(key)
         self.assertIsNotNone(model, "the question reviewer's row %r is not in the model record" % key)
-        self.assertTrue(model.startswith(OPUS_PREFIX),
-                        "the question reviewer model is %r, want a full id starting %s" % (model, OPUS_PREFIX))
+        self.assertEqual(model, "opus", "the question reviewer model is %r, want opus" % model)
 
     def test_call_judge_hook_uses_only_command_hook_keys(self):
         # The models and prompts live in call_judge.py. A model or prompt key on the row would be dead text.
@@ -882,10 +884,9 @@ class QuestionReviewer(unittest.TestCase):
                     self.assertLess(spent + wait, hook_limit,
                                     "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
                                     % (tool, wait, spent, spent + wait, hook_limit))
-        question_form = hooks_module("question_form")
-        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
-                        "the past-ruling git read is %r s, not below the hook's %r s"
-                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
+        silence = hooks_module("limits").limit("hook-read-silence-seconds")
+        self.assertLess(silence, hook_limit,
+                        "a silent past-ruling git read ends after %r s, not below the hook's %r s" % (silence, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())

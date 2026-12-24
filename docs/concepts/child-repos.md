@@ -6,6 +6,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 
 - record: child-cites-not-copies
 - record: compliance-defined
+- record: compliance-scope
 - record: child-list
 - record: session-tiers
 - record: one-layout-every-repo
@@ -17,6 +18,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 - record: action-pins-follow-sessions
 - record: one-shared-record-stamp
 - record: private-repos-no-ci
+- record: strict-run
 - record: shared-savings-mandate
 - record: worktree-setup-is-per-repo
 - record: merge-practices

@@ -232,6 +232,20 @@ sh("readonly-shell-write: a read-only agent's redirect into its own scratchpad u
    "echo x > " + slash(RO_REAL_SCRATCH) + "/ro-real.txt", "allow", tool="Bash", cwd=NOGIT, session=FAKE_SESSION,
    agent_id=RO_AGENT, agent_type="reviewer", env=SCRATCH_BASE_ENV, silent=True)
 
+# The app's `s\<number>\scratchpad` layout holds no session id, so the session's own scratchpad is the folder the
+# payload's `scratchpad_dir` names. Another number's scratchpad is another session's and stays refused.
+RO_S_OWN = os.path.join(SCRATCH_BASE, "s", "545567751018", "scratchpad")
+RO_S_OTHER = os.path.join(SCRATCH_BASE, "s", "338025074277", "scratchpad")
+sh("readonly-shell-write: a reviewer's redirect into its own s-number scratchpad, named by the payload, is allowed",
+   "echo x > " + slash(RO_S_OWN) + "/ro-s.txt", "allow", tool="Bash", cwd=NOGIT, session=FAKE_SESSION,
+   agent_id=RO_AGENT, agent_type="reviewer", env=SCRATCH_BASE_ENV, scratchpad_dir=RO_S_OWN, silent=True)
+sh("readonly-shell-write: a reviewer's redirect into another s-number scratchpad is refused",
+   "echo x > " + slash(RO_S_OTHER) + "/ro-s.txt", "deny", RO_RULE, tool="Bash", cwd=NOGIT, session=FAKE_SESSION,
+   agent_id=RO_AGENT, agent_type="reviewer", env=SCRATCH_BASE_ENV, scratchpad_dir=RO_S_OWN)
+sh("readonly-shell-write: a reviewer's redirect into an s-number scratchpad is refused when the payload names none",
+   "echo x > " + slash(RO_S_OWN) + "/ro-s.txt", "deny", RO_RULE, tool="Bash", cwd=NOGIT, session=FAKE_SESSION,
+   agent_id=RO_AGENT, agent_type="reviewer", env=SCRATCH_BASE_ENV)
+
 # ---- F. Not judged: a writing role, the orchestrator, and a call that names no read-only role.
 ro_allow("readonly-shell-write: a builder's redirect to a file is allowed", RO_WRITE, agent_type="builder")
 ro_allow("readonly-shell-write: a test-author's touch of a file is allowed", "touch " + RO_PROBE,

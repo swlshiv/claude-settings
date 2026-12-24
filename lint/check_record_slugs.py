@@ -517,7 +517,7 @@ def debt_flow(root, start, end):
         raise Unknown("%s names no commit" % start)
     parent = run("rev-parse", "--verify", "--quiet", start + "^")
     if parent.returncode:
-        if git_reads.is_shallow(root) is not False:  # a shallow boundary commit has no parent: its window is unknown
+        if git_reads.is_shallow(root, hang=_nowindow.hang_seconds_default()) is not False:  # a shallow boundary commit has no parent: its window is unknown
             raise Unknown("%s has no parent in a clone that may be shallow" % start)
         parent = run("hash-object", "-t", "tree", "--stdin", input="")
         if parent.returncode:
@@ -678,4 +678,6 @@ def main(args):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

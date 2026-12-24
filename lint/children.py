@@ -106,7 +106,7 @@ def gh_fetch(path):
     A failed read raises with gh's last error line at the end: it carries `(HTTP <status>)` for an HTTP failure."""
     env = {k: v for k, v in os.environ.items() if k not in ("AI_AGENT", "CLAUDECODE")}
     try:
-        done = _nowindow.run([_nowindow.resolve_program("gh"), "api", path], capture_output=True, text=True, env=env, timeout=60)
+        done = _nowindow.run([_nowindow.resolve_program("gh"), "api", path], capture_output=True, text=True, env=env, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError("gh api %s: %s" % (path, type(e).__name__))
     if done.returncode != 0:
@@ -225,4 +225,6 @@ def main(argv=None, fetch=None):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

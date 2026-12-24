@@ -4,7 +4,8 @@ guard.py is the only entry point. The family holds the effort words (`EFFORT_LEV
 (`record_branch_of`), the role effort table (`role_effort_table`), the review rows and their one reader
 (`review_policy_table`, `review_policy`, `review_policy_drift`, with `REVIEW_POLICY_*`), and the lint-time drift
 readers (`role_round_drift`, `role_list_drift`, with `ROLE_BUILTINS`). The merge tool and lint read them through
-`guard`. The rule index stays in guard.py's header.
+`guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -153,7 +154,7 @@ def role_list_drift(pointer_root):
     real = {keys["name"] for keys in agents if keys.get("name")} | set(ROLE_BUILTINS)
     on = {word: {role for role, model in table.items() if model == word and role in real} for word in ROLE_MODEL_RANK}
     standing_want = on["opus"]
-    # An Explore on Opus without the marker is lifted by a held Opus for explorers or by `override` (item 137 pick a, option b not picked).
+    # An Explore on Opus, with or without the marker, is lifted by a held Opus that covers explorers, a step grant that names Opus, or `override` (item 137 pick a, option b not picked, as narrowed by the owner, 22:29 CST Dec 13, 2026; decision `agent-model-cap`). model-row-ok: says why Explore is left out of override_want
     override_want = {role for role in table if role in real} - on["opus"] - {EXPLORE_ROLE}
     lists = (("HAIKU_ROLES", "hooks/guard.py", set(HAIKU_ROLES), on["haiku"], "a haiku row"),
              ("OPUS_STANDING_ROLES", "hooks/guard.py", set(OPUS_STANDING_ROLES), standing_want, "an opus row"),

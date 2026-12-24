@@ -1,8 +1,9 @@
 """The one reader of a session's own get_session and create_session records in its transcript, and of the session
-roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), and the session ids a
-transcript's list_sessions, get_session and create_session results show (decision brief-ids-in-roster).
+roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), the session ids a
+transcript's list_sessions, get_session and create_session results show, and the senders of the messages it
+received (decision brief-ids-in-roster).
 
-hooks/guard_merge.py (merge role, trust card, archive proofs) and lint/report_guard.py (lane or
+hooks/guard_merge.py (merge role, archive proofs) and lint/report_guard.py (lane or
 owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
 without loading the whole guard.
 Cost: one transcript read per call, no file written. An agent's own record is a second file read, by the
@@ -150,7 +151,7 @@ def own_session_read(transcript, own_id, created=False):
 
 def own_record_and_created(transcript, own_id):
     """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
-    the sessions the transcript's create_session calls started and no archive_session call names (created_sessions).
+    the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
     tags, _, parent, _ccr = _scan(transcript, own_id, True, made)
@@ -200,7 +201,7 @@ def _brief_start_tags(call_input):
 
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
-    archive_session call names after its create (an unarchive_session call after that restores it). A create whose
+    archive_session call archived after its create: its result is there and is no error (an unarchive_session call after that restores it). A create whose
     result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
     with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
     made = {}
@@ -215,7 +216,8 @@ def _scan(transcript, own_id, created, made=None):
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
-    archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
+    archived = {}  # session id -> tags of a created session an archive_session call archived, for an unarchive
+    archives = {}  # tool_use id -> the session id an archive_session call names
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
             try:
@@ -243,7 +245,11 @@ def _scan(transcript, own_id, created, made=None):
                     if str(block["name"]).endswith("unarchive_session"):
                         if given in archived:
                             made[given] = archived.pop(given)
-                    elif given in made:
+                    elif isinstance(given, str):
+                        archives[block.get("id")] = given
+                elif made is not None and block.get("type") == "tool_result" and block.get("tool_use_id") in archives:
+                    given = archives.pop(block.get("tool_use_id"))
+                    if given in made and block.get("is_error") is not True:
                         archived[given] = made.pop(given)
                 elif block.get("type") == "tool_use" and str(block.get("name", "")).endswith("set_session_tags"):
                     # Only a call that names the own session changes the own tags. A call with no readable
@@ -283,9 +289,8 @@ def _scan(transcript, own_id, created, made=None):
 # ---- The session roster (decision brief-ids-in-roster). Each hat lease on origin (decision lease) that is live is one row: the
 # session that holds the hat, and the id a send names. The ids a transcript shows from the sessions tools are the second source:
 # a lane has no row, but the session that started or listed it saw its id.
-LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as the checkout last fetched them (hooks/session_start.sh); never fetched here
-LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"),
-                    ("batch-runner", "Batch runner"))  # the hats in the order the roster prints them, with the role word of each
+LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as last fetched (hooks/session_start.sh, the lease command); never fetched here
+LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"))  # the hats in the order the roster prints them, with the role word of each
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
 
 
@@ -301,12 +306,10 @@ def record_send_id(fields):
     return ""
 
 
-def _lease_rows(where, hats=None):
-    """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
-    live lease, in hat order. The id is the record's `local:` line when it fully matches the local id shape, else the
-    `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send can name). A
-    released record, a record that names an act's pid or child (an act's lease is no standing session), a hat with no ref, and a
-    record that cannot be judged (lease.Unknown) give no row. title is the `roster:` line, "" when the record has none.
+def _live_leases(where, hats=None):
+    """[(hat, role, record)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a live
+    lease, in hat order; record is the parsed lease record. A released record, a record that names an act's pid or child (an
+    act's lease is no standing session), a hat with no ref, and a record that cannot be judged (lease.Unknown) are left out.
     None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
     import lease
@@ -323,13 +326,19 @@ def _lease_rows(where, hats=None):
     parts = shown.stdout.split("\x00")
     records = {}
     for at in range(0, len(parts) - 2, 3):
-        records[parts[at].strip()[len(LEASE_TRACKING):]] = (parts[at + 1], parts[at + 2])
-    rows = []
+        records[parts[at].strip()[len(LEASE_TRACKING):]] = lease._parse(parts[at + 1], parts[at + 2])
+    return _standing(named, records)
+
+
+def _standing(named, records):
+    """[(hat, role, record)] for each (hat, role) of `named` whose record in `records` ({hat: lease.Record}) is a live
+    standing lease, in the order of `named` (_live_leases says what is left out)."""
+    import lease
+    live = []
     for hat, role in named:
         if hat not in records:
             continue
-        sha, message = records[hat]
-        record = lease._parse(sha, message)
+        record = records[hat]
         if "pid" in record.fields or "child" in record.fields:
             continue
         try:
@@ -337,8 +346,57 @@ def _lease_rows(where, hats=None):
                 continue
         except lease.Unknown:
             continue
-        rows.append((hat, role, record.fields.get("roster", ""), record_send_id(record.fields)))
-    return rows
+        live.append((hat, role, record))
+    return live
+
+
+def _lease_rows(where, hats=None):
+    """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
+    live lease (_live_leases), in hat order. The id is the record's `local:` line when it fully matches the local id shape,
+    else the `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send
+    can name). title is the `roster:` line, "" when the record has none. None when the refs cannot be read.
+    Cost: one `git for-each-ref` start, local; no network, no file written."""
+    leases = _live_leases(where, hats)
+    if leases is None:
+        return None
+    return [(hat, role, record.fields.get("roster", ""), record_send_id(record.fields)) for hat, role, record in leases]
+
+
+def lease_held_by(where, hat, holders):
+    """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
+    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
+    send id, which is "" for a holder of another shape. One local git read."""
+    leases = _live_leases(where, (hat,))
+    if leases is None:
+        return None
+    wanted = {h for h in holders if h}
+    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
+
+
+def _asked_leases(where):
+    """_live_leases as origin holds them now: a take or give back from another clone or cloud session writes no tracking ref
+    here, so the fetched refs can name a hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
+    a caller says nothing. Cost: lease.records."""
+    import lease
+    try:
+        records = lease.records(where, "origin", [hat for hat, _role in LEASE_ROLE_WORDS])
+    except lease.Unknown:
+        return None
+    return _standing(LEASE_ROLE_WORDS, records)
+
+
+def held_hat_lines(where, session_id, ask=False):
+    """The line a resumed or compacted session reads for each hat it holds, so it takes the hat again and reads its role
+    text (lease take prints it). The holder is lease.holder_id's, from the env, else the hook payload's `session_id`. [] when
+    it holds none, has no id, or the leases cannot be read. With `ask` it asks origin (_asked_leases), for a compaction, where
+    no fetch ran. Without, it reads the tracking refs (one local git read): session_start.sh asks so only after its own
+    refresh of them succeeded."""
+    import lease
+    holder = lease.holder_id(os.environ, session_id)
+    if not holder or not isinstance(where, str) or not os.path.isdir(where):
+        return []
+    return ["you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat)
+            for hat, _role, record in (_asked_leases if ask else _live_leases)(where) or () if record.fields.get("holder", "") == holder]
 
 
 def lease_rows_read(where):
@@ -350,7 +408,7 @@ def lease_rows_read(where):
 
 def lease_roster_rows(where):
     """[(role, title, id)] for each hat with a live lease in the checkout `where`, in hat order (coordinator, triage,
-    consultant, batch-runner). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
+    consultant). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
     be read. One local git read (_lease_rows)."""
     return lease_rows_read(where) or []
 
@@ -395,15 +453,42 @@ def _list_rows(body):
     return found, more
 
 
-def _transcript_blocks(transcript):
+def _peer_sender_ids(record):
+    """The session ids of the sender, when `record` is the harness's own record of a message this session received:
+    a meta user record, or a queued_command attachment (a message that arrived during a turn), with an origin of kind
+    peer. Only that structural field is read, because a message's text can name any id. `from` is the id, with
+    `bridge:` before a cloud one; a `uds:` socket's id is in `fromSession`."""
+    holder = record
+    if record.get("type") == "attachment":
+        holder = record.get("attachment")
+        if not isinstance(holder, dict) or holder.get("type") != "queued_command":
+            return []
+    elif record.get("type") != "user":
+        return []
+    origin = holder.get("origin")
+    if holder.get("isMeta") is not True or not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return []
+    named = (origin.get(key) for key in ("from", "fromSession"))
+    ids = (value.removeprefix("bridge:") for value in named if isinstance(value, str))
+    return [sid for sid in ids if _CREATED_ID.fullmatch(sid)]
+
+
+def _transcript_blocks(transcript, senders=None):
     """Each content block dict of the transcript, in order. A line that does not parse, a message with no content list
-    and a block that is not a dict yield nothing. Raises OSError when the transcript cannot be read."""
+    and a block that is not a dict yield nothing. With a `senders` set, the same pass adds to it the sender id of each
+    received message (_peer_sender_ids). Raises OSError when the transcript cannot be read."""
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
             try:
-                content = json.loads(line)["message"]["content"]
-            except (ValueError, KeyError, TypeError):
+                record = json.loads(line)
+            except ValueError:
                 continue
+            if not isinstance(record, dict):
+                continue
+            if senders is not None:
+                senders.update(_peer_sender_ids(record))
+            message = record.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
             if not isinstance(content, list):
                 continue
             for block in content:
@@ -447,10 +532,10 @@ def list_sessions_read(transcript):
     return rows, whole
 
 
-def _sessions_seen(transcript):
+def _sessions_seen(transcript, senders):
     """The pass behind sessions_seen. Raises OSError when the transcript cannot be read."""
     kinds, seen = {}, []
-    for block in _transcript_blocks(transcript):
+    for block in _transcript_blocks(transcript, senders):
         name = str(block.get("name", ""))
         if block.get("type") == "tool_use":
             for kind in ("list_sessions", "get_session", "create_session"):
@@ -476,15 +561,16 @@ def _sessions_seen(transcript):
     return seen
 
 
-def sessions_seen(transcript):
+def sessions_seen(transcript, senders=None):
     """[(id, tags)] for each session the transcript's get_session, list_sessions and create_session results show, each
-    sighting its own entry. A create_session result names the id and the call's input names the tags. A line or result
-    that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
+    sighting its own entry. A `senders` set gets the ids that sent this session a message, from the same read; any
+    other value collects none. A create_session result names the id and the call's input names the tags. A line or
+    result that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
     input: a transcript it cannot read (no path, a missing file, a folder) is None, which is not the same as an empty list."""
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        return _sessions_seen(transcript)
+        return _sessions_seen(transcript, senders if isinstance(senders, set) else None)
     except (OSError, TypeError, ValueError, RecursionError):
         return None
 
@@ -505,9 +591,9 @@ def roster_session_lines(where, printed="", share=1):
                 "id by hand."]
     repo = github_repo(where) or "unknown repo"
     head = ["standing sessions of %s, from the live hat leases on origin (refs/heads/lease/<hat>):" % repo,
-            "Status is from the lease records, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
+            "Status is from the lease records, not live: run list_sessions for live status. A brief names "
             "a role or a slug, never an id typed by hand; send_message takes the id from a row below or from "
-            "your own list_sessions read. A standing session takes its hat lease with `lease take <hat>` to appear here." % repo]
+            "your own list_sessions read. A standing session takes its hat lease with `lease take <hat>` to appear here."]
     lines = []
     for role, title, sid in rows:
         named = "%s%s" % (role, ' "%s"' % title if title else "")
@@ -519,21 +605,26 @@ def roster_session_lines(where, printed="", share=1):
     try:
         import hook_text
         # print() ends the block with a newline, which counts as printed too.
-        return hook_text.fit("\n".join(head), lines, "", "run list_sessions (tag cs-repo:%s) for the rest" % repo,
+        return hook_text.fit("\n".join(head), lines, "", "run list_sessions for the rest",
                              "stdout", printed=printed + "\n", share=share).split("\n")
     except Exception:  # a cut that cannot run must not hide the roster
         return head + lines
 
 
 if __name__ == "__main__":
-    # `own_session.py roster-lines <checkout> [<share>]`: the SessionStart roster block. With a share, stdin holds the text
-    # already printed (hook_text.fit printed=, share=). Silent on any failure.
-    if len(sys.argv) in (3, 4) and sys.argv[1] == "roster-lines":
+    # `own_session.py roster-lines <checkout> [<share> [<resumed session id>]]`: the SessionStart roster block. With a share,
+    # stdin holds the text already printed (hook_text.fit printed=, share=). With a session id, which the hook passes on a
+    # resume whose refresh succeeded, the held-hat lines print first and whole, and the roster is cut to the room they leave. Silent on any failure.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
+    if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "roster-lines":
         try:
-            if len(sys.argv) == 4:
-                seen = sys.stdin.buffer.read().decode("utf-8", "replace")
-                print("\n".join(roster_session_lines(sys.argv[2], seen, int(sys.argv[3]))))
-            else:
-                print("\n".join(roster_session_lines(sys.argv[2])))
+            seen = sys.stdin.buffer.read().decode("utf-8", "replace") if len(sys.argv) > 3 else ""
+            if len(sys.argv) == 5:
+                for line in held_hat_lines(sys.argv[2], sys.argv[4]):
+                    print(line, flush=True)
+                    seen += line + "\n"
+            share = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+            print("\n".join(roster_session_lines(sys.argv[2], seen, share)))
         except Exception:
             pass

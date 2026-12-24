@@ -3,7 +3,7 @@
 Mockup: `status-tab-next-act.html`. Screen: the waiting page's Status tab, the Live work box, its
 "Open pull requests" list. Step status-tab-lists-coord-prs (each open pull request shows its next
 act). The act, owner, age and red come from one ledger row per pull request, built by
-`pr_next_act` (merge/merge.py) and joined by number.
+`pr_next_act` (merge/merge_pr_ledger.py) and joined by number.
 
 This is a port. Today's list (skills/waiting-page/page.html `liveWork`, the "Open pull requests"
 `<ul>`) and today's CSS (`.live h4`, `.live li`, `.live li .nm`, `.tag`, `.unk`, `.rg.unk`) are the

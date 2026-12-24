@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture suite for the PR ledger (decision pr-ledger, part 1, in merge/merge.py): `merge --reviewed` gives each open pull request one
+"""Fixture suite for the PR ledger (decision pr-ledger, part 1, in merge/merge_pr_ledger.py): `merge --reviewed` gives each open pull request one
 next act, and prints two gold-0 numbers.
 
 Run: python3 merge/test_pr_ledger.py
@@ -8,10 +8,10 @@ The ledger reads GitHub alone: the open pull requests (with their labels and bod
 request's label events. Each case runs `merge --reviewed` over the scripted host of merge/test_merge.py (PullsHost, one home) and reads
 the output a reader reads. The clock is Host.now, held at NOW, so no case reads the real clock or sleeps.
 
-THE OUTPUT CONTRACT these cases read (merge.py builds it):
+THE OUTPUT CONTRACT these cases read (merge/merge_pr_ledger.py builds it):
   one line per open pull request, starting `#<n> <branch> <sha9> `. Its review state stays as it is today. Before `; CI` it carries
     `; next: <act>, owner <owner>, age <H>h` and `, RED` after the age when the act is red.
-    <act> is one of: batch | in #<n> | lane round <n> | fix check | fresh full review | waits on <item> | batch run | blocked on #<n> | lane lint | none
+    <act> is one of: batch | in #<n> | lane round <n> | fix verifier | fresh full review | waits on <item> | batch run | blocked on #<n> | lane lint | none
     `in #<n>`: a done record whose pull request an open integration PR #<n> carries in its freeze block (not batch; owner goal, 10:47 CST Nov 20)
     `lane lint` (owner lane) is a done record with no lane-lint PASS at its head; `lane` is accepted too.
   after the lines, two numbers, each on its own line:
@@ -55,7 +55,7 @@ LIVE, OLD, OTHER = tm.REVIEW_HEAD, tm.REVIEW_OLD_HEAD, "3c" * 20  # the live hea
 NEXT_PART = re.compile(r"; next: (?P<act>[^;]+?), owner (?P<owner>[^,;]+), age (?P<age>[^,;]+?)(?P<red>, RED)?(?=;|$)")
 LONGEST_LINE = re.compile(r"^longest wait from a done record: (?P<hours>\d+(?:\.\d+)?)h$", re.M)
 NO_ACT_LINE = re.compile(r"^open PRs with no next act: (?P<count>\d+)$", re.M)
-# The one line of merge.py that holds a blocked-on pull's red (the fix-up loop in reviewed_read). The mutant case drops it.
+# The one line of merge/merge_pr_ledger.py that holds a blocked-on pull's red (the fix-up loop in reviewed_read). The mutant case drops it.
 FIX_UP_LAST_LINE = '            got[3] = acts[at][0].startswith("blocked on") or acts[at][3]\n'
 
 
@@ -170,7 +170,7 @@ class NextActReds(LedgerCase):
         out = self.reviewed(host)
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, _red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"#7's record is for {OLD[:9]}, the live head is {LIVE[:9]}, and it has no Fix check line:\n{out}")
+        self.assertEqual(act, "fix verifier", f"#7's record is for {OLD[:9]}, the live head is {LIVE[:9]}, and it has no Fix check line:\n{out}")
 
     def test_a_done_record_older_than_one_batch_cycle_reads_batch_and_red(self):
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 30), lint(7)]))
@@ -213,7 +213,7 @@ class NextActReds(LedgerCase):
                          "control: #7's line does not name merge --lane-lint 7 for a done record with no lint PASS")
         act, owner, _red = self.next_part(out, 7)
         self.assertIn(act, ("lane", "lane lint"), f"#7 is done at the live head, but no lane-lint PASS names that head, so its act is the lane's, not batch:\n{out}")
-        self.assertEqual(owner, "lane", f"#7's act is the lane's, so its owner is lane, not batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is the lane's, so its owner is lane:\n{out}")
 
     def test_the_longest_wait_counts_a_done_record_with_no_lint(self):
         out = self.reviewed(LedgerHost([pull(7, hours_ago=120)], comments=[record(7, 100)]))
@@ -317,7 +317,7 @@ class NextActShapes(LedgerCase):
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD)], commits={LIVE: [OLD]})
         out = self.reviewed(host)
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"#7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
+        self.assertEqual(act, "fix verifier", f"#7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
         self.assertFalse(red, f"#7's fix check has waited 10 h, and its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_10_h_is_not_red(self):
@@ -335,12 +335,12 @@ class NextActShapes(LedgerCase):
         self.assertTrue(act.startswith("waits on"), f"control: #7 is held with `Waits on: debt:merge-flake`, so its act is waits on:\n{out}")
         self.assertFalse(red, f"#7 waits on debt:merge-flake, which has no limit of its own, and its line reads RED at 500 h:\n{out}")
 
-    def test_a_done_record_with_a_lint_pass_reads_batch_for_the_batch_runner(self):
+    def test_a_done_record_with_a_lint_pass_reads_batch_for_the_lane(self):
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 3), lint(7)]))
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} done: ", "control: #7's record does not read done at the live head")
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 is done at the live head with a lane-lint PASS, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_done_record_whose_lint_is_skipped_reads_batch(self):
@@ -352,7 +352,7 @@ class NextActShapes(LedgerCase):
                          "control: #7's green rollup on the live head does not skip the lint:\n" + out)
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 is done at the live head and its rollup skips the lint, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_done_record_with_no_lint_at_60_h_reads_lane_lint_and_not_red(self):
@@ -388,7 +388,7 @@ class NextActShapes(LedgerCase):
         out = self.reviewed(host)
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"control: #7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
+        self.assertEqual(act, "fix verifier", f"control: #7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
         self.assertFalse(red, f"#7's fix check has waited 1000 h, and a fix check has no age limit, so its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_1000_h_is_not_red(self):
@@ -409,17 +409,15 @@ class NextActShapes(LedgerCase):
                 self.assertEqual(act, act_want, f"control: #7's record has {len(rounds)} failed round(s), so {act_want} is owed:\n{out}")
                 self.assertFalse(red, f"{act_want} has waited 1000 h, and it has no age limit, so its line reads RED:\n{out}")
 
-    def test_a_granted_round_4_at_1000_h_is_not_red(self):
+    def test_an_old_log_with_a_round_four_reads_new_pull_request(self):
         grant = ("Grant: #7, item 444 a, owner, 2026-11-10 12:00 CST",)
-        # Ruling own-572-a-ledger-by-age-only (23:10 CST Nov 15) gives every lane act no age limit. A passing granted round ends
-        # the review, so the fixture ends in a FAIL: a failed final round owes its net value and reads open, and its lane
-        # act has no limit. A grant parses only with its granted round recorded.
-        rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, FAIL",)
+        # An old log with a fourth review pass reads open and owes no review. A new pull request has no age limit (ruling own-572-a-ledger-by-age-only).
+        rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, PASS",)
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 1000, rounds=rounds, grant=grant)]))
-        self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "control: #7's record does not read open at the live head")
+        self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "#7's old log with a round 4 does not read open")
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "lane round 4", f"control: #7's record has a Grant line and round 4 recorded, so round 4 is the act:\n{out}")
-        self.assertFalse(red, f"#7's lane round 4 has waited 1000 h, and it has no age limit, so its line reads RED:\n{out}")
+        self.assertEqual(act, "new pull request", f"#7's old log with a round 4 owes no round, so its act is a new pull request:\n{out}")
+        self.assertFalse(red, f"#7's new pull request act has no age limit, so its line reads RED:\n{out}")
 
     def test_a_done_record_with_no_lint_at_1000_h_reads_lane_lint_and_not_red(self):
         out = self.reviewed(LedgerHost([pull(7, hours_ago=1100)], comments=[record(7, 1000)]))
@@ -482,7 +480,7 @@ class NextActGaps(LedgerCase):
                          "control: #7 does not carry the done record of #6 by tree:\n" + out)
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 carries a done record and #6's lane-lint PASS at its tree, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_draft_replacement_with_no_readable_source_record_reads_lane_round_1(self):
@@ -617,18 +615,20 @@ class LedgerJson(LedgerCase):
                       "the mutant died of another cause: " + str(caught.exception))
 
     def mutant_merge(self):
-        """merge/merge.py from HEAD with the blocked-on red fix-up dropped, loaded as its own module. The copy is a git archive, so it
-        holds no .git, and it sits in this run's folder, which lies outside every repository (test-practices P3). No repo file is written."""
+        """merge/merge.py from HEAD, loaded as its own module, with the blocked-on red fix-up dropped from the family file beside it,
+        merge/merge_pr_ledger.py. The copy is a git archive, so it holds no .git, and it sits in this run's folder, which lies outside every repository (test-practices P3). No repo file is written."""
         scratch = tempfile.mkdtemp(dir=tm.run_folder())
         archive = subprocess.run(["git", "-C", REPO, "archive", "--format=tar", "HEAD"], capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(scratch, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
         path = os.path.join(scratch, "merge", "merge.py")
-        with open(path, encoding="utf-8") as f:
+        family = os.path.join(scratch, "merge", "merge_pr_ledger.py")
+        self.assertTrue(os.path.isfile(family), "merge/merge_pr_ledger.py is not at HEAD, so the blocked-on fix-up has no file to mutate")
+        with open(family, encoding="utf-8") as f:
             source = f.read()
         self.assertEqual(source.count(FIX_UP_LAST_LINE), 1,
-                         "the blocked-on fix-up's last line is not in merge.py exactly once, so no mutant can be cut from it")
-        with open(path, "w", encoding="utf-8") as f:
+                         "the blocked-on fix-up's last line is not in merge/merge_pr_ledger.py exactly once, so no mutant can be cut from it")
+        with open(family, "w", encoding="utf-8") as f:
             f.write(source.replace(FIX_UP_LAST_LINE, "            pass\n"))
         saved = list(sys.path)
         try:

@@ -4,7 +4,7 @@
 
 A suite run directly must exit 1 when it runs no case. A suite whose cases all skip still exits 0.
 
-- A hand runner with an empty case list prints `<runner> FAIL: no cases ran, so nothing was checked` and exits 1. In `hooks/test_config_watch.py` `main`, `MUTATE_ONLY` filters the cases before the check, so a value that names no case fails the same way (probe: `MUTATE_ONLY=no_such_case_name_zz python3 hooks/test_config_watch.py` prints `test_config_watch FAIL: no cases ran, so nothing was checked`). `run_cases` in `hooks/case_runner_test.py` does the same.
+- A hand runner with an empty case list prints `<runner> FAIL: no cases ran, so nothing was checked` and exits 1. In `hooks/test_config_watch.py` `main`, `MUTATE_ONLY` filters the cases before the check, so a value that names no case fails the same way (probe: `MUTATE_ONLY=no_such_case_name_zz python3 hooks/test_config_watch.py` prints `test_config_watch FAIL: no cases ran, so nothing was checked`). `run_cases` in `hooks/case_runner_test.py` makes the same check on its case list. There, a `MUTATE_ONLY` value that fits no case runs every case, and the mutation run then finds no line that names the case.
 - A skipped case counts as a case that ran. A run of skips exits 0.
 - A mods test collector exits 1 when its results list is empty. Its helper never skips: each result is a PASS or a FAIL.
 - A `test_*.py` file that defines a TestCase and whose `__main__` block reaches no runner is a problem. `lint/check_suites_have_main.py` reports it.
@@ -24,12 +24,12 @@ CI stays green while a suite tests nothing. CI runs most steps without `bin/verd
 
 - `no_cases_exit(cases, runner)` in `hooks/case_runner_test.py`. It returns 1 and prints the line when `cases` is empty. A runner calls it first in `main()`.
 - The 11 hand runners call it: `hooks/test_agent_brief.py`, `test_config_watch.py`, `test_config_watch_fast_exit.py`, `test_feedback_inbox.py`, `test_guard_load_os.py`, `test_page_link_check.py`, `test_reply_judge.py`, `test_rm_prompt_answer.py`, `test_shared_names.py`, `test_waiting_export.py`, `test_wrappers.py`.
-- The four mods collectors fail when their results array is empty (`length === 0`): `mods/token-weather`, `mods/session-board`, `mods/decision-watch`, `mods/plain-diff`.
+- The three mods collectors fail when their results array is empty (`length === 0`): `mods/token-weather`, `mods/session-board`, `mods/plain-diff`.
 - `lint/check_suites_have_main.py`, the checker. It reads each `test_*.py` as a syntax tree. A file with a TestCase is clean when a top-level `if __name__ == "__main__":` block reaches `unittest.main` (or a `main` imported from unittest), `run_class` or `TextTestRunner(...).run(...)`. Its reach walk follows a module-level function that the block calls or names. A runner in an `if False:` or `if 0:` body does not count (its `else` does), nor does one outside that block or in an uncalled function. A `run_cases(...)` call that is a bare statement on the `__main__` path is a problem: its dropped count exits 0 on a failure. `ALLOWED` is empty.
 - `make_variant` (`lint/test_zero_case_runs.py` `make_variant`) writes the copy of a mods file. Its rewriter (`lint/test_zero_case_runs.py` `REWRITER`) runs under node with TypeScript's scanner, so it changes code and never text.
 - `run_class` (`testing/cost_probe.py`) fails a class with no test methods: it prints one line and returns False.
 - `hooks/test_local_time.py` `main` exits by the runner's result when no case failed, so a run with no cases exits 1.
-- `checks.yml` job `checks-2` runs the steps 'Case runner suite', 'Zero-case runs suite' (always on) and 'Suites have main suite'. Job `checks` runs 'Suites have main check'.
+- `checks.yml` job `checks-10` runs the steps 'Case runner suite', 'Zero-case runs suite' (always on) and 'Suites have main suite'. Job `checks-9` runs 'Suites have main check'.
 - Tests: `hooks/test_case_runner.py` (the `CASES` list); `lint/test_zero_case_runs.py` (classes `HandRunnersWithNoCases`, `TokenWeatherCollectorWithNoTests`, `ModsCollectorsWithNoTests` with awaited `test(` calls disabled, `VariantRewriteCases`, `FilterMatchingNoCase`); `lint/test_suites_have_main.py` (classes `FixtureCases`, `RunClassCases`, `RepoRun`).
 
 ## Cost

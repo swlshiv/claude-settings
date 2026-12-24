@@ -6,7 +6,9 @@ Question: where does a Stop refusal's remedy live when the owner sees the refusa
 
 - Each refusal from `lint/report_guard.py` (the Stop hook that checks each reply) opens with one owner line, except a notes fix (R14; not built; step `notes-fix-no-owner-line`): one plain sentence that names the check and cites this record, `guard-remedy-not-to-owner`.
 - The steps live under that check's heading in `## Steps per check`.
-- No verdict changes. Only the text moves.
+- The 2026-11-07 ruling changes no verdict. Only the text moves.
+- Owner, 2026-12-22, 15:10 CST "why is it not? this is worth fixing" and 15:15 CST "address these gaps?": a refusal's closing tag names each check's id, text after a report does not reopen it, and a refused report the session answered counts as given.
+- Each Stop refusal is logged. Each check that refuses appends one guard.log line, decision `block`, with its fixed rule id, what it stopped (`stopped_text`, cut to the log's field limit) and the session (`log_blocks`, `lint/report_guard.py`). `check_id` there gives the id: the `rule x` the check's name cites, else the name without the word guard (`report-shape`, `page-path`); Based-on is `based-on` and the model line is `agent-model-cap`. The lines are there, so claimed false alarms can be counted against refusals (`guard_log_report.py --outcomes`). `block` is no `deny` and no `ask`, so a bare `override` never binds to it. The past-ruling refusal and the triage hold keep their own `deny` line and add no `block` line. Ruling: owner, 23:28 CST Dec 21, 2026: "and then yeah just get more report logging/guarding".
 - Scope: Stop refusals only. Hook-guard verdicts are in decision `guards-never-ask`. `hooks/question_form.py` keeps its own text, `DEPARTS_REASON` included. A Stop refusal shows only the miss that `departs_hit` names.
 - R14, the owner's ruling on notes fixes (2026-11-10 16:22 CST, "fixed my notes question: yes"): a Stop refusal about a session's own notes (feedback log, handoff) is fixed with no line to the owner, since the reply did not change. guard.log still records it. Not built yet. Step `notes-fix-no-owner-line` builds it. Its builder first confirms that a Stop can end with no text.
 
@@ -16,7 +18,7 @@ Incident: owner ask `ask-mw6pwif5wv`, 2026-11-07 12:09 CST. A past-ruling model 
 
 Build: done in `lint/report_guard.py`. `owner_line()` is the one home of the owner line and the cite. The suite `lint/test_report_guard_remedy.py` checks each block path it has a fixture for. Its docstring lists the rest. Each refusal text holds facts only: which check, what is wrong, which Done line, which model.
 
-Cost: none at run time. No process starts, no file is written and no timer runs. Unmeasured: how often a session reads this record before it acts on a refusal.
+Cost: at most one appended guard.log line per refusing check, on a refusing Stop only; none on an allow. No process starts, no other file is written and no timer runs (`lint/test_report_guard_log.py`). The cost lines of the single checks, here and in their own records, leave this line out. Unmeasured: how often a session reads this record before it acts on a refusal.
 
 ## Steps per check
 
@@ -32,6 +34,12 @@ Text: `BLOCK_REASON`.
 - Prose may sit above the report. Keep the reply above it as it stands. Do not write it again.
 - No correction tail here, because the report is missing.
 
+What owes no report:
+
+- A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
+- `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
+- A landing that an accepted report of the same turn already followed. A report-shaped text that a tool call follows before the next incoming message is not accepted (`_ended_turn`); text alone after it, as after another Stop hook's added context, changes nothing. A refused report is accepted once the session answered the refusal with text before the next incoming message (`_answered_refusal`). The model-name window still skips a refused report. The other checks of the landed turn still run.
+
 ### Report-shape guard: Done kind (landed turns)
 
 Text: inline, in the landed-turn checks.
@@ -44,6 +52,7 @@ Text: inline, in the landed-turn checks.
 Text: `MODELS_REASON`, with two detail forms in its brackets.
 
 - A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)".
+- A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 
@@ -124,6 +133,17 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - Or say what is meant, in other words.
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
+
+### Test-churn guard (any reply)
+
+Text: `TEST_CHURN_REASON` (read lint/report_guard.py TEST_CHURN_REASON), rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+
+- On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
+- One sentence trips it when, in this order, it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, so, to avoid, to keep) and test churn ("test churn", "turn tests red", "tests would fail", "so the suite stays green"). A pick line whose `Gain:` says no test churn, or says tests stay green, trips it alone (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks) (read lint/report_guard.py test_churn_problem).
+- Skipped: a negated rule ("never a reason"), inline code spans, fenced code, links, the guard's own printed name, and a sentence that holds re-point, ruling, mutant, red run, "red then green", "as intended", test-author, flag or refuse. The exemption reads the sentence, never the whole line (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_green_honest_text_passes) (read lint/report_guard.py test_churn_problem, TEST_CHURN_EXEMPT_RE).
+- Not read, by design: a keep act, a cause and churn spread over different sentences, since reading across sentences would refuse honest text (lane spawner's ruling, 2026-12-21; the owner has not ruled on it). "Kept the PR small so the suite stays green." is refused, because no pattern tells it from the incident's own wording (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_near_wordings_block).
+- Read: the session's reply and pick at Stop (read lint/report_guard.py _stop_hook, its test_churn_problem call). Not read: spawn briefs (read hooks/guard_brief.py, which never calls the check) and a builder's own report (report_guard runs at Stop only, read settings.json:143, not at SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open (read lint/report_guard.py _stop_hook, its test_churn_problem call).
 
 ### Notification-markup guard (any reply)
 
@@ -357,7 +377,7 @@ Text: `QUIET_MARK_REASON`. The reply opens with `QUIET_REPORT_MARK` (`hooks/shar
 
 ## Shared tails
 
-- Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.
+- Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with a closing tag, then, from a reply guard, the correction line below. The tag names the guard.log rule id of each check that refused, in reason order, each once, a past-ruling refusal and a triage hold included (`emit_stop`), so a `guard-outcome` claim typed from it lands in the refusals' own row.
 - Correction rule: every refusal of a reply but a missing report ends with one shared line, "Post only the missing or corrected lines. Do not resend the reply." (owner, 2026-11-17 09:30 CST). `report_guard.emit_stop` writes it, so each reply guard that prints through it carries the line, and a new guard needs no work. The correction line is not the owner line, so a session's own notes refusal still carries it, and the notes fix (not built; step `notes-fix-no-owner-line`; see the ruling) drops only the owner line. The owner has read the report before a refusal lands, so a resent report doubles it. A missing report asks for the report itself, and its reply carries every other fix too, so it gets no line.
 - The system message notes (`NO_PAGE_NOTE`, the hand-off guard's UNKNOWN lines and the route flags) and the stderr lines are not refusals. They never stop a reply, and they fall outside this record.
 

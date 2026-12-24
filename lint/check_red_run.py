@@ -86,7 +86,9 @@ base..head, not only that one, carries a real Red-run line (a red run of 1 or mo
 
 or the commit has its own `Red-run: none: <reason>` line (the reason need not name the suite) and its diff to every check file it
 changes is comment-only, as `comment_only.comment_only` in lint/comment_only.py reads it (a docstring is code; a path the parent lacks,
-such as a rename's new path, is code). A `none:` line anywhere else names no run of the suite.
+such as a rename's new path, is code), or adds only the lines of the UTF-8 switch and removes none (`_switch_lines_only`: the import,
+the call, the path line to hooks/, an `import os` or `import sys` for it; shapes from hooks/utf8_streams.py). A `none:` line anywhere
+else names no run of the suite.
 
 The suite is `lint/test_<stem>.py` or `lint/test_<stem without check_>.py`, as the commit's own tree holds it (git's tree,
 never the disk); naming either one passes when both are there. A check that passes neither way is one FAIL line and sets exit 1. A tree with no suite, or a read git cannot finish, is one OBSERVE line
@@ -286,7 +288,7 @@ def commits(root, base, head, exclude, is_test_rel, remotes=""):
             raise Unknown("not a remote-refs option: " + remotes)
         revs += ["--not", remotes]
     out = git(root, "log", "--no-merges", "--topo-order", "--reverse", "-z", "--numstat", "--no-renames",
-              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)
+              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)  # bounded: revs holds one range, one exclude and one --not option, four words at most
     found = []
     for chunk in out.split(START):
         if not chunk.strip("\0\n"):
@@ -533,13 +535,50 @@ def _names_suite(red_lines, suite):
     return any(pattern.search(line) for line in red_lines)
 
 
+def _switch_line_shapes():
+    """The line shapes a tool adds to switch its streams to UTF-8: the import, the call, and the path line that reaches the helper's folder. The
+    names come from hooks/utf8_streams.py, never from a copy here (decision `red-run-trailer-on-test-commits`)."""
+    import utf8_streams
+    module, fn = re.escape(utf8_streams.__name__), re.escape(utf8_streams.force_utf8_streams.__name__)
+    folder = re.escape(os.path.basename(os.path.dirname(os.path.abspath(utf8_streams.__file__))))
+    tail = r"(\s+#.*)?$"
+    return [re.compile(r"^\s*import %s%s" % (module, tail)),
+            re.compile(r"^\s*%s\.%s\((errors=\"\w+\")?\)%s" % (module, fn, tail)),
+            re.compile(r"^\s*import (os|sys|os, sys)$"),
+            re.compile(r"^\s*sys\.path\.insert\(0, os\.path\.join\(os\.path\.dirname\(os\.path\.abspath\(__file__\)\)(, \"\.\.\")*, \"%s\"\)\)%s" % (folder, tail))]
+
+
+def _switch_lines_only(root, parent, sha, path):
+    """True when the commit's diff to `path` only adds lines of the UTF-8 switch (the import, the call, the path line to hooks/, an `import os` or
+    `import sys` for it) and removes nothing. A check file the parent lacks, a mode change and a rename are code."""
+    try:
+        diff = git(root, "diff", "--unified=0", "--no-renames", parent, sha, "--", path)
+    except Unknown:
+        return False
+    shapes = _switch_line_shapes()
+    added, in_hunk = 0, False
+    for line in diff.splitlines():
+        if not in_hunk:  # the header: a mode change, an add or a delete is code
+            if line.startswith(("old mode", "new mode", "new file", "deleted file")):
+                return False
+            in_hunk = line.startswith("@@")
+            continue
+        if line.startswith("-"):
+            return False
+        if line.startswith("+"):
+            if not any(shape.match(line[1:]) for shape in shapes):
+                return False
+            added += 1
+    return added > 0
+
+
 def _comment_only_commit(root, parent, sha, stems):
-    """True when the commit's diff to every check file it changes is comment-only. A check file the parent lacks (a rename's new
-    path, an add) cannot be compared, so it is code; so is any file git cannot read from a tree."""
+    """True when the commit's diff to every check file it changes is comment-only, or adds only the lines of the UTF-8 switch. A check file the
+    parent lacks (a rename's new path, an add) cannot be compared, so it is code; so is any file git cannot read from a tree."""
     import comment_only  # beside this file; imported on the first none: line over an unnamed suite
     for stem in stems:
         try:
-            if not comment_only.comment_only(parent, sha, "lint/%s.py" % stem, root=root):
+            if not comment_only.comment_only(parent, sha, "lint/%s.py" % stem, root=root) and not _switch_lines_only(root, parent, sha, "lint/%s.py" % stem):
                 return False
         except comment_only.narration.Unread:
             return False
@@ -712,4 +751,6 @@ def main(args):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

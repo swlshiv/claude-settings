@@ -36,7 +36,7 @@ The owner's question on filing it now (08:52 CST Dec 2, 2026, relayed by the coo
 
 Source of the question: the coordinator's relay of the owner's words, 08:52 CST Dec 2, 2026.
 
-Source of the November rulings: the coordinator's ledger, its owner-decisions file for gripes (claude-settings-gripes-owner-decisions.md), lines 224 and 228-233. The ledger is the coordinator's summary. This record quotes the owner only for the two "approved" answers, the 17:02 CST answer, the question above, and 43b.
+Source of the November rulings: the coordinator's ledger, its owner-decisions file for gripes (deleted; copy on `archive/ledger-sim-manager`, commit c2cfc5c3c0), lines 224 and 228-233. The ledger is the coordinator's summary. This record quotes the owner only for the two "approved" answers, the 17:02 CST answer, the question above, and 43b.
 
 Kind: process
 Home: docs/decisions/resource-manager.md

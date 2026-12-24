@@ -556,11 +556,13 @@ def append_file(path, text):
 def ran_central(p):
     """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this. On a turn where a judge call
     failed (a prompt that names a model, on a machine with no `claude`), the hook prints one JSON object and the line
-    is its additionalContext (decision judge-fail-alert)."""
+    is its additionalContext, after the one judge-failure line (decision judge-fail-alert)."""
     line = p.out.strip()
     if line.startswith("{"):
         try:
             line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
+            if line.startswith("Judge call failed"):  # decision_watch.JUDGE_ALERT_HEAD; hooks/test_judge_fail_alert.py pins it as one line
+                line = line.partition("\n")[2].strip()
         except (ValueError, KeyError, TypeError, AttributeError):
             return False
     return p.code == 0 and "\n" not in line and CENTRAL_PRINTED.fullmatch(line) is not None
@@ -1069,7 +1071,7 @@ def case_guard_task_home_from_the_todo_kind():
                   homed(cfg, "t-todo", ("- fb-8 [task] -> docs/todo.md",
                                         "- fb-9 [ruling] -> docs/decisions/r.md"), cwd=repo))
     kept = make_repo("q_max", tracked=("specs/todo.md",))
-    git(kept, "remote", "add", "origin", "https://github.com/swlshiv/q_max.git")
+    git(kept, "remote", "add", "origin", "https://github.com/compassdc/q_max.git")
     cfg = new_cfg()
     expect_silent("homes: a task homed to the todo path legacy-repos keeps for its repo passes",
                   homed(cfg, "t-kept", ("- fb-8 [task] -> specs/todo.md",), cwd=kept))
@@ -2246,23 +2248,25 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None, step=False):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
     `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
-    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
+    of `files`: a case that reads commit times needs every commit dated (commit_files). `step` puts one roadmap step file
+    in the first commit, so a step read has a blob to fetch. Built once per run for each key."""
     def build():
+        extra = {STEP_DIR + "wheel-speed.json": STEP_JSON} if step else {}
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
         if history is None:
-            commit_files(root, files, "record branch")
-        for when, changes in history or ():
-            commit_files(root, changes, "waiting copy " + when, when)
+            commit_files(root, dict(files, **extra), "record branch")
+        for index, (when, changes) in enumerate(history or ()):
+            commit_files(root, changes if index else dict(changes, **extra), "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -3787,9 +3791,9 @@ def case_checkin_in_the_queued_sends_own_record_does_not_count():
 # unreadable copy and a time that is no time leave the send held. A page answer with no send clears nothing.
 
 
-def answer_copy(key, items):
+def answer_copy(key, items, step=False):
     """The waiting copy on the record branch: one item file per (slug, n, fields) row, the export's shape."""
-    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items})
+    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items}, step=step)
 
 
 def answer_doc(slug, n, **fields):
@@ -4183,9 +4187,17 @@ def starts_with(lines, word):
 
 
 def step_starts(lines):
-    """The logged starts that read the step folder: lint/ruled_store.py's one `git -C <repo> cat-file --batch`. It takes
-    no --literal-pathspecs prefix, which every read of the items takes through ruling_home."""
-    return [ln for ln in lines if "cat-file" in ln.split() and "--literal-pathspecs" not in ln.split()]
+    """The logged starts that read the step folder: lint/ruled_store.py's `ls-tree` of the folder, then its
+    `cat-file --batch`. Neither takes the --literal-pathspecs prefix that every read of the items takes through
+    ruling_home."""
+    return [ln for ln in lines if "--literal-pathspecs" not in ln.split()
+            and ("cat-file" in ln.split() or ("ls-tree" in ln.split() and ln.split()[-1].endswith(":roadmap/data/steps")))]
+
+
+def one_step_read(lines):
+    """True when the step read is its two starts and no third: the tree, then the blobs."""
+    steps = step_starts(lines)
+    return len(steps) == 2 and "ls-tree" in steps[0].split() and "cat-file" in steps[1].split()
 
 
 def copy_starts(lines):
@@ -4199,37 +4211,37 @@ def case_held_refusal_git_starts_match_the_docs():
     """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
     unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
     log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root start of a Stop is
-    not counted here; the step read is counted apart, as one git cat-file. Red under the mutant that starts a second git
+    not counted here; the step read is counted apart, as one git ls-tree and one git cat-file. Red under the mutant that starts a second git
     cat-file in the history read."""
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
-                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))]))
+                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))], step=True))
     expect_held("cost, tip holds item 98: the send stays held", p)
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
           and starts_with(tip, "grep") == 1, repr(lines))
-    check("cost, tip holds item 98: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, tip holds item 98: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
-                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z")))
+                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z"), step=True))
     expect_held("cost, deleted answer read from history: the send stays held", p)
     deleted = copy_starts(lines)
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
           and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
           and starts_with(deleted, "cat-file") == 1, repr(lines))
-    check("cost, deleted answer: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, deleted answer: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
     p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
                          + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
                                      tool_id="rb1"),
                             result_rec("rb1", response_of([("disk-cleanup", answered)], form="string"))],
-                         record_repo("unfiled", copy_files(UNFILED)))
+                         record_repo("cost-read-back", copy_files(UNFILED), step=True))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
-    check("cost, read-back answers first: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, read-back answers first: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6277,7 +6289,7 @@ def git_lines(env, since=0):
 
 
 def cat_file_starts(lines):
-    """The git starts that read the step folder: one `git cat-file --batch` per step read (lint/ruled_store.py step_records)."""
+    """The git cat-file starts: one per step read, its second start (lint/ruled_store.py step_records)."""
     return sum(1 for ln in lines if "cat-file" in ln.split())
 
 
@@ -6473,7 +6485,7 @@ def case_repeat_backlog_debt_text_is_in_the_prompt():
 
 
 def case_repeat_cost_one_call_one_grep_and_two_files():
-    """Two new items cost one model call, one `git grep` and no more than one other git start beyond a
+    """Two new items cost one model call, one `git grep`, the step read and no more than one other git start beyond a
     Stop with nothing to judge. A flagged judging Stop writes the turn state and the inbox only. A Stop
     with no new item makes no call, starts no grep, and writes the turn state only."""
     root = repeat_repo("repeat-cost", step=True, debt=True)
@@ -6492,7 +6504,7 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: one model call covers both new items",
           len(calls1) == 1 and ITEM_ID in prompt and ITEM_ID_2 in prompt
           and MSG_ONE.split("\n")[0] in prompt and MSG_TWO.split("\n")[0] in prompt, len(calls1))
-    check("cost: the judging Stop starts exactly one git cat-file, the step read", cat_file_starts(lines1) == 1, lines1)
+    check("cost: the judging Stop starts one git ls-tree and one git cat-file, the step read", one_step_read(lines1), lines1)
     files1 = written_between(before, snapshot(cfg))
     check("cost: a flagged judging Stop writes the turn state and the inbox, nothing else",
           files1 == {turns_rel(sid), inbox_rel(sid)}, sorted(files1))
@@ -6503,8 +6515,8 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: a Stop with no new item starts no git cat-file", cat_file_starts(lines2) == 0, lines2)
     check("cost: a Stop with no new item writes the turn state only",
           written_between(mid, snapshot(cfg)) <= {turns_rel(sid)}, sorted(written_between(mid, snapshot(cfg))))
-    extra = len(lines1) - len(lines2) - cat_file_starts(lines1)
-    check("cost: the judging Stop starts at most one non-cat-file git process beyond a Stop with nothing to judge",
+    extra = len(lines1) - len(lines2) - len(step_starts(lines1))
+    check("cost: the judging Stop starts at most one git process beyond the step read and a Stop with nothing to judge",
           extra <= 1, "judging=%d quiet=%d cat-file=%d" % (len(lines1), len(lines2), cat_file_starts(lines1)))
 
 
@@ -7135,22 +7147,34 @@ def case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in():
 def case_step_path_is_read_through_ruled_store_at_call_time():
     """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
     feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
-    A step_path that the case patches moves the path each reader asks git for."""
+    A step_path that the case patches moves the path each reader looks up. feedback_guard reads the step text through
+    ruled_store.step_texts and starts no process of its own."""
     from unittest import mock  # patches the module attribute that the readers read at call time
     store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
     ruling = importlib.import_module("ruling_home")
     moved = lambda slug: "elsewhere/steps/%s.json" % slug  # noqa: E731
     with mock.patch.object(store, "step_path", moved, create=True):
-        asked = []
+        reads, starts = [], []
 
-        def ask_git(cwd, args, input_text=None, timeout=None):
-            asked.append(list(args))
-            return subprocess.CompletedProcess(args, 1, "", "")
+        def texts(repo_dir, timeout=None):
+            reads.append((repo_dir, timeout))
+            return {"elsewhere/steps/wheel-speed.json": TEMPLATE_STEP_TEXT}, "ok"
 
-        with mock.patch.object(ruling, "_run_git", ask_git):
-            guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
-        check("step path: feedback_guard asks git for the file at the path ruled_store.step_path gives",
-              bool(asked) and "refs/remotes/origin/roadmap:elsewhere/steps/wheel-speed.json" in asked[0], asked)
+        def start(argv, *args, **kwargs):  # a second reader: any process the read starts itself
+            starts.append(list(argv))
+            raise FileNotFoundError("no process is expected here")
+
+        with mock.patch.object(store, "step_texts", texts), \
+                mock.patch.object(ruling._nowindow, "run", start), mock.patch.object(ruling._nowindow, "Popen", start):
+            try:
+                named = guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
+            except ruling._GitFailure as exc:
+                named = "raised _GitFailure: %s" % exc
+        check("step path: feedback_guard reads the steps through ruled_store.step_texts",
+              [repo for repo, _timeout in reads] == [ROOT], reads)
+        check("step path: feedback_guard starts no process beside ruled_store's read", starts == [], starts)
+        check("step path: feedback_guard looks up the file at the path ruled_store.step_path gives",
+              named is True, named)
 
         seen = []
 
@@ -7634,6 +7658,29 @@ def case_page_form_undone_wake_passes():
         check(name + ": not blocked", p.code == 0 and block_reason(p) is None, p.desc())
 
 
+def case_page_form_step_read_git_timeout_is_silent():
+    """A step read that git cannot answer, by timeout or by not starting, raises _GitFailure, which the rule takes
+    with no message: skip_form stays unset. A missing ref is the other kind of miss, and it sets skip_form
+    (case_page_form_failed_record_read_stands_down)."""
+    from unittest import mock
+    store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
+    ruling = importlib.import_module("ruling_home")
+    for state, error in (("unreadable: git timed out", subprocess.TimeoutExpired("git", 10)),
+                         ("unreadable: git did not start", FileNotFoundError("git"))):
+        def fail(*args, **kwargs):
+            raise error
+
+        homes = guard_module().Homes(ROOT)
+        with mock.patch.object(store, "step_texts", lambda *a, **k: ({}, state)), \
+                mock.patch.object(ruling._nowindow, "run", fail):
+            try:
+                got = "returned %r" % homes.step_names_template(ROOT, "roadmap", "wheel-speed")
+            except ruling._GitFailure:
+                got = "_GitFailure"
+        check("page-form %s: the step read raises _GitFailure" % state, got == "_GitFailure", got)
+        check("page-form %s: no skip message" % state, homes.skip_form is None, homes.skip_form)
+
+
 def case_page_form_saved_wake_with_a_note_blocks():
     """A Saved wake whose items carry a note in parentheses is a page comment: with only a note, the Stop blocks and
     names the rule. Its owners clause keeps its parenthesis, so only the items decide."""
@@ -8063,6 +8110,7 @@ CASES = (
     case_page_form_old_origin_checkout_blocks,
     case_page_form_not_the_writer_passes,
     case_page_form_failed_record_read_stands_down,
+    case_page_form_step_read_git_timeout_is_silent,
     case_page_form_saved_wake_with_a_note_blocks,
     case_page_form_closed_not_page_form_passes,
     case_page_form_undone_wake_passes,
@@ -8099,12 +8147,12 @@ class CostTests(unittest.TestCase):
         changed = bytes_written(before, snapshot(cfg))
         return (captured.code, stopped.code), calls, git_lines(env, start), changed
 
-    def test_the_judging_stop_starts_one_cat_file_and_one_other_git_process(self):
+    def test_the_judging_stop_starts_one_step_read_and_one_other_git_process(self):
         codes, calls, lines, _ = self.judging_stop("cost-argv")
         self.assertEqual(codes, (0, 0), "the capture and the judging Stop both exit 0; got %r" % (codes,))
         self.assertEqual(len(calls), 1, "the judging Stop makes one model call; got %d" % len(calls))
-        self.assertEqual(cat_file_starts(lines), 1, "the judging Stop starts one git cat-file, the step read; got %r" % lines)
-        others = [ln for ln in lines if "cat-file" not in ln.split()]
+        self.assertTrue(one_step_read(lines), "the step read is one git ls-tree and one git cat-file; got %r" % lines)
+        others = [ln for ln in lines if ln not in step_starts(lines)]
         self.assertEqual(len(others), 1, "one other git start; got %r" % others)
         self.assertIn("rev-parse", others[0].split(), "the other start reads the repo root: %r" % others)
         self.assertIn("--show-toplevel", others[0].split(), "the other start reads the repo root: %r" % others)

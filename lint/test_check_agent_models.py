@@ -6,7 +6,7 @@ Every other agent or skill file keeps the Sonnet floor.
 Failure classes: false deny (a listed role fails), false allow (another file passes, by name
 collision, case or alias), unreadable frontmatter.
 One case reads the real agents/plan.md: its "Premises first" paragraph cites the premise record.
-The lane session row of docs/decisions/agent-model-cap.md must start its effort cell with high.
+The lane session row of docs/decisions/agent-model-cap.md must start its effort cell with medium.
 A drift between the guard's role lists and the role table fails the check (the guard's role_list_drift).
 An agent file's `model:` pin must equal its role's row in the role table. The role is the frontmatter `name:`,
 as the guard keys it. A name with no row is not flagged by that rule. Every agents/*.md file must carry a pin: a file with
@@ -413,13 +413,13 @@ class PinEffort(unittest.TestCase):
         with open(os.path.join(C.ROOT, C.LANE_RECORD), encoding="utf-8") as handle:
             cells = C.LANE_ROW.findall(handle.read())
         self.assertEqual(len(cells), 1, "the record holds %d lane rows; this case reads one" % len(cells))
-        self.assertTrue(cells[0].startswith("high") and len(cells[0].split()) > 1,
-                        "the lane row's effort cell is no longer `high` and a note: %r" % cells[0])
+        self.assertTrue(cells[0].startswith("medium") and len(cells[0].split()) > 1,
+                        "the lane row's effort cell is no longer `medium` and a note: %r" % cells[0])
         for size, lines in SIZES:
             with self.subTest(size=size):
-                self.clean("lane", agent_file("lane", "model: sonnet", "effort: high", *lines), "effort high on the lane row")
-                self.flagged("lane", agent_file("lane", "model: sonnet", "effort: medium", *lines), "effort medium on the lane row",
-                             "effort", "high", "medium")
+                self.clean("lane", agent_file("lane", "model: sonnet", "effort: medium", *lines), "effort medium on the lane row")
+                self.flagged("lane", agent_file("lane", "model: sonnet", "effort: high", *lines), "effort high on the lane row",
+                             "effort", "medium", "high")
 
     def test_role_with_no_row_is_not_compared(self):
         # Control: a role the table lacks has no effort to equal, so it passes with any effort and with none.
@@ -485,7 +485,7 @@ class PlanPremises(unittest.TestCase):
 
 class LaneEffort(unittest.TestCase):
     # The check reads the record it is given as a path. A record at docs/decisions/agent-model-cap.md fails
-    # unless the lane session row's effort cell starts with the lane effort, high.
+    # unless the lane row's effort cell starts with the lane effort, medium.
     def record(self, effort):
         return verdict(RECORD_RELPATH, text=LANE_RECORD % effort)
 
@@ -493,13 +493,15 @@ class LaneEffort(unittest.TestCase):
         code, out = self.record("default")
         self.assertEqual(code, 1, "a lane row at effort default passes: %r" % out)
 
-    def test_lane_row_effort_starting_high_passes(self):
-        self.assertEqual(self.record("high, the owner's ruling of 2026-12-05 17:46 CST"), (0, ""))
+    def test_lane_row_effort_starting_medium_passes(self):
+        self.assertEqual(self.record("medium, the owner's ruling of 2026-12-21 20:00 CST"), (0, ""))
 
-    def test_lane_row_effort_must_start_with_high(self):
-        # A high later in the cell is not the lane effort: the cell must start with it.
-        code, out = self.record("default, high")
-        self.assertEqual(code, 1, "a lane row whose cell only mentions high passes: %r" % out)
+    def test_lane_row_effort_must_start_with_medium(self):
+        # A medium later in the cell is not the lane effort: the cell must start with it.
+        for cell in ("default, medium", "high, medium"):
+            with self.subTest(cell=cell):
+                code, out = self.record(cell)
+                self.assertEqual(code, 1, "a lane row whose cell only mentions medium passes: %r" % out)
 
     def test_relative_record_path_with_default_row_fails(self):
         # The check must read the record when the path is relative, as a run from the repository root gives it.
@@ -557,7 +559,7 @@ class RoundRowDrift(unittest.TestCase):
         head = self.POLICY_HEAD if policy_head is None else policy_head
         policy = "\n" + head + policy_row + "\n" if policy_row else ""
         with open(record, "w", encoding="utf-8") as handle:
-            handle.write(self.ROLE_ROWS + "\n" + rounds + LANE_RECORD % "high" + policy)
+            handle.write(self.ROLE_ROWS + "\n" + rounds + LANE_RECORD % "medium" + policy)
         return root
 
     def check_fixture(self, round_row, round_table=True, policy_row=POLICY_ROW_OK, policy_head=None):
@@ -1206,7 +1208,7 @@ def judge_root(files, rows=()):
     os.makedirs(os.path.dirname(record))
     with open(record, "w", encoding="utf-8") as handle:
         handle.write(RoundRowDrift.ROLE_ROWS + "\n" + RoundRowDrift.ROUND_HEAD + "| reviewer | 2 | sonnet | high |\n\n"
-                     + LANE_RECORD % "high" + "".join(row + "\n" for row in rows)
+                     + LANE_RECORD % "medium" + "".join(row + "\n" for row in rows)
                      + "\n" + RoundRowDrift.POLICY_HEAD + RoundRowDrift.POLICY_ROW_OK + "\n")
     write_files(root, files)
     return root
@@ -2203,6 +2205,181 @@ class NewJudgeOnTheRealTree(unittest.TestCase):
                 os.remove(agent)
         self.assertEqual(code, 1, "a role that only agents/ledger-scout.md names passes the check: %r" % out)
         self.assertTrue(names_line(out, doc, [1]), "the sentence that runs a model for that role is not named as file:line: %r" % out)
+
+
+class RestatedModelRow(unittest.TestCase):
+    """`check_agent_models.py --base REF` (decision agent-model-cap): a line the range adds or edits that pairs a model word with a role or
+    round word is red outside the table. Each case runs the check by its CLI in a fixture git repo with a base commit and a head commit, so
+    no case depends on a function name. Every case also seeds CANARY, a red line in a path nothing exempts, and asserts the check names it
+    first: a check that never read the range cannot pass an exemption case by silence (P7)."""
+    CANARY = "docs/canary.md"
+    HIT = "- reviewer on sonnet\n"
+    # The CLI of the check on a fixture folder as this repository: ROOT is the module constant the other cases here patch too.
+    LAUNCH = ("import os, sys; sys.path.insert(0, sys.argv[1]); import check_agent_models as C; "
+              "C.ROOT = sys.argv[2]; C.THIS_REPO = os.path.realpath(sys.argv[2]); sys.exit(C.main(sys.argv[3:]))")
+
+    @staticmethod
+    def git(root, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, env=env,
+                              capture_output=True, text=True, timeout=120)
+        if done.returncode:
+            raise AssertionError("fixture git %s failed: %s" % (args, done.stderr))
+        return done.stdout.strip()
+
+    @staticmethod
+    def put(root, files):
+        for rel, text in files.items():
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+
+    def repo(self, base, head, gone=()):
+        """(root, base sha): `base` committed, then `head` written over it (and `gone` removed) and committed, with the canary in head."""
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.git(root, "init", "-q", "-b", "main")
+        self.put(root, {os.path.join(".claude", "layout-extras.json"): '{"rolled-out": true, "kinds": {}}\n', "README.md": "x\n", **base})
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-q", "-m", "base")
+        sha = self.git(root, "rev-parse", "HEAD")
+        self.put(root, {**head, self.CANARY: self.HIT})
+        for rel in gone:
+            os.remove(os.path.join(root, rel))
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-q", "-m", "head")
+        return root, sha
+
+    def run_check(self, root, *args):
+        cmd = [sys.executable, "-c", self.LAUNCH, HERE, root, *args]
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=120)
+        return done.returncode, done.stdout + done.stderr
+
+    def judge(self, head, base=None, gone=()):
+        """(code, output) of the range check over base..head; the canary must be named, or the check never read the range."""
+        root, sha = self.repo(base or {}, head, gone)
+        code, out = self.run_check(root, "--base", sha)
+        self.assertTrue(self.named(out, self.CANARY, 1), "the seeded red line of %s is not named as path:1: restated model row: %r" % (self.CANARY, out))
+        self.assertEqual(code, 1, "a range with a red line exits %r, not 1: %r" % (code, out))
+        return out
+
+    @staticmethod
+    def named(out, path, line):
+        return re.search(r"(?:^|[\s/])%s:%d: restated model row: " % (re.escape(path), line), out, re.MULTILINE) is not None
+
+    def assert_red(self, head, path, line, base=None):
+        out = self.judge(head, base)
+        self.assertTrue(self.named(out, path, line), "%s:%d is not named as a restated model row: %r" % (path, line, out))
+        return out
+
+    def assert_green(self, head, path, base=None, gone=()):
+        out = self.judge(head, base, gone)
+        self.assertNotIn(path + ":", out, "%s is named though it is exempt: %r" % (path, out))
+
+    def test_a_range_with_no_hit_exits_0(self):
+        # Four words between the role and the model word are one past the window.
+        root, sha = self.repo({}, {"docs/a.md": "- the reviewer reads the diff\n- the reviewer is never run on sonnet\n"}, ())
+        os.remove(os.path.join(root, self.CANARY))
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-q", "-m", "drop the canary")
+        code, out = self.run_check(root, "--base", sha)
+        self.assertEqual((code, out.strip()), (0, ""), "a range that adds no model row is not clean: %r" % out)
+
+    def test_each_restated_row_is_red(self):
+        cases = (("a round line in a plan", "docs/plans/x.md", "- haiku round 1 reviews the draft\n"),
+                 ("a role on a model", "docs/guide.md", "- reviewer on sonnet\n"),
+                 ("a role, model and effort", "docs/guide.md", "- test-author sonnet low\n"),
+                 ("a table row", "docs/guide.md", "| reviewer | sonnet | medium |\n"))
+        for label, path, text in cases:
+            with self.subTest(label):
+                out = self.assert_red({path: "intro\n" + text}, path, 2)
+                self.assertIn("agent-model-cap", out, "the fix does not point at the record: %r" % out)
+                self.assertIn("model-row-ok", out, "the fix does not name the marker: %r" % out)
+
+    def test_the_home_agents_tests_notes_and_debts_are_exempt(self):
+        for path in ("docs/decisions/agent-model-cap.md", "agents/x.md", "lint/test_y.py", "docs/notes/y.md", "docs/debts/y.md",
+                     "docs/debts/notes.md", "skills/x/SKILL.md", "settings.json"):
+            with self.subTest(path):
+                self.assert_green({path: "intro\n" + self.HIT}, path)
+        # A phrase on the exception list excuses its own file only.
+        line = "on the owner's own login with model Haiku round 1\n"
+        self.assert_green({".claude/CLAUDE.md": line}, ".claude/CLAUDE.md")
+        self.assert_red({"docs/a.md": "intro\n" + line}, "docs/a.md", 2)
+
+    def test_a_marker_with_a_reason_excuses_the_line(self):
+        self.assert_green({"docs/a.md": "- reviewer on sonnet model-row-ok: a snapshot of the row\n"
+                                        "- reviewer on sonnet <!-- model-row-ok: a snapshot -->\n"
+                                        "- reviewer on sonnet model-row-ok: \"a quoted snapshot\"\n"}, "docs/a.md")
+
+    def test_a_marker_with_no_reason_does_not(self):
+        self.assert_red({"docs/a.md": "intro\n- reviewer on sonnet model-row-ok:\n"}, "docs/a.md", 2)
+        self.assert_red({"docs/b.md": "intro\n- reviewer on sonnet model-row-ok:   \n"}, "docs/b.md", 2)
+        # A comment closer or a table pipe after the marker is no reason, and neither are empty quotes with words after them.
+        for label, text in (("html closer", "- reviewer on sonnet <!-- model-row-ok: -->\n"),
+                            ("last table cell", "| reviewer | sonnet | model-row-ok: |\n"),
+                            ("middle table cell", "| reviewer | sonnet | model-row-ok: | medium |\n"),
+                            ("block comment closer", "/* reviewer sonnet model-row-ok: */\n"),
+                            ("empty double quotes", "- reviewer on sonnet model-row-ok: \"\" a snapshot\n"),
+                            ("empty single quotes", "- reviewer on sonnet model-row-ok: '' a snapshot\n"),
+                            ("empty curly quotes", "- reviewer on sonnet model-row-ok: \u201c\u201d a snapshot\n")):
+            with self.subTest(label):
+                self.assert_red({"docs/c.md": "intro\n" + text}, "docs/c.md", 2)
+
+    def test_a_moved_line_is_not_added(self):
+        base = {"docs/a.md": "x\n" + self.HIT + "y\n"}
+        self.assert_green({"docs/a.md": "x\ny\n", "docs/b.md": "z\n" + self.HIT}, "docs/b.md", base=base)
+
+    def test_a_dated_owner_quote_is_history(self):
+        self.assert_green({"docs/a.md": 'On 2026-12-01 he said "reviewer runs opus"\n'}, "docs/a.md")
+
+    def test_a_refuter_line_excuses_only_at_its_start(self):
+        plan = "docs/plans/x.md"
+        self.assert_green({plan: "Refuter: Plan opus, 2026-12-21, holds\n"}, plan)
+        out = self.assert_red({plan: "intro\nNote: Refuter: Plan opus, 2026-12-21, holds\n"}, plan, 2)
+        self.assertNotIn(plan + ":1:", out)
+
+    def test_an_edited_old_line_is_red_and_an_untouched_one_is_not(self):
+        base = {"docs/a.md": "intro\n- reviewer on sonnet medium\n- test-author sonnet low\n"}
+        out = self.assert_red({"docs/a.md": "intro\n- reviewer on sonnet high\n- test-author sonnet low\n"}, "docs/a.md", 2, base=base)
+        self.assertFalse(self.named(out, "docs/a.md", 3), "a line the range left alone is named: %r" % out)
+
+    def test_a_history_heading_excuses_its_section_only(self):
+        text = "# Doc\n## History\n- reviewer on sonnet\n## Rules\n- reviewer on sonnet\n"
+        out = self.assert_red({"docs/a.md": text}, "docs/a.md", 5)
+        self.assertFalse(self.named(out, "docs/a.md", 3), "a line under a history heading is named: %r" % out)
+
+    def test_comment_openers_in_a_string_hide_nothing(self):
+        for label, path, text in (("markdown", "docs/a.md", 'a "/*" and "//" and "#" then reviewer on sonnet\n'),
+                                  ("python", "lint/helper.py", 'NOTE = "/* // #"  # reviewer on sonnet\n')):
+            with self.subTest(label):
+                self.assert_red({path: "intro\n" + text}, path, 2)
+
+    def test_a_hit_on_the_second_line_of_a_multi_line_string_is_named_at_its_line(self):
+        path = "lint/helper.py"
+        out = self.assert_red({path: 'NOTE = """first line\nreviewer on sonnet\nlast line\n"""\n'}, path, 2)
+        self.assertFalse(self.named(out, path, 1) or self.named(out, path, 3), "a neighbour line is named: %r" % out)
+
+    def test_a_lone_quote_hides_nothing(self):
+        self.assert_red({"docs/a.md": "intro\n<p>Don't</p> reviewer sonnet\n"}, "docs/a.md", 2)
+
+    def test_an_unreadable_base_is_unknown(self):
+        root, _ = self.repo({}, {})
+        code, out = self.run_check(root, "--base", "no-such-ref")
+        self.assertEqual(code, 2, "an unreadable base exits %r, not 2: %r" % (code, out))
+        self.assertIn("unknown", out)
+        # An added file with no readable lines is unknown too. No canary here: a red line would win over exit 2.
+        for label, data, tracked in (("not utf-8", b"reviewer on sonnet \xff\n", True), ("binary", b"reviewer on sonnet\0\n", True),
+                                     ("untracked", b"reviewer on sonnet\n", False)):
+            with self.subTest(label):
+                root, sha = self.repo({}, {})
+                os.remove(os.path.join(root, self.CANARY))
+                with open(os.path.join(root, "docs", "u.md"), "wb") as handle:
+                    handle.write(data)
+                self.git(root, "add", "-A", *([] if tracked else [":!docs/u.md"]))
+                self.git(root, "commit", "-q", "-m", "unreadable")
+                code, out = self.run_check(root, "--base", sha)
+                self.assertEqual(code, 2, "a file that cannot be read exits %r, not 2: %r" % (code, out))
+                self.assertIn("unknown: docs/u.md: ", out)
 
 
 def tearDownModule():

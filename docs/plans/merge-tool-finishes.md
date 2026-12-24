@@ -10,7 +10,7 @@ owner, 2026-12-13 14:52 CST: asks why the merge steps still run by hand. The aim
 
 After a review, the batch runner still does three things by hand:
 
-1. It marks the draft PR ready. `Host.ready` (merge/merge.py) sends nothing and returns False, so the PR stays a draft.
+1. It marks the draft PR ready. `Host.ready` (merge/merge_host.py) sends nothing and returns False, so the PR stays a draft.
 2. It waits for the ready run, then runs `merge N --confirm`. The CI wake (hooks/ci_wake.py, `triggers`) watches a ready run only after a `gh pr ready` call. It watches the merge's own run only after `merge N --confirm` (`watch_merge`).
 3. It posts the review log as a PR comment. `merge N --review-record` prints the log and posts nothing.
 
@@ -26,7 +26,7 @@ After a review, the batch runner still does three things by hand:
 - One `merge N --confirm` per wake-up. A hook that ran it would be auto-merge in effect.
 - The wait for the draft run after a page push.
 - A queue wait past the 120-second window. The wake then ends silent (note `queue-wake-window-ends-silent`, a wake that ends with no line).
-- Cloud ready and enqueue (debt `lane-ready-mark-mcp-cloud`, the cloud lane's ready mark).
+- Cloud ready (debt `lane-ready-mark-mcp-cloud`, the cloud lane's ready mark). The cloud enqueue is built (`Host.cloud_enqueue`).
 
 ## Decisions
 
@@ -62,4 +62,4 @@ Item 1 lands with item 2, or before it. Item 3 has no order.
 
 ## Not in scope
 
-No auto-merge. No cloud change. The cloud path stays by hand (`.claude/CLAUDE.md`, and the trial-day runbook `docs/plans/merge-queue-trial-day.md`).
+No auto-merge. No cloud change. The cloud path stays by hand (the trial-day runbook `docs/plans/merge-queue-trial-day.md`).

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.parse
@@ -5431,13 +5432,25 @@ class SpotCheckRow(UpkeepFixture):
         self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
         self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
 
-    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
-        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
-        self.on_main()
-        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
-        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
-        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
-        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+    def test_a_cut_off_data_file_other_than_the_last_run_stops_the_build(self):
+        # The last-run name is exempt in meta only: a step or a topic under that name stops the build like any other.
+        for folder, stem in (("meta", "phases"), ("steps", "c2"), ("topics", "t02"), ("steps", "test-spot-check"),
+                             ("topics", "test-spot-check")):
+            with self.subTest(folder=folder, stem=stem):
+                git(self.repo, "checkout", "-q", "roadmap")
+                path = self.data / folder / (stem + ".json")
+                path.write_text('{"phases": [', encoding="utf-8")  # cut off, as a half-written file is
+                git(self.repo, "add", "-A")
+                git(self.repo, "commit", "-q", "-m", "cut " + stem)
+                self.on_main()
+                self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+                page = self.out.read_text(encoding="utf-8")
+                git(self.repo, "checkout", "-q", "roadmap")
+                git(self.repo, "rm", "-q", str(path))
+                git(self.repo, "commit", "-q", "-m", "drop " + stem)
+                self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off data file:\n" + out + err)
+                self.assertEqual(page, PAGE_SENTINEL, "the build wrote a page past a cut-off data file")
 
     def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
         self.plants_file()
@@ -5463,6 +5476,110 @@ class SpotCheckRow(UpkeepFixture):
         self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
+def batch_answer(change):
+    """A patch that hands each `git cat-file --batch` answer of the build to change(specs, done) before the build reads it."""
+    real = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        done = real(argv, *args, **kwargs)
+        if "cat-file" in argv and "--batch" in argv:
+            change(kwargs["input"].decode("utf-8").splitlines(), done)
+        return done
+    return mock.patch.object(subprocess, "run", run)
+
+
+class DataFileReads(Fixture):
+    """How build.load reads the step, topic and meta files of a record branch and of its working tree."""
+
+    STEPS = {"c2": STEP}
+
+    def ref_source(self):
+        self.on_main()
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsInstance(source, build.Ref, "scope: the source is no git ref: %s" % why)
+        return source
+
+    def cut_at_c2(self, inside, cuts):
+        """git dies with its answer cut at the record of step c2: before it, or `inside` its blob."""
+        def change(specs, done):
+            at = 0
+            for spec in specs:
+                end = done.stdout.index(b"\n", at)
+                size = int(done.stdout[at:end].rsplit(b" ", 1)[1])
+                if spec.endswith("steps/c2.json"):
+                    done.stdout = done.stdout[:end + 1 + size // 2 if inside else at]
+                    done.returncode = 128
+                    cuts.append(spec)
+                    return
+                at = end + 1 + size + 1
+        return batch_answer(change)
+
+    def test_one_blob_read_with_no_timeout_reads_every_data_file(self):
+        # A time cap on this read would answer nothing for a slow git, and the build would write a page with no steps.
+        source = self.ref_source()
+        real, caps = subprocess.Popen.communicate, []
+
+        def communicate(proc, input=None, timeout=None):
+            if "--batch" in proc.args:
+                caps.append(timeout)
+            return real(proc, input, timeout)
+        with mock.patch.object(subprocess.Popen, "communicate", communicate), \
+                mock.patch.object(threading, "Timer", wraps=threading.Timer) as timer:
+            data = build.load(source)
+        self.assertEqual(sorted(data["steps"]), ["c1", "c2"], "scope: the load did not read the steps")
+        self.assertEqual(caps, [None], "the data files are not read by one cat-file --batch with no timeout: %r" % caps)
+        self.assertEqual(timer.call_count, 0, "a timer cuts the blob read off")
+
+    def test_a_blob_answer_that_stops_early_keeps_the_files_it_read(self):
+        source, cuts = self.ref_source(), []
+        with self.cut_at_c2(False, cuts):
+            data = build.load(source)
+        self.assertEqual(len(cuts), 1, "scope: the answer was not cut")
+        self.assertEqual(sorted(data["steps"]), ["c1"], "the files read before git stopped were not kept")
+
+    def test_a_step_cut_off_in_the_blob_answer_is_a_json_error(self):
+        # The half blob is kept and parsed, so the build stops and the old page stays; a dropped step would not stop it.
+        source, cuts = self.ref_source(), []
+        with self.cut_at_c2(True, cuts), self.assertRaises(ValueError, msg="a cut-off step loaded as no step"):
+            build.load(source)
+        self.assertEqual(len(cuts), 1, "scope: the answer was not cut")
+
+    def test_a_failed_listing_of_the_data_folders_stops_the_build(self):
+        real, failed = subprocess.run, []
+
+        def run(argv, *args, **kwargs):
+            done = real(argv, *args, **kwargs)
+            if "ls-tree" in argv and any(str(a).startswith("roadmap/data/") for a in argv):
+                failed.append(argv)
+                done.returncode, done.stdout = 128, done.stdout[:0]
+            return done
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        with mock.patch.object(subprocess, "run", run):
+            code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(failed, "scope: no listing of a data folder was failed")
+        self.assertIsNone(crash, "the build crashed on a failed listing: %s" % crash)
+        self.assertEqual(code, 1, "the build finished on a failed listing:\n" + out + err)
+        self.assertIn("git ls-tree failed on roadmap", err, "the message does not name the failed listing")
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a failed listing")
+
+    def test_bytes_that_are_not_utf8_are_replaced_from_a_ref_and_from_the_working_tree(self):
+        (self.data / "steps" / "c2.json").write_bytes(b'{"note": "caf\xe9"}')  # latin-1, not UTF-8
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "latin-1")
+        tree = build.load(build.Tree(self.repo))["steps"].get("c2")
+        ref = build.load(self.ref_source())["steps"].get("c2")
+        self.assertEqual((tree, ref), ({"note": "caf\ufffd"},) * 2,
+                         "a step that is not UTF-8 did not read with a replacement character from the tree and the ref")
+
+    def test_the_working_tree_gives_an_uncommitted_step_and_skips_a_file_it_cannot_read(self):
+        self.write_step("new", STEP)
+        (self.data / "steps" / "dir.json").mkdir()  # listed by name, and no file to read
+        data = build.load(build.Tree(self.repo))
+        self.assertEqual(sorted(data["steps"]), ["c1", "c2", "new"],
+                         "the working tree read is not the readable json files of the folder")
 
 
 class BlockOnly(Fixture):
@@ -5507,7 +5624,9 @@ class BlockOnly(Fixture):
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
         status, _ = self.status_from_main()
-        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
+        got = json.loads(status)
+        got.pop("build", None)  # the build information, pinned by StatusJsonBuild
+        self.assertEqual(got, data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5585,11 +5704,12 @@ class StatusJson(Fixture):
         # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
         with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
             first_text, _ = self.status_from_main()
-        first = self.status.read_bytes()
         self.status.unlink()
         with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
             self.status_from_main()
-        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        # build.builtAt is the one value that follows the clock: the tab draws it as the time the page was read.
+        timeless = lambda text: re.sub(r'"builtAt": "[^"]*"', '"builtAt": ""', text)
+        self.assertEqual(timeless(self.status.read_text(encoding="utf-8")), timeless(first_text), "two runs on one store wrote different bytes")
         self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
         self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
 
@@ -5654,8 +5774,182 @@ class StatusJson(Fixture):
         block = self.out.read_text(encoding="utf-8")
         data = baked(block, "window.ROADMAP_DATA = ")
         self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
-        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        got = json.loads(self.status.read_text(encoding="utf-8"))
+        got.pop("build", None)  # the build information, pinned by StatusJsonBuild
+        self.assertEqual(got, data, "the two outputs carry different data")
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
+
+
+def only(row, *keys):
+    return {k: row[k] for k in keys if k in row}
+
+
+def drawn_by_the_tab(info):
+    """The fields of ROADMAP_BUILD that the Status tab draws (skills/waiting-page/page.html), named one by one: the allow list
+    for the status file's `build` key. Thread titles and session rows are not in it. live.threadsWhy is judged apart."""
+    live, stall = info["live"], info["stalled"]
+    out_live = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
+    if "pulls" in live:
+        out_live["pulls"] = [only(r, "number", "title", "draft", "url", "branch", "checks", "act", "actWhy", "owner", "ageHours", "red")
+                             for r in live["pulls"]]
+        out_live["branches"] = [only(r, "name", "updatedAt") for r in live["branches"]]
+        out_live["landedPulls"] = None if live["landedPulls"] is None else [
+            only(r, "number", "title", "url", "mergedAt", "merged") for r in live["landedPulls"]]
+    out_stall = only(stall, "why", "paused", "itemsWhy")
+    out_stall["steps"] = None if stall["steps"] is None else [only(r, "id", "fix") for r in stall["steps"]]
+    out_stall["badPause"] = [only(r, "id", "why") for r in stall["badPause"]]
+    out_stall["items"] = None if stall["items"] is None else [only(r, "n", "lane") for r in stall["items"]]
+    return {"builtAt": info["builtAt"], "panels": [only(r, "name", "home", "read") for r in info["panels"]],
+            "landed": info["landed"], "stalled": out_stall, "live": out_live}
+
+
+OWN_SLUG = "acme/widgets"
+UNDRAWN = "UNDRAWN-SENTINEL"  # stands in every value the tab does not draw, so one search of the file finds a leak
+
+
+class StatusJsonBuild(Fixture):
+    """--status-json also writes, under `build`, the parts of ROADMAP_BUILD the Status tab draws. The file is committed to a
+    public repo, so it takes those fields by name and nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        slug = mock.patch.object(build, "github_slug", return_value=OWN_SLUG)
+        slug.start()
+        self.addCleanup(slug.stop)
+        self.commit_step("stuck", status="doing", title="A stalled step")
+
+    def live_file(self, pulls=(), landed=(), own=True):
+        pull = {"number": 1, "title": "Own pull", "branch": "lane/c1", "draft": False, "checks": "green",
+                "url": "https://github.com/%s/pull/1" % OWN_SLUG, "head": "a" * 40, "extraPull": UNDRAWN}
+        merged = {"number": 2, "title": "Own merged pull", "branch": "c1", "merged": True, "mergedAt": iso_ago(60),
+                  "url": "https://github.com/Acme/Widgets/pull/2", "extraLanded": UNDRAWN}
+        self.write_live({
+            "readAt": iso_ago(1), "extraLive": UNDRAWN,
+            "pulls": [pull, *pulls] if own else list(pulls), "landedPulls": [merged, *landed] if own else list(landed),
+            "branches": [{"name": "lane/c9", "updatedAt": iso_ago(90), "extraBranch": UNDRAWN}],
+            "threads": [{"title": "Private chat title " + UNDRAWN, "state": "working"}],
+            "sessions": [session_row("session-" + UNDRAWN, "running", "cs-repo:acme/private-" + UNDRAWN, "cs-step:elsewhere")],
+            "keepSessions": [{"id": "session-kept", "reason": UNDRAWN}],
+            "items": [{"n": 7, "status": "open", "home": UNDRAWN, "lane": "lane-gone", "owner": UNDRAWN}],
+            "ledger": {"readAt": iso_ago(1), "rows": [dict(ledger_row(1, "merge it"), extraRow=UNDRAWN)]},
+        })
+
+    def both_outputs(self):
+        """(the block's ROADMAP_BUILD, the block's ROADMAP_DATA, the status file's text) of one build."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status),
+                              "--live", str(self.live))
+        self.assertIn(code, (0, 1, None), out)  # 1: the build writes, and reports the stalled step the fixture holds
+        block = self.out.read_text(encoding="utf-8")
+        return (baked(block, "window.ROADMAP_BUILD = "), baked(block, "window.ROADMAP_DATA = "),
+                self.status.read_text(encoding="utf-8"))
+
+    def build_key(self, text):
+        got = json.loads(text)
+        self.assertIn("build", got, "the status file holds no build information")
+        return got["build"]
+
+    def test_status_file_holds_under_build_what_the_tab_draws_and_keeps_the_roadmap_keys(self):
+        self.live_file()
+        info, data, text = self.both_outputs()
+        want = drawn_by_the_tab(info)
+        self.assertTrue(want["stalled"]["steps"] and want["stalled"]["items"] and want["landed"] and want["live"]["pulls"]
+                        and want["live"]["landedPulls"] and want["live"]["branches"], "setup: a drawn part is empty: %r" % want)
+        got = self.build_key(text)
+        why = got["live"].pop("threadsWhy", None)
+        self.assertIsNone(got["live"].pop("threads", None), "the status file holds a thread list")
+        self.assertTrue(isinstance(why, str) and why.startswith("unknown"), "the status file does not say why threads are not read: %r" % why)
+        self.assertEqual(got, want, "the status file's build differs from the drawn fields of ROADMAP_BUILD")
+        rest = json.loads(text)
+        del rest["build"]
+        self.assertEqual(rest, data, "the roadmap's own top-level keys moved")
+
+    def test_status_file_takes_no_field_the_tab_does_not_draw(self):
+        # Unknown fields at each level of ROADMAP_BUILD, beside the session rows and thread titles the live file carries.
+        self.live_file()
+        real_info, real_stalled = build.build_info, build.stalled
+
+        def info_with_more(*args):
+            info = real_info(*args)
+            info["extraTop"] = UNDRAWN
+            info["panels"] = [dict(p, extraPanel=UNDRAWN) for p in info["panels"]]
+            return info
+
+        def stalled_with_more(*args):
+            block = real_stalled(*args)
+            block["extraStalled"] = UNDRAWN
+            for part in ("steps", "items"):
+                block[part] = [dict(r, extraStallRow=UNDRAWN) for r in block[part]]
+            return block
+
+        with mock.patch.object(build, "build_info", info_with_more), mock.patch.object(build, "stalled", stalled_with_more):
+            info, _, text = self.both_outputs()
+        self.assertEqual((info["extraTop"], info["stalled"]["extraStalled"], info["live"]["pulls"][0]["extraPull"]),
+                         (UNDRAWN,) * 3, "setup: the unknown fields did not reach ROADMAP_BUILD")
+        self.build_key(text)
+        self.assertNotIn(UNDRAWN, text, "a value the tab does not draw reached the status file")
+        for key in ("laneSessions", "liveRows", "sessionSteps", "laneTags", "pageItems", "keepSessions", "records", "health", "ready"):
+            self.assertNotIn('"%s"' % key, text, "the status file holds %s" % key)
+
+    def test_status_file_skips_a_pull_row_that_names_another_repo(self):
+        url = "https://github.com/acme/private-thing/pull/%d"
+        api = "https://api.github.com/repos/%s/pulls/%%d" % OWN_SLUG
+        old = "https://github.com/acme/old-widgets/pull/%d"
+        # 3 open rows and 2 landed rows are left out, so each list's count can be told apart.
+        self.live_file(pulls=[{"number": 303, "title": "Elsewhere open", "url": url % 303},
+                              {"number": 304, "title": "Elsewhere api open", "url": api % 304},
+                              {"number": 305, "title": "Elsewhere renamed open", "url": old % 305}],
+                       landed=[{"number": 404, "title": "Elsewhere merged", "branch": "x", "merged": True, "url": url % 404},
+                               {"number": 405, "title": "Elsewhere api merged", "branch": "y", "merged": True, "url": api % 405}])
+        info, _, text = self.both_outputs()
+        self.assertEqual([r["number"] for r in info["live"]["pulls"]], [1, 303, 304, 305], "setup: the other rows did not reach ROADMAP_BUILD")
+        live = self.build_key(text)["live"]
+        self.assertEqual([r["number"] for r in live["pulls"]], [1], "an open pull of another repo is in the status file")
+        self.assertEqual([r["number"] for r in live["landedPulls"]], [2], "a merged pull of another repo is in the status file")
+        for held in ("private-thing", "old-widgets", "api.github.com", "Elsewhere"):
+            self.assertNotIn(held, text, "the status file holds a left-out row's url or title")
+        skipped = live["skipped"]
+        self.assertEqual(len(skipped), 2, "skipped does not hold one entry for each list that left rows out: %r" % skipped)
+        for count in (3, 2):
+            self.assertEqual(len([e for e in skipped if re.search(r"(?<!\d)%d(?!\d)" % count, e)]), 1,
+                             "no skipped entry says %d rows were left out: %r" % (count, skipped))
+        self.assertIsNone(re.search(r"30[345]|40[45]", " ".join(skipped)), "a skipped entry names a left-out number: %r" % skipped)
+
+    def test_status_file_reads_a_list_as_unread_when_every_row_was_left_out_and_empty_when_it_had_none(self):
+        foreign = {"number": 303, "title": "Elsewhere", "branch": "x", "merged": True,
+                   "url": "https://github.com/acme/private-thing/pull/303"}
+        for name, pulls, landed, want in (("every open row left out", [foreign], [], (None, [])),
+                                          ("every landed row left out", [], [foreign], ([], None)),
+                                          ("both lists truly empty", [], [], ([], []))):
+            with self.subTest(name):
+                self.live_file(pulls=pulls, landed=landed, own=False)
+                live = self.build_key(self.both_outputs()[2])["live"]
+                self.assertEqual((live.get("pulls"), live.get("landedPulls")), want,
+                                 "a list whose every row was left out must be unread, and an empty list empty")
+
+    def test_status_file_with_no_repo_name_leaves_the_pull_lists_out_and_says_the_name_is_unknown(self):
+        self.live_file()
+        with mock.patch.object(build, "github_slug", return_value=None):
+            text = self.both_outputs()[2]
+        live = self.build_key(text)["live"]
+        for key in ("pulls", "landedPulls", "branches"):
+            self.assertNotIn(key, live, "a list was read though no row can be told from another repo's")
+        self.assertRegex(live["read"], r"^unknown \(.*GitHub name", "live.read does not say the repo's GitHub name is unknown")
+
+    def test_the_page_knows_the_words_the_status_file_uses_for_left_out_rows_and_an_unknown_name(self):
+        # page.html tells these entries from a wrong-shape one by their words, so its two patterns are read from it here.
+        page = (HERE.parent / "waiting-page" / "page.html").read_text(encoding="utf-8")
+        words = {name: re.search(r"const %s = \(\w+\) => /(.+?)/\.test\(" % name, page) for name in ("isLeft", "noName")}
+        self.assertTrue(all(words.values()), "page.html holds no such pattern: %r" % words)
+        row = {"title": "Elsewhere", "branch": "x", "merged": True, "url": "https://github.com/acme/private-thing/pull/3"}
+        for many in (1, 2):
+            self.live_file(pulls=[dict(row, number=303 + i) for i in range(many)], landed=[dict(row, number=403 + i) for i in range(many)])
+            skipped = self.build_key(self.both_outputs()[2])["live"]["skipped"]
+            self.assertEqual([re.match(words["isLeft"][1], e)[1] if re.match(words["isLeft"][1], e) else e for e in skipped], ["open", "landed"],
+                             "the page does not read the build's left-out entries")
+        with mock.patch.object(build, "github_slug", return_value=None):
+            read = self.build_key(self.both_outputs()[2])["live"]["read"]
+        self.assertRegex(read, words["noName"][1], "the page does not read the build's unknown-name line")
 
 
 class ForkRecord(Fixture):

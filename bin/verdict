@@ -9,13 +9,14 @@
 # N is the larger of two counts: the sum of the runner summaries in the run (`skipped=N`, `N skipped`, node's `# skipped N` and `ℹ skipped N`), and the lines that start `SKIP `, `SKIPPED` or `SKIP:`. A summary line `SKIP: N check` is not one of them, so it never counts on top of its cases. XCTest `Executed N tests, with M tests skipped` lines nest (class, bundle, All tests), so their max is one term of the sum. Colour codes (SGR) are ignored. A count of 10 or more digits reads as 10**9. A count of 0 is PASS. Why: a test that always skips must not read as a pass.
 # Exit 0 is also FAIL (`cut`) for a pytest argv (`pytest`, `py.test`, `python -m pytest`, also through `env`, `uv run`, `uvx` and `bash -c`) with `-q` or a line-start session header, and no line-start summary: the run stopped early. A `-qq` run (no summary line) is complete when a line of progress chars ends `[100%]` (any padding, colour codes ignored), or, with `--co`, when it prints a `<file>: <count>` line. A `bash -c` script is read by its own scanner: a newline, `;`, `&`, `|` or `do`/`then`/`else`/`{`/`!` starts a command, a `#` starts a comment only at a word start, and heredoc text is no command.
 # A run with no $VERDICT_LOG deletes verdict-*.log files older than 1 day from the temp folder: regular files whose first line is our own header only; errors skipped.
-# $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. It reads the process table (hooks/_nowindow.py) only on a silent wake, never while the child prints (decision hang-stop).
+# $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. The same stop ends a child whose completed lines keep arriving with none new for N s, from the first repeated line to the latest with no gap over N / 2 between two of them, whatever its CPU (class Repeats). It reads the process table (hooks/_nowindow.py) only on a silent wake or once a repeat span reaches N, never while new lines arrive (decision hang-stop).
 # While the child runs, verdict reads the home and temp drives every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds). A drive under the stop floor whose free space fell kills the tree at once (no TERM, no grace), prints one `DISK ...` line, exit 28; with $VERDICT_FULL_LOG=1 the log follows it. Off in CI and inside a wrapper that can stop. A recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped (decision machine-load-brake).
 # A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns) or the merge tool's enqueue line (ENQUEUE_KEPT), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
 # Killed by signal N: exit 128+N. Ctrl-C: exit 130. Windows: bin/verdict.cmd.
 import codecs, os, re, signal, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the one home of the enqueue line's first sentence (hooks/shared_names.py)
 HOT = re.compile(r"FAIL|Error|assert|Traceback")
 CAP = 30
@@ -33,7 +34,7 @@ READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here on
 # merge.py (an 8000-line module, on every run), so each form is written here and lint/test_verdict.py (ReadyPassLine, NoChecksReadyLines) builds each line from merge.py's own templates and checks it is kept.
 # READY_FIELD_LINES: the merged-here and claim-stop lines open with a field, so a fixed prefix cannot name them; they match a pattern (merge.py READY_LINE_FIELDS holds the field shapes).
 READY_PASS_KEPT = READY_LITERAL_KEPT + ("merge: ",)  # every kept form's fixed prefix; "merge: " is the whole fixed prefix of the two field lines, so it keeps nothing by itself (READY_LINE reads READY_LITERAL_KEPT and READY_FIELD_LINES)
-# The merge tool's enqueue line (merge/merge.py QUEUED_LINE) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
+# The merge tool's enqueue line (it opens with MERGE_ENQUEUED_LINE, hooks/shared_names.py) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
 # `verdict bin/merge N --confirm` call only enqueued its pull request (hooks/stall_watch.py scan_ci_wait). It stays out of READY_PASS_KEPT, which names the forms the merge guard reads.
 ENQUEUE_KEPT = (MERGE_ENQUEUED_LINE,)
 READY_LINE = re.compile(rb"^(?:" + b"|".join([re.escape(k.encode()) for k in READY_LITERAL_KEPT + ENQUEUE_KEPT] + list(READY_FIELD_LINES)) + rb")[^\n]*", re.M)
@@ -186,7 +187,68 @@ def beat_seconds():  # the beat interval from $VERDICT_HEARTBEAT, in seconds: 12
     try: n = int(os.environ.get("VERDICT_HEARTBEAT") or 120)
     except ValueError: return 120
     return n if n >= 1 else 120
-def hang_sample(proc):  # (the child's process-table rows, {pid: CPU seconds} for the child and every process under it), or None when the table gave no answer, the child is gone, or (Windows) the job's CPU cannot be read. None is no sample, never a stop
+BEAT_WORDS, QUIET_WORDS = "verdict: still running, ", "verdict: quiet stretch: "  # verdict's own lines: the repeat rule reads them as no line at all
+VARIES = re.compile(SGR + rb"|0x[0-9a-fA-F]+|\b[0-9a-fA-F]{7,}\b|\d+")  # what differs between two printings of one line: colour, hex run, number
+PROGRESS_ROW = re.compile(rb"^[.FEsxXR]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
+class Tail:  # how far the repeat rule has read one output file, and its unfinished line
+    def __init__(self, at): self.at, self.carry, self.long, self.reader = at, b"", False, None
+    def read(self, f, size):  # never through f's own position: where `f` is a temp file, the child writes through the same open file
+        if not isinstance(f.name, str): return os.pread(f.fileno(), size, self.at)  # a POSIX temp file has no name
+        if self.reader is None:
+            try: self.reader = open(f.name, "rb", buffering=0)
+            except PermissionError:
+                if not (os.name == "nt" and "_closer" in getattr(f, "__dict__", {})): raise  # a Windows delete-on-close temp file opens only with this flag; never a plain log, which the flag would delete
+                self.reader = open(f.name, "rb", buffering=0, opener=lambda p, flags: os.open(p, flags | os.O_TEMPORARY))
+        self.reader.seek(self.at)
+        return self.reader.read(size)
+class Repeats(Tail):
+    """Tells output that keeps arriving with no new completed line. One wake reads at most CHUNK bytes of each file, the newest, so a fast loop never makes a
+    wake outlast the gap rule, or hold up the disk watch; older unread output is skipped, not judged. Memory is bounded on any log: an
+    unfinished line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two
+    generations. A forgotten line reads as new, so that bound cannot cause a stop. Stdout and stderr in two files are one output: a new line in either ends the stretch."""
+    ignored = (BEAT_WORDS.encode(), QUIET_WORDS.encode())
+    def __init__(self, at):  # its own cursor is the first file's; `rest` holds one for each further file
+        super().__init__(at)
+        self.start, self.rest, self.new, self.old, self.since, self.latest, self.off = at, [], set(), set(), None, None, False
+    def scan(self, t, f, size):  # the newest lines of `f` completed up to `size`, read on from `t`: True when any is new, False when all were seen, None when there is none
+        if size < t.at:  # the file was cut short: its lines and the stretch start over
+            Tail.__init__(t, size); self.new, self.old, self.since, self.latest = set(), set(), None, None
+        skipped = size - t.at > CHUNK
+        if skipped: t.at, t.carry, t.long = size - CHUNK, b"", False  # a half line held over the skip is no part of what follows
+        chunk = t.read(f, size - t.at)
+        t.at += len(chunk)
+        data = t.carry + chunk
+        end = data.rfind(b"\n") + 1
+        done, t.carry = data[:end], data[end:]
+        found = None
+        if skipped: done = done[done.find(b"\n") + 1:]  # the window starts mid-line: that piece is no line
+        elif t.long and end: done, t.long, found = done[done.index(b"\n") + 1:], False, True
+        if t.long or len(t.carry) > KEPT_CARRY: t.carry, t.long = b"", True
+        for line in set(VARIES.sub(b"#", PROGRESS_ROW.sub(b"", re.sub(SGR, b"", done))).split(b"\n")[:-1]):
+            if line.startswith(self.ignored) or not line.rstrip(b"\r"): continue  # a blank line is no line either
+            key = hash(line.rstrip(b"\r"))
+            if key in self.new or key in self.old: found = bool(found); continue
+            found = True
+            if len(self.new) >= KEPT_CARRY: self.old, self.new = self.new, set()
+            self.new.add(key)
+        return found
+    def span(self, f, size, now, woke, n):
+        """Seconds from the first repeated line since the last new one to `woke`, the wake before this one, so never longer than the real
+        span. A gap over n / 2 between the wakes that read two repeats starts it over. 0 while lines are new or none has completed. A log that
+        cannot be read turns the rule off, never the stop on silence."""
+        if self.off: return 0
+        try:
+            if isinstance(f, tuple):  # `size` is their sum, so each file's own size is read
+                self.rest = self.rest or [Tail(self.start) for _ in f[1:]]
+                seen = [self.scan(t, x, os.fstat(x.fileno()).st_size) for t, x in zip([self, *self.rest], f)]
+            else: seen = [self.scan(self, f, size)]
+        except OSError: self.off = True; return 0
+        if True in seen: self.since = None; return 0
+        if False not in seen: return 0
+        if self.since is None or now - self.latest > n / 2: self.since = now
+        self.latest = now
+        return 0 if woke is None else woke - self.since
+def hang_sample(proc):  #(the child's process-table rows, {pid: CPU seconds} for the child and every process under it), or None when the table gave no answer, the child is gone, or (Windows) the job's CPU cannot be read. None is no sample, never a stop
     table = _nowindow.proc_table()
     if table[2] or str(proc.pid) not in table[0]: return None
     cpu = _nowindow.tree_cpu(table, proc.pid, own=True)
@@ -206,9 +268,21 @@ def exited(proc):  # True when the child has exited, reaped or not: a peek that 
 def zombie_row(proc, sample):  # True when the sample's own row for the child has state Z (finished, not yet reaped); the state column only, so a command that contains Z does not count. False with no sample or no row for the pid
     row = sample[0].get(str(proc.pid)) if sample else None
     return bool(row) and row[2].startswith("Z")
-def hang_check(proc, f, w, n, now):  # one wake with the child still running: the sample of a hang to stop on, else None. No read of the process table while output grows
-    size = os.fstat(f.fileno()).st_size
-    if size != w["seen"]: w["seen"], w["quiet"], w["base"] = size, None, None; return None
+def output_stat(f):  # (bytes, last write time) of the child's output: one open file, or a tuple of them (_nowindow.run's hang=)
+    stats = [os.fstat(x.fileno()) for x in (f if isinstance(f, tuple) else (f,))]
+    return sum(s.st_size for s in stats), max(s.st_mtime for s in stats)
+TERM_GRACE = 5  # seconds hang_stop waits after TERM before it kills
+def hang_tick(hang): return min(120, max(1.0, hang / 4))  # seconds between two checks of a hang stop at N = hang
+def hang_check(proc, f, w, n, now):  # one wake with the child still running: the sample of a hang to stop on, else None; a third item holds the HANG line's words for a repeat stop. No read of the process table while new lines arrive
+    size = output_stat(f)[0]
+    woke, w["woke"] = w.get("woke"), now
+    if size != w["seen"]:
+        if "repeats" not in w: w["repeats"] = Repeats(w["seen"])
+        w["seen"], w["quiet"], w["base"] = size, None, None
+        if w["repeats"].span(f, size, now, woke, n) < n: return None
+        sample = hang_sample(proc)
+        if sample is None or exited(proc) or zombie_row(proc, sample): return None
+        return (*sample, _nowindow.REPEAT_WORDS)
     if w["quiet"] is not None and now - w["quiet"] < n: return None
     sample = hang_sample(proc)  # the first silent wake takes the baseline; a later one, at least N after silence began, compares to it
     if exited(proc) or zombie_row(proc, sample): return None  # it finished during the read: its zombie row (state Z, the child's own pid) still shows in ps, but a finished step is no hang; the Z read covers where os.waitid is missing; the wait loop's next wait gives its rc
@@ -225,7 +299,7 @@ def alive(proc, reached):  # the pids of a TERMed tree still worth a KILL: not t
         except OSError: pass
     return out
 def tree_lines(sample):  # the child's process table rows, one printed line each
-    rows, cpu = sample
+    rows, cpu = sample[:2]
     return ["process tree (pid ppid stat cpu):"] + [f"  {pid} {rows[pid][1] if pid in rows else '?'} {rows[pid][2] if pid in rows else '?'} {cpu[pid]:.1f}s" for pid in sorted(cpu, key=int)]
 def stream_is(stream, f):  # True when `stream` is the child's output file `f`, as stderr is in a verdict inside a verdict on one $VERDICT_LOG: a beat written there would read as the child's output, and no hang stop would fire
     try: return os.path.sameopenfile(stream.fileno(), f.fileno())
@@ -261,7 +335,7 @@ def hang_stop(proc, f, start, sample, full=False):  # print the child's tree and
     reached = []
     try:
         reached = _nowindow.kill_tree(proc, signal.SIGTERM)
-        proc.wait(timeout=5)
+        proc.wait(timeout=TERM_GRACE)  # time-pinned-ok: the grace after TERM, for a child already told to stop; it cuts no run
     except subprocess.TimeoutExpired: pass
     finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
     return True
@@ -279,12 +353,12 @@ class Quiet:
     It stops nothing (hang_check does). Cost: one size read per wake; no process table read until no output has come for QUIET_TICK s, then one read per
     QUIET_TICK s of the stretch and one at the end of a recorded one. CPU, new processes and bytes read are counted between the first read and the last,
     so work before the first, or that starts and ends between two, is not seen. A figure that cannot be read prints `unknown`: bytes read outside Linux."""
-    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(os.fstat(f.fileno()).st_size, now)
+    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(output_stat(f)[0], now)
     def reset(self, size, now): self.size, self.since, self.due, self.first, self.last, self.pids = size, now, now + QUIET_TICK - 1, None, None, set()
     def look(self, now):  # one wake with the child still running
-        stat, seen_at, self.seen_at = os.fstat(self.f.fileno()), self.seen_at, now
-        if stat.st_size != self.size:  # the new stretch starts at the file's last write, which lies between the last wake and this one
-            self.record(now); self.reset(stat.st_size, min(now, max(seen_at, now - (time.time() - stat.st_mtime))))
+        (size, written), seen_at, self.seen_at = output_stat(self.f), self.seen_at, now
+        if size != self.size:  # the new stretch starts at the file's last write, which lies between the last wake and this one
+            self.record(now); self.reset(size, min(now, max(seen_at, now - (time.time() - written))))
         if now >= self.due: self.due = now + QUIET_TICK - 1; self.sample()
     def sample(self):
         got = hang_sample(self.proc)
@@ -300,16 +374,16 @@ class Quiet:
         if self.first:
             cpu, new = f"{max(0.0, self.last[0] - self.first[0]):.1f}", len(self.pids - self.first[2])
             if self.first[1] is not None and self.last[1] is not None: read = max(0, self.last[1] - self.first[1])
-        try: print(f"verdict: quiet stretch: seconds_quiet={quiet:.0f} cpu_seconds={cpu} new_processes={new} bytes_read={read}", file=sys.stderr, flush=True)
+        try: print(f"{QUIET_WORDS}seconds_quiet={quiet:.0f} cpu_seconds={cpu} new_processes={new} bytes_read={read}", file=sys.stderr, flush=True)
         except OSError: pass
         self.since = now  # one line per stretch
 def hang_wait(proc, f, hang, beat=False):
-    """Wait for `proc` under the hang stop at N = `hang` seconds (0: no stop), the child's output being the growth of the open file `f`.
+    """Wait for `proc` under the hang stop at N = `hang` seconds (0: no stop), the child's output being the growth of the open file `f`, or of a tuple of files.
     -> (rc, None), or (HANG_EXIT, the sample) when the stop ended the child's tree. For a caller that watches its own child (bin/hang-shell, merge.py).
     `beat` True, only with a stop on: every beat_seconds() of the wait print one line to this process's own stdout, so a stop around this caller sees it
     wait. Never into `f`: that would read as the child's output, and this stop would not fire."""
     if not hang: return proc.wait(), None
-    tick, now = min(120, max(1.0, hang / 4)), time.monotonic()
+    tick, now = hang_tick(hang), time.monotonic()
     watch, quiet, due = {"seen": 0, "quiet": None, "base": None}, Quiet(proc, f, now), now + tick
     every = beat_seconds() if beat and not stream_is(sys.stdout, f) else 0
     start, next_beat = now, now + every
@@ -321,7 +395,7 @@ def hang_wait(proc, f, hang, beat=False):
             now = time.monotonic(); quiet.look(now)
             if every and now >= next_beat:
                 next_beat = now + every
-                try: sys.stdout.write(f"verdict: still running, {now - start:.0f}s\n"); sys.stdout.flush()  # one write: callers wait in several threads
+                try: sys.stdout.write(f"{BEAT_WORDS}{now - start:.0f}s\n"); sys.stdout.flush()  # one write: callers wait in several threads
                 except OSError: every = 0  # reader gone: keep waiting
             if now < due: continue
             due = now + tick
@@ -331,7 +405,7 @@ def hang_wait(proc, f, hang, beat=False):
         quiet.record(time.monotonic()); return rc, None
 def main(argv):
 
-    for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")  # a cp1252 pipe cannot print the excerpt
+    utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe cannot print the excerpt
     if not argv: sys.exit("usage: verdict <cmd...>")
     name = " ".join(argv)
     by_argv = test_argv(argv)
@@ -394,7 +468,7 @@ def main(argv):
                                 hung, rc = True, _nowindow.HANG_EXIT; break
                         if hang and now < next_beat: continue
                         next_beat = now + beat
-                        line = f"verdict: still running, {time.time() - t:.0f}s, log={log}"
+                        line = f"{BEAT_WORDS}{time.time() - t:.0f}s, log={log}"
                         if say:
                             try: print(line, file=sys.stderr, flush=True)
                             except OSError: say = False  # reader gone: keep waiting, keep the child's rc
@@ -417,7 +491,7 @@ def main(argv):
         return rc
     if hung:
         shown = name if len(name) <= 80 else "..." + name[-77:]
-        print(_nowindow.hang_line(shown, rc, hang, secs, log))
+        print(_nowindow.hang_line(shown, rc, hang, secs, log, *tree[2:]))
         if full_log():
             print("\n".join(tree_lines(tree)))
             print_log(log, first, end)

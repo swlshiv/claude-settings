@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
 session tool names, the agent MCP allow-list reader, the Haiku floor and the owner's model hold, the lane effort,
 repo-tag, start-settings and title checks, and the reader that finds agent() calls in a Workflow script.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -16,7 +17,7 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, REPO_TAG,
+    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, REPO_TAG,
     grant_line_holds_words, is_lane_create_session, lane_source_repo, lane_tags, repo_tag_names,
 )
 
@@ -24,13 +25,13 @@ from shared_names import (
 SPAWN_TOOLS = ("Agent", "Task")
 # The desktop start. No PreToolUse matcher in settings.json lists it: any hook on it makes the desktop app show the
 # "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
-# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call with unread_handoff only. The
+# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, lane-start model). The
 # judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
     "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
-    "watches, pull request subscriptions, repos, computer folders or the owner's trust card. The session that spawned this agent does "
-    "that. Finish your own work and put the request in your report so that session can act on it. "
+    "watches, pull request subscriptions or repos. The session that spawned this agent does "
+    "that. No session opens the owner's trust card or folder card. Finish your own work and put the request in your report so that session can act on it. "
     "(decision lanes-start-as-agents, an agent is not a lane)"
 )
 AGENT_NO_MCP_REASON = (
@@ -135,14 +136,6 @@ LANE_START_SETTINGS_REASON = (
     "A lane's start names `model` and `source_url`. With no repo a lane has nothing to work in; with no "
     "model it starts on the coordinator's model, not the model its row in decision agent-model-cap names. Pass "
     "`model` (the model that row names) and `source_url` (the repo) on create_session."
-)
-# A template: %s is the title form, LANE_TITLE_FORM, so the remedy and the check read one string.
-LANE_TITLE_REASON = (
-    "A lane's title opens with `%s`, where the slug is the lane's branch slug, then the task: for example "
-    "`%s fix the thing`. The slug is lower-case letters and digits joined by single hyphens, so a branch with an "
-    "underscore or a capital needs those changed in the title. The owner's session list shows that title, so it "
-    "tells him which branch a lane runs. Set `title` on create_session (decision agent-model-cap, The lane title)."
-    % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)
 )
 # A repo tag with no origin to compare to: the full form, one owner and one name.
 FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
@@ -337,7 +330,7 @@ def floor_call(tool: str, tool_input) -> tuple:
 # guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: it stops a start only for an unread handoff.
+# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff, a cloud lane with no lane branch and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
 def held_model(payload):
     """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
     the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
@@ -379,7 +372,7 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
-    repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    repo = git_reads.checkout_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
     if not tags:
         named = lane_source_repo(tool_input)
         if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):
@@ -404,17 +397,3 @@ def lane_start_settings_hit(tool: str, tool_input) -> str:
     missing = [k for k in ("model", "source_url")
                if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]
     return ", ".join(missing)
-
-
-def lane_title_hit(tool: str, tool_input) -> str:
-    """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, as "(none)" when it is not
-    text or is empty, else its first 80 characters; "" when it opens right. The opening is read by
-    LANE_TITLE_OPENING, after leading blanks. A lane start is judged as in lane_effort_hit; a call that is no lane start, and
-    start_session (which has no tags), is not judged."""
-    if not is_lane_create_session(tool, tool_input):
-        return ""
-    title = tool_input.get("title")
-    text = title.strip() if isinstance(title, str) else ""
-    if LANE_TITLE_OPENING.match(text):
-        return ""
-    return text[:80] or "(none)"

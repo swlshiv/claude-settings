@@ -18,7 +18,8 @@ STALE009 (range mode only) reports an added decision-record line that states wha
 name. It is report only too (CodeClaimTests).
 STALE010 (range mode) is a finding: an added line that cites a Python name the head does not bind, or a file absent at
 head in a tracked top folder, in a STALE002 form or a node id. A cite into an untracked top folder is no cite here
-(NameCiteTests). A cite is judged on added lines only.
+(NameCiteTests). A cite is judged on added lines only. A `.test.mjs` UPPER_SNAKE cite is STALE010 only when the file is
+absent or holds the name nowhere as a whole word (NotesCaseCiteTests).
 
 
 `--tree [REV]` reads every tracked Markdown file at REV instead of a range: STALE003 for a path cite that names
@@ -38,6 +39,7 @@ import ast
 import atexit
 import collections
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -1194,6 +1196,7 @@ class ResolveTests(StaleCase):
                 self.assertEqual(self.stale.resolves(rev), expected, "%s does not resolve as pinned" % rev)
 
 
+@functools.lru_cache(maxsize=None)  # reads ROOT alone, which no case changes, and the walk parses every file
 def pinned_set():
     """The files bin/ste-changed pins: hooks/pin_files.py reads LINT_ENTRIES and LINT_HAND from that source and walks the imports,
     the one home of the walk. Imported here, not at the top, so an old commit without the module fails on an assert."""
@@ -1201,7 +1204,7 @@ def pinned_set():
     if hooks not in sys.path:
         sys.path.insert(0, hooks)
     import pin_files  # noqa: E402  the one home of the pinned set (hooks/pin_files.py)
-    return set(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
+    return frozenset(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
 
 
 class PinTests(unittest.TestCase):
@@ -1221,8 +1224,9 @@ class PinTests(unittest.TestCase):
 
 # The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
 # drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
-# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
-# list can move to a derived form, with one home for the import walk, without these cases moving.
+# repo, a copy of this tree at a pinned commit, and read what it reports. The case that covers every import runs it once
+# and reads, from the git trace, the paths its pin diff compares. No case reads the list, so the list can move to a
+# derived form, with one home for the import walk, without these cases moving.
 PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
 PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
                "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
@@ -1246,9 +1250,9 @@ def linter_closure(root, entries=PIN_ENTRIES):
     return sorted(found)
 
 
-def pin_repo(name, edit=None):
+def pin_repo(name, edit=None, action="ste-lint"):
     """A fixture repo under RUN_FOLDER: PIN_FOLDERS of this tree, with `edit(root)` applied first, committed as the pinned
-    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's ste-lint. Branch main is that commit.
+    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's `action`, or no action for None. Branch main is that commit.
     Returns (repo, pinned sha)."""
     repo = tempfile.mkdtemp(prefix=name + "-", dir=RUN_FOLDER)
     tracked_tree.copy_tracked(repo, *PIN_FOLDERS)
@@ -1257,8 +1261,8 @@ def pin_repo(name, edit=None):
     git(repo, "init", "-q", "-b", "main")
     commit(repo)
     pinned = git(repo, "rev-parse", "HEAD")
-    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n"
-          "      - uses: swlshiv/claude-settings/actions/ste-lint@%s\n" % pinned)
+    step = "run: true" if action is None else "uses: swlshiv/claude-settings/actions/%s@%s" % (action, pinned)
+    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n      - %s\n" % step)
     commit(repo)
     git(repo, "update-ref", "refs/remotes/origin/main", "main")  # the step diffs against origin/main; the fixture has no origin
     return repo, pinned
@@ -1273,11 +1277,31 @@ def change_commit(repo, rel):
     return git(repo, "rev-parse", "HEAD")
 
 
-def run_pin(repo):
-    """bin/ste-changed main, run from the fixture's root with the step's env stripped: (exit code, output)."""
+# Runs the command with a counter on the walk's one file read: argv is the count file, the command, then its arguments.
+PIN_COUNTER = """
+import atexit, os, runpy, sys
+report, command = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(command)), "hooks"))
+import pin_files
+calls, real = [], pin_files.imports
+pin_files.imports = lambda root, rel: calls.append(rel) or real(root, rel)
+atexit.register(lambda: open(report, "w").write(str(len(calls))))
+sys.argv = sys.argv[2:]
+runpy.run_path(command, run_name="__main__")
+"""
+
+
+def run_pin(repo, args=("main",), count=None, trace=None):
+    """bin/ste-changed main (or `args`), run from the fixture's root with the step's env stripped: (exit code, output).
+    With `count`, a file path, the number of files the import walk read is written there.
+    With `trace`, a file path, GIT_TRACE writes the run's git calls there."""
     env = {k: v for k, v in os.environ.items() if k not in PIN_STEP_ENV}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    done = subprocess.run([sys.executable, os.path.join(repo, "bin", "ste-changed"), "main"], cwd=repo, env=env,
+    if trace:
+        env["GIT_TRACE"] = trace
+    command = os.path.join(repo, "bin", "ste-changed")
+    counter = [] if count is None else ["-c", PIN_COUNTER, count]
+    done = subprocess.run([sys.executable, *counter, command, *args], cwd=repo, env=env,
                           capture_output=True, text=True, timeout=PIN_TIMEOUT)
     return done.returncode, done.stdout + done.stderr
 
@@ -1306,6 +1330,22 @@ class PinnedSetTests(unittest.TestCase):
         self.assertTrue(pin_drifted(rc, out, pinned),
                         "lint/probe_sibling.py, which lint/ste_lint.py imports, drifts no CI pin of ste-lint "
                         "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_a_run_that_reads_no_lint_files_walks_no_import(self):
+        # Named failure: every start of bin/ste-changed parses each file the linter imports, pin or no pin.
+        for label, action, args, code, said in (
+                ("a start that stops at the usage line", None, (), 1, "usage: ste-changed <base>"),
+                ("a lint of a repo that pins no action", None, ("main",), 0, "ste-lint: no markdown changed"),
+                ("a lint of a repo that pins zizmor alone", "zizmor", ("main",), 0, "the same zizmor run as this copy")):
+            with self.subTest(label):
+                repo, _ = pin_repo("no-walk", action=action)
+                report = repo + ".walk"
+                rc, out = run_pin(repo, args, report)
+                self.assertEqual((rc, said in out), (code, True),
+                                 "scope: the run did not reach %r (exit %d):\n%s" % (said, rc, out))
+                with open(report) as f:
+                    walked = int(f.read())
+                self.assertEqual(walked, 0, "the run reads no LINT_FILES, and the import walk read %d files" % walked)
 
     def test_a_module_the_linter_does_not_import_drifts_no_pin(self):
         def add_unrelated(root):
@@ -1344,17 +1384,25 @@ class PinnedSetTests(unittest.TestCase):
                         "(bin/ste-changed exit %d):\n%s" % (rc, out))
 
     def test_every_module_the_linter_imports_drifts_the_pin(self):
+        # One run, judged by the path list of its pin diff. A change and a run per file proves only the first one:
+        # the pin stays put, so each later run reports the drift of the earlier commits.
         repo, pinned = pin_repo("closure")
         closure = linter_closure(repo)
-        self.assertGreater(len(closure), len(PIN_ENTRIES), "scope: the linter imports no module past its entries")
-        unpinned = []
-        for rel in closure:
-            change_commit(repo, rel)
-            rc, out = run_pin(repo)
-            if not pin_drifted(rc, out, pinned):
-                unpinned.append(rel)
-        self.assertEqual(unpinned, [], "bin/ste-changed does not pin these modules the linter imports: "
-                                       "a change to each drifts no CI pin of ste-lint")
+        past = [f for f in closure if f not in PIN_ENTRIES]
+        self.assertTrue(past, "scope: the linter imports no module past its entries")
+        change_commit(repo, past[0])
+        trace = repo + ".trace"
+        rc, out = run_pin(repo, trace=trace)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "%s, which the linter imports, drifts no CI pin of ste-lint (bin/ste-changed exit %d):\n%s"
+                        % (past[0], rc, out))
+        lead = ["diff", "--quiet", pinned, "HEAD", "--"]
+        calls = [words for words in map(shlex.split, git_commands(trace)) if words[:len(lead)] == lead]
+        self.assertEqual(len(calls), 1, "scope: the run did not start exactly one pin diff")
+        compared = set(calls[0][len(lead):])
+        self.assertEqual([f for f in closure if f not in compared], [],
+                         "bin/ste-changed does not pin these modules the linter imports: "
+                         "a change to each drifts no CI pin of ste-lint")
 
     def test_the_layout_data_file_the_linter_reads_drifts_the_pin(self):
         repo, pinned = pin_repo("layout-data")
@@ -1614,12 +1662,30 @@ class ForeignFileTests(StaleCase):
     """A cite of a JavaScript or shell name prints as unknown, not as a finding, and only when Markdown is already
     read. A lone touched .mjs passes silently."""
 
-    def mjs_and_removal(self, notes):
+    def mjs_and_removal(self, notes, extra=None, head_extra=None):
+        """A range over `notes` (and the `extra` files) at base that touches hooks/lib.mjs, removes a file and writes
+        the `head_extra` files."""
         def change(repo):
             write(repo, "hooks/lib.mjs", LIB + "export const more = 1;\n")
+            for path, body in (head_extra or {}).items():
+                write(repo, path, body)
             os.remove(os.path.join(repo, "hooks", "guard_core.py"))  # a second removal, so Markdown is read
             commit(repo)
-        return self.make_range(base_files(notes), change)
+        return self.make_range(base_files(notes, extra=extra), change)
+
+    def test_a_test_mjs_constant_cite_the_range_adds_is_judged_and_prints_no_unknown_line(self):
+        old = "- old `%s` `REFUSED_SEND_CASES`" % PAGE_TESTS
+        added = "- new `%s` `REFUSED_SEND_CASES`" % PAGE_TESTS
+        rng = self.mjs_and_removal(old + "\n", extra={PAGE_TESTS: PAGE_TESTS_TEXT},
+                                   head_extra={NOTES: old + "\n" + added + "\n",
+                                               PAGE_TESTS: PAGE_TESTS_TEXT + "// touched\n"})
+        self.assertIn(PAGE_TESTS, git(rng.repo, "diff", "--name-only", rng.base, rng.head).split())  # scope: touched
+        rc, out = self.run_check(rng)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(unknown_lines(out), [  # the old line only: STALE010 judged the added one
+            "stale-cites: unknown, docs/debts/notes.md:1: %s REFUSED_SEND_CASES: "
+            "JavaScript and shell names are not checked" % PAGE_TESTS,
+        ], out)
 
     def test_a_touched_mjs_cited_beside_another_removal_prints_one_unknown_line(self):
         rng = self.mjs_and_removal("# Notes\n\n- `hooks/lib.mjs` `refusals`\n")
@@ -4153,6 +4219,122 @@ class CodeClaimTests(StaleCase):
         self.assertEqual(rc, 1, out)  # the dead cite is a finding, so the exit is 1
         self.assertEqual([(p, n, c) for p, n, c, _ in parse(out)], [(DECISION, 1, "STALE010")], out)
         self.assertEqual(sorted((p, n) for p, n, _ in code_claims(out)), [(DECISION, 2)], out)  # the uncited claim only
+
+
+DESIGN = "docs/design/x-notes.md"  # a design notes file: a claim about a test case needs a cite here
+PAGE_TESTS = "skills/waiting-page/tests/page.test.mjs"
+PAGE_TESTS_TEXT = ("const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];\n"
+                   "for (const [width, height, spare] of REFUSED_SEND_CASES) {\n"
+                   "  test(`refused send at ${width}x${height}`, () => {});\n"
+                   "}\n")
+CASE_CLAIM = "The page cases assert the Send row and ask line in view"  # a claim that names no case
+CASE_FINDING = re.compile(r"^(?P<path>[^\s:]+):(?P<line>\d+): (?P<code>STALE\d+) (?P<text>.*)$", re.M)  # no space in the path: a "stale-cites: report," line never matches
+
+
+def design_findings(out):
+    """(path, line, code) of each finding line in the output, STALE009 included."""
+    return [(m.group("path"), int(m.group("line")), m.group("code")) for m in CASE_FINDING.finditer(out)]
+
+
+class NotesCaseCiteTests(StaleCase):
+    """STALE009 and STALE010 on a design notes file under docs/design. An ADDED line that says a case or a test asserts
+    something must cite a `*.test.mjs` file with a backticked UPPER_SNAKE constant or a quoted test title, or a Python
+    test: no cite is a STALE009 finding. A constant cite is a STALE010 finding only when the file is absent or its text
+    holds the name nowhere as a whole word; the file is not parsed, and a quoted title is not judged. Old lines and
+    sentences with no assert verb are never judged."""
+
+    def design_range(self, rows, base_text="# Notes\n", page_tests=PAGE_TESTS_TEXT, extra=None):
+        """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file
+        (`page_tests` text) and the `extra` files at base. Returns (range, flagged line numbers)."""
+        text, flagged = rows_text(rows)
+
+        def change(repo):
+            write(repo, DESIGN, text)
+            commit(repo)
+        files = dict(extra or {}, **{DESIGN: base_text, PAGE_TESTS: page_tests})
+        return self.make_range(base_files(extra=files), change), flagged
+
+    def assert_design_findings(self, rng, expected, holds="REFUSED_SEND_CASES"):
+        """Exit 1 for a non-empty `expected`, else exit 0 and PASS; the (path, line, code) findings are exactly `expected`."""
+        self.assertIn(DESIGN, touched(rng))  # scope: the range adds lines to the design notes file
+        self.assertIn(holds, git(rng.repo, "show", "%s:%s" % (rng.head, PAGE_TESTS)))  # scope: the file holds the constant
+        rc, out = self.run_check(rng)
+        self.assertEqual(sorted(design_findings(out)), sorted(expected), out)
+        self.assertEqual(rc, 1 if expected else 0, out)
+        if not expected:
+            self.assertIn("stale-cites: PASS", out)
+
+    def test_an_added_design_line_saying_the_page_cases_assert_something_with_no_cite_is_a_stale009_finding(self):
+        rng, flagged = self.design_range([("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_the_same_sentence_citing_a_constant_the_test_file_holds_passes(self):
+        cite = ", as `%s` `REFUSED_SEND_CASES` shows" % PAGE_TESTS
+        rng, _ = self.design_range([("- " + CASE_CLAIM + cite + ".", False)])
+        self.assert_design_findings(rng, [])
+
+    def test_a_cite_of_a_constant_the_test_file_does_not_hold_is_a_stale010_finding(self):
+        gone = "skills/waiting-page/tests/gone.test.mjs"
+        cites = [(PAGE_TESTS, "NO_SUCH_CASES"), (PAGE_TESTS, "SEND_CASES"), (gone, "REFUSED_SEND_CASES")]
+        rng, flagged = self.design_range(
+            [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, path, name), True) for path, name in cites])
+        self.assertNotIn("NO_SUCH_CASES", PAGE_TESTS_TEXT)  # scope: an invented name
+        self.assertIn("_SEND_CASES", PAGE_TESTS_TEXT)  # scope: SEND_CASES is there only inside a longer word
+        self.assertNotIn(gone, git(rng.repo, "ls-tree", "-r", "--name-only", rng.head).split())  # scope: an absent file
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged])
+
+    def test_an_old_design_line_with_the_same_words_and_no_cite_passes_beside_an_added_line(self):
+        old = "- " + CASE_CLAIM + "."
+        rng, _ = self.design_range([(old, False), ("- A later line about the cap assertion.", False)], base_text=old + "\n")
+        self.assertEqual(git(rng.repo, "show", "%s:%s" % (rng.base, DESIGN)).split("\n")[0], old)  # scope: line 1 at base
+        self.assert_design_findings(rng, [])
+
+    def test_a_design_sentence_that_says_case_with_no_assert_verb_and_no_cite_passes(self):
+        rng, _ = self.design_range([("- The page cases cover the Send row and ask line in view.", False)])
+        self.assert_design_findings(rng, [])
+
+
+    def test_a_name_anywhere_in_the_test_file_as_a_whole_word_passes(self):
+        page = ("import { IMPORTED_CASES } from './cases.mjs';\n"
+                "const FIRST = 1, LATER_DECLARATOR = [2];\n"
+                "// COMMENT_ONLY lists the sizes\n"
+                "const note = 'STRING_ONLY';\n")
+        names = ["IMPORTED_CASES", "LATER_DECLARATOR", "COMMENT_ONLY", "STRING_ONLY"]
+        rows = [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), False) for n in names]
+        rows.append(("- %s, as `%s` `NO_SUCH_CASES` shows." % (CASE_CLAIM, PAGE_TESTS), True))
+        rng, flagged = self.design_range(rows, page_tests=page)
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds="LATER_DECLARATOR")
+
+    def test_a_constant_cite_written_with_in_or_name_first_is_a_cite(self):
+        rng, flagged = self.design_range(
+            [("- %s, as `REFUSED_SEND_CASES` in `%s` shows." % (CASE_CLAIM, PAGE_TESTS), False),
+             ("- %s (`REFUSED_SEND_CASES`, page.test.mjs)." % CASE_CLAIM, False),
+             ("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_a_quoted_title_is_a_cite_and_is_not_judged(self):
+        title = "keeps the ask line in view"
+        rng, flagged = self.design_range([('- %s, as `%s` "%s" shows.' % (CASE_CLAIM, PAGE_TESTS, title), False),
+                                          ("- " + CASE_CLAIM + ".", True)])
+        self.assertNotIn(title, PAGE_TESTS_TEXT)  # scope: no test in the file has the title
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_a_negated_or_conditional_claim_needs_no_cite(self):
+        rng, flagged = self.design_range(
+            [("- No test asserts the cap.", False),
+             ("- Neither of the page cases asserts the cap.", False),
+             ("- None of the tests asserts the cap.", False),
+             ("- If a test asserts the cap, drop it.", False),
+             ("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_a_case_claim_that_cites_a_python_test_needs_no_other_cite(self):
+        python_tests = "class FooTests:\n    pass\n"
+        rng, flagged = self.design_range(
+            [("- The cap tests assert the cap, as `lint/test_foo.py` `FooTests` shows.", False),
+             ("- " + CASE_CLAIM + ".", True)], extra={"lint/test_foo.py": python_tests})
+        self.assertEqual(binding_kind(python_tests, "FooTests"), "def")  # scope: the cited Python name is bound
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
 
 
 class NameCiteTests(StaleCase):

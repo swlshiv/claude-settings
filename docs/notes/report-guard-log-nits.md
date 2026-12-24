@@ -1,0 +1,1 @@
+- report-guard-log-nits: the Stop refusal log of PR 5329 names its helper log_blocks, a word the glossary lists under Not, and its suite reads a Markdown file while listed in NO_MD as reading none. Seen: 2026-12-22 x1

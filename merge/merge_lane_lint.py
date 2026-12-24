@@ -1,4 +1,4 @@
-"""The lane lint family of the merge tool (decision merge-split-by-family): `lane_lint`, the quick check a lane passes before its head goes to the batch runner, and the code only it calls.
+"""The lane lint family of the merge tool (decision merge-split-by-family): `lane_lint`, the quick check a lane passes before its head goes on to merge, and the code only it calls.
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _ll.name`.
 Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
@@ -18,9 +18,9 @@ def lane_head_and_base(root, target, base):
         c, pushed = _m.git(root, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{target}^{{commit}}")
         local = _m.git(root, "rev-parse", "--verify", "-q", f"refs/heads/{target}^{{commit}}")
         if not local[0] and c:
-            raise _m.Stop(f"{target} exists only as a local branch, and the batch runner can join only a pushed head. Push {target}, or pass its sha. {_m.LANE_LINT_CITE}")
+            raise _m.Stop(f"{target} exists only as a local branch, and only a pushed head can merge or join a batch. Push {target}, or pass its sha. {_m.LANE_LINT_CITE}")
         if not local[0] and local[1] != pushed:
-            raise _m.Stop(f"local {target} is {local[1][:9]} but origin/{target} is {pushed[:9]}, so the lint cannot say which head the batch runner would join. "
+            raise _m.Stop(f"local {target} is {local[1][:9]} but origin/{target} is {pushed[:9]}, so the lint cannot say which head would merge. "
                        f"Push {target}, or pass the sha to lint (or origin/{target}). {_m.LANE_LINT_CITE}")
         if not c:
             return pushed, base
@@ -123,25 +123,26 @@ SAVED_PASS_KEEP = 3  # the most saved results kept after a save: the new one and
 SAVED_PART_STALE_SECONDS = 3600  # a .part file this old is the leftover of a killed save; a younger one may be a live save's
 TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: this file, like merge/merge.py, sits two levels under it
 
-TOOL_TREE_FOLDERS = ("lint", "actions", "hooks", "bin", "merge")  # the folders of the tool's tree that the checks job reads or runs; each is hashed whole, and tool_files adds the files LINT_FILES names outside them
+TOOL_TREE_FOLDERS = ("lint", "actions", "hooks", "bin", "merge")  # the folders of the tool's tree that the checks job reads or runs; each is hashed whole, and tool_files adds the files LINT_HAND names outside them
 TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git state are not source: a run writes them with no edit
 TOOL_KEY_ENV = ("TREE_CITES",)  # env the checks job reads that changes its verdict: actions/ste-lint/run.sh runs tree mode on TREE_CITES=true
 
 def tool_lint_files():
-    """The files the CI lint step runs, as tree-relative paths: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by
-    pin_files (hooks/pin_files.py, the one home of both), from the tool's own tree. bin/ste-changed is read as source, since the script runs its own
-    start-up on import. A file that cannot be read or parsed, or a LINT_ENTRIES or LINT_HAND that is not a tuple of strings, raises OSError
-    (tool_key then reads None, and no result is read or saved)."""
+    """The files bin/ste-changed names in LINT_HAND, as tree-relative paths, read from the tool's own tree by pin_files.hand_files (hooks/pin_files.py),
+    which reads the script as source, since it runs its own start-up on import. No import is followed: tool_files hashes lint/ and hooks/ whole, so
+    every module the linter imports is in the key already. A source that parses and assigns no LINT_HAND gives an empty list, and the key then holds
+    the folders alone. A file that cannot be read or parsed, or a LINT_HAND that is assigned anything but a module-level literal tuple of strings,
+    raises OSError (tool_key then reads None, and no result is read or saved)."""
     path = _m.os.path.join(TOOL_ROOT, "bin", "ste-changed")
     try:
-        return list(_m.pin_files.from_source(path, TOOL_ROOT))
+        return list(_m.pin_files.hand_files(path))
     except (SyntaxError, ValueError) as e:
-        raise OSError(f"LINT_FILES of {path} cannot be built: {e}")
+        raise OSError(f"LINT_HAND of {path} cannot be read: {e}")
 
 def tool_files():
     """Every file the checks job runs from the tool's tree, as sorted paths: each file under the lint/, actions/, hooks/, bin/ and merge/ folders (whole
     folders, not a list of the files the job names today, so a file the job starts to read later is in the key with no edit here; bytecode and .git are
-    left out), and each file bin/ste-changed's LINT_FILES names outside those folders (the skills/ file that stale_cites loads by path). A folder or file
+    left out), and each file bin/ste-changed's LINT_HAND names outside those folders (the skills/ file that stale_cites loads by path). A folder or file
     missing from the tree adds nothing: a copy of the tool may hold fewer of them."""
     found = []
     for folder in TOOL_TREE_FOLDERS:
@@ -377,7 +378,7 @@ def mutate_run_check(wt):
         if c == _m._nowindow.HANG_EXIT:
             # A shard the hang stop ended judged no mutant: it proves nothing either way. It still fails the lint, but as a hang, never as a failed mutant.
             tail = out.splitlines()[-TOUCHED_TAIL_LINES:]  # the cause of a hang is the last lines printed
-            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
+            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU, or only repeated lines, for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
                     f"(exit {c}) after {wall} s. The stop is no mutant verdict: the run was cut off" + ("; last stdout lines:" if tail else "; it printed no stdout"), *tail])])
         failures = []
         if counts is None:
@@ -505,8 +506,45 @@ def mergeable_into_branch(info):
     head_repo = info.get("head_repo")
     return info["state"] == "OPEN" and head_repo is not None and head_repo == info.get("base_repo")
 
-def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
-    """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
+def refuse_cloud_lint(root, target, host, base):
+    """Stop a cloud session's lane lint where CI can prove the head: the CI run is the verdict there (ruling own-cloud-lint-goes-to-ci). CI can prove it
+    under merge.requiredChecks "first-proof", under a list that holds ROLLUP_JOB, and under "protection" when a workflow of this checkout defines that job.
+    Every other value returns, and the lint runs: it is the only proof there. A config or workflow read that fails is an UnknownStop, never a lint or a pass."""
+    info = None
+    if target.isdigit():
+        n = int(target)
+        info = host.pr(n)
+        base = info["base"]
+        info = _m.fetch_pr_head(root, info, base, host, n)
+        head = info["head"]
+    else:
+        head, base = lane_head_and_base(root, target, base)
+    unknown = f"unknown: whether CI can prove {head[:9]} could not be read"
+    no_lint = "No lint was run, and this is no pass. --lint-unknown-ok does not lift this."
+    try:
+        with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
+            required = _m.load_config(root, base, _m.DEFAULT_CONFIG, " " + _m.LANE_LINT_CITE, head=head,
+                                      branch=info["branch"] if info else None)["merge"].get("requiredChecks", "protection")
+    except _m.Stop as e:
+        raise _m.UnknownStop(f"{unknown} ({' '.join(str(e).split())}). {no_lint} {_m.CLOUD_LINT_CITE}")
+    if required == "protection":
+        import ci_wake  # hooks/ci_wake.py, the one reader of which jobs a checkout's workflows define; on sys.path from the top of merge.py
+        proves = ci_wake.job_defined(root, _m.ROLLUP_JOB)
+        if proves is None:
+            raise _m.UnknownStop(f"{unknown}: a file in .github/workflows cannot be read. {no_lint} {_m.CLOUD_LINT_CITE}")
+    else:
+        proves = required == _m.FIRST_PROOF or isinstance(required, list) and _m.ROLLUP_JOB in required
+    if not proves:
+        return
+    said = f"a cloud session runs no lane lint: the CI run of {head[:9]} is its verdict. Nothing was run or posted."
+    if info is None:
+        raise _m.Stop(f"{said} To get that run, open a draft pull request for {target} and read its CI run. {_m.CLOUD_LINT_CITE}")
+    raise _m.Stop(f"{said} Read the draft run of #{n} (on a ready pull request, its latest run). When it is green, get the review, then run `merge {n} --ready` "
+                  f"and mark the pull request ready. Where the draft run holds no {_m.ROLLUP_JOB} job (no merge queue), the ready run is the proof. "
+                  f"A pull request that conflicts with its base starts no run: merge {base} into the lane first. {_m.CLOUD_LINT_CITE}")
+
+def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True):
+    """The lint a lane passes before its head goes on to merge (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
     in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
     A repo whose .github/stamp.json lists merge.lintJobs has that one command lint every job of the list, not LINT_JOB alone (bin/ci-job reads the list, and the config check requires LINT_JOB in it).
     A target of digits is a PR number: its head and base come from the PR, and a stacked PR (base other than main) whose head lacks its base's head stops first.
@@ -526,26 +564,26 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A lane of the repo that carries the tool (a base that holds bin/ci-job and merge/merge.py) that changes bin/ci-job, or a file it imports directly
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
     keys under HEAD_COPY_JOB. A lane that deletes bin/ci-job runs the tool's copy alone and says so.
-    A head whose diff touches a mutation test file runs the mutation test at the hand-off lint. The batch runner's pre-join lint (`pre_join`, a recorded
-    batch-runner role) skips it when a hand-off PASS comment names the live head, and runs it for any other head; a local batch runner records no role, so it always runs it.
+    A head whose diff touches a mutation test file runs the mutation test.
     `mutate_run` False skips the run. A skip prints MUTATE_SKIPPED.
-    The PR-number call on the integration PR has no hand-off PASS, so it runs the mutation test.
     `touched_tests` (--touched-tests): after a lint pass only, run_touched_tests runs the tests the head's diff touches in the same tree. A failing test refuses always;
     an unknown (timeout, unloadable selector, unreadable diff) refuses unless `unknown_ok` gives a reason. The PASS line then also names the run and skipped counts.
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
     On a batch integration PR, a PASS (after its lint comment) reopens each closed lane the block has dropped when the tool closed it, and posts a pointer after the reopen (reopen_dropped);
     the PASS closes no lane and posts no pointer on one, because the merge of the integration PR closes each open lane its freeze block names, as replaced, after posting a pointer comment on it (close_members_after_merge).
-    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
+    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_HAND names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
+    A cloud session stops before the CPU wait where CI can prove the head (refuse_cloud_lint).
     Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit and reads the disk floor again (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""
     _m.refuse_full_disk(root)
-    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    import guard_core, guard_load_brake  # here, not at the top: they load part of the guard set, as mutate_load_per_cpu does
+    host = host or _m.Host(cwd=root)
+    if guard_core.is_cloud():
+        refuse_cloud_lint(root, target, host, base)
     guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
     _m.refuse_full_disk(root)  # the wait has no time cap, so a drive may have filled meanwhile
-    host = host or _m.Host(cwd=root)
-    if not pre_join:  # the batch runner's parallel pre-join lints are queued by design; a hint on each would cost one PR-list read apiece
-        _m.combine_hint(root, host)
+    _m.combine_hint(root, host)
     if target.isdigit():
         n = int(target)
         info = host.pr(n)
@@ -600,8 +638,6 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                 main_in_skip = "closed or fork PR"
             elif _m.is_integration_pr(info):
                 main_in_skip = "integration PR"
-            elif pre_join:
-                main_in_skip = "batch runner pre-join"
             elif _m.head_claim(wt, head):
                 main_in_skip = "Record-claim head"
             else:
@@ -681,7 +717,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             if c:  # no merge base to list from (the clash check above reads an unrelated history as unknown, so this is a rare read failure): unknown, never a guess
                 raise _m.Stop(f"cannot list the files the head changes against {base}: {changed} {_m.LANE_LINT_REMEDY}")
             if any(MUTATE_TEST_FILE.fullmatch(f) for f in changed.splitlines()):
-                if mutate_run and not (pre_join and target.isdigit() and _m.hand_off_pass(host, int(target), info, head)):
+                if mutate_run:
                     mutate, mutate_fails = mutate_run_check(wt)
                 else:
                     skipped = True
@@ -714,7 +750,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         counts += f"; {carried} CI step{'s' if carried != 1 else ''} carried from a saved PASS of an earlier head" if carried else ""
         counts += f"; read on the merged tree {merged[0][:9]} of the head and {base}'s tip, which is not pushed" if lacks_tip else ""
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
-        tail = "The batch runner may take this head, or join it to a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
+        tail = "This head may merge, or join a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)

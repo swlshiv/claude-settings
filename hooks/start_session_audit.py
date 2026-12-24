@@ -2,14 +2,14 @@
 """PostToolUse audit of a desktop session start (docs/decisions/start-session-not-pretooluse.md).
 
 After a start_session call, flags a start that earns any of three reasons: the calling session's handoff unread
-(reread_check.unread_handoff, the guard's own read); a start that names no model, whatever its prompt opens with (the
-started session refuses its first prompt above Sonnet, hooks/start_check.py, so the caller restarts it with `model`);
+(reread_check.unread_handoff, the guard's own read); a cloud start in claude-settings whose brief makes the session a lane
+and gives no switch to a `lane/` branch (cloud_lane_without_branch);
 a lane start (a prompt whose first line after the Grant line is the Lane brief line, as guard_merge reads it) that
 names Opus when the calling session
 holds no Opus override (override._take_opus) and no live timed override (override.timed_live, which counts a timed grant
 scoped to the Opus rule), both read only, so nothing is spent. A lane's own Grant line is not an owner grant for Opus. An Opus override file that cannot be
-read adds no flag. It does not flag a Haiku start: the owner's model name lifts the floor, and a started session
-cannot read that word (decision start-checks-after-call). A flagged start prints
+read adds no flag. It flags no start for naming no model, or for Haiku: it cannot read the started
+session's model, and the started session's own check refuses a first prompt above Sonnet (hooks/start_check.py). A flagged start prints
 PostToolUse additionalContext that tells the calling session to stop the new session with interrupt_session or
 archive_session. A start that passes prints nothing. It never refuses and never exits 2.
 
@@ -25,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # noqa: E402  the one home of the local id shape
+from shared_names import SETTINGS_REPO, lane_head_refs  # noqa: E402  the one home of the repo name and the lane branch names
 
 
 # A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
@@ -73,6 +74,29 @@ def lane_from_prompt(tool_input):
     return bool(lines) and guard_merge._BRIEF_MARKER_LINE.match(lines[0]) is not None
 
 
+# A brief that makes its reader a lane in its own words, where no Lane brief line says it.
+NAMED_LANE = re.compile(r"\byou are (?:a|the) lane\b|^\W*role: *(?:a )?lane\b", re.IGNORECASE | re.MULTILINE)
+# The command that puts a checkout on a lane branch. A `lane/` name alone is no match: it may be another lane's branch.
+LANE_BRANCH_SWITCH = re.compile(r"\bgit (?:switch|checkout)(?: -\S+)* " + re.escape(lane_head_refs("")[1]) + r"\S")
+
+
+def cloud_lane_without_branch(payload, tool_input):
+    """True when a start makes a cloud lane in claude-settings and its brief gives no switch to a lane branch. Guard rule
+    merge-role-proof proves a cloud lane by that branch alone, so this lane could not mark its own pull request ready. The
+    call has no field for a cloud session's branch, so the brief is the only place to say it. The repo is the call's
+    `repository`, else the caller's own checkout; one that cannot be read is no flag."""
+    prompt = tool_input.get("prompt")
+    if tool_input.get("target") != "cloud" or not isinstance(prompt, str) or LANE_BRANCH_SWITCH.search(prompt):
+        return False
+    if not (lane_from_prompt(tool_input) or NAMED_LANE.search(prompt)):
+        return False
+    repo = tool_input.get("repository")
+    if not repo:
+        from git_reads import github_repo
+        repo = github_repo(payload.get("cwd") or os.getcwd())
+    return isinstance(repo, str) and repo.lower() == SETTINGS_REPO.lower()
+
+
 def lane_opus_without_grant(payload, model="opus"):
     """True when the calling session holds no grant for a lane start on `model` (Opus or Fable) now: neither a held model
     that covers a general-purpose role on that model (override._take_opus, as the guard reads a create_session) nor a live
@@ -113,42 +137,33 @@ def proposal_input(payload, proposal_id):
 
 
 def judged_input(payload, tool_input):
-    """(input, proposal id) the model and lane flags judge. A start that carries proposal_id runs a card whose arguments the
-    proposal holds, so its input is the proposal's with the start's own keys laid over it; a proposal that cannot be read
-    judges the start's own keys (minus proposal_id) when they hold a `model` or a `prompt` key, else gives (None, id) and the
-    flags add nothing."""
+    """The input the lane flag judges. A start that carries proposal_id runs a card whose arguments the proposal holds, so
+    its input is the proposal's with the start's own keys laid over it; a proposal that cannot be read leaves the start's
+    own keys."""
     proposal_id = tool_input.get("proposal_id")
     if not (isinstance(proposal_id, str) and proposal_id.strip()):
-        return tool_input, None
-    proposal_id = proposal_id.strip()
+        return tool_input
     own = {key: value for key, value in tool_input.items() if key != "proposal_id"}
-    proposal = proposal_input(payload, proposal_id)
-    if proposal is None:
-        return (own if "model" in own or "prompt" in own else None), proposal_id
-    return {**proposal, **own}, proposal_id
+    proposal = proposal_input(payload, proposal_id.strip())
+    return own if proposal is None else {**proposal, **own}
 
 
 def reasons(payload):
-    """The flags a start earns, as short phrases: a start with no model, a lane start with Opus or Fable and no owner grant, and an
-    unread handoff. Empty for a start that passes."""
+    """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, a cloud lane with no lane branch, and an unread handoff.  (model-row-ok: says what the start checks flag, not a role's row)
+    Empty for a start that passes."""
     from reread_check import unread_handoff
     found = []
     tool_input = payload.get("tool_input")
-    judged, proposal_id = judged_input(payload, tool_input) if isinstance(tool_input, dict) else (None, None)
-    if judged is not None:
-        model = judged.get("model")
-        if not (isinstance(model, str) and model.strip()):
-            if proposal_id:
-                who = "it starts proposal %s, which" % proposal_id
-            else:
-                who = "it is a lane start that" if lane_from_prompt(judged) else "it"
-            found.append("%s names no model: the started session will refuse its first prompt when it runs above Sonnet, so "
-                         "restart it with `model` set" % who)
-        elif lane_from_prompt(judged):
-            import override
-            family = override._family(model)
-            if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):
-                found.append("it is a lane start that names %s with no owner grant for %s" % (model, family.capitalize()))
+    judged = judged_input(payload, tool_input) if isinstance(tool_input, dict) else None
+    model = judged.get("model") if judged is not None else None
+    if isinstance(model, str) and model.strip() and lane_from_prompt(judged):
+        import override
+        family = override._family(model)
+        if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):
+            found.append("it is a lane start that names %s with no owner grant for %s" % (model, family.capitalize()))
+    if judged is not None and cloud_lane_without_branch(payload, judged):
+        found.append("its brief makes it a cloud lane and names no lane branch, so it cannot mark its own pull request ready: add "
+                     "`git switch -c lane/<step>` to the brief (when the start is still a card, withdraw it with dismiss_task)")
     unread = unread_handoff(payload)
     if unread:
         found.append("the calling session had not read its handoff (%s) after compaction" % unread)
@@ -195,4 +210,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

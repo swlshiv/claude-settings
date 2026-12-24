@@ -3,23 +3,38 @@
 The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
 bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
 the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags a
-picked suite needs to run. It reads the layout checks.yml keeps: jobs at 2 spaces,
+picked suite needs to run, and for the flags of the steps a change to checks.yml touches. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
 import ast
 import collections
+import difflib
+import json
 import os
 import re
 import sys
 from itertools import combinations
 
-# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`
-# and `checks-4`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
-# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs)
-# and the guard progress beat suite (checks-guard-progress).
-# lint/test_windows_split.py checks that each suite runs in one of them.
-CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-4", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
+MERGE_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github/stamp.json")
 
+
+def lint_family(path):
+    """merge.lintJobs of the stamp at `path`, the one home of the lint family's job names. No stamp (a copy that holds lint/ and no
+    .github/) and a stamp with no list both name the one job `checks`. A stamp that is not JSON raises."""
+    if not os.path.exists(path):
+        return ("checks",)
+    with open(path, encoding="utf-8") as f:
+        jobs = json.load(f).get("merge", {}).get("lintJobs")
+    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
+
+
+# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and on,
+# read from the stamp), the hooks/ suites (LINUX_HOOK_JOBS), the other suites (checks-rest and checks-rest-2), the
+# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
+# the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
+# lint/test_windows_split.py checks that each suite runs in one of them.
+LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4")
+CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 
 def job_re(name):
     """The pattern of one job: group 1 is the text from its `  name:` line to the next job line. `name` is a regex."""
@@ -272,14 +287,19 @@ def step_with(step):
 GATING_KEYS = ("continue-on-error", "if")
 
 
+def add_hooks_path():
+    """Put hooks/ on sys.path, for a lazy import of one of its modules."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+
+
 def disables(key, value):
     """True when a `key:` value makes its step or job unable to fail a pull request: `continue-on-error: true`, or an
     `if:` that is always false. The value loses its inline comment first. hooks/guard.py's WORKFLOW_DISABLE_STEP is the
     one home of the disabling forms, so it decides; the import is lazy because guard.py is large and bin/ci-job loads
     this file."""
-    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
-    if hooks not in sys.path:
-        sys.path.insert(0, hooks)
+    add_hooks_path()
     import guard
     return guard.workflow_step_disables(f"{key}: {drop_comment(value).strip()}")
 
@@ -540,9 +560,158 @@ def picked_flags(text, picks, flags, event):
     return found
 
 
+WORKFLOW_PATH = ".github/workflows/checks.yml"
+# A changed step narrows only with these keys and with commands of this form: one test or check file, and no shell operator.
+PLAIN_KEYS = re.compile(r"(?:      - |        )(name|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
+PLAIN_COMMAND = re.compile(r"(?:python3?|node(?: --test)?|bash) +(?:\S*/)?(?:test_[\w.-]*|check_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)"
+                           r"(?: +[^;&|<>`$()\\]*)?")
+BLOCK_HEADER = re.compile(r"(?::|^\s*-)\s+[|>][0-9+-]*\s*(?:#.*)?$")
+
+
+# The value of a line: what follows its `- ` marks and its `key:`, if it has them.
+LINE_KEY = re.compile(r"""\s*(?:- +)*(?:(?:"[^"\\]*"|'[^']*'|[^\s'"#&*!\[{][^:]*):(?:\s+|$))?""")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""")
+
+
+def refuse_unreadable(value):
+    """Raise ValueError on a value this line reader cannot follow: an anchor, alias or tag, which gives a text a second use or
+    another reading, and a quoted value or flow collection that does not close on its line, whose later lines could look like comments."""
+    if value[:1] in ("&", "*", "!"):
+        raise ValueError("an anchor, alias or tag: %r" % value)
+    if value[:1] in ("'", '"') and not QUOTED.match(value):
+        raise ValueError("a quoted value runs over more than one line")
+    if value[:1] in ("[", "{") and (not drop_comment(value).endswith(("]", "}")) or re.search(r"[\[{,:]\s*[&*!]", value)):
+        raise ValueError("a flow collection this reader does not know: %r" % value)
+
+
+def without_comments(text):
+    """The workflow text without full-line comments and blank lines. A block scalar's body (`|` or `>`) is content, so it is kept
+    whole. Raises ValueError on a value refuse_unreadable refuses."""
+    kept, column = [], None
+    for line in text.split("\n"):
+        if column is not None:
+            if not line.strip() or len(line) - len(line.lstrip(" ")) > column:
+                kept.append(line)
+                continue
+            column = None
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        refuse_unreadable(line[LINE_KEY.match(line).end():])
+        if BLOCK_HEADER.search(line):
+            column = len(re.match(r"[ -]*", line).group(0))
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def workflow_parts(text):
+    """-> (the text above `jobs:`, a (job id, the job's own lines, its raw steps) for each job). Every line is in one of them.
+    Raises ValueError on a text with no `jobs:` line or a job line this reader does not know."""
+    split = re.split(r"^jobs:[ \t]*$\n?", without_comments(text), maxsplit=1, flags=re.M)
+    if len(split) != 2:
+        raise ValueError("the workflow has no jobs: line")
+    top, rest = split
+    jobs = []
+    for chunk in filter(None, re.split(r"^(?=  \S)", rest, flags=re.M)):
+        lines = chunk.rstrip().split("\n")
+        name = re.fullmatch(r"  ([\w-]+):[ \t]*", lines[0])
+        if not name:
+            raise ValueError("a job line this reader does not know: %r" % lines[0])
+        first = next((i for i, line in enumerate(lines) if line.startswith("      - ")), len(lines))
+        end = next((i for i in range(first + 1, len(lines)) if lines[i] and not lines[i].startswith("      ")), len(lines))
+        steps = [s.rstrip() for s in re.split(r"^(?=      - )", "\n".join(lines[first:end]), flags=re.M) if s]
+        jobs.append((name.group(1), lines[:first] + lines[end:], steps))
+    return top, jobs
+
+
+def is_plain_step(step):
+    """True when a step has only the PLAIN_KEYS, a one-line name: and if:, and each command of its run: is one PLAIN_COMMAND."""
+    key, block = None, False
+    for line in step.split("\n"):
+        if not line.strip():
+            continue
+        if line.startswith("      - ") or len(line) - len(line.lstrip(" ")) <= 8:
+            m = PLAIN_KEYS.match(line)
+            if not m:
+                return False
+            key, block = m.group(1), bool(BLOCK_HEADER.search(line))
+        elif not (key == "env" or (key == "run" and block)):
+            return False  # a second line of a name:, an if: or a one-line run:
+    commands = step_commands(step)
+    return bool(commands) and all(PLAIN_COMMAND.fullmatch(command) for command in commands)
+
+
+# The scope outputs that are no flag and that the lint and heavy jobs' if: lines read, with the values .github/scripts/ci-scope.sh
+# writes on a queue or push run. An if: that reads any other such output is doubt.
+QUEUE_VALUES = {"pr_full": "true", "records_only_skip": "false", "records_only_short_run": "false", "draft_proven": "false",
+                "skip_comment_delta": "false"}
+
+
+def reads_only(expr, outputs):
+    """True when each name an if: reads is one the run gives a value: a github context, the scope job's result or one of
+    `outputs`. Any other name reads as empty here, so `!=` and `!` on it would read true with no ground."""
+    names = [t for t in _IF_TOKEN.findall(expr or "") if (t[0].isalpha() or t[0] == "_") and t != "contains" and not t.endswith("()")]
+    return all(name.startswith("github.") or name == "needs.scope.result" or name in outputs for name in names)
+
+
+def touched_step_flags(old, new, flags, event):
+    """-> the off flags of `flags` to turn on so that each step that differs between the workflow texts `old` and `new` starts on an
+    `event` run. `flags` maps each job and suite flag to "true" or "false"; the run's suites are `all`. A step that starts already
+    adds none. Doubt gives every off flag: an unreadable text or if:, a change outside the steps, a changed step that is not plain or
+    whose if: lines read a name with no value (reads_only),
+    and a step that does not start already and that no set of the flags its if: lines read can start."""
+    off = {name for name, value in flags.items() if value == "false"}
+
+    def mirrored(values):
+        return {**QUEUE_VALUES, **values, "checks_windows_rest_2": values.get("checks_windows_rest", "false"), "suites": "all"}
+
+    try:
+        (top, jobs), (new_top, new_jobs) = workflow_parts(old), workflow_parts(new)
+        if top != new_top or [job[:2] for job in jobs] != [job[:2] for job in new_jobs]:
+            return off
+        outs, found = mirrored(flags), set()
+        outputs = {"needs.scope.outputs.%s" % name for name in outs}  # the run's own values
+        for (job, _, before), (_, _, after) in zip(jobs, new_jobs):
+            expr = job_if(new, job)
+            changed = []
+            for tag, i, j, k, m in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+                if tag != "equal":
+                    changed += before[i:j] + after[k:m]
+            for step in changed:
+                step_if = step_key(step, "if")
+                if not (is_plain_step(step) and reads_only(expr, outputs) and reads_only((step_if or "").strip("${} "), outputs)):
+                    return off
+                if job_runs(expr, outs, event) and step_runs(step_if, outs, event):
+                    continue
+                reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))
+                combo = starting_flags(expr, step_if, outs, reads & (set(flags) | {"checks_windows_rest_2"}), event)
+                if combo is None:
+                    return off  # the if: may read a name this reader has no value for
+                combo = {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in combo}
+                found |= combo
+                outs = mirrored(dict(outs, **{name: "true" for name in combo}))
+        return found
+    except ValueError:
+        return off
+
+
+def main_touched(argv):
+    """`BASE EVENT FLAGS ON`: print touched_step_flags of WORKFLOW_PATH from BASE to HEAD of the repository in the current folder.
+    A failed git read raises, so the exit is not 0."""
+    add_hooks_path()
+    import _nowindow
+    base, event, names, on = argv
+    flags = {name: "true" if name in on.split() else "false" for name in names.split()}
+    old, new = (_nowindow.run(["git", "show", "%s:%s" % (rev, WORKFLOW_PATH)], capture_output=True, check=True).stdout.decode("utf-8")
+                for rev in (base, "HEAD"))
+    print(" ".join(sorted(touched_step_flags(old, new, flags, event))))
+    return 0
+
+
 def main(argv):
-    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
+    """`touched ...` runs main_touched. Else `WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
     PICKS needs to run in WORKFLOW (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
+    if argv[:1] == ["touched"]:
+        return main_touched(argv[1:])
     workflow, event, names, on, picks = argv
     flags = {name: "true" if name in on.split() else "false" for name in names.split()}
     with open(workflow, encoding="utf-8") as f:
@@ -551,4 +720,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

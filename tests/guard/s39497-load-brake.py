@@ -4,8 +4,8 @@ import override as _lb_override  # the offer line's one home (hooks/override.py)
 import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, hooks/guard_load_brake.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
-# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
-# (owner B1 a, 18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the 5-minute load average per CPU against the
+# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged where
+# hooks/limits.json has a row (darwin, and "cloud" below). On darwin (owner B1 a, 18:02 CST Dec 3 2026; scope 18:03 CST): the 5-minute load average per CPU against the
 # limit in hooks/limits.json, row load-per-cpu-darwin (4.0, owner 23:48 CST Dec 9 2026). A 200 ms CPU tick sample is still never read
 # (decision machine-load-brake). It counts no claude process and no running
 # lane. A GB here is 2**30 bytes, as df -k and PowerShell 1GB give. The levels:
@@ -23,6 +23,8 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # "sim-lease", "session-start". Actions:
 # "refuse", "wait", "merge alone". read_load() carries the CPU in its one reading: os.getloadavg index 1 (the
 # 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0 Busy, 8.0 Full).
+# A cloud session is judged by the row of platform "cloud", never "linux": its load is the 5-minute load over the usable CPUs, the
+# smaller of os.sched_getaffinity and the quota in /sys/fs/cgroup/cpu.max (CLOUD CPU, below).
 # A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
 # reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
 # (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
@@ -52,7 +54,9 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # THE FAKE HOST. A case with a `fake` spec runs the real read_load under fakes, in the probe, and judges the
 # call on what it read. The fake sets sys.platform, ctypes.CDLL and ctypes.cdll, os.getloadavg and os.cpu_count
 # (the load average and the CPU count: `load` is the 1-minute value, `load5` the 5-minute, `cpus` the count,
-# `no_loadavg` makes the read raise), shutil.disk_usage, and the /proc/stat file (builtins.open and io.open).
+# `no_loadavg` makes the read raise), os.sched_getaffinity (`affinity` CPUs, `cpus` when None), shutil.disk_usage,
+# and the /proc/stat and /sys/fs/cgroup/cpu.max files (builtins.open and io.open; `cpu_max` is the latter's text, and
+# None makes the file missing). The guard reads cpu.max with open, so the fake reaches it.
 # The fake counts what it served, as out["served"]: a case checks the load average was read before it judges it.
 # Each source is restored before the judge runs. Tick samples: a base sample, then one that adds the case's
 # busy share, so a reader that reads the ticks would see that share. `tick_reads` counts each read of them.
@@ -139,6 +143,11 @@ def under_fake(read, fake):
         return 0
 
     def sysctlbyname(name, oldp, oldlenp, newp, newlen):
+        if name == b"kern.memorystatus_vm_pressure_level":
+            if fake.get("pressure") == "unreadable":
+                return -1
+            getattr(oldp, "_obj", oldp).value = fake.get("pressure", 1)
+            return 0
         getattr(oldp, "_obj", oldp).value = 100 - int(fake["memory"])
         return 0
 
@@ -150,6 +159,10 @@ def under_fake(read, fake):
         if str(file) == "/proc/stat":
             user, system, idle, nice = sample("stat")
             return io.StringIO("cpu  %d %d %d %d 0 0 0 0 0 0\n" % (user, nice, system, idle))
+        if str(file) == "/sys/fs/cgroup/cpu.max":
+            if fake.get("cpu_max") is None:
+                raise FileNotFoundError(2, "fake: no cpu.max", str(file))
+            return io.StringIO(fake["cpu_max"])
         if str(file) == "/proc/meminfo":
             # MemAvailable leaves fake["memory"] percent of MemTotal in use. "unreadable" makes the read fail.
             if fake.get("meminfo") == "unreadable":
@@ -173,11 +186,36 @@ def under_fake(read, fake):
     def cpu_count():
         served["cpu_count"] += 1
         return fake.get("cpus") or real_cpus()
+
+    def affinity(pid=0):
+        return set(range(fake.get("affinity") or fake.get("cpus") or real_cpus()))
+    # `no_queue_bin`: bin/compile-queue is missing. Every way a guard can look for it (stat, lstat, access) fails for that name only.
+    real_stat, real_lstat, real_access = os.stat, os.lstat, os.access
+
+    def missing(name):
+        return os.path.basename(str(name).rstrip("/")) == "compile-queue"
+
+    def queue_stat(path, *args, **kwargs):
+        if fake.get("no_queue_bin") and not isinstance(path, int) and missing(path):
+            raise FileNotFoundError(2, "fake: no bin/compile-queue", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    def queue_lstat(path, *args, **kwargs):
+        if fake.get("no_queue_bin") and not isinstance(path, int) and missing(path):
+            raise FileNotFoundError(2, "fake: no bin/compile-queue", str(path))
+        return real_lstat(path, *args, **kwargs)
+
+    def queue_access(path, *args, **kwargs):
+        if fake.get("no_queue_bin") and not isinstance(path, int) and missing(path):
+            return False
+        return real_access(path, *args, **kwargs)
     with mock.patch.object(sys, "platform", fake["platform"]), \
+            mock.patch("os.stat", queue_stat), mock.patch("os.lstat", queue_lstat), mock.patch("os.access", queue_access), \
             mock.patch("ctypes.CDLL", cdll), \
             mock.patch("ctypes.cdll", types.SimpleNamespace(LoadLibrary=cdll)), \
             mock.patch("os.getloadavg", loadavg, create=True), \
             mock.patch("os.cpu_count", cpu_count), \
+            mock.patch("os.sched_getaffinity", affinity, create=True), \
             mock.patch("shutil.disk_usage", lambda path: disk_read(path, usage)), \
             mock.patch("builtins.open", stat_open), mock.patch("io.open", stat_open):
         try:
@@ -347,14 +385,17 @@ def lb_gb(free, total):
 
 
 def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_free=500.0, meminfo="read",
-            load5=None, cpus=15, no_loadavg=False):
+            load5=None, cpus=15, no_loadavg=False, no_queue_bin=False, pressure=1, affinity=None, cpu_max=None):
     """A fake host for THE FAKE HOST: `busy` the CPU share the tick samples would show, `load` the 1-minute
     load average, `load5` the 5-minute one (`load` when None), `cpus` the CPU count, `memory` the percent in use,
     and the disk in GB. `no_loadavg` makes the load average unreadable, as on Windows. The defaults are a quiet
-    host with room on the disk, and 15 CPUs, so a fixed load reads the same on every machine."""
+    host with room on the disk, and 15 CPUs, so a fixed load reads the same on every machine. `no_queue_bin` makes
+    bin/compile-queue missing, as in a checkout that has no queue launcher. `affinity` is the CPUs this process may use
+    (`cpus` when None) and `cpu_max` the cgroup quota file's text (no file when None)."""
     return {"platform": platform, "busy": busy, "load": load, "load5": load if load5 is None else load5,
             "cpus": cpus, "no_loadavg": no_loadavg, "memory": memory,
-            "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo}
+            "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo, "no_queue_bin": no_queue_bin,
+            "pressure": pressure, "affinity": affinity, "cpu_max": cpu_max}
 
 
 def lb_reading(**changes):
@@ -448,6 +489,8 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env.pop("CLAUDE_CODE_REMOTE", None)
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)   # this container sets one: only a case that names it has one
+        env.pop("CI", None)               # CI and GITHUB_ACTIONS turn the compile queue off: a case sets them through own_env
+        env.pop("GITHUB_ACTIONS", None)   # or judges a local machine, whatever runs the suite
         if own_env:
             env.update(own_env)
         if remote is not None:
@@ -564,12 +607,13 @@ def lb_reader(spec_check):
     return check
 
 
-def lb_reader_fake(fake, spec_check, side_check=False):
+def lb_reader_fake(fake, spec_check, side_check=False, limits_rows=None):
     """The real read_load under THE FAKE HOST, called alone. `spec_check(reading)` returns (ok, note), or
     `spec_check(side)` when side_check is set, for the probe's own counts. The read must start no child
     process and write no file, and must not raise."""
     def check():
-        got, reason, side = lb_run(None, {"mode": "reader", "fake": fake}, tool_input={})
+        got, reason, side = lb_run(None, {"mode": "reader", "fake": fake}, tool_input={},
+                                   limits_rows=limits_rows() if callable(limits_rows) else limits_rows)
         if got == "error":
             return False, reason
         if side.get("missing"):
@@ -774,6 +818,25 @@ def lb_neutral_shell_check():
 lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
        lb_neutral_shell_check)
 
+
+def lb_neutral_cloud_check():
+    """A heavy shell case that sets CLAUDE_CODE_REMOTE=true is judged by the cloud row, whatever the host: on a host with no
+    row of its own (a Linux CI runner) it still runs under the neutral reading, so a busy runner never refuses it."""
+    import limits
+    rows = [row for row in lb_limit_rows() if row.get("platform") not in (sys.platform, "cloud")]
+    rows.append(lb_cpu_row(3.0, row_id="load-per-cpu-cloud", platform="cloud"))
+    case = {"tool": "Bash", "tool_input": {"command": "pytest -q"}, "env": {"CLAUDE_CODE_REMOTE": "true"}}
+    with mock.patch.object(limits, "rows", lambda path=None: rows), mock.patch.dict(os.environ):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        if _reads_the_cpu(dict(case, env={})):
+            return False, "scope: a local case on a host with no CPU row is probed, so the cloud case below proves nothing"
+        probed = _reads_the_cpu(case)
+    return probed, "a cloud heavy shell case on a host with no CPU row of its own runs the guard directly, on the live load"
+
+
+lb_add("neutral default: a heavy shell command of a cloud case runs under the neutral reading on any host",
+       lb_neutral_cloud_check)
+
 LB_MEM_BUSY = lb_names("memory", "85.5", "85", "86")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
 LB_MEM99 = lb_names("memory", "99.0", "99")
@@ -865,9 +928,9 @@ lb_add("Agent, darwin host at memory 80%, load 1.0 and CPU ticks 90% busy, run_i
 
 
 def lb_no_tick_check(side):
-    """The reader read no CPU tick: on a host whose ticks would read 90% busy, the host_statistics and
-    /proc/stat counts stay at zero."""
-    reads = side.get("tick_reads")
+    """The reader read no CPU tick: on a host whose ticks would read 90% busy, the host_statistics, /proc/stat and (on
+    Windows) GetSystemTimes counts stay at zero."""
+    reads = (side.get("tick_reads") or 0) + (side.get("GetSystemTimes") or 0)
     if reads:
         return False, "read_load made %s CPU tick read(s), want none" % reads
     return True, "no CPU tick read"
@@ -883,6 +946,18 @@ lb_add("CPU on darwin: read_load makes no host_statistics tick read on a host wh
        lb_reader_fake(lb_fake("darwin", busy=90.0), lb_no_tick_check, side_check=True))
 lb_add("CPU on linux: read_load makes no /proc/stat read on a host whose ticks would read 90% busy",
        lb_reader_fake(lb_fake("linux", busy=90.0), lb_no_tick_check, side_check=True))
+LB_WIN_FIXTURE = 0.8   # a fixture win32 Busy row: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
+LB_WIN_UNIT = "busy share, 0 to 1"   # the win32 rows' unit: the share of CPU time busy, never a load per CPU
+LB_CPU_UNIT = "load per CPU"         # the darwin rows' unit
+
+
+def lb_win_rows():
+    """The rows of hooks/limits.json plus a win32 Busy fixture row, for a case that reads the Windows CPU rows."""
+    return lb_limit_rows() + [lb_cpu_row(LB_WIN_FIXTURE, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT)]
+
+
+lb_add("CPU on win32: read_load makes no GetSystemTimes read with a fixture win32 row, on a host whose ticks would read 90% busy",
+       lb_reader_fake(lb_fake("win32", busy=90.0, no_loadavg=True), lb_no_tick_check, side_check=True, limits_rows=lb_win_rows))
 lb_add("the reader returns no cpu_pct key on darwin", lb_reader_fake(lb_fake("darwin"), lb_no_cpu_key))
 lb_add("the reader returns no cpu_pct key on linux", lb_reader_fake(lb_fake("linux"), lb_no_cpu_key))
 
@@ -908,11 +983,12 @@ LB_CPU_FULL_UNDER = lb_fake("darwin", load5=118.5)     # 7.9 per CPU: under the 
 LB_CPU_FIXTURE = 3.0   # a fixture limit row: 3.5 per CPU is over it, and under the real 4.0 it is not
 
 
-def lb_cpu_row(value, row_id=LB_CPU_ROW):
-    """A darwin CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row:
-    the Busy row by default, or the Full row."""
-    return {"id": row_id, "value": value, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
-            "platform": "darwin", "source": "owner, 23:48 CST Dec 9 2026: a fixture row of this case",
+def lb_cpu_row(value, row_id=LB_CPU_ROW, platform="darwin", unit=LB_CPU_UNIT):
+    """A CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row: the
+    Busy row by default, or the Full row. `platform` is the row's platform (darwin by default). `unit` is the row's unit: a load
+    per CPU by default, or the busy share for a win32 row (LB_WIN_UNIT)."""
+    return {"id": row_id, "value": value, "unit": unit, "imposer": "owner", "owner_picked": True,
+            "platform": platform, "source": "owner, 23:48 CST Dec 9 2026: a fixture row of this case",
             "date": "2026-12-06", "source_kind": "owner-ruling"}
 
 
@@ -940,7 +1016,7 @@ def lb_cpu_verdict_check(caller, fake, want, limits_rows=None, scope=True):
     """load_verdict(caller)["cpu"] is `want` under the fake host. With `scope`, the platform has a row, so the verdict
     branches on the load: the brake must first read the load average, and a verdict with no read fails on that cause."""
     def check():
-        verdict, served, error = lb_verdict(caller, fake, limits_rows)
+        verdict, served, error = lb_verdict(caller, fake, limits_rows() if callable(limits_rows) else limits_rows)
         if error:
             return False, error
         if scope and not served.get("loadavg"):
@@ -949,6 +1025,57 @@ def lb_cpu_verdict_check(caller, fake, want, limits_rows=None, scope=True):
         cpu = verdict.get("cpu") if isinstance(verdict, dict) else None
         return cpu == want, "load_verdict(%r) gives cpu %r at %s, want %r" % (caller, cpu, lb_cpu_text(fake), want)
     return check
+
+
+lb_add("CPU on win32: load_verdict judges no CPU with a fixture win32 row and no load average",
+       lb_cpu_verdict_check("agent", lb_fake("win32", busy=90.0, no_loadavg=True), "ok", limits_rows=lb_win_rows, scope=False))
+
+LB_WIN_BIG = 4.0        # a win32 Busy row above 1: a load per CPU's number, which no busy share reaches
+LB_WIN_BIG_FULL = 8.0   # a win32 Full row above 1, for the same reason
+
+
+def lb_win_refused_check():
+    """A win32 Busy or Full row above 1 is refused: a busy share is 0 to 1, so no share reaches 4.0 or 8.0. The brake serves
+    no win32 row, cpu_limit and cpu_full_limit give None, and judge_cpu judges the CPU at 0.99 with the no-row verdict. Scope
+    first: the limits file serves the 4.0 row as given, so the refusal is what this check reads."""
+    import limits
+    rows = lb_limit_rows() + [lb_cpu_row(LB_WIN_BIG, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT),
+                              lb_cpu_row(LB_WIN_BIG_FULL, row_id="load-per-cpu-full-win32", platform="win32", unit=LB_WIN_UNIT)]
+    # judge_cpu reads the host's brake-mode file in this process, so the mode is pinned to normal: a light or turbo file must not move it.
+    with mock.patch.object(limits, "rows", lambda path=None: rows), \
+            mock.patch.object(_lb_brake, "brake_mode", return_value=_lb_brake.MODE_NORMAL):
+        served = limits.platform_limit(_lb_brake.CPU_LIMIT_BASE, "win32")
+        if served != LB_WIN_BIG:
+            return False, "scope: the limits file serves %r for the win32 Busy row of %s, want %s" % (served, LB_WIN_BIG, LB_WIN_BIG)
+        busy = _lb_brake.cpu_limit("win32")
+        full = _lb_brake.cpu_full_limit("win32")
+        if busy is not None or full is not None:
+            return False, ("cpu_limit('win32') gives %r and cpu_full_limit('win32') %r for win32 rows of %s and %s: want None "
+                           "for both, the rows are refused (a busy share is 0 to 1)" % (busy, full, LB_WIN_BIG, LB_WIN_BIG_FULL))
+        verdict = _lb_brake.judge_cpu(0.99, "lint", "win32")
+    want = {"cpu": "ok", "action": _lb_brake.CPU_NO_ACTION, "mode": _lb_brake.MODE_NORMAL}
+    return verdict == want, ("judge_cpu(0.99, 'lint', 'win32') gives %r with the win32 row refused, want the no-row verdict %r"
+                             % (verdict, want))
+
+
+def lb_win_served_check():
+    """A win32 Busy row that is a busy share, 0.8 (the fixture) or the edge 1.0, is served as given. A darwin row of 4.0 is
+    served too: only a win32 row above 1 is refused."""
+    import limits
+    for value in (LB_WIN_FIXTURE, 1.0):
+        rows = lb_limit_rows() + [lb_cpu_row(value, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT)]
+        with mock.patch.object(limits, "rows", lambda path=None, rows=rows: rows):
+            busy = _lb_brake.cpu_limit("win32", _lb_brake.MODE_NORMAL)
+            darwin = _lb_brake.cpu_limit("darwin", _lb_brake.MODE_NORMAL)
+        if busy != value:
+            return False, "cpu_limit('win32') gives %r for a busy share row of %s, want %s served as given" % (busy, value, value)
+        if darwin != LB_CPU_LIMIT:
+            return False, "cpu_limit('darwin') gives %r, want the darwin row %s served as given" % (darwin, LB_CPU_LIMIT)
+    return True, "win32 busy share rows 0.8 and 1.0 are served as given, and the darwin row 4.0 is served"
+
+
+lb_add("CPU on win32: a Busy or Full row above 1 is refused, so judge_cpu judges the CPU ok (no row)", lb_win_refused_check)
+lb_add("CPU on win32: a busy share row of 0.8 or 1.0 is served as given, and the darwin row 4.0 too", lb_win_served_check)
 
 
 def lb_table_check():
@@ -1238,6 +1365,21 @@ lb_add("Workflow on 926 GB with 15.0 GB free: not busy, allowed (busy disk is un
        lb_decision_check("Workflow", lb_reading(disk_free_gb=15.0, disk_total_gb=926.0), "allow"))
 lb_add("Workflow on 926 GB with 14.9 GB free: busy, refused",
        lb_decision_check("Workflow", lb_reading(disk_free_gb=14.9, disk_total_gb=926.0), "deny"))
+# macOS's own memory pressure level (owner, 20:45 CST Dec 21 2026, decision machine-load-brake): critical (4) is full, warning (2) is not.
+LB_PRESSURE = (re.compile(r"memory pressure", re.I),)
+lb_add("Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure",
+       lb_decision_check("Agent", None, "deny", LB_PRESSURE, background=False, fake=lb_fake("darwin", pressure=4)))
+lb_add("an agent's shell, pressure reading critical: full, refused",
+       lb_decision_check("Bash", lb_reading(memory_critical=True), "deny", LB_PRESSURE, tool_input={"command": "ls"},
+                         agent="a0123456789abcdef"))
+for _level, _word in ((1, "normal"), (2, "warning"), ("unreadable", "unreadable")):
+    lb_add("Agent on darwin, memory 40%%, pressure %s: allowed" % _word,
+           lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("darwin", pressure=_level)))
+lb_add("Agent on darwin, memory 97%, pressure unreadable: full on the percent, refused",
+       lb_decision_check("Agent", None, "deny", background=True,
+                         fake=lb_fake("darwin", memory=97, pressure="unreadable")))
+lb_add("Agent on linux, memory 40%: no pressure level is read, allowed",
+       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("linux", pressure=4)))
 lb_add("Agent at memory 90.1%: full, refused (full is over 90%)",
        lb_decision_check("Agent", lb_reading(memory_pct=90.1), "deny"))
 lb_add("Agent on 926 GB with 4.9 GB free: full, refused (full disk is under 5 GB)",
@@ -1341,6 +1483,43 @@ lb_add("an agent's Bash, memory 90% and 8 GB free of 100 GB (8%): busy, not full
 lb_add("an agent's Write, memory 90.0% and 5.0 GB free of 100 GB: on the line, not over it, allowed",
        lb_decision_check("Write", lb_reading(memory_pct=90.0, disk_free_gb=5.0, disk_total_gb=100.0), "allow",
                          tool_input={"file_path": "{cwd}/notes.txt", "content": "a"}, agent=LB_AGENT))
+# THE LAST COMMIT (owner, 15:17 CST Dec 23 2026, "yes they should be allowed to commit first"; decision machine-load-brake,
+# "The last commit"). At Full (memory, CPU or disk) an agent's Bash call of only `git add` and `git commit` passes, and
+# every other refusal says so.
+LB_COMMIT_OFFER = re.compile(r"git add.*git commit")
+LB_LAST_COMMITS = ("git add notes.txt && git commit -m 'Keep the last pass'",
+                   "git commit -am 'Keep; the \"last\" pass & more'",
+                   "git -C . add notes.txt; git -C . commit -m \"Keep the last pass\"",
+                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'")
+LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x", "git commit -m x\necho hi",
+                       "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
+                       "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
+                       "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
+                       "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "",
+                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'")
+for _command in LB_LAST_COMMITS:
+    lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))
+lb_add("an agent's last commit, 3.1 GB free of 926 GB: allowed, a commit is small and Full still leaves space",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": LB_LAST_COMMITS[0]}, agent=LB_AGENT))
+lb_add("an agent's Bash, memory 97.2%: the refusal offers the last commit",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STOP_AGENT, LB_COMMIT_OFFER),
+                         tool_input={"command": "echo hi"}, agent=LB_AGENT))
+
+
+def lb_last_commit_reader_check():
+    """last_commit_call takes each form of LB_LAST_COMMITS and none of LB_NOT_LAST_COMMITS."""
+    reader = getattr(_lb_brake, "last_commit_call", None)
+    if reader is None:
+        return False, "hooks/guard_load_brake.py has no last_commit_call"
+    wrong = [c for c in LB_LAST_COMMITS if not reader("Bash", {"command": c})]
+    wrong += [c for c in LB_NOT_LAST_COMMITS if reader("Bash", {"command": c})]
+    wrong += [t for t in ("Write", "PowerShell") if reader(t, {"command": LB_LAST_COMMITS[0]})]
+    return (False, "misread: %r" % wrong) if wrong else (True, "each form is read as wanted")
+
+
+lb_add("the last-commit reader takes only git add and git commit", lb_last_commit_reader_check)
 lb_add("the orchestrator's own Bash, full machine: never braked, no read",
        lb_no_read_check("Bash", {"command": "df -h"}))
 lb_add("an agent's Bash, normal reading: allowed, one read, no file",
@@ -1376,13 +1555,17 @@ LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}"
 
 
 def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None,
-                  remote=None, opened=None, limits_rows=None):
+                  remote=None, opened=None, limits_rows=None, loaded=False):
     """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
     a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
     must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
-    here: an agent's call makes the guard's own checkout read, which is not the reader's."""
+    here: an agent's call makes the guard's own checkout read, which is not the reader's. With `loaded`, main sees the fake host
+    too, as in lb_required_run; its counts replace the reader's, so `loaded` takes scope=False."""
     def check():
-        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, agent=agent, remote=remote,
+        spec = {"mode": "judge", "fake": fake}
+        if loaded:
+            spec["loaded"] = fake
+        got, reason, side = lb_run(tool, spec, tool_input, agent=agent, remote=remote,
                                    mode=mode, clock=clock, limits_rows=limits_rows)
         if got == "error":
             return False, reason
@@ -1404,6 +1587,10 @@ def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), 
     return check
 
 
+lb_add("an agent's last commit at the CPU Full limit: allowed",
+       lb_call_check("Bash", {"command": LB_LAST_COMMITS[0]}, "allow", LB_CPU_FULL_OVER, agent=LB_AGENT))
+
+
 def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
     """lb_call_check for a Bash call of `command`, with run_in_background set when `background` is given."""
     tool_input = {"command": command}
@@ -1412,33 +1599,117 @@ def lb_shell_check(command, want, fake, background=None, agent=None, names=(), l
     return lb_call_check("Bash", tool_input, want, fake, agent=agent, names=names, lacks=lacks, scope=scope)
 
 
-for _command in ("swift test", "pytest -q", "swift build", "cargo test"):
-    lb_add("foreground %r at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push" % _command,
+# THE COMPILE QUEUE IS REQUIRED (owner, 14:52 CST Dec 21 2026, "ok then go for it now"; decision machine-load-brake, the bullet
+# "The compile queue is required, and its wait has no cap"). On a local darwin session with the queue on, a heavy BUILD or TEST
+# shell command is refused at ANY load, idle included, with a reason that names `compile-queue run -- <command>` and says
+# nothing about the CPU: the branch reads no load average. Lint, installers, `ci-job <job>` (busy-only, as above), sim-test,
+# ios-ship, merge, git and gh stay allowed at idle. A cloud session, CI, a missing bin/compile-queue and a platform that is
+# not darwin are never refused (fail open). Each case judges main under THE FAKE HOST (`loaded`), so the platform is the
+# case's own, and lb_run clears CI and GITHUB_ACTIONS.
+LB_IDLE = lb_fake("darwin")                     # 0.03 per CPU on 15 CPUs
+LB_QUEUE_RUN = re.compile(re.escape("compile-queue run --"))   # the remedy's own form: the run goes after `--`
+LB_REQUIRED_LACKS = (LB_CPU_WORD, LB_CI_PUSH, LB_WAIT_LOAD, LB_CAP_540)   # the required reason names no CPU, CI push, load wait or cap
+
+
+def lb_required_run(command, fake, background=None, agent=None, remote=None, env=None):
+    """A Bash call of `command`, judged in main under THE FAKE HOST `fake` (the platform and the files main sees are the fake's)."""
+    tool_input = {"command": command}
+    if background is not None:
+        tool_input["run_in_background"] = background
+    return lb_run("Bash", {"mode": "judge", "fake": fake, "loaded": fake}, tool_input, agent=agent, remote=remote, own_env=env)
+
+
+def lb_required_check(command, want, fake=None, background=None, agent=None, remote=None, env=None, names=(), lacks=()):
+    """`command` at `fake` (an idle darwin host when None) is judged `want`. An allow is scoped first: `pytest -q` on a plain local
+    darwin host with the queue on must be refused by load-brake, so an allow cannot pass because the queue is off in the fixture.
+    A deny must be the load-brake rule, name each of `names`, no `lacks` pattern, read no load average, and start no uname."""
+    fake = fake or LB_IDLE
+
+    def check():
+        if want == "allow":
+            got, reason, side = lb_required_run("pytest -q", lb_fake("darwin"), agent=agent)
+            if got == "error":
+                return False, reason
+            if got != "deny" or not LB_SHELL_RULE.search(reason):
+                return False, "scope: 'pytest -q' on a plain local darwin host is %s, want a load-brake refusal: %s" % (got, reason[:100])
+        got, reason, side = lb_required_run(command, fake, background, agent, remote, env)
+        if got == "error":
+            return False, reason
+        if got != want:
+            return False, "%r at %s is %s, want %s: %s" % (command, lb_cpu_text(fake), got, want, reason[:120])
+        if want == "allow":
+            return True, "allow as wanted"
+        if not LB_SHELL_RULE.search(reason):
+            return False, "%r is refused, but not by load-brake: %s" % (command, reason[:120])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the reason does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the reason matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
+        if agent is None and (side.get("reads") or side.get("served", {}).get("loadavg")):   # an agent's call reads the load for its own CPU Full rule
+            return False, "the required branch read the load (reader runs %s, load average reads %s)" % (
+                side.get("reads"), side.get("served", {}).get("loadavg"))
+        if any("uname" in child for child in side.get("children", [])):
+            return False, "the required branch started uname, the platform is sys.platform: %s" % side["children"]
+        return True, "deny as wanted"
+    return check
+
+
+LB_REQUIRED_NAMES = (LB_QUEUE_RUN,)
+# Test runners and build tools of the brief, each as a separate case so one missing word shows by name.
+LB_REQUIRED_REFUSE = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
+                    "cargo build", "cargo test", "go test ./...", "make", "make test", "xcodebuild -scheme App test",
+                    "make ui-test", "make build", "make merge test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py",
+                    "red-run 0934d9f -- pytest -q", "red-run 0934d9f --add tests/x.py -- swift test", "caffeinate pytest -q",
+                    "caffeinate -i make test", "caffeinate -t 3600 swift build")
+for _command in LB_REQUIRED_REFUSE:
+    lb_add("foreground %r at an idle CPU (0.03 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or "
+           "a CI push, reads no load" % _command,
+           lb_required_check(_command, "deny", names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
+lb_add("foreground 'pytest -q' at 3.9 per CPU (under Busy): refused by load-brake, names compile-queue run, no CPU, reads no load",
+       lb_required_check("pytest -q", "deny", LB_CPU_UNDER, names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
+lb_add("foreground 'pytest -q' at 4.1 per CPU (over Busy): refused with the required reason, not the CPU one: names compile-queue "
+       "run, no CPU, reads no load",
+       lb_required_check("pytest -q", "deny", LB_CPU_OVER, names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
+lb_add("background 'pytest -q' at an idle CPU: refused by load-brake, names compile-queue run, no CPU",
+       lb_required_check("pytest -q", "deny", background=True, names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
+lb_add("an agent's 'pytest -q' at an idle CPU: refused by load-brake, names compile-queue run, no CPU",
+       lb_required_check("pytest -q", "deny", agent=LB_AGENT, names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
+lb_add("foreground 'pytest -q' at an idle CPU: the refusal says to start the queued run in the background, names no 540 s cap",
+       lb_required_check("pytest -q", "deny", names=LB_REQUIRED_NAMES + (LB_BACKGROUND,), lacks=LB_REQUIRED_LACKS))
+# A queued run, lint, installers, CI job, the queuing tools and recovery commands are allowed at idle.
+for _command in ("compile-queue run -- pytest -q", "compile-queue run -- python3 hooks/test_guard.py",
+                 "compile-queue run --wait 600 --work test -- swift test", "verdict compile-queue run -- pytest -q",
+                 "ruff check .", "eslint .", "mypy .", "shellcheck x.sh", "make lint", "npm run lint", "pre-commit run --all-files",
+                 "pip install x", "npm ci", "brew install x", "bin/ci-job checks", "bin/sim-test x", "bin/ios-ship x",
+                 "merge 12 --ready", "git status", "gh pr view 1", "npx tsc --noEmit", "tsc --noEmit", "make phone", "make testflight",
+                 "make merge", 'make merge ARGS="12 --confirm"',
+                 "compile-queue run -- red-run 0934d9f -- pytest -q", "red-run 0934d9f -- compile-queue run -- pytest -q",
+                 "caffeinate compile-queue run -- pytest -q",
+                 "compile-queue run -- caffeinate -i pytest -q", "caffeinate -i git status", "red-run 0934d9f -- ruff check ."):
+    lb_add("%r at an idle CPU: allowed (a queued run, wrapped or not, lint, an installer, ci-job, a type check, a queuing tool or its make target, or a recovery command)" % _command,
+           lb_required_check(_command, "allow"))
+for _label, _fake, _kinds in (("a cloud session", LB_IDLE, {"remote": "true"}), ("CI (CI=true)", LB_IDLE, {"env": {"CI": "true"}}),
+                              ("GitHub Actions (GITHUB_ACTIONS=true)", LB_IDLE, {"env": {"GITHUB_ACTIONS": "true"}}),
+                              ("a checkout with no bin/compile-queue", lb_fake("darwin", no_queue_bin=True), {}),
+                              ("linux", lb_fake("linux"), {}), ("win32", lb_fake("win32"), {})):
+    lb_add("'pytest -q' at an idle CPU in %s: allowed, the queue is off there and the guard fails open" % _label,
+           lb_required_check("pytest -q", "allow", _fake, **_kinds))
+lb_add("'pytest -q' at 4.1 per CPU on linux (no CPU row): allowed, no load read",
+       lb_required_check("pytest -q", "allow", lb_fake("linux", load5=61.5)))
+lb_add("'pytest -q' at 4.1 per CPU on win32 (no CPU row): allowed, no load read",
+       lb_required_check("pytest -q", "allow", lb_fake("win32", load5=61.5)))
+# The busy-CPU read of lint, installers and a CI job is unchanged: refused at 4.1 per CPU, naming the CPU, never as a required run.
+for _command in ("ruff check .", "mypy .", "make lint", "npm run lint", "pip install x", "npm ci", "brew install x"):
+    lb_add("%r at 4.1 per CPU: refused by load-brake for the CPU, names compile-queue run (lint and installers stay busy-only)" % _command,
            lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
-lb_add("background 'pytest -q' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
-                      lacks=(LB_CI_PUSH,)))
-lb_add("an agent's 'pytest -q' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, agent=LB_AGENT, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
-                      lacks=(LB_CI_PUSH,)))
-lb_add("foreground 'verdict pytest -q' at 4.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest, no CI push",
-       lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CI_PUSH,)))
-lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal names no 540 s cap, as the queued run's wait has none",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CAP_540,)))
-lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal says to start the queued run in the background",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_BACKGROUND)))
 for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
                  "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
     lb_add("%r at 4.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
 lb_add("an agent's 'bin/cheap-lints --diff main' at 4.1 per CPU: allowed",
        lb_shell_check("bin/cheap-lints --diff main", "allow", LB_SHELL_CPU_OVER, agent=LB_AGENT))
-lb_add("'pytest -q' at 4.1 per CPU on linux (no CPU row): allowed, no load read",
-       lb_shell_check("pytest -q", "allow", lb_fake("linux", load5=61.5), scope=False))
-lb_add("'pytest -q' at 4.1 per CPU on win32 (no CPU row): allowed, no load read",
-       lb_shell_check("pytest -q", "allow", lb_fake("win32", load5=61.5), scope=False))
-lb_add("'pytest -q' at 3.9 per CPU (under the Busy limit): allowed",
-       lb_shell_check("pytest -q", "allow", LB_CPU_UNDER))
 lb_add("'pytest' named inside an echo string at 4.1 per CPU: allowed, a string is no command",
        lb_shell_check('echo "run pytest"', "allow", LB_SHELL_CPU_OVER))
 lb_add("'pytest' after a # comment at 4.1 per CPU: allowed, a comment is no command",
@@ -1463,9 +1734,9 @@ lb_add("'bin/ci-job checks' in the background at 4.1 per CPU: refused by load-br
 LB_CHAIN_LOCAL = ("bin/ci-job checks && pytest -q", "pytest -q && bin/ci-job checks",
                   "bin/ci-job checks; swift test", "swift test; bin/ci-job checks")
 for _command in LB_CHAIN_LOCAL:
-    lb_add("%r at 4.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local suite part is in the chain)"
+    lb_add("%r at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push and no CPU (a local suite part is in the chain)"
            % _command,
-           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
+           lb_required_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))
 for _command in ("bin/ci-job checks && bin/ci-job lane --pinned", "bin/ci-job checks; bin/ci-job lane --pinned"):
     lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (every part is a ci-job run)"
            % _command,
@@ -1480,9 +1751,9 @@ for _command in LB_LAUNCHED_CI:
     lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (a launched ci-job run)"
            % _command,
            lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
-lb_add("'python3 bin/ci-job x && pytest' at 4.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local part is in the chain)",
-       lb_shell_check("python3 bin/ci-job x && pytest", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
-                      lacks=(LB_CI_PUSH,)))
+lb_add("'python3 bin/ci-job x && pytest' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push and no CPU (a local part is in the chain)",
+       lb_required_check("python3 bin/ci-job x && pytest", "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES,
+                         lacks=LB_REQUIRED_LACKS))
 for _command in ("python3 bin/ci-job --lint", "python3 bin/ci-job --plan", "python3 bin/ci-job checks --plan",
                  "python3 -c 'print(1)'", "python3 script.py"):
     lb_add("%r at 4.1 per CPU: allowed (a --lint or --plan form, or a launcher with no ci-job word)" % _command,
@@ -1498,9 +1769,9 @@ for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job ch
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
 # A quote or a comment mark before the heavy command: the scanner reads the segments, so pytest after them is still heavy.
 lb_add("'echo \"# x\"; pytest -q' at 4.1 per CPU: refused by load-brake, a hash in quotes is no comment",
-       lb_shell_check('echo "# x"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+       lb_required_check('echo "# x"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES))
 lb_add("'echo \"it\'s\"; pytest -q' at 4.1 per CPU: refused by load-brake, a lone quote in text is no string",
-       lb_shell_check('echo "it\'s"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+       lb_required_check('echo "it\'s"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES))
 # The recovery controls of the merge and git kinds, the merge form that opens a ready pass and a plain git read.
 lb_add("'merge 4491 --ready' at 4.1 per CPU: allowed, the merge tool is recovery",
        lb_shell_check("merge 4491 --ready", "allow", LB_SHELL_CPU_OVER))
@@ -2034,13 +2305,15 @@ LB_LONG = [line for n in range(200)                               # a 400-line t
 # says (LB_OWN, LB_LANE above). At CPU Full its shell and file write are refused as a running agent's are, and the refusal
 # tells the lane to end its turn and send the reading to its parent. At CPU Busy its heavy shell is refused like any caller's.
 # Its light calls are not braked by the CPU.
-def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
-    """lb_call_check for a lane's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`."""
+def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True, lacks=(), loaded=False):
+    """lb_call_check for a lane's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`. `loaded` judges
+    main under the fake too, as a required run needs (the platform is the fake's). A lane's own call may read the load for its CPU Full rule, so no scope and no no-read claim here."""
     def check():
-        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, own_env=LB_OWN, transcript=LB_LANE)
+        spec = {"mode": "judge", "fake": fake, "loaded": fake} if loaded else {"mode": "judge", "fake": fake}
+        got, reason, side = lb_run(tool, spec, tool_input, own_env=LB_OWN, transcript=LB_LANE)
         if got == "error":
             return False, reason
-        if scope and not side.get("served", {}).get("loadavg"):
+        if scope and not loaded and not side.get("served", {}).get("loadavg"):
             return False, "the brake read no load average at %s, so the lane's %s is not judged" % (lb_cpu_text(fake), tool)
         if got != want:
             return False, "the lane's %s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
@@ -2049,6 +2322,9 @@ def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
         for pattern in names:
             if not pattern.search(reason):
                 return False, "the lane's refusal does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the lane's refusal matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
         return True, "the lane's %s is %s as wanted" % (tool, got)
     return check
 
@@ -2060,10 +2336,12 @@ lb_add("a lane's Write, 8.1 per CPU (15 CPUs): full, refused, tells the lane to 
                           names=(LB_CPU_WORD, LB_LANE_REMEDY[0])))
 lb_add("a lane's Bash, 7.9 per CPU (15 CPUs): under Full, allowed",
        lb_lane_call_check("Bash", LB_LANE_BASH, "allow", LB_CPU_FULL_UNDER))
-lb_add("a lane's 'pytest -q', 4.1 per CPU (15 CPUs): heavy shell at Busy, refused by load-brake, names compile-queue run",
-       lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("a lane's 'pytest -q', 3.9 per CPU: under Busy, allowed",
-       lb_lane_call_check("Bash", {"command": "pytest -q"}, "allow", LB_CPU_UNDER))
+lb_add("a lane's 'pytest -q', 4.1 per CPU (15 CPUs): refused by load-brake as a required run, names compile-queue run",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,),
+                          lacks=(LB_CPU_WORD,), loaded=True))
+lb_add("a lane's 'pytest -q', 3.9 per CPU: under Busy, still refused as a required run, names compile-queue run",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_CPU_UNDER, names=(LB_COMPILE_QUEUE,),
+                          lacks=(LB_CPU_WORD,), loaded=True))
 
 
 def lb_lane_direct_check(tool, tool_input, reading, names):
@@ -2216,6 +2494,15 @@ lb_add("a lane session that tags its own record after it, memory 97.2%: full, al
 lb_add("a lane session whose record is tagged on another session after it, memory 97.2%: full, refused",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1", session=ROLE_OTHER)))
+# A tag call that names no sessions may have named this one, so the lane record is stale after it.
+lb_add("a lane whose record is followed by a tag call that names no sessions, memory 97.2%: full, allowed, "
+       "the reader runs once",
+       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
+                         transcript=LB_LANE + role_tag_call("t1", ids=False)))
+# A newer own record after the tag call is current again.
+lb_add("a lane whose record is read again after its own tag call, memory 97.2%: full, refused",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1") + role_call("g2", LB_LANE_TAGS)))
 
 # No own record, or a transcript that cannot be read, is no lane: allowed at full, and the reader still runs once.
 lb_add("a lane record for another session only, memory 97.2%: full, allowed, the reader runs once",
@@ -2459,7 +2746,7 @@ LB_TURBO_UNDER_BUSY = lb_fake("darwin", load5=74.85)        # 4.99 per CPU: unde
 LB_TURBO_AT_BUSY = lb_fake("darwin", load5=75.0)            # 5.0 per CPU: at turbo Busy, over it
 LB_LIGHT_OVER_FULL = lb_fake("darwin", load5=81.0)          # 5.4 per CPU: over light Full (5.333), under normal Full (8.0)
 LB_TURBO_OVER_NORMAL_FULL = lb_fake("darwin", load5=135.0)  # 9.0 per CPU: over normal Full (8.0), under turbo Full (10.0)
-LB_HEAVY = {"command": "pytest -q"}
+LB_HEAVY = {"command": "ruff check ."}   # a busy-only heavy command: a build or test run is refused at any load
 LB_ECHO = {"command": "echo hi"}
 
 
@@ -2473,26 +2760,26 @@ def lb_factor_missing_rows():
     return [row for row in lb_limit_rows() if row.get("id") not in LB_FACTOR_IDS]
 
 
-lb_add("light, 3.0 per CPU, heavy pytest: refused, names the CPU and mode light (light Busy is 2.667)",
+lb_add("light, 3.0 per CPU, heavy lint: refused, names the CPU and mode light (light Busy is 2.667)",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_OVER_BUSY, names=(LB_COMPILE_QUEUE, LB_CPU_WORD, LB_MODE_LIGHT),
                      lacks=(LB_CI_PUSH,), mode=lb_mode("light"), clock=LB_CLOCK))
-lb_add("normal, 3.0 per CPU, heavy pytest: allowed (control: normal Busy is 4.0)",
+lb_add("normal, 3.0 per CPU, heavy lint: allowed (control: normal Busy is 4.0)",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY))
-lb_add("normal, 4.5 per CPU, heavy pytest: refused (control: over normal Busy, 4.0)",
+lb_add("normal, 4.5 per CPU, heavy lint: refused (control: over normal Busy, 4.0)",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_OVER_NORMAL, names=(LB_CPU_WORD,)))
-lb_add("turbo, 4.5 per CPU, heavy pytest: allowed (turbo Busy is 5.0)",
+lb_add("turbo, 4.5 per CPU, heavy lint: allowed (turbo Busy is 5.0)",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_OVER_NORMAL, mode=lb_mode("turbo"), clock=LB_CLOCK))
-lb_add("light, 2.66 per CPU, heavy pytest: allowed, under light Busy",
+lb_add("light, 2.66 per CPU, heavy lint: allowed, under light Busy",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_UNDER_BUSY, mode=lb_mode("light"), clock=LB_CLOCK))
-lb_add("light, 2.67 per CPU, heavy pytest: refused, over light Busy by 0.003, names mode light",
+lb_add("light, 2.67 per CPU, heavy lint: refused, over light Busy by 0.003, names mode light",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_EDGE_OVER_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("light"), clock=LB_CLOCK))
-lb_add("light, 4.0 * 2/3 per CPU exactly, heavy pytest: refused, at the light Busy limit (at is over)",
+lb_add("light, 4.0 * 2/3 per CPU exactly, heavy lint: refused, at the light Busy limit (at is over)",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_AT_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("light"), clock=LB_CLOCK))
-lb_add("turbo, 4.99 per CPU, heavy pytest: allowed, under turbo Busy",
+lb_add("turbo, 4.99 per CPU, heavy lint: allowed, under turbo Busy",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_UNDER_BUSY, mode=lb_mode("turbo"), clock=LB_CLOCK))
-lb_add("turbo, 5.0 per CPU, heavy pytest: refused, at turbo Busy (at is over), names mode turbo",
+lb_add("turbo, 5.0 per CPU, heavy lint: refused, at turbo Busy (at is over), names mode turbo",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_AT_BUSY, names=(LB_CPU_WORD, LB_MODE_TURBO), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("turbo"), clock=LB_CLOCK))
 for _tool, _given in LB_CPU_FULL_AGENT_WRITES:
@@ -2507,18 +2794,117 @@ for _tool, _given in LB_CPU_FULL_AGENT_WRITES:
            lb_call_check(_tool, _given, "deny", LB_TURBO_OVER_NORMAL_FULL, agent=LB_AGENT, names=(LB_CPU_WORD, LB_STOP_AGENT)))
 lb_add("one mode read per brake read: an agent's echo at 2.66 per CPU under light opens the mode file once, reads the load once",
        lb_call_check("Bash", LB_ECHO, "allow", LB_LIGHT_UNDER_BUSY, agent=LB_AGENT, mode=lb_mode("light"), clock=LB_CLOCK, opened=1))
-lb_add("light, a live until (2100), 3.0 per CPU, heavy pytest: refused, names mode light",
+lb_add("light, a live until (2100), 3.0 per CPU, heavy lint: refused, names mode light",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_OVER_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("light", LB_LIVE_UNTIL), clock=LB_CLOCK))
-lb_add("light, an expired until (2098, expired at 2099), 3.0 per CPU, heavy pytest: allowed, the mode reads normal",
+lb_add("light, an expired until (2098, expired at 2099), 3.0 per CPU, heavy lint: allowed, the mode reads normal",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY, mode=lb_mode("light", LB_EXPIRED_UNTIL), clock=LB_CLOCK))
-lb_add("light, a corrupt mode file, 3.0 per CPU, heavy pytest: allowed, a corrupt file reads normal",
+lb_add("light, a corrupt mode file, 3.0 per CPU, heavy lint: allowed, a corrupt file reads normal",
        lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY, mode="{not json", clock=LB_CLOCK))
-lb_add("light, the light factor row missing, 4.5 per CPU, heavy pytest: refused at the normal Busy limit (never ok)",
+lb_add("light, the light factor row missing, 4.5 per CPU, heavy lint: refused at the normal Busy limit (never ok)",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_OVER_NORMAL, names=(LB_CPU_WORD,), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("light"), clock=LB_CLOCK, limits_rows=lb_factor_missing_rows()))
-lb_add("turbo, a turbo file in a cloud session, 4.5 per CPU, heavy pytest: allowed, a cloud session reads no CPU and holds no heavy command",
-       lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_OVER_NORMAL, scope=False, remote="true", mode=lb_mode("turbo"), clock=LB_CLOCK))
+
+# CLOUD CPU (owner, 00:09 CST Dec 23 2026, "cpu brake was intended to be built on cloud"; decision machine-load-brake). The limit is
+# the row load-per-cpu-cloud. The mechanism cases inject a fixture row of 3.0: under the darwin 4.0, so a brake that reads another
+# platform's row allows the 3.5 they refuse. The shipped-row cases read hooks/limits.json as it is, at the owner's 4.0 (15:50 CST
+# Dec 23 2026, "C then"). A cloud host reports linux.
+LB_CLOUD_LIMIT, LB_CLOUD_FULL_LIMIT = 3.0, 6.0
+LB_NO_QUOTA_LINE = "max 100000\n"   # cgroup v2: no quota
+LB_OPEN_PR = re.compile(r"open pull request", re.I)
+LB_PUSH_WORD = re.compile(r"\b[Pp]ush\b")
+LB_TURBO_WORDS = re.compile(r"brake turbo", re.I)
+
+
+def lb_cloud_host(load5, cpus=4, affinity=None, cpu_max=LB_NO_QUOTA_LINE, **changes):
+    return lb_fake("linux", load5=load5, cpus=cpus, affinity=affinity, cpu_max=cpu_max, **changes)
+
+
+LB_CLOUD_OVER = lb_cloud_host(14.0)    # 3.5 per CPU on 4
+LB_CLOUD_UNDER = lb_cloud_host(10.0)   # 2.5 per CPU on 4
+LB_CLOUD_OVER_FULL = lb_cloud_host(36.0)   # 9.0 per CPU on 4: over the fixture Full row and the Mac's
+LB_CLOUD_AT_SHIPPED = lb_cloud_host(16.0)      # 4.0 per CPU on 4: at the shipped cloud row
+LB_CLOUD_UNDER_SHIPPED = lb_cloud_host(15.6)   # 3.9 per CPU on 4
+
+
+def lb_no_cloud_rows():
+    """The real limits rows, less any cloud row they come to hold."""
+    return [row for row in lb_limit_rows() if row.get("platform") != "cloud"]
+
+
+def lb_cloud_rows(*extra):
+    """lb_no_cloud_rows plus the fixture cloud Busy and Full rows and `extra`."""
+    return lb_no_cloud_rows() + [lb_cpu_row(LB_CLOUD_LIMIT, row_id="load-per-cpu-cloud", platform="cloud"),
+                                 lb_cpu_row(LB_CLOUD_FULL_LIMIT, row_id="load-per-cpu-full-cloud", platform="cloud")] + list(extra)
+
+
+def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent=None, names=(), lacks=(), mode=None, loaded=False):
+    """lb_call_check for a Bash call of `command`, in a cloud session unless `remote` is None. The limits file is read when the
+    case runs."""
+    def check():
+        return lb_call_check("Bash", {"command": command}, want, fake, agent=agent, names=names, lacks=lacks, scope=False,
+                             remote=remote, limits_rows=rows(), mode=mode, clock=LB_CLOCK, loaded=loaded)()
+    return check
+
+
+def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=(), tool="Agent"):
+    """A start of `tool` under the real reader on the fake host `fake`."""
+    def check():
+        return lb_decision_check(tool, None, want, names=names, lacks=lacks, background=background, fake=fake,
+                                 remote=remote, limits_rows=rows())()
+    return check
+
+
+lb_add("cloud: 'pytest -q' at 3.5 per CPU over the cloud row: refused for the CPU, the push offer needs an open pull request, "
+       "no brake turbo", lb_cloud_shell("pytest -q", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD, LB_PUSH_WORD, LB_OPEN_PR),
+                                        lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: 'bin/ci-job checks' at 3.5 per CPU: refused, the push remedy needs an open pull request",
+       lb_cloud_shell("bin/ci-job checks", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD, LB_PUSH_WORD, LB_OPEN_PR),
+                      lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: Agent, run_in_background true, 3.5 per CPU over the cloud row: refused for the CPU, no brake turbo",
+       lb_cloud_spawn("deny", LB_CLOUD_OVER, names=(LB_CPU_WORD,), lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: 'pytest -q', 64 CPUs, affinity 4, quota 8, load 14: judged on 4 CPUs, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(14.0, cpus=64, affinity=4, cpu_max="800000 100000\n"),
+                      names=(LB_CPU_WORD,)))
+lb_add("cloud: 'pytest -q', affinity 4, quota 2, load 7: judged on the 2 CPUs of the quota, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(7.0, cpu_max="200000 100000\n"), names=(LB_CPU_WORD,)))
+lb_add("cloud: 'pytest -q', no /sys/fs/cgroup/cpu.max, 64 CPUs, affinity 4, load 14: no error, judged on the affinity, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(14.0, cpus=64, affinity=4, cpu_max=None), names=(LB_CPU_WORD,)))
+lb_add("turbo, a turbo file in a cloud session, 3.5 per CPU, heavy lint: refused at the cloud row, a cloud session reads no mode",
+       lb_cloud_shell("ruff check .", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD,), lacks=(LB_MODE_TURBO, LB_TURBO_WORDS),
+                      rows=lambda: lb_cloud_rows(lb_cpu_row(1.25, row_id="load-per-cpu-turbo-factor-cloud", platform="cloud",
+                                                            unit="factor of the CPU Busy and Full limits")),
+                      mode=lb_mode("turbo")))
+# Controls.
+lb_add("cloud control: 'pytest -q' at 2.5 per CPU, under the cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_UNDER))
+lb_add("cloud control: 'pytest -q' at 3.5 per CPU with no cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER, rows=lb_no_cloud_rows))
+lb_add("cloud control: Agent, run_in_background true, 3.5 per CPU with no cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER, rows=lb_no_cloud_rows))
+lb_add("cloud control: 'pytest -q' with an unreadable load and a cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0, no_loadavg=True)))
+lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, a foreground start passes busy",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER, background=None))
+lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
+       lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
+lb_add("local linux control: 'pytest -q' at 9.0 per CPU with a cloud row: allowed, no CPU row judges a local Linux session",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER_FULL, remote=None, loaded=True))
+lb_add("local linux control: Agent, run_in_background true, 9.0 per CPU with a cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER_FULL, remote=None))
+for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
+    lb_add("cloud control: a running agent's %r at 9.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
+           lb_cloud_shell(_command, "allow", LB_CLOUD_OVER_FULL, agent=LB_AGENT))
+# The shipped row: each start the brake holds, at the owner's number and just under it, with no injected row.
+for _want, _fake, _load, _names in (("deny", LB_CLOUD_AT_SHIPPED, "4.0", (LB_CPU_WORD,)),
+                                    ("allow", LB_CLOUD_UNDER_SHIPPED, "3.9", ())):
+    _say = "refused for the CPU" if _want == "deny" else "allowed"
+    lb_add("shipped cloud row: 'pytest -q' at %s per CPU: %s" % (_load, _say),
+           lb_cloud_shell("pytest -q", _want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Agent, run_in_background true, at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Workflow at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names, background=None, tool="Workflow"))
 lb_add("light, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
        lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
                          mode=lb_mode("light"), clock=LB_CLOCK))

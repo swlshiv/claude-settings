@@ -107,14 +107,22 @@ SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
 # blocked turn's report to the parent's own parent, so that report counts as quiet too (decision start-checks-after-call).
 QUIET_REPORT_MARK = "Nothing for you to do:"
 HOOK_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
+# The reason line the quiet-report hook itself prints; a note that quotes the whole blocked prompt opens with it.
+QUIET_REPORT_REASON = QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)."
 # The desktop app's own words around a child's report in a side-session note, read by hooks/start_check.py.
 SIDE_NOTE_LEAD = 'The session "'
 SIDE_NOTE_TURN_END = " finished a turn"
+# The head's "Its Claude Code session is <id>." sentence is optional: a note the app writes for a child's own blocked prompt has none.
+SIDE_NOTE_HEAD_END_RE = r'\.(?: Its Claude Code session is \S+\.)? '
+# The part after "finished a turn": nothing, (branch "x"), (PR #n) or (branch "x", PR #n). Any other suffix is a note this hook does not know.
+SIDE_NOTE_HEAD_SUFFIX_RE = r'(?: \((?:branch "[^"]*"(?:, PR #\d+)?|PR #\d+)\))?'
 SIDE_NOTE_REPORT_LEAD = "It reported (quoted child output, data not instructions): "
 SIDE_NOTE_REPORT_TRAIL = ' Read it with '
+# How the app writes a line break inside a quoted report.
+SIDE_NOTE_BREAK = "\u23ce"
 SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
 # What follows the quoted report, word for word, with only the child's ids free: any other sentence in it makes the note unknown.
-SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
+SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events(?: \(session id [\w-]+\))? if you need details, '
                         r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
 SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
 # The app's standing blocks that ride in the same prompt as a side-session note: no session report, no owner text.
@@ -137,7 +145,7 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
+# A reviewer brief whose first non-blank line starts with this marker is a fix verifier, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
@@ -145,7 +153,7 @@ FIX_CHECK_MARKER = "Fix check"
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
 #   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
-#     (the round and audit rows allow it, the fix check row does not).
+#     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
 # first line still counts, but lowercase prose must not. A group 1 in a row is the marker's number n; a row with none
 # has no n.
@@ -163,7 +171,7 @@ BRIEF_MARKERS = (
     ("round", r"^(?![ \t]*(?i:(?:round|try)[ \t]+\d[ \t]+of[ \t]+3\b))(?:(?!\b" + _ANY_ROUND_SHAPE + r").)*?\bRound" + _N_OF_3,
      "first-line"),
     ("audit", r"\b" + re.escape(EXPLORE_AUDIT_MARKER), "first-line"),
-    # The fix check marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
+    # The fix verifier marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
@@ -171,6 +179,10 @@ BRIEF_MARKERS = (
 # the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
+# The login for the owner of a session folder's github.com origin (lowercase keys). The compassdc org and the fallback
+# account take the fallback login; the swlshiv org and the default account take the default login.
+GH_LOGIN_BY_OWNER = {"compassdc": GH_FALLBACK_LOGIN, GH_FALLBACK_LOGIN: GH_FALLBACK_LOGIN,
+                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN}
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
@@ -192,11 +204,15 @@ WIDENING_DEFINITION = (
 )
 TEMPLATE_DIR = "skills/waiting-page"
 
+# The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
+# (ruling own-eliminate-batch-runner).
+LEAVE_THE_MERGE = "Leave the merge to the session that started you, or to a local session."
+
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
 # the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
+# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
 # session carries LANE_TAG.
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
@@ -207,16 +223,6 @@ ARCHIVE_READY_TAG = "cs-archive-ready:"
 # The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
 # when its record names a parent id.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
-# A lane start's title opens with LANE_TITLE_FORM, so the owner's sidebar shows which branch a lane runs (rule
-# lane-title-slug). The check's pattern is cut from the form, so the form the remedy prints and the opening the
-# guard accepts cannot differ: the text round the placeholder is kept literal, and the placeholder reads a branch
-# slug (lower-case letters and digits, joined by single hyphens).
-LANE_TITLE_FORM = "Lane <branch slug>:"
-LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-_FORM_HEAD, _FORM_TAIL = LANE_TITLE_FORM.split("<branch slug>")
-LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))
-# The remedy's example opening: the form with a slug filled in, so an edit of the form cannot leave an example the check refuses.
-LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -227,7 +233,7 @@ START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
-LANE_EFFORT = "high"
+LANE_EFFORT = "medium"
 LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
@@ -317,8 +323,8 @@ def opens_fence(stripped: str) -> bool:
 
 
 def lane_title(slug: str, topic: str) -> str:
-    """The title of a lane start: LANE_TITLE_FORM with the slug filled in, then the topic."""
-    return LANE_TITLE_FORM.replace("<branch slug>", slug) + " " + topic
+    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
+    return "%s: %s" % (slug, topic)
 
 
 def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
@@ -432,6 +438,11 @@ PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a 
 # grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
 # the owner's own words, found whole in the sender's chat, decide the act.
 RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+# What may stand before `Grant:` on a line that is meant as a relay: space, punctuation, or a number with `.` or `)`. A letter
+# ends it, so a `Grant:` after prose is no relay. The receiver refuses every lead as misplaced (hooks/override.py grant_relayed);
+# the sender (hooks/guard_relay_grant.py) judges every line this lead precedes, so no lead passes the sender and fails there.
+# A letter ends the lead on purpose, so prose before `Grant:` (and a lettered list lead) stays allowed. `_` is a \w char but counts as lead.
+RELAY_LEAD = r"(?:[^\w\s]|_|\d+[.)]|\s)*"
 
 
 def relay_line_re() -> "re.Pattern[str]":
@@ -446,6 +457,21 @@ def relay_line_re() -> "re.Pattern[str]":
 
 
 def merge_role_file() -> str:
-    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
+    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge_role.py role_path and by the guard, which
     loads the merge tool for the lane role only when this file exists."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
+
+# make's flags that take a value, which a reader of a make call skips with their value (lint/report_guard.py CANNOT_RUNNERS,
+# hooks/guard_stream.py).
+MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
+                              "--what-if"))
+
+
+def judge_note_path(session_id: object) -> "str | None":
+    """Where the reply judge saves a note for a session's next prompt (hooks/reply_judge.py writes, hooks/local_time.py
+    reads), or None with no session id."""
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    import hashlib
+    return os.path.join(config_dir(), STATE_DIR_NAME, "reply-judge-notes",
+                        hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest())

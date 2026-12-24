@@ -9,16 +9,22 @@ SH_TEXT = "echo hi\n"
 SPO_NT = "skipped: these cases use POSIX shell forms and POSIX paths"
 
 
-def spo_fixture(tag, real=False):
+def spo_fixture(tag, real=False, snum=False):
     """One case's folders under this run's folder: a temp folder the guard reads as TMPDIR, this
     session's scratchpad inside it (`<tmp>/<slug>/<session>/scratchpad`), and a working folder that
     sits in no checkout. The session id is new for each case. With `real`, the scratchpad sits under
     the scratchpad base (SCRATCH_BASE, named by CLAUDE_SCRATCHPAD_BASE in `env`) instead, and TMPDIR stays
-    the case's own folder, so the guard must find the scratchpad by its base and not by TMPDIR."""
+    the case's own folder, so the guard must find the scratchpad by its base and not by TMPDIR. With `snum`, the
+    scratchpad is the app's `<base>/s/<number>/scratchpad`, which holds no session id, so the guard finds it only
+    through the payload's `scratchpad_dir` (fx["pad"])."""
     folder = os.path.join(ROOT, "spo", tag)
     fx = {"tmp": os.path.join(folder, "tmp"), "sid": "spo-" + uuid.uuid4().hex,
           "work": os.path.join(folder, "work"), "folder": folder}
-    if real:
+    if snum:
+        fx["env"] = SCRATCH_BASE_ENV
+        fx["scratch"] = os.path.join(SCRATCH_BASE, "s", str(100000000000 + uuid.uuid4().int % 899999999999), "scratchpad")
+        fx["pad"] = fx["scratch"]
+    elif real:
         fx["env"] = SCRATCH_BASE_ENV
         fx["scratch"] = os.path.join(SCRATCH_BASE, "spo", tag, SPO_SLUG, fx["sid"], "scratchpad")
     else:
@@ -35,7 +41,7 @@ def spo_call(fx, tool, agent, **tool_input):
     """One guard call, as the harness sends it in this case: its session, its temp folder and its
     working folder. `agent` is None for the top-level session."""
     return _decide_full(tool, fx["work"], agent_id=agent, session=fx["sid"], temp=fx["tmp"],
-                        env=fx.get("env"), **tool_input)
+                        env=fx.get("env"), scratchpad_dir=fx.get("pad"), **tool_input)
 
 
 def spo_run(fx, agent, command):
@@ -124,6 +130,16 @@ def pr2015_spo_case_1():
     got, reason = spo_run(fx, SPO_OTHER, "python3 %s" % probe)
     problems.append(spo_refused("1", got, reason, (fx["scratch"], "probe2.py")))
     return spo_result(problems, "agent B's python3 run of agent A's script is refused")
+
+
+def pr2015_spo_case_snum():
+    """Case 1 in the app's `s/<number>/scratchpad` layout: agent A writes probe2.py, agent B's python3 run is refused."""
+    fx = spo_fixture("c1-snum", snum=True)
+    probe = os.path.join(fx["scratch"], "probe2.py")
+    problems = [spo_scope(fx, "1s", probe)] + spo_wrote(fx, "1s", SPO_WRITER, probe, PY_TEXT)
+    got, reason = spo_run(fx, SPO_OTHER, "python3 %s" % probe)
+    problems.append(spo_refused("1s", got, reason, (fx["scratch"], "probe2.py")))
+    return spo_result(problems, "agent B's python3 run of agent A's script in an s-number scratchpad is refused")
 
 
 def pr2015_spo_case_2():
@@ -293,6 +309,8 @@ def spo_register(label, check):
 
 spo_register("scratchpad-owner: 1 agent B runs agent A's script with python3, after A wrote it with Write: refused",
              pr2015_spo_case_1)
+spo_register("scratchpad-owner: case 1 in an s-number scratchpad, agent B's python3 run of agent A's script is refused",
+             pr2015_spo_case_snum)
 spo_register("scratchpad-owner: 2 agent B runs agent A's script after cd into the scratchpad: refused",
              pr2015_spo_case_2)
 spo_register("scratchpad-owner: 3 agent B runs agent A's script through bash, after A wrote it by a heredoc: refused",

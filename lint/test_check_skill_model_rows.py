@@ -94,6 +94,7 @@ def run(files, locked=()):
         # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
         os.makedirs(os.path.join(tree, "hooks"))
         shutil.copy(os.path.join(HERE, "..", "hooks", "shared_names.py"), os.path.join(tree, "hooks"))
+        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(tree, "hooks"))  # the check switches its streams through it in its main block
         script =os.path.join(tree, "lint", "check_skill_model_rows.py")
         shutil.copy(CHECK, script)
         for rel, text in files.items():
@@ -442,9 +443,9 @@ class CiWiring(unittest.TestCase):
     def step(self, name):
         with open(CHECKS, encoding="utf-8") as handle:
             jobs = all_jobs(handle.read())
-        self.assertIn("checks", jobs, "checks.yml has no checks job")
-        found = [s for s in jobs["checks"]["steps"] if s.get("name") == name]
-        self.assertEqual(len(found), 1, "checks job needs exactly one step named %r" % name)
+        self.assertIn("checks-9", jobs, "checks.yml has no checks-9 job")
+        found = [s for s in jobs["checks-9"]["steps"] if s.get("name") == name]
+        self.assertEqual(len(found), 1, "checks-9 job needs exactly one step named %r" % name)
         return found[0]
 
     def test_checks_job_runs_the_check(self):

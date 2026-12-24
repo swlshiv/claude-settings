@@ -3,7 +3,7 @@
 
 The tally makes one list read of the repo's issue comments, from --since (Host.issue_comments). It reads no other route, writes no
 file and starts no timer, so its whole cost is that read (rule outcomes-mechanize-rules). A comment counts as a record only when the
-review marker is its first line. The record form is decision pr-review-record; parse_review in merge/merge.py reads it.
+review marker is its first line. The record form is decision pr-review-record; parse_review in merge/merge_review_log.py reads it.
 
 Readings the cases pin:
 - A pull request counts from its first record with a first-round line. A record before that one, with no such line, is skipped.
@@ -178,6 +178,13 @@ class RoundCounts(TallyCase):
         self.assertEqual(rounds(out, SECTION_BEFORE, 2, "sonnet"), (0, 1), f"round 2 sonnet FAIL counts once across three records: {out}")
         self.assertEqual(rounds(out, SECTION_BEFORE, 3, "opus"), (1, 0), f"round 3 opus PASS is counted under round 3: {out}")
         self.assertEqual(follow(out, SECTION_BEFORE), (0, 1, 0), f"a round 1 FAIL that round 2 failed reads as FAIL, not none: {out}")
+
+    def test_an_old_log_with_a_round_four_is_still_counted(self):
+        old = record(7, HAIKU_FAIL, SONNET_R2_FAIL, "Round 3: reviewer, opus, FAIL", "Round 4: reviewer, opus, PASS").replace(
+            f"Head: {tm.REVIEW_HEAD}\n", f"Head: {tm.REVIEW_HEAD}\nGrant: {tm.REVIEW_GRANT_TEXT}\n")
+        out = self.tally([comment(1, 7, old, EARLY)], "--split", SPLIT)
+        self.assertEqual(unknown(out, SECTION_BEFORE), 0, f"the old log with a round 4 is not read: {out}")
+        self.assertEqual(rounds(out, SECTION_BEFORE, 4, "opus"), (1, 0), f"the old round 4 line is not counted: {out}")
 
     def test_a_first_record_with_no_round_one_line_is_skipped_and_the_next_one_counts(self):
         comments = [

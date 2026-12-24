@@ -6,6 +6,7 @@ WHAT THIS FILE DOES. A command hook. A command hook receives the Stop JSON (`tra
 `type: agent` hook can. It answers the cheap part of the question itself,
 from `git status` and the transcript, and calls a model only for the residual judgment a
 file diff cannot make: whether an approval for this exact change is visible in the chat.
+No hook row and no mod runs this file; what follows is what a run of it does.
 
 THE CHEAP PATH, FIRST. `changed_paths` reads this turn's dirty files from `git status
 --porcelain` against HEAD, scoped by mtime against the last human message (see
@@ -100,6 +101,7 @@ if _GUARD_PATH:
 else:
     import guard
 
+import git_reads  # noqa: E402  the one git reader, with the hang stop (hooks/git_reads.py)
 import shared_names  # noqa: E402  stdlib only
 from shared_names import STATE_DIR_NAME  # noqa: E402
 
@@ -108,22 +110,18 @@ from shared_names import STATE_DIR_NAME  # noqa: E402
 sys.path.insert(0, os.path.join(shared_names.install_root(HERE), "lint"))
 from _transcript import last_human_epoch, head_moved_since, is_last_human  # noqa: E402
 
-# THE TIME BUDGET. The mod (mods/decision-watch/hooks/register.mjs) runs this script, and it
-# caps each python run itself (PY_MS there), so no Stop row timeout bounds it now. In split
-# mode (--emit-prompt, --model-text, --model-error) the script calls no model: the mod makes
-# the model call under its own MODEL_MS. Inside one run, every git call uses GIT_TIMEOUT (10s)
-# and at most MAX_DIFFED_FILES protected files are diffed; the rest are still named in the
-# evidence, with no git call, so the count of protected files can grow with no matching growth
-# in wall time. Worst case for the git part, computed here: one `git status` + one `git log`
-# + MAX_DIFFED_FILES `git diff` calls = 10 + 10 + 80 = 100 seconds, so the mod's cap can stop
-# a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
-# Changing these numbers means re-checking the mod's timers. A model timeout is an error from
+# THE TIME BUDGET. No hook row and no mod runs this script, so no outer timeout is set here. In
+# split mode (--emit-prompt, --model-text, --model-error) the script calls no model: the caller
+# makes the model call under its own cap. Inside one run, every git call stops on a hang (the
+# row hook-read-silence-seconds of hooks/limits.json), and the first stopped call ends the watch.
+# At most MAX_DIFFED_FILES protected files are diffed; the rest are still named in the evidence,
+# with no git call. A direct run with no split flag also makes one model call (MODEL_TIMEOUT,
+# 120s). A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
 from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by hooks/test_feedback_inbox.py (the stub's default model); the fallback model of a table that cannot be read, the model table holds every other
 DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
-DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from. The mod only prints it in its trace; its call types its own model, which lint/check_agent_models.py keeps equal to this row
+DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row `--emit-prompt` reads its model from. The model table holds no such row, so that read gives the judge fallback model
 MODEL_TIMEOUT = 120
-GIT_TIMEOUT = 10
 MAX_DIFFED_FILES = 8
 
 # The prompt goes to `claude -p` on stdin, so the clip bounds cost and latency only; the right
@@ -279,13 +277,10 @@ def chat_text_after(records, idx, limit=6000):
 # hook's job is a security read, not a lint, and an unscoped walk over a non-repo directory
 # is not an honest substitute for "what did this turn change".
 
-def _run_git(cwd, args, timeout=GIT_TIMEOUT):
-    try:
-        return _nowindow.run(
-            ["git", "-C", cwd] + args, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-        )
-    except Exception:
-        return None
+def _run_git(cwd, args):
+    """One git read, stopped on a hang (hooks/git_reads.py `_git`), or None. Each caller reports UNKNOWN at the first None,
+    so the first hung read ends the watch."""
+    return git_reads._git(cwd, *args)
 
 
 def is_git_work_tree(cwd):
@@ -845,19 +840,43 @@ def judge_outcome(verdict, error):
     return "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
 
 
-JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
+JUDGE_FAILURES = []  # [(judge name, outcome, cause, hook event or None)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
 JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
+JUDGE_ALERT_ASK = ("The owner asked to be told of this in the reply to him. One line is enough, and the earlier reply is not sent "
+                   "again. A failure already reported in this chat needs no second line. An agent puts the line in its report, "
+                   "and the session that started it tells the owner.")  # what the context line asks of Claude (decision judge-fail-alert)
 
 
-def note_judge_failure(row, outcome, cause=None):
+def _label_event(log_as):
+    """The hook event a call's `log_as` label names: Stop, UserPromptSubmit, or else a tool name, which means PreToolUse."""
+    if not log_as:
+        return None
+    return log_as[0] if log_as[0] in ("Stop", "UserPromptSubmit") else "PreToolUse"
+
+
+def note_judge_failure(row, outcome, cause=None, log_as=None):
     """Record one failed judge call of this process: `row` is the judge's name (its row of the model table), `outcome` the word
     judge_outcome gives (`timeout` or `error`), `cause` the call's error text for an `error` (the CLI's own reason, scrubbed by
-    _run_model). The alert (judge_alert) reads the record. A call that answered records nothing."""
+    _run_model), `log_as` the call's label and session (invoke_model), whose label gives the hook event. The alert (judge_alert)
+    reads the record. A call that answered records nothing."""
     if outcome == "verdict":
         return
     cause = " ".join(cause.split()) if outcome == "error" and cause else ""
-    if (row, outcome, cause) not in JUDGE_FAILURES:
-        JUDGE_FAILURES.append((row, outcome, cause))
+    failure = (row, outcome, cause, _label_event(log_as))
+    if failure not in JUDGE_FAILURES:
+        JUDGE_FAILURES.append(failure)
+
+
+def drop_judge_events():
+    """Keep the alert of the failures noted so far on screen only: with no event, with_judge_alert tells Claude nothing. For a
+    Stop hook that would judge the same item again on the turn that telling Claude starts."""
+    JUDGE_FAILURES[:] = [failure[:3] + (None,) for failure in JUDGE_FAILURES]
+
+
+def _failure_list(causes=True):
+    """JUDGE_ALERT_HEAD, then each failure as `<judge> <outcome>`, with its cause in brackets when it has one and `causes` is set."""
+    return "%s: %s" % (JUDGE_ALERT_HEAD, "; ".join(
+        "%s %s%s" % (row, outcome, " (%s)" % cause if cause and causes else "") for row, outcome, cause, _ in JUDGE_FAILURES))
 
 
 def judge_alert():
@@ -865,20 +884,42 @@ def judge_alert():
     Each failure reads `<judge> <outcome>`, then its cause in brackets when it has one."""
     if not JUDGE_FAILURES:
         return ""
-    return "%s: %s. A judge timeout or error is no pass: the check it stands for did not run." % (
-        JUDGE_ALERT_HEAD, "; ".join("%s %s%s" % (row, outcome, " (%s)" % cause if cause else "")
-                                    for row, outcome, cause in JUDGE_FAILURES))
+    return "%s. A judge timeout or error is no pass: the check it stands for did not run." % _failure_list()
+
+
+def _context_with_alert(held):
+    """additionalContext for a failed judge call: the failure and the ask on one line, then `held`, the text the field already
+    had. The line goes first, so a field already full keeps it. The causes are left out when the whole passes the field's cap;
+    `held` is never cut."""
+    def joined(causes):
+        return "\n".join(filter(None, ["%s. %s" % (_failure_list(causes), JUDGE_ALERT_ASK), held]))
+    text = joined(True)
+    try:
+        import hook_text
+        import limits
+        cap = limits.field_cap("additionalContext")
+        if cap is not None and hook_text._size(text) > cap:
+            return joined(False)
+    except Exception as error:  # the cap cannot be read: the causes stay
+        print("decision_watch: judge alert not fitted: %s" % error, file=sys.stderr)
+    return text
 
 
 def with_judge_alert(out):
     """`out`, the hook's one stdout object (a dict, or None for a hook that has nothing else to print), with the alert in its
-    `systemMessage`, after any message it already holds. With no failed call it returns `out` as it came. The one merge every
-    judge hook's final output goes through."""
+    `systemMessage`, after any message it already holds, and the request to report it in `hookSpecificOutput.additionalContext`.
+    The event is the one `out` names, else the one a failed call recorded; with neither, the alert is the `systemMessage` alone.
+    With no failed call it returns `out` as it came. The one merge every judge hook's final output goes through."""
     alert = judge_alert()
     if not alert:
         return out
     out = dict(out or {})
     out["systemMessage"] = " ".join(filter(None, [out.get("systemMessage"), alert]))
+    specific = dict(out.get("hookSpecificOutput") or {})
+    event = specific.get("hookEventName") or next((f[3] for f in JUDGE_FAILURES if f[3]), None)
+    if event:
+        specific.update(hookEventName=event, additionalContext=_context_with_alert(specific.get("additionalContext")))
+        out["hookSpecificOutput"] = specific
     return out
 
 
@@ -900,7 +941,7 @@ def judge_gave_up():
     for call in list(IN_FLIGHT):
         IN_FLIGHT.remove(call)
         row, model, timeout, log_as = call
-        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR))
+        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR), log_as=log_as)
         if log_as is not None:
             log_judge_call(log_as, None, MODEL_TIMEOUT_ERROR, timeout, model)
 
@@ -951,6 +992,8 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
+    The label also names the hook event of a failed call (_label_event), which the failure alert needs: Stop, UserPromptSubmit,
+    or a tool name for PreToolUse.
     """
     row = row or DECISION_WATCH_ROW
     row_model, row_effort = judge_row(row)
@@ -966,7 +1009,7 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
             IN_FLIGHT.remove(call)
     if given_up:
         return verdict, error
-    note_judge_failure(row, judge_outcome(verdict, error), error)
+    note_judge_failure(row, judge_outcome(verdict, error), error, log_as)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
     return verdict, error
@@ -1119,9 +1162,8 @@ def run(hook, model_call=invoke_model, expect_key=None):
     `model_call` is swapped in tests, so a case can assert it was never called (the common,
     nothing-protected-touched path) or stub its answer without a real subprocess.
 
-    `expect_key` is the key phase 1 printed (the mod's `--key`). A live key that differs means
-    the evidence moved between the two phases, so the reply is not used and the answer is UNKNOWN
-    (SAFETY HOLE 1 of decision decision-watch-mod-limits).
+    `expect_key` is the key phase 1 printed (a split caller's `--key`). A live key that differs means
+    the evidence moved between the two phases, so the reply is not used and the answer is UNKNOWN.
     """
     path = hook.get("transcript_path")
     if not path or not isinstance(path, str) or not os.path.exists(path):
@@ -1235,8 +1277,9 @@ def run(hook, model_call=invoke_model, expect_key=None):
 #
 # Decision 7 ("Project config edits: allow and report") lets a session edit a project's own
 # `.claude/hooks/*`, `.claude/settings.json`, or `.claude/settings.local.json` without a prompt.
-# This section is how the owner still SEES the edit at turn end: it names every such file changed
-# since the last human message, so the reply can name it under Deviations. It also names each
+# This section names every such file changed since the last human message, so a reply can name it
+# under Deviations. No hook row and no mod runs this script, so nothing shows the report at turn end.
+# It also names each
 # merge into main landed this turn (Decision 8), unless the reply's own report block already
 # names it, and each `noted`/`subject-unread` guard
 # line from this turn, because the guard allows a subject it could not read and that allow must
@@ -1436,8 +1479,8 @@ def collect_unread(stamp):
         return []
     bound = start - 1
     try:
-        # The mod runs this script with CLAUDE_CONFIG_DIR set to its own state folder, and hands
-        # the real config folder in DW_REAL_CONFIG_DIR. guard.log lives in the real one.
+        # A caller that sets CLAUDE_CONFIG_DIR to its own state folder hands the real config folder
+        # in DW_REAL_CONFIG_DIR. guard.log lives in the real one.
         real = os.environ.get("DW_REAL_CONFIG_DIR")
         if not real:
             real = guard.config_dir()
@@ -1544,8 +1587,8 @@ class NeedsModel(Exception):
 
 
 def _model_call_from_argv(argv):
-    """Pick `run`'s model_call. Default: `claude -p`. A caller with its own model login (a
-    Claude Code mod) splits the call in two runs of this file, same Stop JSON on stdin each:
+    """Pick `run`'s model_call. Default: `claude -p`. A caller with its own model login
+    splits the call in two runs of this file, same Stop JSON on stdin each:
       --emit-prompt       prints {"needs_model": true, "prompt", "model"} and exits, only when
                           a model call is due; otherwise the normal output (usually nothing).
       --model-text TEXT   the model's reply text; parsed by parse_verdict, then normal output.
@@ -1612,8 +1655,8 @@ def main():
     if joined:
         out = {"systemMessage": joined}
         if model_call is not invoke_model:
-            # A split caller (a mod) shows the verdict and each notice apart (decision
-            # decision-watch-mod-limits). The default output keeps the one Stop-hook field only.
+            # A split caller shows the verdict and each notice apart (decision
+            # stop-guardrail-became-a-command-hook). The default output keeps the one Stop-hook field only.
             out.update(verdict=message, notices=[n + TAIL for n in notices])
     emit_judge_alert(out)
     sys.exit(0)

@@ -179,8 +179,8 @@ MUTATIONS = [
      "test_tier1_prunes_stale_registrations_with_no_confirm_and_touches_nothing_else"),
     ("modes: --branches removes worktrees",
      "sweep",
-     '    judged = _oldest_idle_first(entries) if mode in ("full", "fast") else []\n',
-     '    judged = _oldest_idle_first(entries)\n',
+     '    judged = _oldest_idle_first(to_judge) if mode in ("full", "fast") else []\n',
+     '    judged = _oldest_idle_first(to_judge)\n',
      "test_branches_reaps_a_merged_branch_but_removes_no_worktree_and_holds_theirs"),
     ("modes: --branches prunes registrations",
      "sweep",
@@ -992,14 +992,6 @@ MUTATIONS = [
      '"--porcelain", "-z")',
      'test_show_untracked_files_no_cannot_hide_a_fresh_file'),
 
-    ('build dirs: the idle read moves after git status',
-     'agent_end_reap',
-     '            entry = dict(entry, idle=sweep.worktree_idle_seconds(entry["path"]))\n'
-     '            decision = sweep.decide_agent_end_worktree(root, entry, sweep.AGENT_END_IDLE_SECONDS)\n',
-     '            decision = sweep.decide_agent_end_worktree(root, entry, sweep.AGENT_END_IDLE_SECONDS)\n'
-     '            entry = dict(entry, idle=sweep.worktree_idle_seconds(entry["path"]))\n',
-     'test_the_idle_read_comes_before_git_status_rewrites_the_index'),
-
     ('build dirs: a tree idle under 30 minutes loses its folders',
      'agent_end_reap',
      '    if idle < sweep.AGENT_END_IDLE_SECONDS:\n        return "recently-active',
@@ -1308,13 +1300,13 @@ MUTATIONS = [
      '    for name in ("index", os.path.join("logs", "HEAD")):',
      '    for name in ("index",):',
      "test_strict_activity_in_any_one_admin_file_keeps_the_tree"),
-    ("strict: idle is read after git status has touched the index",
-     "sweep",
-     '    idle = worktree_idle_seconds(entry["path"]) if not attended else None\n'
-     '    path = entry["path"]\n    dirty = git_reads.porcelain(path)\n',
-     '    path = entry["path"]\n    dirty = git_reads.porcelain(path)\n'
-     '    idle = worktree_idle_seconds(path) if not attended else None\n',
-     "test_strict_removes_a_merged_tree_idle_2_hours"),
+    # The status read must not refresh (rewrite) the index: a rewrite moves the tree's idle clock, so a preview
+    # pass would reorder the worktrees it lists.
+    ("preview: the porcelain status read may rewrite the index",
+     "git_reads",
+     'args = ["--no-optional-locks", "status", "--porcelain"]',
+     'args = ["status", "--porcelain"]',
+     "test_a_preview_pass_leaves_a_racy_index_unwritten"),
     ("strict: sweep_repo drops the flag before it judges a worktree",
      "sweep",
      'return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)',
@@ -1726,6 +1718,14 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
     # below replaces the guard family and git_reads.py with the target's text (mutated or real).
     mutate_shared.guard_tree(hooks_dir)
     shutil.copy(os.path.join(HERE, "temp_sweep.py"), janitor_dir)  # sweep.py imports it; never mutated
+    # What the suite reads outside the folders above, none of it mutated: the two silent-child stand-ins test_sweep.py
+    # imports (hooks/test_nowindow.py, as guard_tree leaves test_ files out, and testing/silent_child.py), bin/verdict (without it _nowindow.run has no hang stop),
+    # merge/merge.py (draft_idle_pass starts no child when it is absent), and export_page.py with the two modules
+    # it imports (sweep.py loads its secret shapes; without them every dirty tree is kept).
+    for rel in ("hooks/test_nowindow.py", "bin/verdict", "merge/merge.py", "skills/waiting-page/export_page.py",
+                "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py", "testing/silent_child.py"):
+        os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
+        shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
 
     sweep_text = mutated_text if mutated_target == "sweep" else sources["sweep"]
     session_end_text = (
@@ -1908,4 +1908,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

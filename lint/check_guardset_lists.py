@@ -140,7 +140,8 @@ def run_cases():
     except OSError as e:
         return ["could not run %s: %s" % (SUITE, e)], ""
     if hung:  # a hang reads as a failure, never as a pass
-        return ["%s did not finish: it printed nothing and used no CPU for %d s, so the hang stop ended it" % (SUITE, _nowindow.hang_seconds_default())], ""
+        did = "printed %s" % _nowindow.REPEAT_WORDS if hung == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+        return ["%s did not finish: it %s %d s, so the hang stop ended it" % (SUITE, did, _nowindow.hang_seconds_default())], ""
     lines = stdout.splitlines()
     failing = []
     for case in CASES:
@@ -177,4 +178,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

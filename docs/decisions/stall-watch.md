@@ -68,7 +68,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   `test_cost_one_thread_and_one_append_per_beat` (one thread, one append per line) and
   `test_the_beat_interval_defaults_to_120_seconds` (the 120 s wait when the variable is unset, empty, not a number or not positive). Limit: the thread beats while the main thread waits, so a
   merge run hung in a `gh` or `git` call shows life and draws no STALL. Those calls have no timeout in a real run
-  (`SH_TIMEOUT` is set only by the guard's preview reads), so nothing bounds it (note `merge-beat-masks-hung-call`;
+  (`merge/merge.py` `sh` sets no time limit outside a hook unless its caller passes `hang`), so nothing bounds it (note `merge-beat-masks-hung-call`;
   how often it happens is unmeasured). The merge tool's own 60 s scan line goes to stdout, the beat to
   the beat file, so a redirect of stdout hides only the first. The merge
   tool also prints `merge: waiting on ...` while it waits on checks, and while GitHub still shows the head before
@@ -175,9 +175,10 @@ never reported (the watcher counts CPU as life). A builtin spin in the job's she
 watcher only: in a hook-wrapped job `tree_cpu` (home `hooks/_nowindow.py`) counts the job subshell, so Stop does not list it. Limit: a job
 dropped as busy at its crossing Stop has used up its one listing, so a job busy and then hung is never listed by
 Stop (the watcher still catches a hook-wrapped one). Limit (partial fix): one 1.5 s sample at whole-second `ps` resolution
-reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. Time bound: one
-deadline of 6 s (`BUSY_BUDGET`) covers `lsof`, both `ps` reads and the wait. Each call's timeout is the time left.
-Past the deadline the check returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`), far above that 6 s deadline. Cost: no process
+reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. No total time
+(decision `hang-stop`): `lsof` stops on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). Each `ps` call keeps
+`TOOL_TIMEOUT` (5 s), because the hang stop itself reads `ps`, and the first `ps` with no answer ends the check.
+A check that ends early returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`). Cost: no process
 that lives on, no file, no timer. A quiet shell job whose output file a process holds costs at most one `lsof`,
 two `ps` reads and a 1.5 s wait at that Stop. The `ps` reads run only when a process holds the file. A Stop that lists no shell job costs none.
 
@@ -276,9 +277,9 @@ Its form when built: an on-demand reader over transcripts already written, with 
 Its named reader is the consultant, who runs it once, on Dec 2, 2026.
 Its roadmap step is `stall-week-count-run`.
 
-## Worktree agents get the marker only: skip approved, marker form unruled, Nov 29, 2026
+## Worktree agents get the marker only, Nov 29, 2026
 
-The harness refuses every wrapped background Bash call from an isolated worktree agent (629 of 635 calls refused since Nov 27). At 02:33 CST on Nov 29 the owner approved the skip for now ("approved for now"), for this named change only, leaning to measure first. That skip also dropped the `CLAUDE_AGENT_ID` marker. Two measures on Nov 29: at 05:38 CST, a hand-typed `export CLAUDE_AGENT_ID=<id>; <command>` ran from a worktree agent; at 05:43 CST, `hooks/proc_env.py` `entry_value` saw the marker in a process started with it, on macOS. On those measures the marker prefix replaces the skip. The owner has not ruled on the marker form: it waits on the owner's grant before merge, and the PR stays a draft. The hook-emitted form is unmeasured until the first worktree-agent background call after install shows the marker. If that call is refused, revert: restore the early return at hooks/stall_watch.py about line 740.
+The harness refuses every wrapped background Bash call from an isolated worktree agent (629 of 635 calls refused since Nov 27). At 02:33 CST on Nov 29 the owner approved the skip for now ("approved for now"), for this named change only, leaning to measure first. That skip also dropped the `CLAUDE_AGENT_ID` marker. Two measures on Nov 29: at 05:38 CST, a hand-typed `export CLAUDE_AGENT_ID=<id>; <command>` ran from a worktree agent; at 05:43 CST, `hooks/proc_env.py` `entry_value` saw the marker in a process started with it, on macOS. On those measures the marker prefix replaces the skip. owner, 2026-12-21 20:36 CST: approved the `CLAUDE_AGENT_ID` marker change, already on main. The hook-emitted form is unmeasured until the first worktree-agent background call after install shows the marker. If that call is refused, revert: restore the early return at hooks/stall_watch.py about line 740.
 
 - For a background call whose payload has an `agent_id` and whose `cwd` is `.claude/worktrees/agent-<agent_id>` or a folder below it (`in_agent_worktree`), the hook emits `export CLAUDE_AGENT_ID=<id>; <original command>`. The id passes the same 17-hex check as the full wrapper (`agent_export`); an id that fails gets no rewrite. No wrapper, log file, beat file or watcher.
 - The check is a path read of the payload. It reads and writes no file, because the hook runs on every Bash call. An `agent-<id>0` folder is not a match, and a `cwd` with no `agent_id` is not a match.

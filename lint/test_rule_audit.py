@@ -24,6 +24,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rule_audit  # noqa: E402
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import test_check_copied_lists as git_fixture  # noqa: E402  the git fixture repo builder: make_repo, put, git
 
 RUN_FOLDER = _test_temp.run_folder()  # the module's one folder: _rule_files makes its temp roots here, not in the system temp dir
 
@@ -546,27 +547,45 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem(wrap2 + 'tgt("another case", "x")\n', "a wrapped case", exists_only=True),
                       "a call with another label registers no case of this name")
 
-    def test_self_recursive_wrapper_that_prefixes_its_label_finishes_and_names_the_label_once(self):
-        # A def that calls itself with its label prefixed passes the label on at each call. The walk must return, and the
-        # label the outer call registers, "p: x", is named once among the prefixes and resolves.
-        # Catches: _label_wrappers adding a prefix to a self-calling def on every pass of its loop, so the walk never
-        # returns and a Case trailer hangs the rule audit. The walk runs in a child process, so a hang fails this assert.
-        src = 'def rec(name, n):\n    add(name, "deny", n)\n    rec("p: " + name, n - 1)\nrec("x", 2)\n'
+    def _wrapper_walk(self, src, name, label):
+        """Run `_label_wrappers` and `citation_problem` on `src` in a child process, so a walk that never returns fails
+        an assert here. Returns (prefixes the walk names for def `name`, the problem for a cite of `label`)."""
         lint = os.path.dirname(os.path.abspath(__file__))
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
             with open(os.path.join(root, "test_x.py"), "w", encoding="utf-8") as f:
                 f.write(src)
             child = ("import ast, sys; sys.path.insert(0, %r); import rule_audit\n"
-                     "print(list(rule_audit._label_wrappers(ast.parse(%r)).get('rec', ())).count('p: '))\n"
-                     "print(rule_audit.citation_problem('test_x.py::p: x', %r, exists_only=True))\n") % (lint, src, root)
+                     "print(rule_audit._label_wrappers(ast.parse(%r)).get(%r))\n"
+                     "print(rule_audit.citation_problem('test_x.py::%s', %r, exists_only=True))\n") % (lint, src, name, label, root)
             try:
                 done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True,
                                       encoding="utf-8", errors="replace", timeout=30)
             except subprocess.TimeoutExpired:
-                self.fail("the rule audit walk did not return within 30 s on a self-recursive wrapper that prefixes its label")
+                self.fail("the rule audit walk did not return within 30 s on a wrapper that prefixes its label in a loop")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.splitlines(), ["1", "None"],
-                         "the label 'p: x' is not named once, or does not resolve: %s" % done.stderr)
+        return done.stdout.splitlines()
+
+    def test_self_recursive_wrapper_that_prefixes_its_label_finishes_and_names_the_label_once(self):
+        # A def that calls itself with its label prefixed passes the label on at each call. The walk must return, and the
+        # label the outer call registers, "p: x", is named once among the prefixes and resolves.
+        # Catches: _label_wrappers adding a prefix to a self-calling def on every pass of its loop, so the walk never
+        # returns and a Case trailer hangs the rule audit. The walk runs in a child process, so a hang fails this assert.
+        # Catches: the walk counting a def's call to itself as a pass-on to another wrapper, so the prefixes grow to
+        # ('', 'p: ', 'p: p: ', ...) up to the pass cap and the exact tuple differs.
+        src = 'def rec(name, n):\n    add(name, "deny", n)\n    rec("p: " + name, n - 1)\nrec("x", 2)\n'
+        self.assertEqual(self._wrapper_walk(src, "rec", "p: x"), ["('', 'p: ')", "None"],
+                         "the prefixes of the self-recursive def are not exactly the bare label and one 'p: ', or 'p: x' does not resolve")
+
+    def test_two_def_cycle_that_prefixes_its_label_finishes_and_names_each_prefix_once(self):
+        # `f` calls `g` with "a: " + name and `g` calls `f` with "b: " + name: a cycle of two defs. The walk must return.
+        # Catches: the pass cap of _label_wrappers (`passes <= len(defs)`) removed, so the cycle grows its prefixes without
+        # end and the walk never returns; a Case trailer then hangs the rule audit.
+        src = ('def f(name):\n    g("a: " + name)\n    add(name, "deny", "x")\n'
+               'def g(name):\n    f("b: " + name)\n'
+               'f("x")\n')
+        self.assertEqual(self._wrapper_walk(src, "f", "b: a: x"),
+                         ["('', 'b: a: ', 'b: a: b: a: ')", "None"],
+                         "the cycle's prefixes for f are not exactly the bare label and two passes of 'b: a: ', or 'b: a: x' does not resolve")
 
     # A section file's helpers, as tests/guard/s15303-message-time-matches-clock.py writes them: each builds its label as a
     # "<prefix>: " + name concatenation, so a call registers the whole prefixed text, not the bare name.
@@ -928,7 +947,7 @@ class CitationTests(unittest.TestCase):
         self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
                       "scope: the suite registers the 70% label as this template")
         cites = (
-            ("a loop's %r label", "load-brake: foreground 'swift test' at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"),
+            ("a loop's %r label", "load-brake: foreground 'swift test' at an idle CPU (0.03 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or a CI push, reads no load"),
             ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
             ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
              "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
@@ -940,7 +959,7 @@ class CitationTests(unittest.TestCase):
                 problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
                 self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
         with self.subTest(case="a changed number in a %-label matches no template"):
-            name = "load-brake: foreground 'swift test' at 4.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"
+            name = "load-brake: foreground 'swift test' at an idle CPU (0.04 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or a CI push, reads no load"
             problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
             self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
 
@@ -1201,7 +1220,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "option-letter-keys": ("refusal-uncited-rewrites", "each option's key is the letter for its position; the reason states it but cites no decision"),
     "question-departs": ("refusal-uncited-rewrites", "a question says how the work departs from main; the reason states it but cites no decision"),
     "rework-off-page": ("refusal-uncited-rewrites", "an open item never says it is being reworked; the reason states it but cites no decision"),
-    "trust-card-in-build": ("refusal-uncited-rewrites", "a card-opening call needs a record that proves no build tag; the reason states it but cites no decision"),
+    "trust-card-in-build": ("refusal-uncited-rewrites", "no session opens the owner's trust card; the reason states it but cites no decision"),
     "agent-model-floor": "refusal-matches-rule",
     "background-end": "refusal-matches-rule",
     "command-in-item": "refusal-matches-rule",
@@ -1228,7 +1247,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "session-home": "refusal-matches-rule",
     "shared-tree": "refusal-matches-rule",
     "silent-write": "refusal-matches-rule",
-    "simulator-boot-cap": "refusal-matches-rule",
     "simulator-boot-twin": "refusal-matches-rule",
     "task-names-check": "refusal-matches-rule",
     "test-author-scope": "refusal-matches-rule",
@@ -1236,38 +1254,40 @@ REFUSAL_UNCITED_EXEMPT = {
     "waiter": "refusal-matches-rule",
     "worktree-home": "refusal-matches-rule",
     "wsl-allow-list": "refusal-matches-rule",
+    # merge/merge_host.py, the class Host (decision merge-split-by-family).
+    "merge_host:Host.base_state: out": ("refusal-matches-rule", "the base state read failed, and the stop prints gh's output unchanged"),
+    "merge_host:Host.gh: network error from `gh": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop prints gh's output"),
+    "merge_host:Host.pages: reading from GitHub failed": ("refusal-matches-rule", "a repo file could not be read from GitHub, and the stop names the file and the error"),
+    "merge_host:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
+    "merge_host:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
+    "merge_host:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
     # merge/merge.py. A key is `merge:<function>: <text prefix>`, and names one uncited site of that function by
     # the start of its message. Its reason says why the message names no decision or rule. A key that names
     # several identical sites gives their count as the third entry.
-    "merge:Host.base_state: out": ("refusal-matches-rule", "the base state read failed, and the stop prints gh's output unchanged"),
-    "merge:Host.gh: network error from `gh": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop prints gh's output"),
-    "merge:Host.pages: reading from GitHub failed": ("refusal-matches-rule", "a repo file could not be read from GitHub, and the stop names the file and the error"),
-    "merge:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
-    "merge:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
-    "merge:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
-    "merge:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
-    "merge:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
-    "merge:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
-    "merge:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
-    "merge:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
-    "merge:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
-    "merge:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
-    "merge:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
-    "merge:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
+    "merge_after_land:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
+    "merge_after_land:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
+    "merge_after_land:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
+    "merge_config:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
+    "merge_config:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
+    "merge_config:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
+    "merge_config:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
+    "merge_config:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
+    "merge_config:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
     "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
-    "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
+    "merge_after_land:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
+    "merge_main_run:base_verdict: cannot read origin/ to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge_main_run:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
-    "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
-    "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
+    "merge_config:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
+    "merge_config:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
     "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
     "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
-    "merge:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
+    "merge_trees:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
 }
@@ -1692,6 +1712,9 @@ class _Reasons:
                     return self.alts(arg, mod, locs, d)
                 if expr.func.id in mod.stops:  # `Stop(text)` as a value: the text it carries
                     return self.alts(expr.args[0], mod, locs, d)
+            if _is_family_attr(expr.func) and expr.args and not expr.keywords and "merge" in self.world \
+                    and expr.func.attr in self.world["merge"].stops:  # a family file's `_m.Stop(text)` as a value: the text it carries
+                return self.alts(expr.args[0], mod, locs, d)
             return self._call(expr, mod, locs, d, None)
         return None
 
@@ -2259,27 +2282,67 @@ def _names_read_outside(world, owner):
     return names
 
 
+class _Links:
+    """What the readers of one world share. merge.py and its family files (decision merge-split-by-family) call each other's
+    defs, so a def's references, its binds and its standing as a helper are read over every module, not over its own alone."""
+
+    def __init__(self):
+        self.refs = {}  # id(def) -> the references the reader can follow
+        self.hidden = set()  # id(def) of each def with a reference it cannot follow
+        self.binds = {}  # (id(def), parameter) -> the defs that callers pass for it
+        self.helpers = {}  # id(def) -> the def, for each helper
+        self.reader = {}  # id(def) -> the _Helpers of the def's own module
+
+
+def _all_helpers(world, reasons):
+    """-> {module name: _Helpers}. Every module's references are read before any def is called a helper: a def of a family
+    file may have no caller but merge.py."""
+    links = _Links()
+    readers = {name: _Helpers(mod, reasons, links) for name, mod in world.items()}
+    for reader in readers.values():
+        reader.read_references()
+    for name, reader in readers.items():
+        unseen = _names_read_outside(world, name)
+        if "merge" in world:  # a reader of `merge.<name>` reads the family def that merge.py rebinds there
+            outside = _names_read_outside(world, "merge")
+            unseen |= {orig for bound, (src, orig) in world["merge"].family_rebinds.items() if src == name and bound in outside}
+        reader.settle(unseen)
+    return readers
+
+
 class _Helpers:
     """The Stop helpers of one module, read from the code. A helper is a def, not a method, whose Stop message
     reaches one of its parameters, and whose every reference the reader can follow: a call of it, or a call's
     argument for a parameter that the callee only calls. The helper's own message is no site. Each call of it
-    is one, read with the call's arguments. A parameter that a caller binds to a helper is called the same way."""
+    is one, read with the call's arguments, in whichever module of the merge tool the call sits. A parameter that
+    a caller binds to a helper is called the same way."""
 
-    def __init__(self, mod, reasons, unseen):
-        self.mod, self.reasons = mod, reasons
+    def __init__(self, mod, reasons, links):
+        self.mod, self.reasons, self.links = mod, reasons, links
         self.defs = [n for n in ast.walk(mod.tree) if isinstance(n, ast.FunctionDef)]
         self.own_defs = {id(d): {c.name: c for c in _own(d) if isinstance(c, ast.FunctionDef)} for d in self.defs}
-        self.refs, self.hidden, self.binds = {}, set(), {}
-        for name in {d.name for d in self.defs} & set(mod.name_loads):
+        links.reader.update((id(d), self) for d in self.defs)
+
+    def read_references(self):
+        """Read each load of a name that may be a def: a def of this module, a name merge.py rebinds, or a family file's `_m.<name>`."""
+        mod = self.mod
+        for name in ({d.name for d in self.defs} | set(mod.family_rebinds)) & set(mod.name_loads):
             for ref in mod.name_loads[name]:
                 self._reference(ref)
-        self.helpers = {}
+        if "_m" in mod.name_loads:
+            for node in ast.walk(mod.tree):
+                if _is_family_attr(node) and isinstance(node.ctx, ast.Load):
+                    self._reference(node)
+
+    def settle(self, unseen):
+        """Name the helpers and the printers of this module, once every module's references are read."""
+        mod, links = self.mod, self.links
         for d in self.defs:
-            if (self.refs.get(id(d)) and id(d) not in self.hidden and d.name not in unseen
+            if (links.refs.get(id(d)) and id(d) not in links.hidden and d.name not in unseen
                     and not isinstance(mod.parents.get(id(d)), ast.ClassDef) and self._reaches(d)):
-                self.helpers[id(d)] = d
+                links.helpers[id(d)] = d
         self.printers = {}  # id(def) -> the parameters whose values its output prints
-        candidates = [d for d in self.defs if self.refs.get(id(d)) and id(d) not in self.hidden
+        candidates = [d for d in self.defs if links.refs.get(id(d)) and id(d) not in links.hidden
                       and d.name not in unseen and not isinstance(mod.parents.get(id(d)), ast.ClassDef)]
         grown = True
         while grown:  # a parameter passed on to a printer is printed too, so a pass can add names to another def
@@ -2291,17 +2354,23 @@ class _Helpers:
                     self.printers[id(d)] = new
                     grown = True
 
-    def lexical(self, name, node):
-        """The def `name` refers to at `node`: the nearest enclosing def that binds it, else a module-level def."""
+    def _inner(self, name, node):
+        """(True, def) for the nearest enclosing def that binds `name` at `node`: the def it names, or None for a variable.
+        (False, None) when no enclosing def binds it, so the name is the module's."""
         cur = self.mod.parents.get(id(node))
         while cur is not None:
             if isinstance(cur, ast.FunctionDef):
                 if name in self.own_defs[id(cur)]:
-                    return self.own_defs[id(cur)][name]
+                    return True, self.own_defs[id(cur)][name]
                 if name in self.reasons.locals_of(cur, self.mod):  # a variable of this def shadows an outer def
-                    return None
+                    return True, None
             cur = self.mod.parents.get(id(cur))
-        return self.mod.defs.get(name)
+        return False, None
+
+    def lexical(self, name, node):
+        """The def `name` refers to at `node`: the nearest enclosing def that binds it, else a module-level def."""
+        bound, found = self._inner(name, node)
+        return found if bound else self.mod.defs.get(name)
 
     def messages(self, d):
         """The message expressions that `d` prints in its own scope: the Stop messages it raises or returns, and the
@@ -2322,54 +2391,58 @@ class _Helpers:
         return bool(uses) and all(isinstance(cmod.parents.get(id(n)), ast.Call)
                                   and cmod.parents[id(n)].func is n for n in uses)
 
-    def _callee(self, call):
-        """(module, def) that a call of a plain name runs: a def of this module, or the family def that merge.py's rebind
-        names (decision merge-split-by-family). A callback passed to a family def is read there, so its calls reach here."""
-        lex = self.lexical(call.func.id, call)
-        if lex is not None or call.func.id not in self.mod.family_rebinds:
-            return self.mod, lex
-        found = self.reasons._function(call.func.id, self.mod)
+    def _resolve(self, ref):
+        """(module, def) that `ref` names: a def of this module, the family def that merge.py's rebind names, or, for a family
+        file's `_m.<name>`, the def merge.py gives that name (decision merge-split-by-family). The def is None when none is read."""
+        found = None
+        if _is_family_attr(ref):
+            merge = self.reasons.world.get("merge")
+            found = self.reasons._function(ref.attr, merge) if merge is not None else None
+        elif isinstance(ref, ast.Name):
+            bound, inner = self._inner(ref.id, ref)
+            if bound or ref.id not in self.mod.family_rebinds:
+                return self.mod, inner if bound else self.mod.defs.get(ref.id)
+            found = self.reasons._function(ref.id, self.mod)
         return found if found is not None else (self.mod, None)
 
     def _reference(self, ref):
         """Classify one read of a name that may be a def: a call of it, or an argument that binds it to a
         parameter the callee only calls. Any other read hides the def from the reader."""
-        target = self.lexical(ref.id, ref)
+        _, target = self._resolve(ref)
         if target is None:
             return
         parent = self.mod.parents.get(id(ref))
         call = self.mod.parents.get(id(parent)) if isinstance(parent, ast.keyword) else parent
         if isinstance(parent, ast.Call) and parent.func is ref:
             ok = True
-        elif isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-            cmod, callee = self._callee(call)
+        elif isinstance(call, ast.Call):
+            cmod, callee = self._resolve(call.func)
             param = next((p for p, arg in _call_args(call, callee) if arg is ref), None) if callee else None
             ok = param is not None and self._called_only(callee, param, cmod)
             if ok:
-                self.binds.setdefault((id(callee), param), {})[id(target)] = target
+                self.links.binds.setdefault((id(callee), param), {})[id(target)] = target
         else:
             ok = False
         if ok:
-            self.refs[id(target)] = self.refs.get(id(target), 0) + 1
+            self.links.refs[id(target)] = self.links.refs.get(id(target), 0) + 1
         else:
-            self.hidden.add(id(target))
+            self.links.hidden.add(id(target))
 
     def targets(self, call, fdef):
         """The helpers that a call prints a Stop of: the def it names, or the helpers a caller binds to the
         parameter it calls."""
-        if not isinstance(call.func, ast.Name):
+        helpers = self.links.helpers
+        _, named = self._resolve(call.func)
+        if named is not None:
+            return [named] if id(named) in helpers else []
+        if fdef is None or not isinstance(call.func, ast.Name) or call.func.id not in _param_names(fdef):
             return []
-        lex = self.lexical(call.func.id, call)
-        if lex is not None:
-            return [lex] if id(lex) in self.helpers else []
-        if fdef is None or call.func.id not in _param_names(fdef):
-            return []
-        return [h for h in self.binds.get((id(fdef), call.func.id), {}).values() if id(h) in self.helpers]
+        return [h for h in self.links.binds.get((id(fdef), call.func.id), {}).values() if id(h) in helpers]
 
     def transparent(self, msg, fdef, locs):
         """A helper's own message that reaches its parameters: each call of the helper is read instead. `msg` is the
         Stop message or the reason of a refuse print at the site, and None or NO_REASON when there is none."""
-        if fdef is None or id(fdef) not in self.helpers or not isinstance(msg, ast.AST):
+        if fdef is None or id(fdef) not in self.links.helpers or not isinstance(msg, ast.AST):
             return False
         return bool(_params_reaching(msg, set(_param_names(fdef)), locs))
 
@@ -2388,13 +2461,14 @@ class _Helpers:
     def instance_rows(self, h, call, locs, homes):
         """(status, spellings) for each message of helper `h` that reaches its parameters, read with this call's
         arguments. An argument whose text is not read leaves that text unknown, and the message is judged on
-        the text it has."""
+        the text it has. The message is read in the helper's own module, and each argument in the caller's."""
+        home = self.links.reader[id(h)]
         params = set(_param_names(h))
-        hlocs = self.reasons.locals_of(h, self.mod)
+        hlocs = self.reasons.locals_of(h, home.mod)
         starred = any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords)
         pairs = [] if starred else _call_args(call, h)
         rows = []
-        for msg in self.messages(h):
+        for msg in home.messages(h):
             reach = _params_reaching(msg, params, hlocs)
             if not reach:
                 continue
@@ -2408,7 +2482,7 @@ class _Helpers:
                 if texts is None and name in reach:
                     unknown.append(arg)
             fallback = ", ".join(_unparse(a) for a in unknown) or _unparse(msg)
-            rows.append(_judge(self.reasons.alts(msg, self.mod, flocs), homes, fallback))
+            rows.append(_judge(self.reasons.alts(msg, home.mod, flocs), homes, fallback))
         return rows
 
     def _printed_params(self, d):
@@ -2488,13 +2562,14 @@ def refusal_status(sources, homes, scope, guards=None):
         if "_m" in mod.name_loads:  # a family file reads merge.py's names through `_m` (decision merge-split-by-family)
             mod.stops = _stop_classes(mod, family)
     reasons = _Reasons(world)
+    readers = _all_helpers(world, reasons)
     statuses, unattributed = {}, []
     guards = scope if guards is None else guards
     for mod in world.values():
         if mod.name not in scope:
             continue
         qualified = _qualified_names(mod.tree)
-        helpers = _Helpers(mod, reasons, _names_read_outside(world, mod.name))
+        helpers = readers[mod.name]
         scopes = [(mod.tree, {}, "<module>", None)] + [(n, reasons.locals_of(n, mod), qualified.get(id(n), n.name), n)
                                                        for n in ast.walk(mod.tree) if isinstance(n, ast.FunctionDef)]
         for node, locs, func, fdef in scopes:
@@ -3499,6 +3574,19 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
                          "a value the family gives, read through merge.py's rebind, is read as its text")
 
+    # Named failure: merge.py's prove prints str() of the stop that a records helper returns. The helper moved to a family file, which returns
+    # `_m.Stop(...)`. The scan read no text there, so a cited refusal read as unread.
+    STOP_REBIND = FAIL + '_rc = load_family("merge/merge_records.py")\nstale = _rc.stale\n'
+    STOP_FAMILY = 'def stale(what):\n    return _m.Stop(f"{what}: run it again")\n'
+
+    def test_the_text_of_a_stop_a_family_def_returns_is_read(self):
+        for text, want in (("the claim is stale", "no cite"), ("the claim is stale (decision alpha)", "cited")):
+            with self.subTest(text=text):
+                src = body_src('    fail(str(stale("%s")))\n' % text, self.STOP_REBIND)
+                self.assertEqual(status_of(src, "merge:go", extra={"merge_records": self.STOP_FAMILY}, module="merge"), [want, want],
+                                 "the text of a `_m.Stop(...)` that a family def returns is read through merge.py's rebind, at the call of "
+                                 "the family def and at the fail that prints it, as in one file")
+
     def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
         # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
         # so fail is no hidden helper, and its calls in merge.py are read with their text.
@@ -3507,6 +3595,47 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": 'def enqueue_step(b, fail):\n    fail("see decision alpha")\n'},
                                    module="merge"), ["no cite"],
                          "a nested def that merge.py passes to a family def is read at its own calls in merge.py, as a helper of go")
+
+    # Named failure: push_branch and load_config moved to family files. merge.py's calls of them were then no refusal sites, so a
+    # caller could drop its cite and the ratchet stayed green, with one exempt key on the helper that covered every caller.
+    PUSH_REBIND = '_hl = load_family("merge/merge_heal.py")\npush = _hl.push\n'
+    PUSH_FAMILY = 'def push(b, cite=""):\n    if b:\n        raise _m.Stop("the push was refused" + cite)\n'
+
+    def _statuses(self, **sources):
+        statuses, _ = refusal_status(sources, HOMES, set(sources))
+        return {rid: [status for _, status, _ in rows] for rid, rows in statuses.items()}
+
+    def test_each_call_of_a_family_helper_through_its_rebind_is_a_site(self):
+        src = body_src('    push(b, cite=" (decision alpha)")\n    push(b)\n', self.PUSH_REBIND)
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge:go": ["cited", "no cite"]},
+                         "each call merge.py makes of a family's helper is its own site, and the helper's message is none")
+
+    def test_a_call_of_a_helper_through_m_in_a_family_file_is_a_site(self):
+        for name, extra in (("a sibling family's helper", {"merge_heal": self.PUSH_FAMILY}), ("merge.py's own helper", {})):
+            with self.subTest(helper=name):
+                own = self.PUSH_REBIND if extra else self.PUSH_FAMILY.replace("_m.Stop", "Stop")
+                caller = 'def claim(b):\n    _m.push(b, cite=" (decision alpha)")\n    _m.push(b)\n'
+                self.assertEqual(self._statuses(merge=body_src("    pass\n", own), merge_records=caller, **extra),
+                                 {"merge_records:claim": ["cited", "no cite"]}, "a family file's `_m.push(...)` is a site of the family file")
+
+    def test_a_family_def_that_calls_a_helper_merge_passes_it_is_a_site(self):
+        rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
+        src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n', rebind)
+        for text, want in (("no home named", "no cite"), ("see decision alpha", "cited")):
+            with self.subTest(text=text):
+                family = 'def enqueue_step(b, fail):\n    fail("%s")\n' % text
+                self.assertEqual(self._statuses(merge=src, merge_queue=family), {"merge_queue:enqueue_step": [want]},
+                                 "the family's call of the fail that merge.py passes is a site, read with the family's text")
+
+    def test_a_family_helper_that_merge_reads_without_a_call_keeps_its_own_site(self):
+        src = body_src('    push(b, cite=" (decision alpha)")\n', self.PUSH_REBIND) + "TABLE = [push]\n"
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge_heal:push": ["no cite"]},
+                         "the scan cannot follow a read that is no call, so the helper's own message stays the site")
+
+    def test_a_local_name_that_shadows_a_family_helper_is_no_site(self):
+        src = body_src('    push(b)\n', self.PUSH_REBIND) + "def other(push):\n    push(1)\n"
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge:go": ["no cite"]},
+                         "a parameter named like the rebind is not the family's helper")
 
 
 class RefusePrintTests(unittest.TestCase):
@@ -3712,7 +3841,7 @@ class RefusePrintTests(unittest.TestCase):
         self.assertEqual(status_of(src, "guard:main"), ["cited"])
 
 
-RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # the rule anchor that report_guard's block reasons end with
+RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # a rule anchor that a joined reason's tail may name
 UNCITED_BLOCK = '{"decision": "block", "reason": "held, see decision beta, don\'t # or /* or //"}'
 CITED_BLOCK = '{"decision": "block", "reason": "held, see decision alpha, don\'t # or /* or //"}'
 UNCITED_TERNARY = '{"decision": "block", "reason": "held, see decision beta"} if hold else None'
@@ -4025,6 +4154,254 @@ class SectionDirTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         self.assertFalse(os.path.exists(os.path.join(root, "hooks", "test_guard.py")), "scope: the root has a runner")
         self.assertIsNone(rule_audit.section_dir(root), "section_dir named a folder for a root with no runner")
+
+
+class CaseLabelsTests(unittest.TestCase):
+    """case_labels(tree): (first line, literal pieces, last line of the label argument) of each guard case label that a registrar or a label wrapper call registers.
+    The glossary check reads the pieces for a "not" name. A slot (a name, a call) is no literal and is dropped."""
+
+    def labels(self, src):
+        fn = getattr(rule_audit, "case_labels", None)
+        self.assertIsNotNone(fn, "scope: rule_audit.case_labels is not built")
+        return sorted(fn(ast.parse(src)))
+
+    def test_a_literal_label_of_each_registrar_is_read(self):
+        src = 'add("one", f)\nsh("two", f)\ncheck("three", f)\nlb_add("four", f)\n'
+        self.assertEqual(self.labels(src), [(1, ["one"], 1), (2, ["two"], 2), (3, ["three"], 3), (4, ["four"], 4)])
+        # The last line is that of the label argument, not of the call
+        src = ('add(\n    "one "\n    "two",\n    f)\n'
+               'add("a " +\n    "b",\n    f)\n'
+               'add(f"c {x} "\n    f"d",\n    f)\n')
+        self.assertEqual(self.labels(src), [(1, ["one two"], 3), (5, ["a b"], 6), (8, ["c ", " d"], 9)])
+
+    def test_an_f_string_a_percent_template_and_a_concat_drop_their_slots(self):
+        src = 'add(f"a {x} b", f)\nadd("c %s d" % x, f)\nadd("e " + name, f)\n'
+        self.assertEqual(self.labels(src), [(1, ["a ", " b"], 1), (2, ["c ", " d"], 2), (3, ["e "], 3)])
+
+    def test_a_label_that_is_no_literal_or_template_gives_nothing(self):
+        src = 'add(name, f)\nadd(make(), f)\nadd()\nother("a literal", f)\nx = ["a literal"]\n'
+        self.assertEqual(self.labels(src), [])
+
+    def test_a_call_of_a_label_wrapper_is_read_and_the_wrapper_def_is_not(self):
+        src = 'def tgt(name):\n    add(name, f)\n\n\ntgt("a wrapped case")\ntgt(f"b {x}")\n'
+        self.assertEqual(self.labels(src), [(5, ["a wrapped case"], 5), (6, ["b "], 6)])
+
+    def test_a_registrar_call_inside_a_def_or_loop_is_read(self):
+        src = 'def build():\n    for x in y:\n        add("deep case", f)\n'
+        self.assertEqual(self.labels(src), [(3, ["deep case"], 3)])
+
+
+# The dispatcher fixture of the --base cases: a literal id, the `code, why` table, never_lifted and a dispatch line.
+# Reasons and roles are names, as in hooks/guard.py, so the table's only strings are its ids.
+DISPATCHER = """\
+def judge(tool, role, matched):
+    refuse(tool, "deny", "shared-tree", REASON, matched)
+    code, why = {AUTHOR: ("test-author-scope", AUTHOR_REASON)}.get(role, ("builder-test-edit", BUILDER_REASON))
+    refuse(tool, "deny", code, why, matched)
+
+
+def never_lifted(tool):
+    return floor_hit(tool)
+
+
+def main(call):
+    run_family_hits("hit", call)
+"""
+AUTHOR_ROW = '{AUTHOR: ("test-author-scope", AUTHOR_REASON)'
+
+A, B = "hooks/guard_a.py", "hooks/guard_b.py"
+
+
+def family(index=(), ids=(), before="", after=""):
+    """A family module: its header's `Rule index:` section lists `index`, one entry each (none: no section), and hit() refuses
+    under each of `ids`. `before` and `after` are header text on each side of the section."""
+    head = "The guard's x family: x.\n" + before
+    if index:
+        head += "\nRule index:\n\n" + "".join("  %s  deny. x.\n" % entry for entry in index) + "\nMistake: none.\n"
+    body = "".join('    refuse(call, "deny", "%s", REASON, "")\n' % rule for rule in ids)
+    return '"""' + head + after + '"""\n\n\ndef hit(call):\n    pass\n' + body
+
+
+# Family A lists and emits r-a; family B holds no rule.
+FAMILIES_AT_BASE = {A: family(["r-a"], ["r-a"]), B: family()}
+
+
+class DispatcherRuleTests(unittest.TestCase):
+    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, every
+    rule id in it is a string literal (the `code, why` table excepted), and a rule id a family module gains is listed in that module's
+    `Rule index:` and in no other family's, unless that family emits it too. Each case runs the CLI on a git repo of its own."""
+
+    def repo(self, lane=None, main=None, base=None):
+        """(root, fork sha): DISPATCHER and the files of `base` committed on main, then `lane` on a branch off it: a text for
+        hooks/guard.py, or {path: text}. `main`, when given, moves main past the fork."""
+        root = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "repo")
+        self.addCleanup(shutil.rmtree, os.path.dirname(root), True)
+        _, fork = git_fixture.make_repo(root, dict({"hooks/guard.py": DISPATCHER}, **(base or {})))
+        git_fixture.git(root, "checkout", "-q", "-b", "lane")
+        for branch, text in (("lane", lane), ("main", main)):
+            if text is None:
+                continue
+            git_fixture.git(root, "checkout", "-q", branch)
+            git_fixture.put(root, {"hooks/guard.py": text} if isinstance(text, str) else text)
+            git_fixture.git(root, "add", "-A")
+            git_fixture.git(root, "commit", "-q", "-m", branch)
+        git_fixture.git(root, "checkout", "-q", "lane")
+        return root, fork
+
+    def check(self, root, base="main", **env):
+        """(exit code, stdout lines, stderr) of one run of the check on `root`."""
+        clean = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR") and not k.startswith("GIT_TRACE")}
+        done = subprocess.run([sys.executable, rule_audit.__file__, "--root", root, "--base", base], cwd=root, capture_output=True,
+                              text=True, env=dict(clean, PYTHONDONTWRITEBYTECODE="1", **env), timeout=git_fixture.TIMEOUT)
+        return done.returncode, done.stdout.splitlines(), done.stderr
+
+    def lane(self, old, new):
+        self.assertEqual(DISPATCHER.count(old), 1, "scope: the fixture does not hold the text to change once")
+        return DISPATCHER.replace(old, new)
+
+    def added(self, body):
+        """DISPATCHER with `body` as one more line of judge(), on line 5."""
+        return self.lane("    refuse(tool, \"deny\", code, why, matched)\n",
+                         "    refuse(tool, \"deny\", code, why, matched)\n    %s\n" % body)
+
+    def assert_refused(self, lane, want, base=None):
+        """Exit 1 with one problem line, which holds `want`."""
+        code, lines, err = self.check(self.repo(lane, base=base)[0])
+        self.assertEqual((code, lines[:1], len(lines)), (1, ["rule_audit: FAIL"], 2), "not one refusal: %r %r" % (lines, err))
+        self.assertIn(want, lines[1], "the refusal does not name the defect")
+
+    def assert_passes(self, lane, main=None, base=None):
+        root, fork = self.repo(lane, main, base)
+        code, lines, err = self.check(root)
+        self.assertEqual((code, lines), (0, ["rule_audit: OK. hooks/guard.py gains no rule id since %s." % fork[:12]]),
+                         "the change was not passed: %r" % err)
+
+    def test_a_new_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", "new-rule", REASON, matched)'), "gains the rule id `new-rule`")
+
+    def test_a_new_id_in_the_code_why_table_fails(self):
+        self.assert_refused(self.lane(AUTHOR_ROW, AUTHOR_ROW + ', WRITER: ("new-table-id", WRITER_REASON)'),
+                            "gains the rule id `new-table-id`")
+
+    def test_a_table_row_whose_id_is_a_name_fails(self):
+        self.assert_refused(self.lane(AUTHOR_ROW, AUTHOR_ROW + ", WRITER: (WRITER_ID, WRITER_REASON)"), "hooks/guard.py:4: refuse()")
+
+    def test_a_variable_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", rule_id, REASON, matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_variable_named_code_outside_the_table_fails(self):
+        self.assert_refused(DISPATCHER + '\n\ndef other(tool, code):\n    refuse(tool, "deny", code, REASON, "")\n',
+                            "hooks/guard.py:16: refuse()")
+
+    def test_a_table_code_that_a_later_store_replaces_fails(self):
+        self.assert_refused(self.lane("    refuse(tool, \"deny\", code,", "    code = pick(role) or code\n    refuse(tool, \"deny\", code,"),
+                            "hooks/guard.py:5: refuse()")
+
+    def test_an_f_string_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", f"rule-{role}", REASON, matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_new_ask_command_id_fails(self):
+        self.assert_refused(self.added('ask_command("new-ask", REASON, "git push", "push")'), "gains the rule id `new-ask`")
+
+    def test_a_variable_rule_keyword_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", rule=rule_id, reason=REASON, matched=matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_star_args_in_a_rule_call_fail(self):
+        self.assert_refused(self.added("refuse(*row)"), "hooks/guard.py:5: refuse()")
+
+    def test_star_star_kwargs_that_may_carry_the_id_fail(self):
+        self.assert_refused(self.added('refuse(tool, "deny", **row)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_base_that_cannot_be_read_is_unknown_and_fails(self):
+        code, lines, err = self.check(self.repo()[0], base="no-such-base")
+        self.assertEqual((code, lines[:1]), (2, ["rule_audit: UNKNOWN"]), "an unreadable base was not UNKNOWN: %r %r" % (lines, err))
+        self.assertIn("was not judged against no-such-base", "\n".join(lines))
+
+    def test_a_rule_id_moved_out_passes(self):
+        self.assert_passes(self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""))
+
+    def test_an_inline_reason_in_the_code_why_table_is_no_id(self):
+        self.assert_passes(self.lane("AUTHOR_REASON)}", '"a reason written inline")}'))
+
+    def test_a_never_lifted_edit_passes(self):
+        self.assert_passes(self.lane("return floor_hit(tool)", 'return floor_hit(tool) or tool == "Agent"'))
+
+    def test_a_new_dispatch_line_passes(self):
+        self.assert_passes(self.added('run_family_hits("early_hit", role)'))
+
+    def test_main_changing_its_ids_after_the_fork_is_not_judged(self):
+        """main gains an id and moves one out after the fork: only the merge base lists what the lane started from."""
+        main = self.lane('"shared-tree"', '"main-rule"')
+        self.assert_passes(self.added("return None"), main=main)
+
+    def test_one_run_starts_git_twice_and_writes_no_file(self):
+        root, _ = self.repo(self.added("return None"), base=FAMILIES_AT_BASE)
+        outside = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, outside, True)
+        trace, temp = os.path.join(outside, "trace"), os.path.join(outside, "temp")
+        os.mkdir(trace)
+        os.mkdir(temp)
+
+        def snapshot():
+            found = {}
+            for folder, _, names in os.walk(root):
+                for name in names:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        found[os.path.join(folder, name)] = f.read()
+            return found
+
+        before = snapshot()
+        # git writes one trace file per process into a GIT_TRACE2_EVENT folder
+        code, lines, err = self.check(root, GIT_TRACE2_EVENT=trace, TMPDIR=temp, TEMP=temp, TMP=temp)
+        self.assertEqual(code, 0, "scope: the run did not pass: %r %r" % (lines, err))
+        self.assertEqual(len(os.listdir(trace)), 2, "the check does not start git exactly twice")
+        self.assertEqual(snapshot(), before, "the check wrote into the repo")
+        self.assertEqual(os.listdir(temp), [], "the check wrote a temp file")
+
+    def test_a_family_id_that_another_index_lists_fails(self):
+        want = "hooks/guard_b.py gains the rule id `%s`, but the `Rule index:` of hooks/guard_a.py lists it"
+        for name, base, lane, rule in (
+                ("this module has no line", {A: family(["moved"]), B: family()}, {B: family(ids=["moved"])}, "moved"),
+                ("a move that leaves the old line", FAMILIES_AT_BASE, {A: family(["r-a"]), B: family(["r-a"], ["r-a"])}, "r-a")):
+            with self.subTest(name):
+                self.assert_refused(lane, want % rule, base)
+
+    def test_a_family_id_with_no_index_line_fails(self):
+        stray = "\n  fresh  is named here.\n"
+        want = "hooks/%s gains the rule id `fresh`, but its `Rule index:` header section has no line"
+        for name, module, text in (
+                ("no line anywhere", "guard_b.py", family(ids=["fresh"])),
+                ("header text before the section", "guard_b.py", family(["other"], ["fresh"], before=stray)),
+                ("header text after the section", "guard_b.py", family(["other"], ["fresh"], after=stray)),
+                ("a string that is not the header", "guard_b.py", family(ids=["fresh"]) + 'T = """\nRule index:\n\n  fresh  x.\n"""\n'),
+                ("a new module with no index", "guard_c.py", family(ids=["fresh"]))):
+            with self.subTest(name):
+                self.assert_refused({"hooks/" + module: text}, want % module, FAMILIES_AT_BASE)
+
+    def test_a_rule_moved_out_of_guard_py_with_no_line_fails(self):
+        lane = {"hooks/guard.py": self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""),
+                B: family(ids=["shared-tree"])}
+        self.assert_refused(lane, "hooks/guard_b.py gains the rule id `shared-tree`, but its `Rule index:`", FAMILIES_AT_BASE)
+
+    def test_an_f_string_rule_id_in_a_family_module_fails(self):
+        lane = {B: family() + '    refuse(call, "deny", f"rule-{call}", REASON, "")\n'}
+        self.assert_refused(lane, "hooks/guard_b.py:7: refuse() takes an f-string rule id", FAMILIES_AT_BASE)
+
+    def test_a_family_id_placed_right_passes(self):
+        moved_out = self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', "")
+        legacy = {B: family(ids=["legacy"])}
+        for name, base, lane in (
+                ("a listed new id, beside quotes and comment openers", FAMILIES_AT_BASE,
+                 {B: family(["other  don't # // /*", "fresh"], ["fresh"])}),
+                ("a move that carries its line", FAMILIES_AT_BASE, {A: family(), B: family(["r-a"], ["r-a"])}),
+                ("a move out of guard.py with a line", FAMILIES_AT_BASE,
+                 {"hooks/guard.py": moved_out, B: family(["shared-tree"], ["shared-tree"])}),
+                ("an old unlisted id in an edited module", legacy, {B: legacy[B] + "# edit\n"}),
+                ("a shared id that both list and emit", FAMILIES_AT_BASE, {B: family(["r-a"], ["r-a"])}),
+                ("one entry that names two ids", FAMILIES_AT_BASE, {B: family(["one-id, two-id"], ["one-id", "two-id"])}),
+                ("a new module with an index", FAMILIES_AT_BASE, {"hooks/guard_c.py": family(["fresh"], ["fresh"])})):
+            with self.subTest(name):
+                self.assert_passes(lane, base=base)
 
 
 if __name__ == "__main__":

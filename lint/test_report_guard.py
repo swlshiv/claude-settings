@@ -43,6 +43,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "skills", "waiting-page"))
 import question_source as QS  # noqa: E402  render: the one home of the chat form (`Page item:`, then `a) <label>` lines)
 
@@ -269,13 +270,22 @@ BLOCK_IMPORTS_CODE = (
 # The same run with subprocess.Popen refused, so a process start inside the hook fails the run instead of
 # passing silently. The cost case reads it (refuse_process).
 NO_PROCESS_CODE = (
-    "import runpy, subprocess, sys\n"
+    "import os, runpy, subprocess, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "def _refuse(*args, **kwargs):\n"
     "    raise RuntimeError('the hook tried to start a process: %r' % (args,))\n"
     "subprocess.Popen = _refuse\n"
     "sys.argv = sys.argv[1:2]\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 )
+
+
+def empty_cwd():
+    """The working folder of a guard child: an empty folder of this run, with no .git in it or above it. A hook that
+    names no cwd then stands in no repo, so no case reads, or pays for, the records of this checkout."""
+    path = os.path.join(RUN_FOLDER, "empty-cwd")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=False):
@@ -292,6 +302,7 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
         text=True,
         timeout=15,
         env=env,
+        cwd=empty_cwd(),
     )
     return run
 
@@ -302,7 +313,8 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
 # imported. The hook's own output comes first, and the PROBE line last.
 GUARD_FAMILY = ("guard", "decision_watch", "ste_lint")
 IMPORT_PROBE = (
-    "import json, runpy, sys\n"
+    "import json, os, runpy, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "try:\n"
     "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
     "except SystemExit:\n"
@@ -1274,12 +1286,48 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", [],
                                        denied=[{"subagent_type": "builder", "model": "opus"}]))
 
+    AGENT_ID = "a%016x" % 0x51a7e0000
+    NAMED_FORMS = ("(builder, %s 5.5)", "(builder, claude-%s-5-6)", "(builder " + AGENT_ID + ", %s)",
+                   "(builder " + AGENT_ID + " %s)",
+                   "(builder `" + AGENT_ID + "`, %s)", "(builder round 1, %s)",
+                   "(builder, round 1, %s)", "(builder, " + AGENT_ID + ", %s)")
+
     def test_dm_false_alarm_other_name_forms_pass(self):
         for done in ("(builder and reviewer sonnet)", "(builder: sonnet, reviewer (sonnet))",
                      "(builder, reviewer sonnet)"):
             self.assertIsNone(self.verdict(
                 "> **Done** BUILT the guard, PR #5 " + done + "\n> **Next** Unstarted: none",
                 [self.BUILDER, self.REVIEWER_R2]), done)
+        # Words between the role and its model: a version, a full id, an agent id, a round.
+        for form in self.NAMED_FORMS:
+            model = "sonnet" if "claude-" in form else "Sonnet"
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % model)
+            with self.subTest(form=form):
+                self.assertIsNone(self.verdict(done, [self.BUILDER]))
+        with self.subTest(form="reviewer round 1, haiku"):
+            self.assertIsNone(self.verdict(
+                "> **Done** BUILT the guard, PR #5 (reviewer round 1, haiku)\n> **Next** Unstarted: none",
+                [{"subagent_type": "reviewer", "model": "haiku", "prompt": "Round 1 of 3"}]))
+
+    def test_dm_red_model_after_those_words_is_read(self):
+        # Catches: the longer forms accepted as named, with the model in them never compared with the spawn.
+        for form in self.NAMED_FORMS:
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % "opus")
+            with self.subTest(form=form):
+                out = self.verdict(done, [self.BUILDER])
+                self.assertIn("'builder opus' matches no builder spawn", out["reason"])
+
+    def test_dm_red_a_comma_before_the_next_role_gives_no_model(self):
+        # Catches: "(sonnet builder, opus reviewer)" read as builder = opus, however the next role follows its model.
+        for done in ("(sonnet builder, opus reviewer)", "(sonnet builder, opus round 1 reviewer)",
+                     "(sonnet builder, opus `reviewer`)", "(sonnet builder, opus (reviewer))",
+                     "(sonnet builder, opus: reviewer)"):
+            with self.subTest(done=done):
+                out = self.verdict("> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % done,
+                                   [{"subagent_type": "builder", "model": "opus", "prompt": "build it"},
+                                    self.REVIEWER_R2])
+                self.assertIsNotNone(out, "the opus after the comma was read as the builder's model")
+                self.assertIn("no model named for builder", out["reason"])
 
     def test_dm_false_alarm_no_agent_passes(self):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", []))
@@ -2975,342 +3023,26 @@ class UnstartedItemsTests(unittest.TestCase):
              "a PR wait and an owner wait, with the owner asked"),
         ], turns=ALL_TURNS)
 
-    # keep-going-next-lines: a Next line that promises work ("will start ... next turn") writes one guard.log line per
-    # Stop, and the Stop's verdict does not move. Logging only: a hit never refuses. Each case pairs its hit with a
-    # control, read by verdict first and log count second.
-    KEEP_GOING = "keep-going-next-lines"
-    KG_HIT = "will start the merge pass next turn"
-    KG_WAIT_GO = "will start the lint lane; it waits on the owner's Go"
-    KG_WAIT_PR = "will start the lint lane; it waits on PR #123 CI"
-
-    def new_config(self):
-        return tempfile.mkdtemp(dir=self.tmp.name)
-
-    def keep_going_rows(self, config):
-        """The guard.log lines of rule keep-going-next-lines in config, each split on tabs. [] when there is no log."""
-        rows = [row.split("\t") for row in (gl_lines(config) or [])]
-        return [row for row in rows if len(row) > 3 and row[3] == self.KEEP_GOING]
-
-    @staticmethod
-    def keep_going_stderr(err):
-        return [line for line in err.splitlines() if "keep-going" in line]
-
-    def next_reply(self, *items):
-        """A builder turn's report whose Next lists each item as a bullet, with `Unstarted: none` last."""
-        return self.DONE + "> **Next**\n" + "".join("> - %s\n" % item for item in items) + "> - Unstarted: none"
-
-    def refused_pair(self, hit=None):
-        """A builder turn the Unstarted guard refuses (a PR wait, no file): with the future-verb line `hit` (the
-        promise by default), and without."""
-        hit = self.KG_HIT if hit is None else hit
-        wait = "Unstarted: lint-stub waits on PR #3679 to merge"
-        return (self.DONE + "> **Next**\n> - %s\n> - %s" % (hit, wait),
-                self.DONE + "> **Next**\n> - merge the batch\n> - %s" % wait)
-
-    def test_kg_future_verb_next_line_logs_one_line_and_keeps_the_verdict(self):
-        # Catches: a Next line that promises work passes with no record, so the promise is never counted.
-        # Control: a Next line with no future verb passes the same way and writes no line.
-        hit_config, plain_config = self.new_config(), self.new_config()
-        out_hit, _ = self.run_stop(self.next_reply(self.KG_HIT, "will build the record next turn"), [self.BUILDER],
-                                   hit_config)
-        self.assertIsNone(out_hit, "a future-verb Next line changed the verdict: %r" % (out_hit,))
-        rows = self.keep_going_rows(hit_config)
-        self.assertEqual(len(rows), 1, "a Stop with a future-verb Next line wrote %d %s lines, not one: %r"
-                         % (len(rows), self.KEEP_GOING, gl_lines(hit_config)))
-        self.assertGreaterEqual(len(rows[0]), 5, "the line has no matched field: %r" % rows[0])
-        self.assertIn(self.KG_HIT, rows[0][4], "the matched field is not the first hit: %r" % rows[0])
-        self.assertTrue(rows[0][4].startswith("promise: "), "the matched field has no promise tag: %r" % rows[0])
-        self.assertNotIn("will build the record", rows[0][4], "the matched field names the second hit: %r" % rows[0])
-        self.assertNotIn(rows[0][2], ("deny", "ask"), "the line is a refusal, but the check only logs: %r" % rows[0])
-        out_plain, _ = self.run_stop(self.next_reply("merge the batch"), [self.BUILDER], plain_config)
-        self.assertIsNone(out_plain, "a Next line with no future verb was refused: %r" % (out_plain,))
-        self.assertEqual(self.keep_going_rows(plain_config), [], "a Next line with no future verb wrote a line")
-        # A turn with no spawn logs too: "on any Stop" means the check does not wait for a builder.
-        solo_config = self.new_config()
-        solo = "> **Done** BUILT the guard, PR #5\n> **Next**\n> - %s" % self.KG_HIT
-        out_solo, _ = self.run_stop(solo, [], solo_config)
-        self.assertIsNone(out_solo, "a solo turn's future-verb Next line changed the verdict: %r" % (out_solo,))
-        self.assertEqual(len(self.keep_going_rows(solo_config)), 1, "a solo turn wrote no %s line" % self.KEEP_GOING)
-
-    def test_kg_wait_named_in_the_next_line_logs_a_tagged_line(self):
-        # Catches: a future-verb line that names its wait writes no line, so a wait the session cannot act on and a
-        # promise it broke read alike. Or a wait line is logged with no tag, so the reader cannot tell them apart.
-        # Control: the promise line writes its one line tagged "promise: ". Each wait line writes one tagged "wait: ".
-        rows = [
-            (self.KG_HIT, "promise: ", "control: a future verb with no wait"),
-            (self.KG_WAIT_GO, "wait: ", "a wait on the owner's Go"),
-            (self.KG_WAIT_PR, "wait: ", "a wait on PR #123 CI"),
-        ]
-        for item, tag, cause in rows:
-            with self.subTest(cause=cause):
-                config = self.new_config()
-                out, _ = self.run_stop(self.next_reply(item), [self.BUILDER], config)
-                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
-                logged = self.keep_going_rows(config)
-                self.assertEqual(len(logged), 1, "%s: wrote %d %s lines, not one"
-                                 % (cause, len(logged), self.KEEP_GOING))
-                self.assertEqual(logged[0][4], tag + item, "%s: the matched field is %r" % (cause, logged[0][4]))
-
-    def test_kg_promise_wins_over_a_wait_in_the_same_next(self):
-        # Catches: the first future-verb line decides the tag, so a wait listed first hides a promise listed after it.
-        # Control: the promise alone writes "promise: " with its line (test_kg_wait_named_in_the_next_line_logs_a_tagged_line).
-        for items, cause in (((self.KG_WAIT_GO, self.KG_HIT), "wait listed first"),
-                             ((self.KG_HIT, self.KG_WAIT_GO), "promise listed first")):
-            with self.subTest(cause=cause):
-                config = self.new_config()
-                out, _ = self.run_stop(self.next_reply(*items), [self.BUILDER], config)
-                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
-                logged = self.keep_going_rows(config)
-                self.assertEqual(len(logged), 1, "%s: wrote %d %s lines, not one"
-                                 % (cause, len(logged), self.KEEP_GOING))
-                self.assertEqual(logged[0][4], "promise: " + self.KG_HIT,
-                                 "%s: the matched field is %r" % (cause, logged[0][4]))
-
-    def test_kg_no_future_verb_in_next_writes_no_line(self):
-        # Catches: a Next line that names no future verb, or a future verb outside Next, is logged.
-        # Control: a future verb in Next writes one line, so the rows below that write none are read against it.
-        done_with_verb = ("> **Done** BUILT the guard, PR #5 (builder sonnet); " + self.KG_HIT + "\n"
-                          "> **Next**\n> - merge `#123`\n> - Unstarted: none")
-        rows = [
-            (self.next_reply(self.KG_HIT), 1, "control: a future verb in Next"),
-            (self.next_reply("merge `#123`"), 0, "Next with no future verb"),
-            (done_with_verb, 0, "a future verb in Done, not in Next"),
-        ]
-        for reply, want, cause in rows:
-            with self.subTest(cause=cause):
-                config = self.new_config()
-                out, _ = self.run_stop(reply, [self.BUILDER], config)
-                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
-                self.assertEqual(len(self.keep_going_rows(config)), want,
-                                 "%s: wrote %d %s lines" % (cause, len(self.keep_going_rows(config)), self.KEEP_GOING))
-
-    def test_kg_unwritable_log_keeps_the_verdict_and_names_the_line_once(self):
-        # Catches: a log that cannot be written changes the Stop's verdict, or fails without a word on stderr.
-        # Control: the same Stop without the future-verb line, under the same unwritable folder.
-        config = self.new_config()
-        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
-        refused_hit, refused_plain = self.refused_pair()
-        rows = [
-            (self.next_reply(self.KG_HIT), self.next_reply("merge the batch"), None, "a passing turn"),
-            (refused_hit, refused_plain, "block", "a refused turn"),
-        ]
-        for hit, plain, decision, cause in rows:
-            with self.subTest(cause=cause):
-                out_hit, err_hit = self.run_stop(hit, [self.BUILDER], config)
-                out_plain, err_plain = self.run_stop(plain, [self.BUILDER], config)
-                self.assertEqual(out_hit, out_plain, "%s: the unwritable log changed the verdict" % cause)
-                if decision is None:
-                    self.assertIsNone(out_hit, "%s: the turn was refused: %r" % (cause, out_hit))
-                else:
-                    self.assertEqual(out_hit["decision"], decision, "%s: %r" % (cause, out_hit))
-                    self.assertIn("Unstarted guard", out_hit["reason"], cause)
-                extra = len(self.keep_going_stderr(err_hit)) - len(self.keep_going_stderr(err_plain))
-                self.assertEqual(extra, 1, "%s: the unwritable log names the line %d times on stderr, not once: %r"
-                                 % (cause, extra, err_hit))
-
-    def test_kg_log_is_the_only_effect_on_refused_and_passing_turns(self):
-        # Catches: the logged line changes a refusal's text or a pass, or a wait-tagged line is missing from the log on
-        # a refused or a passing turn. Control: the same turn without the future-verb line.
-        refused_hit, refused_plain = self.refused_pair()
-        wait_hit, wait_plain = self.refused_pair(self.KG_WAIT_GO)
-        rows = [
-            (refused_hit, refused_plain, "block", "a refused turn"),
-            (wait_hit, wait_plain, "block", "a refused turn with a wait-tagged line"),
-            (self.next_reply(self.KG_HIT), self.next_reply("merge the batch"), None, "a passing turn"),
-            (self.next_reply(self.KG_WAIT_GO), self.next_reply("merge the batch"), None,
-             "a passing turn with a wait-tagged line"),
-        ]
-        for hit, plain, decision, cause in rows:
-            with self.subTest(cause=cause):
-                hit_config, plain_config = self.new_config(), self.new_config()
-                out_hit, _ = self.run_stop(hit, [self.BUILDER], hit_config)
-                out_plain, _ = self.run_stop(plain, [self.BUILDER], plain_config)
-                self.assertEqual(out_hit, out_plain, "%s: the logged line changed the verdict or its text" % cause)
-                if decision is None:
-                    self.assertIsNone(out_hit, "%s: the turn was refused: %r" % (cause, out_hit))
-                else:
-                    self.assertEqual(out_hit["decision"], decision, "%s: %r" % (cause, out_hit))
-                self.assertEqual(len(self.keep_going_rows(hit_config)), 1, "%s: no %s line" % (cause, self.KEEP_GOING))
-                self.assertEqual(self.keep_going_rows(plain_config), [], "%s: the control wrote a line" % cause)
-
-    # The incident replay: a claude-sharables session's report, its Stop at 09:15 CST on Dec 1 (transcript line 6202).
-    # Pinned verbatim from its transcript by a line scan of assistant text blocks. The replay carries no spawns, so it
-    # runs with none and with one builder spawn.
-    INCIDENT_REPLAY = "\n".join([
-        "Both plugins are attached above as downloads: Procore v51 and NetSuite v49, packaged from the merged code.",
-        "",
-        "> **Done:**",
-        "> - OTHER: Merged [ssemwal-cdc/claude-sharables#59](https://github.com/ssemwal-cdc/claude-sharables/pull/59) "
-        "as c00169c with CI green, under your standing grant. Pages carry their own code again, and the new record was "
-        "numbered F217.",
-        "> - OTHER: Packaged both plugins from main and attached them.",
-        "> - OTHER: Pace, number one: 20 h 38 min from the first commit (Nov 30, 12:33 CST) to the merge (Dec 1, 09:11 "
-        "CST).",
-        "> - OTHER: Pace, number two: 6 agents ran, at most 2 at once. Counted by hand, since I didn't run the counting "
-        "script.",
-        "> - OTHER: Pace, number three: about 18 h with no agent running. The session sat idle overnight after CI went "
-        "green on the last commit, until your message this morning. Read from the clock, not measured.",
-        "> - OTHER: Pace, number four: 3 brake refusals, all at 08:07 CST on Dec 1 with memory about 95% in use. All three "
-        "came from another session.",
-        ">",
-        "> **Deviations:**",
-        "> - The merge sat overnight. The merge tool stopped after numbering the record and wanted a second run once CI "
-        "was green. No wake-up reached me, so nothing happened until you wrote.",
-        "> - The merge tool's prose checker flagged one stale line. NetSuite SKILL.md line 84 says only two files can "
-        "lag, but four are copied. I'll fix it in the next change.",
-        "> - After installing, your first run should refresh the four dashboard files in your folder on its own. If a run "
-        "says the files are \"out of date\", that's the new check working.",
-        ">",
-        "> **Next:** I'm starting the GitHub loading repair, the five approved improvements and the instruction fixes now.",
-        "> Unstarted: none of those has started yet. I begin them this turn's follow-up, in the order listed earlier.",
-    ])
-
-    def test_kg_incident_replay_logs_one_line_and_keeps_the_verdict(self):
-        # Catches: the replayed report does not log one promise line, tagged "promise: " and starting with its first Next
-        # line ("I'm starting the GitHub loading repair"). Control: both promise sentences reworded, so no phrase matches,
-        # writes no line and gets the same verdict. A log that cannot be written gets the same verdict as one that can.
-        # Run with no spawn, and with one builder spawn: the replay does not carry the session's spawns.
-        first = "I'm starting the GitHub loading repair"
-        reworded = self.INCIDENT_REPLAY.replace(first, "The GitHub loading repair is under way").replace(
-            "I begin them this turn's follow-up", "They are on the list above")
-        self.assertNotEqual(reworded, self.INCIDENT_REPLAY, "the control reword found no sentence to change")
-        self.assertEqual(RG.next_future_lines(reworded), [], "the control reword still holds a future-verb line")
-        for spawns in ([], [self.BUILDER]):
-            with self.subTest(spawns=len(spawns)):
-                logged_config, control_config = self.new_config(), self.new_config()
-                unwritable = self.new_config()
-                os.makedirs(os.path.join(unwritable, "guard.log"))  # a folder where the log file goes: each append fails
-                out_logged, _ = self.run_stop(self.INCIDENT_REPLAY, spawns, logged_config)
-                logged = self.keep_going_rows(logged_config)
-                self.assertEqual(len(logged), 1, "the replay wrote %d %s lines, not one (its verdict: %r)"
-                                 % (len(logged), self.KEEP_GOING, out_logged))
-                self.assertTrue(logged[0][4].startswith("promise: " + first),
-                                "the matched field is %r, not a promise tag on the first Next line" % logged[0][4])
-                judged = [row.split("\t")[3] for row in gl_lines(logged_config) or [] if row.count("\t") >= 3]
-                self.assertNotIn(DW.JUDGE_CALL_RULE, judged, "the replay started a model call (a judge-call line)")
-                out_unwritable, _ = self.run_stop(self.INCIDENT_REPLAY, spawns, unwritable)
-                self.assertEqual(out_logged, out_unwritable, "the log changed the replay's verdict")
-                out_control, _ = self.run_stop(reworded, spawns, control_config)
-                self.assertEqual(out_logged, out_control, "the promise sentence changed the replay's verdict")
-                self.assertEqual(self.keep_going_rows(control_config), [], "the reworded control wrote a line")
-
-    @staticmethod
-    def tree(folder):
-        """Every file and folder under folder, relative and sorted."""
-        return sorted(os.path.relpath(os.path.join(root, name), folder)
-                      for root, dirs, files in os.walk(folder) for name in dirs + files)
-
-    @contextlib.contextmanager
-    def refusing_processes(self, config):
-        """The log's environment: its config folder, the session global restored at exit, and every process start
-        (Popen, run, os.system) raised and counted. Yields (the count of starts, the stderr capture)."""
-        import guard_core
-        starts = mock.MagicMock(side_effect=RuntimeError("the keep-going log tried to start a process"))
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
-                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
-                mock.patch("subprocess.Popen", starts), mock.patch("subprocess.run", starts), \
-                mock.patch("os.system", starts), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            yield starts, err
-
-    def test_kg_log_starts_no_process_and_writes_one_line_only(self):
-        # Cost of the keep-going log (rule outcomes-mechanize-rules): per Stop, no process start; one guard.log line on a
-        # hit, and no file at all on no hit. Catches: a log that starts a process (a judge, a git read, a shell) or
-        # writes a second file. A start that raised would print its own stderr line, which the case checks is absent.
-        hit_config, quiet_config = self.new_config(), self.new_config()
-        with self.refusing_processes(hit_config) as (starts, err):
-            RG.log_keep_going(self.next_reply(self.KG_HIT), "fixture-session")
-        self.assertEqual(starts.call_count, 0, "the log tried to start a process %d times" % starts.call_count)
-        self.assertEqual(err.getvalue(), "", "the log wrote to stderr: %r" % err.getvalue())
-        self.assertEqual(self.tree(hit_config), ["guard.log"],
-                         "a hit wrote %r, not one guard.log" % self.tree(hit_config))
-        self.assertEqual(len(gl_lines(hit_config) or []), 1, "a hit did not append exactly one line")
-        with self.refusing_processes(quiet_config) as (starts, err):
-            RG.log_keep_going(self.next_reply("merge the batch"), "fixture-session")
-        self.assertEqual(self.tree(quiet_config), [], "a Stop with no future-verb line created %r"
-                         % self.tree(quiet_config))
-        self.assertEqual(starts.call_count, 0, "the quiet log tried to start a process %d times" % starts.call_count)
-        self.assertEqual(err.getvalue(), "", "the quiet log wrote to stderr: %r" % err.getvalue())
-
-    def test_kg_log_returns_when_stderr_is_a_broken_pipe(self):
-        # Catches: the unwritable log's stderr line raises when stderr is a closed pipe, so log_keep_going escapes after
-        # the log failed. Control: the same unwritable log with a working stderr returns and names its line once.
-        import guard_core
-        config = self.new_config()
-        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
-
-        class BrokenPipe(object):
-            def write(self, text):
-                raise BrokenPipeError(32, "Broken pipe")
-
-            def flush(self):
-                pass
-
-        stream = io.StringIO()
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
-                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
-                mock.patch("sys.stderr", stream):
-            RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
-        self.assertEqual(stream.getvalue().count("keep-going log line not written"), 1,
-                         "the control did not name its unwritable line once: %r" % stream.getvalue())
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
-                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
-                mock.patch("sys.stderr", BrokenPipe()):
-            try:
-                RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
-            except Exception as exc:
-                self.fail("log_keep_going raised %s when stderr was a closed pipe: %s" % (type(exc).__name__, exc))
-
-    def test_kg_log_writes_nothing_to_stdout_when_stderr_is_none(self):
-        # Catches: with sys.stderr None, print(file=None) falls back to stdout, so an unwritable log's line lands on the
-        # Stop's stdout, before its JSON. Control: the same unwritable log with a working stderr writes its line to
-        # stderr only, and nothing to stdout.
-        import guard_core
-        config = self.new_config()
-        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
-        control_out, control_err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
-                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
-                mock.patch("sys.stdout", control_out), mock.patch("sys.stderr", control_err):
-            RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
-        self.assertEqual(control_out.getvalue(), "", "the control wrote to stdout: %r" % control_out.getvalue())
-        self.assertEqual(control_err.getvalue().count("keep-going log line not written"), 1,
-                         "the control did not name its unwritable line once on stderr: %r" % control_err.getvalue())
-        out = io.StringIO()
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
-                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
-                mock.patch("sys.stdout", out), mock.patch("sys.stderr", None):
-            try:
-                RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
-            except Exception as exc:
-                self.fail("log_keep_going raised %s when stderr was None: %s" % (type(exc).__name__, exc))
-        self.assertEqual(out.getvalue(), "", "the unwritable log wrote to stdout, before the Stop's JSON: %r"
-                         % out.getvalue())
-
-    def test_kg_contracted_future_verbs_log_as_promises(self):
-        # Catches: a contracted promise ("I'll start", "I'll begin", "I'm starting") is in no KEEP_GOING_PHRASES entry,
-        # so it writes no line. Control: KG_HIT, the uncontracted form, writes its tagged line. One line per Stop.
-        lines = ("I'll start the lint lane after the CI run", "I'll begin the record", "I'm starting the lint lane now")
-        for line in (self.KG_HIT,) + lines:
-            with self.subTest(line=line):
-                config = self.new_config()
-                out, _ = self.run_stop(self.next_reply(line), [self.BUILDER], config)
-                self.assertIsNone(out, "%r: the turn was refused: %r" % (line, out))
-                logged = self.keep_going_rows(config)
-                self.assertEqual(len(logged), 1, "%r wrote %d %s lines, not one"
-                                 % (line, len(logged), self.KEEP_GOING))
-                self.assertEqual(logged[0][4], "promise: " + line, "%r: the matched field is %r" % (line, logged[0][4]))
-
-    def test_kg_row_carries_the_stops_session_id(self):
-        # Catches: the row is written with no session, so a reader cannot tell which session's Stop logged it. The
-        # session is guard.log's sixth field (guard_core.log_line's session). Control: the row keeps its promise tag.
-        config = self.new_config()
-        out, _ = self.run_stop(self.next_reply(self.KG_HIT), [self.BUILDER], config, session_id="sess-kg-1")
+    def test_a_future_verb_next_line_writes_no_keep_going_line(self):
+        # The reply judge is the only keep-going check (decision keep-going-check-one-concept): the report guard
+        # holds no word list and writes no line for a Next line that promises work.
+        config = tempfile.mkdtemp(dir=self.tmp.name)
+        reply = self.DONE + "> **Next**\n> - will start the merge pass next turn\n> - Unstarted: none"
+        out, _ = self.run_stop(reply, [self.BUILDER], config)
         self.assertIsNone(out, "the turn was refused: %r" % (out,))
-        logged = self.keep_going_rows(config)
-        self.assertEqual(len(logged), 1, "wrote %d %s lines, not one" % (len(logged), self.KEEP_GOING))
-        self.assertEqual(logged[0][4], "promise: " + self.KG_HIT, "the matched field is %r" % logged[0][4])
-        self.assertEqual(logged[0][5:6], ["sess-kg-1"],
-                         "the row's session column is %r, not the Stop's session: %r" % (logged[0][5:6], logged[0]))
+        self.assertEqual([row for row in gl_lines(config) or [] if "keep-going" in row], [])
+
+
+# The closing tag of a report refusal: the guard.log rule id of each check that refused, in reason order, each once. It
+# stands last, or just before CORRECTION_TAIL. Its first word must be no order word of RG.session_wording ("check" is one).
+CLOSING_TAG_RE = re.compile(r" \(refused by: ([a-z0-9-]+(?:, [a-z0-9-]+)*)\)\Z")
+
+
+def closing_tag_ids(reason):
+    """The ids of the closing tag of refusal text `reason`, or [] when it ends with no tag."""
+    body = reason[:-len(CORRECTION_TAIL)].rstrip() if reason.endswith(CORRECTION_TAIL) else reason
+    tag = CLOSING_TAG_RE.search(body)
+    return tag.group(1).split(", ") if tag else []
 
 
 class NoResendTests(unittest.TestCase):
@@ -3339,20 +3071,22 @@ class NoResendTests(unittest.TestCase):
     def test_nr_each_refusal_carries_the_correction_tail(self):
         rows = [
             # Catches: the label-word refusal lacks the correction tail.
-            ("label words", "> **Done** fixed it in abc123\n> **Next** none", ()),
+            ("label words", "> **Done** fixed it in abc123\n> **Next** none", (), ["report-shape"]),
             # Catches: the model-name refusal lacks the correction tail.
             ("model names", "> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none",
-             (self.BUILDER,)),
+             (self.BUILDER,), ["model-name"]),
             # Catches: the Unstarted refusal lacks the correction tail.
             ("Unstarted line", "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** merge",
-             (self.BUILDER,)),
+             (self.BUILDER,), ["unstarted"]),
             # Catches: the cite-gloss refusal lacks the correction tail.
-            ("cite gloss", "Per D12.\n\n> **Done** BUILT guard, PR #5\n> **Next** none", ()),
+            ("cite gloss", "Per D12.\n\n> **Done** BUILT guard, PR #5\n> **Next** none", (),
+             ["speak-cite-id-plus-gloss"]),
             # Catches: a joined refusal lacks the correction tail.
-            ("label words and cite gloss", "Per D12.\n\n> **Done** fixed it\n> **Next** none", ()),
+            ("label words and cite gloss", "Per D12.\n\n> **Done** fixed it\n> **Next** none", (),
+             ["report-shape", "speak-cite-id-plus-gloss"]),
         ]
         self.assertTrue(CORRECTION_TAIL, "report_guard holds no shared CORRECTION_TAIL constant")
-        for name, reply, spawns in rows:
+        for name, reply, spawns, ids in rows:
             with self.subTest(refusal=name):
                 out = self.verdict(reply, spawns)
                 self.assertEqual(out["decision"], "block")
@@ -3360,8 +3094,7 @@ class NoResendTests(unittest.TestCase):
                 self.assertIn("decision guard-remedy-not-to-owner", reason)
                 self.assertNotIn("send the report now", reason)
                 self.assertIn(CORRECTION_TAIL, out["reason"], "the refusal lacks the shared correction tail")
-                self.assertEqual(reason.count("rule reports-order-of-labels"), 1)
-                self.assertIn("rule reports-order-of-labels", reason)
+                self.assertEqual(closing_tag_ids(out["reason"]), ids, "the closing tag does not name the checks")
 
     def test_nr_missing_report_block_keeps_the_reply(self):
         out = self.verdict("All done.")
@@ -3423,7 +3156,7 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertEqual(out["decision"], "block")
         self.assertIn("Unstarted guard", out["reason"])
         self.assertIn("decision guard-remedy-not-to-owner", out["reason"])
-        self.assertIn("rule reports-order-of-labels", out["reason"])
+        self.assertEqual(closing_tag_ids(out["reason"]), ["unstarted"], "the closing tag does not name the check")
 
     def turn_records(self, replies):
         """One turn's transcript: a builder spawn, a commit, then each reply in order, all in one file."""
@@ -4292,7 +4025,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         # The block shows the check ran, so the cost below is the check's own.
         self.assertIsNotNone(out, "no block: the check did not run on the compacted turn")
         self.assertIn("Recovered guard", out["reason"])
-        self.assertEqual(new, [], "the check wrote files: %r" % new)
+        self.assertEqual([os.path.basename(path) for path in new], ["guard.log"],
+                         "a block appends its guard.log line and writes no other file: %r" % new)
 
     def test_cc_cost_missing_report_writes_only_the_marker(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -4301,7 +4035,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         out, new = self.run_hook(records)
         self.assertIsNotNone(out, "no missing-report block")
         self.assertIn("does not end with the report", out["reason"])
-        self.assertEqual([os.path.basename(path) for path in new], [self.sid + ".report-block"])
+        self.assertEqual(sorted(os.path.basename(path) for path in new), sorted(["guard.log", self.sid + ".report-block"]),
+                         "a missing report writes the marker and its guard.log line: %r" % new)
 
     def test_cc_cost_both_lines_pass_starts_no_process_and_writes_no_file(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -4524,10 +4259,37 @@ class PickGuardTests(unittest.TestCase):
 
     def test_pk_green_unknown_page_box_and_write_pass(self):
         # With no waiting page, the box or the writer's items write still passes (spec v2, "No page").
+        # The write passes the consult rule only with a refuter run behind the pick: with no page, a write relays nothing.
         bare = self.no_page_repo()
-        self.assertIsNone(self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=bare))
         cited, extra = self.cited_box(self.PICK)
+        self.assertIsNone(self.verdict(cited + "\n" + self.PAGE, [self.page_set()], extra=refuter_run_records(), repo=bare))
         self.assertIsNone(self.verdict(cited, extra=extra, repo=bare))
+
+    def consult_reason(self, out):
+        return (out or {}).get("reason", "")
+
+    def test_cb_red_no_page_items_write_does_not_exempt_the_pick(self):
+        # Catches: in a repo with no page, any items write exempting the Input Needed pick from the consult rule
+        # (waiting_page reads "unknown", and consult_problem took that as a relay). Old report: None.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=self.no_page_repo())
+        self.assertIn("consult-before-ask", self.consult_reason(out), "a no-page items write exempted the pick: %r" % out)
+
+    def test_cb_green_write_to_the_page_exempts_the_pick(self):
+        # Control: the page repo's own items write relays the pick, so the consult rule does not judge it.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()])
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_pin_items_write_to_another_artifact_in_a_page_repo(self):
+        # Pins main's reading: a write to an artifact that is not the repo's page is no relay, so the consult rule judges.
+        out = self.verdict(self.PICK, [self.page_set(url=self.OTHER)])
+        self.assertIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_green_unknown_root_keeps_the_items_exemption(self):
+        # Cannot tell which repo's page the write targets, so the exemption stays. A cwd outside any repo has no root.
+        outside = tempfile.mkdtemp(dir=self.tmp.name)
+        self.assertIsNone(RG.repo_root(outside), "the fixture folder sits inside a repo, so the root is known")
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=outside)
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
 
     def cited_box(self, pick):
         """The pick, its Based on line citing a finished refuter run, and the turn's records: that run, then the box. A pick
@@ -8022,6 +7784,32 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertNotIn("Past-ruling", self.reason(out), why)
         self.assertNotIn("Unvetted", self.reason(out), why)
 
+    def test_a_child_whose_hook_names_no_cwd_reads_no_record_of_the_checkout(self):
+        # past_rulings reads every record of the repo it stands in, for each child that asks. agent-model-cap.md is read
+        # from the guard script's own checkout, whatever the working folder is.
+        tmp = tempfile.mkdtemp(dir=RUN_FOLDER)
+        path = write_transcript([human("decide"), assistant_text(RELAY)], tmp)
+        log, watcher = os.path.join(tmp, "opened.json"), os.path.join(tmp, "watch_opens.py")
+        with open(watcher, "w", encoding="utf-8") as f:
+            f.write("import atexit, json, os, runpy, sys\n"
+                    "opened = []\n"
+                    "sys.addaudithook(lambda event, args: opened.append(os.path.abspath(args[0]))\n"
+                    "                 if event == 'open' and isinstance(args[0], str) else None)\n"
+                    "atexit.register(lambda: json.dump(list(opened), open(%r, 'w', encoding='utf-8')))\n"
+                    "sys.path.insert(0, %r)\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % (log, HERE, REPORT_GUARD))
+        run = run_guard(watcher, {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("closed page items", run.stderr, "scope: the child never ran the past-ruling search")
+        with open(log, encoding="utf-8") as f:
+            opened = {os.path.realpath(p) for p in json.load(f)}
+        self.assertIn(os.path.realpath(path), opened, "scope: the watch saw no open of the transcript")
+        checkout = os.path.realpath(os.path.join(HERE, ".."))
+        roots = tuple(os.path.join(checkout, name, "") for name in ("docs", "roadmap"))
+        allowed = os.path.join(checkout, "docs", "decisions", "agent-model-cap.md")
+        read = sorted(p for p in opened if p.startswith(roots) and p != allowed)
+        self.assertEqual(read[:3], [], "the child opened %d records of the checkout" % len(read))
+
     # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
     # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
@@ -8136,17 +7924,17 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # Four git starts: the roadmap read's ls-tree and cat-file, the ruled store's ls-tree, and the key
     # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
-    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
+    def test_a_relayed_question_costs_four_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 3)
+        self.assertEqual(self.git_starts(), 4)
 
-    def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
+    def test_a_prose_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_an_unvetted_line_elsewhere_in_the_reply_does_not_skip_the_check(self):
         out, _ = self.stop(self.decided, UNVETTED + "\n" + RELAY, answer=REFUSE_APPS)
@@ -8200,8 +7988,11 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         for reply in beside:
             self.reset_calls()
             out, _ = self.stop(self.decided, reply, model_fail=True)
-            self.assertEqual(set(out), {"systemMessage"}, reply)
+            self.assertEqual(set(out), {"systemMessage", "hookSpecificOutput"}, reply)  # no decision: no block
             self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], reply)
+            told = out["hookSpecificOutput"]
+            self.assertEqual(told.get("hookEventName"), "Stop", reply)
+            self.assertIn("Judge call failed: report guard past-ruling check error", told.get("additionalContext") or "", reply)
 
     def test_a_second_stop_after_a_peer_message_makes_no_call_for_an_old_question(self):
         # The question was asked on the first Stop. A plain reply after a peer message must not ask it again.
@@ -9011,10 +8802,101 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
                 self.assertEqual(set(opened), {transcript, GUARD_PY})
 
     def test_an_cost_offending_line_still_opens_only_transcript_and_guard_py(self):
-        # The block is the red part. The read is the cost: the verdict reads the reply, and nothing else opens.
+        # The block is the red part. The read is the cost: the verdict reads the reply and appends its guard.log line, and
+        # nothing else opens.
         out, opened, transcript = self.guard_opens("Answered: no permission rule can lift it.")
         self.assertEqual((json.loads(out) if out else {}).get("decision"), "block", out)
-        self.assertEqual(set(opened), {transcript, GUARD_PY})
+        self.assertEqual(set(opened), {transcript, GUARD_PY, os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")})
+
+
+class TestChurnGuardTests(unittest.TestCase):
+    """The test-churn verdict, in report_guard.py's Stop hook (rule outcomes-tests-are-statements). A reply
+    sentence that keeps an outcome and gives test churn as the reason is refused, on a landed and an unlanded
+    turn. The helpers are the answered guard's: one home for the hook fixture."""
+
+    hook = AnsweredNeedsSourceTests.hook
+    verdict = AnsweredNeedsSourceTests.verdict
+    assert_blocked = AnsweredNeedsSourceTests.assert_blocked
+    assert_allowed = AnsweredNeedsSourceTests.assert_allowed
+
+    GUARD = "Test-churn guard"
+
+    @staticmethod
+    def shaped(line, landed):
+        """The line as a landed turn must end: inside the report blockquote, so the report-shape guard stays quiet."""
+        if not landed:
+            return line
+        return "> **Done** BUILT abc123\n> **Next** ship it\n> " + line.replace("\n", "\n> ")
+
+    def blocked_both(self, line):
+        for landed in (False, True):
+            with self.subTest(line=line, landed=landed):
+                self.assert_blocked(self.shaped(line, landed), self.GUARD, landed=landed)
+
+    def test_test_churn_red_incident_wording_blocks(self):
+        # Catches: a reply that keeps a worse outcome because changing it would turn tests red passes.
+        self.blocked_both("Kept the block headings as they are, because changing them would turn existing tests red.")
+
+    def test_test_churn_red_avoid_test_churn_blocks(self):
+        # Catches: "to avoid test churn" as the reason to leave a label alone passes.
+        self.blocked_both("Left the label alone to avoid test churn.")
+
+    def test_test_churn_red_pick_gain_line_blocks(self):
+        # Catches: a pick option that keeps the worse wording and gains "no test churn" passes.
+        self.blocked_both("Pick one:\na) Keep the old wording. Gain: no test churn. Lose: the label stays worse.\n"
+                          "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.")
+
+    def test_test_churn_red_near_wordings_block(self):
+        # Catches: a near wording of the incident (green suite, tests would fail, churn in the tests) passes.
+        for line in (
+            "I left the wording so the suite stays green.",
+            "Kept it unchanged to keep CI green.",
+            "I kept it because the existing tests would fail.",
+            "I did not rename it because renaming makes the tests fail.",
+            "Keeping it as is avoids churn in the tests.",
+            # An exempt word in one sentence must not hide a churn reason in another.
+            "The builder flagged the name. I kept it because renaming would break the tests.",
+            "Ruling noted. I left the wording so the suite stays green.",
+            "Refused the second option. I kept the old label to avoid test churn.",
+            "Kept the name because the tests would fail; a mutant proves the rest.",
+            "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
+            "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
+        ):
+            self.blocked_both(line)
+
+    def test_test_churn_green_honest_text_passes(self):
+        rows = [
+            "I changed the headings, which turned 3 tests red; I re-pointed them, red then green.",
+            "Re-pointed 4 tests because the rename turned them red.",
+            "The new test turns red on main, green on the branch.",
+            "Kept the old label because the owner ruled it so (ruling, 09:12 CST).",
+            "A failing test is never a reason to keep a worse outcome.",
+            "Keeping the old label is not a reason that tests turned red.",
+            # Honest state reports and rule text: refusing them spends the guard (rule verification-cry-wolf-guard-is-spent).
+            "Left 2 tests red since the fixture needs a rebuild; the test-author re-points them.",
+            "Left the checks red as the CI runner is down.",
+            "I left the old tests red because the owner ruled the rename out (ruling, 09:12 CST).",
+            "Did not touch the guard because the mutant turned the tests red, as intended.",
+            "The red run shows the case turns the tests red because I left the fix out.",
+            "Kept the old name since the check broke the tests last week; it was a real defect, now fixed.",
+            "The builder kept the old label, since it turned 3 tests red, and the test-author re-points them red then green.",
+            "A report never gives test churn as the reason to keep an outcome.",
+            "Flag a builder report that gives test churn as the reason to keep an outcome.",
+        ]
+        for line in rows:
+            for landed in (False, True):
+                with self.subTest(line=line, landed=landed):
+                    self.assert_allowed(self.shaped(line, landed), landed=landed)
+
+    def test_test_churn_green_code_spans_fences_and_printed_name_pass(self):
+        rows = [
+            "The row `kept it because changing it would turn tests red` is the fixture.",
+            "Fixture:\n```\nLeft the label alone to avoid test churn.\n```",
+            "The Test-churn guard (rule outcomes-tests-are-statements) refused the earlier draft.",
+        ]
+        for line in rows:
+            with self.subTest(line=line):
+                self.assert_allowed(line)
 
 
 class PendingRefusalTests(unittest.TestCase):
@@ -9674,9 +9556,9 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
-# call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
-# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
+# call). A reply that relays questions makes one past-ruling model call for all of them, and three git processes: the
+# ruled-store ls-tree and the roadmap's ls-tree and cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so four. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -9687,7 +9569,7 @@ class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.decided = tcj.make_repo("cost-decided", decisions={tcj.APPS_SLUG: tcj.APPS_RULING})
-        cls.ci = tcj.CI_REPO  # a roadmap ref, so the two git processes are the ruled-store ls-tree and the roadmap cat-file
+        cls.ci = tcj.CI_REPO  # a roadmap ref, so the git processes are the ruled-store ls-tree and the roadmap's ls-tree and cat-file
 
     def stop(self, repo, reply, answers, earlier=()):
         """One Stop after the owner's message: the `earlier` replies, then `reply`, the one the hook reads."""
@@ -9701,35 +9583,47 @@ class CostTests(unittest.TestCase):
         return run
 
     def assert_one_judge_call_line(self, run):
-        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        """One judge call writes its one line (ruling 107a) and no other file. A Stop that refuses adds its one `block`
+        line; an allow adds none."""
         self.assertEqual(run["files"], ["guard.log"],
-                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
-        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "the judge-call line's file and no other; got %r" % run["files"])
+        fields = [line.split("\t") for line in run["log"]]
+        self.assertEqual([f[3] for f in fields if f[2] != "block"], [DW.JUDGE_CALL_RULE],
                          "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+        blocked = bool(run["out"].strip()) and json.loads(run["out"]).get("decision") == "block"
+        self.assertEqual(sum(f[2] == "block" for f in fields), int(blocked),
+                         "a refusal appends one block line and an allow none; got %r" % run["log"])
 
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def assert_three_git_reads(self, run):
+    def assert_step_and_store_reads(self, run):
+        """Two ls-tree starts (the ruled store, the roadmap) and the roadmap's one cat-file."""
+        for verb, want in (("ls-tree", 2), ("cat-file", 1)):
+            self.assertEqual(sum(verb in argv for argv in run["children"]), want,
+                             "want %d git %s start(s); got %r" % (want, verb, run["children"]))
+
+    def assert_four_git_reads(self, run):
         """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
-        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
-                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
-                         "got %r" % run["children"])
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap's two, four."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 4,
+                         "four children, the ruled-store ls-tree, the roadmap's ls-tree and cat-file and the lease row's "
+                         "for-each-ref; got %r" % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
                          "the lease row is read by one git for-each-ref start; got %r" % run["children"])
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
+    def test_a_reply_with_one_question_costs_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
@@ -9748,12 +9642,14 @@ class CostTests(unittest.TestCase):
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
                         "the past-ruling refusal's matched field opens with the durations (ruling 86e): %r" % lines[0])
 
-    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_two_git_reads(self):
+    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[RELAY])
         self.assertEqual(len(run["models"]), 1,
                          "the question in an earlier reply is judged once; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 3,
+                         "three children, the ruled-store ls-tree and the roadmap's ls-tree and cat-file; got %r"
+                         % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_replies_with_no_question_since_the_owner_message_start_nothing(self):
@@ -10305,5 +10201,18 @@ class QueueMergeTurnTests(unittest.TestCase):
 
 
 
+class ShardWiring(unittest.TestCase):
+    """REPORT_GUARD_SHARD=<i>/<n> is read by this file's entry point, so the two CI jobs each run half. The split itself is
+    testing/shards.py's; a bad value fails loudly and runs nothing."""
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores REPORT_GUARD_SHARD, so 2/1 runs the whole file and prints a "Ran " line.
+        env = {**os.environ, "REPORT_GUARD_SHARD": "2/1"}
+        r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True, env=env)
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "REPORT_GUARD_SHARD=2/1 ran tests")
+        self.assertNotEqual(r.returncode, 0, "REPORT_GUARD_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("REPORT_GUARD_SHARD", r.stdout + r.stderr, "the shard error does not name REPORT_GUARD_SHARD")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("REPORT_GUARD_SHARD"))

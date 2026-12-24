@@ -10,25 +10,30 @@ network. Roster removal is not built.
 """
 import argparse
 import getpass
+import glob
 import hashlib
 import importlib.util
 import inspect
+import itertools
 import json
 import math
 import os
 import shutil
 import signal
 import socket
+import select
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
 try:
@@ -60,7 +65,7 @@ RUN_FOLDER = _test_temp.run_folder()
 
 # Shims: a `git` on PATH that runs the real git after one extra step. Each is a POSIX shell script, so its cases skip on Windows.
 # RACE_SHIM runs one take by another holder on the first push of the take under test. That take read the ref absent, and it
-# loses its push. SLOW_SHIM is `exec sleep`, so the process a budget kills is the sleep itself, with no orphan holding a pipe.
+# loses its push. SILENT_SHIM says nothing on `ls-remote` for 6 s, then runs the real git: a read that waits gets a good answer.
 RACE_SHIM = r'''#!/bin/sh
 case " $* " in
   *" push "*)
@@ -73,7 +78,9 @@ esac
 exec "$REAL_GIT" "$@"
 '''
 COUNT_SHIM = '#!/bin/sh\necho start >> "$COUNT_LOG"\nexec "$REAL_GIT" "$@"\n'
-SLOW_SHIM = "#!/bin/sh\nexec sleep 20\n"
+SILENT_SHIM = '#!/bin/sh\nif [ "$1" = ls-remote ]; then sleep 6; fi\nexec "$REAL_GIT" "$@"\n'
+SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
+SHORT_WINDOW_S = 2  # the case's window: under the shim's 6 s of silence
 # FLAKY_FETCH_SHIM logs each git start as `start SUBCOMMAND`. It fails the fetches up to the FAIL_FETCHES-th with git's own
 # ref-lock message, so FAIL_FETCHES=1 is one lost race and FAIL_FETCHES=99 is a dead remote. Each failed fetch logs `failed fetch`.
 FLAKY_FETCH_SHIM = r'''#!/bin/sh
@@ -126,6 +133,18 @@ case " $* " in
       echo "fixture: reply lost after the push landed" >&2
       exit 1
     fi
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+'''
+# FETCH_FAILS_SHIM fails the fetch that writes a hat's tracking ref, with two stderr lines. Every other git call runs.
+FETCH_FAILS_SHIM = r'''#!/bin/sh
+case " $* " in
+  *" fetch "*refs/remotes/origin/lease/*)
+    : > "$MOVE_MARK"
+    echo "fixture: the tracking fetch failed" >&2
+    echo "fixture: second line of the failure" >&2
+    exit 128
     ;;
 esac
 exec "$REAL_GIT" "$@"
@@ -608,23 +627,37 @@ class LeaseReadUnknownTest(LeaseCase):
         self.assertLessEqual(fetches, 2, "a read whose every fetch failed started fetch %d times: more than one extra fetch" % fetches)
 
 
-class LeaseReadBudgetTest(LeaseCase):
-    def test_the_default_budget_is_a_number_at_most_fifteen_seconds(self):
-        self.need()
-        budget = lease.READ_BUDGET_S
-        self.assertIsInstance(budget, (int, float), "READ_BUDGET_S is not a number")
-        self.assertTrue(0 < budget <= 15, "READ_BUDGET_S is %r, outside (0, 15]" % (budget,))
+class LeaseReadStopTest(LeaseCase):
+    """A lease read has no total time. Each of its git calls stops only on a hang: the silence window of the limits row
+    hook-read-silence-seconds."""
 
-    @unittest.skipIf(os.name == "nt", "the slow git is a POSIX shell shim on PATH")
-    def test_holds_raises_unknown_when_a_git_call_outlasts_the_budget(self):
+    @unittest.skipIf(os.name == "nt", "the silent git is a POSIX shell shim on PATH")
+    def test_holds_raises_unknown_when_a_git_call_is_silent_past_the_window(self):
         self.need()
         lease.take(self.repo, "origin", NAME, ALPHA)
-        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=30),
-                        "control: a holds read inside a generous budget did not hold")
-        folder = write_shim(os.path.join(self.base, "slow"), SLOW_SHIM)
-        with mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ.get("PATH", "")}):
-            with self.assertRaises(lease.Unknown, msg="a read that outlasted its budget did not raise Unknown"):
-                lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=0.5)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: the holder does not hold on a quick git")
+        folder = write_shim(os.path.join(self.base, "silent"), SILENT_SHIM)
+        real = limits.limit
+        short = lambda row, *a: SHORT_WINDOW_S if row == SILENCE_ROW else real(row, *a)
+        real(SILENCE_ROW)  # scope: a renamed row raises here, so the case cannot pass on the real window
+        env = {"PATH": folder + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT}
+        with mock.patch.dict(os.environ, env), mock.patch.object(limits, "limit", short):
+            with self.assertRaises(lease.Unknown, msg="a git call silent for longer than the window was waited for, not stopped"):
+                lease.holds(self.repo, "origin", NAME, ALPHA)
+
+    def test_a_read_is_not_cut_by_the_time_its_git_calls_take_together(self):
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        clock = itertools.count(0, 100)  # each look at the clock is 100 s later than the last: no wait, and every total is past
+        slow = types.SimpleNamespace(monotonic=lambda: next(clock), time=time.time, sleep=time.sleep)
+        record = unknown = None
+        with mock.patch.object(lease, "time", slow, create=True):
+            try:
+                record = lease.read(self.repo, "origin", NAME)
+            except lease.Unknown as err:
+                unknown = err
+        self.assertIsNone(unknown, "a read whose git calls all answered was cut on total time: %s" % unknown)
+        self.assertEqual(record.fields.get("holder"), ALPHA, "the read did not return the record")
 
 
 class LeaseHolderIdTest(LeaseBase):
@@ -834,8 +867,8 @@ class LeaseTipsTest(LeaseCase):
 
 
 class LeaseRefsWrittenTest(LeaseCase):
-    """Which refs the lease calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's push
-    writes no remote-tracking ref in the taker's clone."""
+    """Which refs the lease library calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's
+    push writes no remote-tracking ref in the taker's clone. The command's own fetch is LeaseHatTrackingRefTest's."""
 
     def test_a_read_leaves_no_read_ref_no_remote_tracking_ref_and_no_fetch_head(self):
         """The read is a dry-run fetch (debt lease-read-shared-ref): it leaves no refs/lease-read/ ref, no remote-tracking ref for the
@@ -865,11 +898,11 @@ class LeaseRefsWrittenTest(LeaseCase):
         self.get_url_hits = []
         hits = self.get_url_hits
 
-        def fail_get_url(repo, args, timeout, input=None):
+        def fail_get_url(repo, args, *rest, **kwargs):
             if list(args[:2]) == ["remote", "get-url"]:
                 hits.append(repo)
                 return 2, "", "forced failure: get-url is off for this case"
-            return real(repo, args, timeout, input)
+            return real(repo, args, *rest, **kwargs)
 
         return mock.patch.object(lease, "_git", new=fail_get_url)
 
@@ -917,6 +950,174 @@ class LeaseRefsWrittenTest(LeaseCase):
                          "a lift whose push went by remote name wrote a remote-tracking ref for the lease in the lifter's clone")
 
 
+def role_bullet(hat, path=None):
+    """The hat's bullet as the operating model holds it: the line that starts "- **<Role>.**" and each indented line after it."""
+    path = path or os.path.join(os.path.dirname(HERE), "skills", "project-ops", "templates", "operating-model.md")
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    label = "- **%s.**" % hat.replace("-", " ").capitalize()
+    at = [n for n, line in enumerate(lines) if line.startswith(label)]
+    if len(at) != 1:
+        raise AssertionError("fixture: want one bullet %s in %s, found %d" % (label, path, len(at)))
+    end = at[0] + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    return [line.rstrip() for line in lines[at[0]:end]]
+
+
+# Runs hooks/lease.py with an audit hook that logs one line for each process it starts, to the file LEASE_STARTS names.
+COUNT_STARTS = "\n".join([
+    "import os, runpy, sys",
+    "def audit(event, args):",
+    "    if event in ('subprocess.Popen', 'os.system', 'os.exec', 'os.spawn', 'os.posix_spawn', 'os.fork'):",
+    "        with open(os.environ['LEASE_STARTS'], 'a', encoding='utf-8') as handle:",
+    "            handle.write(event + '\\n')",
+    "sys.addaudithook(audit)",
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))",
+    "sys.argv = sys.argv[1:]",
+    "runpy.run_path(sys.argv[0], run_name='__main__')",
+])
+
+
+class LeaseHatTrackingRefTest(LeaseCase):
+    """After take, give back or lift, the command fetches the hat's ref into refs/remotes/origin/lease/<hat>, which local readers
+    of a hat read. The library calls do not (LeaseRefsWrittenTest)."""
+
+    TRACKING = "refs/remotes/origin/lease/" + NAME
+
+    def tracked(self):
+        """The sha the clone's tracking ref of the hat holds, or '' when it has none."""
+        return git(self.repo, "rev-parse", "-q", "--verify", self.TRACKING, check=False).stdout.strip()
+
+    def seed(self):
+        """Fetch the hat's ref by hand, as a session start does, so the clone holds what origin holds now."""
+        git(self.repo, "fetch", "-q", "origin", "+refs/heads/lease/%s:%s" % (NAME, self.TRACKING))
+        self.assertEqual(self.tracked(), self.ref_sha(), "scope: the seeded tracking ref is not the remote's record")
+
+    def lease_refs(self):
+        return [name for name in git(self.repo, "for-each-ref", "--format=%(refname)", "refs/remotes/").stdout.split()
+                if "/lease/" in name]
+
+    def ran(self, code, *args, **kwargs):
+        run = self.command(*args, **kwargs)
+        self.assertEqual(run.returncode, code, "control: lease %s did not exit %d: %s" % (args[0], code, run.stdout + run.stderr))
+        return run
+
+    def assert_current(self, cause):
+        self.assertTrue(self.ref_sha(), "scope: the remote has no lease ref")
+        self.assertEqual(self.tracked(), self.ref_sha(), cause)
+
+    def drop(self):
+        git(self.repo, "update-ref", "-d", self.TRACKING)
+
+    def test_a_retake_of_ones_own_hat_restores_a_missing_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.drop()
+        run = self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.assertIn("own by", run.stdout, "scope: the second take did not read own")
+        self.assert_current("a retake that read own left the hat's tracking ref missing")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "FETCH_HEAD")), "the ref fetch wrote FETCH_HEAD")
+
+    def test_an_other_topic_take_restores_a_missing_tracking_ref(self):
+        self.need()
+        self.need_topic_flag()
+        self.ran(0, "take", NAME, "--holder", ALPHA, "--topic", "one")
+        self.drop()
+        run = self.ran(1, "take", NAME, "--holder", ALPHA, "--topic", "two")
+        self.assertIn("already held by you", run.stderr, "scope: the second take did not read other-topic")
+        self.assert_current("a take that read other-topic left the holder's own hat with no tracking ref")
+
+    def test_a_take_that_reads_held_writes_the_holders_tracking_ref(self):
+        self.need()
+        lease.take(self.clone("other"), "origin", NAME, ALPHA)
+        run = self.ran(1, "take", NAME, "--holder", BETA)
+        self.assertIn("is held by", run.stderr, "scope: the take did not read held")
+        self.assert_current("a take that read held did not fetch the holder's record")
+
+    def test_a_give_back_that_reads_free_after_a_lift_elsewhere_clears_the_old_holder(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        self.assertEqual(lease.lift(self.clone("other"), "origin", NAME), "lifted", "scope: the lift from another clone did not land")
+        self.assertNotEqual(self.tracked(), self.ref_sha(), "scope: the tracking ref is not stale before the give back")
+        run = self.ran(0, "give", "back", NAME, "--holder", ALPHA)
+        self.assertIn("free", run.stdout, "scope: the give back did not read free")
+        self.assert_current("a give back that read free left the old holder in the tracking ref")
+
+    def test_a_lift_clears_the_holder_from_the_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        self.ran(0, "lift", NAME)
+        self.assert_current("a lift left the lifted holder in the tracking ref")
+
+    @unittest.skipIf(os.name == "nt", "the lost reply is a POSIX shell shim on PATH")
+    def test_a_give_back_whose_reply_was_lost_still_updates_the_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        with mock.patch.dict(os.environ, self.shim_env(LOST_REPLY_SHIM)):
+            run = self.ran(0, "give", NAME, "--holder", ALPHA)
+        self.assertIn("reply lost after the push landed", run.stderr, "scope: the reply was not lost")
+        self.assert_current("a give back whose reply was lost left the old holder in the tracking ref")
+
+    def test_a_take_or_give_back_that_reads_unknown_still_refreshes_the_tracking_ref(self):
+        self.need()
+        self.put_record("lease %s\nholder: %s\nrepo: fixture\ntaken: 2026-11-24T00:00:00Z\npid: 1\nhost: other-host.example" % (NAME, ALPHA))
+        for verb in ("take", "give"):
+            with self.subTest(verb=verb):
+                self.drop()
+                run = self.ran(2, verb, NAME, "--holder", ALPHA)
+                self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
+                self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
+
+    def test_the_ref_fetch_starts_no_auto_maintenance(self):
+        """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        trace = os.path.join(self.base, "fetch.trace")
+        n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        env = {"GIT_TRACE": trace, "GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "maintenance.auto", "GIT_CONFIG_VALUE_%d" % n: "true"}
+        with mock.patch.dict(os.environ, env):
+            lease._refresh_hat_ref(self.repo, "origin", NAME)
+        self.assert_current("scope: the refresh wrote no tracking ref")
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+        self.assertIn(self.TRACKING, text, "control: the trace does not hold the ref fetch")
+        self.assertNotIn("maintenance run", text, "the ref fetch started git's auto maintenance")
+
+    def test_a_name_that_is_no_hat_writes_no_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", "merge", "--holder", ALPHA)
+        self.ran(0, "give", "merge", "--holder", ALPHA)
+        self.ran(0, "lift", "merge")
+        self.assertEqual(self.lease_refs(), [], "a lease that is no hat wrote a tracking ref")
+
+    def test_a_remote_other_than_origin_writes_no_tracking_ref(self):
+        self.need()
+        git(self.repo, "remote", "add", "mirror", self.remote)
+        self.ran(0, "take", NAME, "--holder", ALPHA, remote="mirror")
+        self.ran(0, "give", NAME, "--holder", ALPHA, remote="mirror")
+        self.ran(0, "lift", NAME, remote="mirror")
+        self.assertEqual(self.lease_refs(), [], "a lease call on a remote other than origin wrote a tracking ref")
+
+    @unittest.skipIf(os.name == "nt", "the failing fetch is a POSIX shell shim on PATH")
+    def test_a_failed_ref_fetch_keeps_the_exit_code_and_prints_one_line(self):
+        self.need()
+        for verb, said in (("take", "taken by"), ("give", "given"), ("lift", "lifted")):
+            with self.subTest(verb=verb):
+                if verb == "lift":
+                    self.ran(0, "take", NAME, "--holder", ALPHA)
+                env = self.shim_env(FETCH_FAILS_SHIM)
+                with mock.patch.dict(os.environ, env):
+                    run = self.ran(0, verb, NAME, "--holder", ALPHA)
+                self.assertIn(said, run.stdout, "a failed ref fetch changed the %s result" % verb)
+                self.assertTrue(os.path.exists(env["MOVE_MARK"]), "%s ran no fetch into the hat's tracking ref" % verb)
+                self.assertEqual(len(run.stderr.strip().splitlines()), 1,
+                                 "a failed ref fetch after %s did not print exactly one stderr line: %r" % (verb, run.stderr))
+
+
 class LeaseCommandTest(LeaseCase):
     def test_take_exits_0_when_taken_and_again_when_it_is_the_holders_own(self):
         self.need()
@@ -948,9 +1149,27 @@ class LeaseCommandTest(LeaseCase):
         brief = os.path.join(templates, "brief-%s.md" % hat)
         self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
 
+    def printed_bullet(self, run, hat, path=None):
+        """Whether the take printed the hat's whole bullet, its lines together and in order."""
+        want = role_bullet(hat, path)
+        got = [line.rstrip() for line in run.stdout.splitlines()]
+        return any(got[n:n + len(want)] == want for n in range(len(got) - len(want) + 1))
+
+    def assert_bullet(self, run, hat, cause):
+        """A take of `hat` printed that role's bullet and the label of no other role."""
+        self.assertTrue(self.printed_bullet(run, hat), "%s: the take did not print the %s bullet: %r" % (cause, hat, run.stdout[:600]))
+        others = [other for other in lease.HATS if other != hat and any(line.startswith(role_bullet(other)[0][:20]) for line in run.stdout.splitlines())]
+        self.assertEqual(others, [], "%s: the take of %s printed another role's bullet" % (cause, hat))
+
+    def assert_no_bullet(self, run, cause):
+        labels = [line for line in run.stdout.splitlines() if line.startswith("- **")]
+        self.assertEqual(labels, [], "%s: a role bullet printed: %r" % (cause, labels))
+
     def delegate_lines(self, run):
-        """The lines a take printed that say delegate and are not role lines."""
-        return [line for line in run.stdout.splitlines() if "delegat" in line.lower() and line not in self.role_lines(run)]
+        """The lines a take printed that say delegate and are neither role lines nor a role bullet's lines."""
+        bullets = {line for hat in lease.HATS for line in role_bullet(hat)}
+        return [line for line in run.stdout.splitlines()
+                if "delegat" in line.lower() and line.rstrip() not in bullets and line not in self.role_lines(run)]
 
     def delegate_first_text(self):
         """The delegate-first text hooks/lease.py holds. A missing or empty one fails here, by name."""
@@ -964,6 +1183,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free hat did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease %s: taken by %s" % (NAME, ALPHA), run.stdout, "control: the take did not read taken")
         self.assert_role_lines(run, NAME, "a taken take of the hat %s" % NAME)
+        for hat in lease.HATS:
+            with self.subTest(hat=hat):
+                got = run if hat == NAME else self.command("take", hat, "--holder", ALPHA)
+                self.assertIn("lease %s: taken by %s" % (hat, ALPHA), got.stdout, "control: the take did not read taken")
+                self.assert_bullet(got, hat, "a taken take")
 
     def test_the_holders_own_take_of_a_hat_prints_the_role_text_and_brief_paths(self):
         self.need()
@@ -972,6 +1196,7 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "the holder's own take did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "control: the holder's take did not read own")
         self.assert_role_lines(run, NAME, "the holder's own take of the hat %s" % NAME)
+        self.assert_bullet(run, NAME, "the holder's own take")
 
     def test_a_take_of_a_hat_held_by_another_prints_no_role_lines(self):
         self.need()
@@ -981,6 +1206,8 @@ class LeaseCommandTest(LeaseCase):
         run = self.command("take", NAME, "--holder", BETA)
         self.assertEqual(run.returncode, 1, "a take of a held hat by another did not exit 1: " + run.stdout + run.stderr)
         self.assertEqual(self.role_lines(run), [], "a refused take of a held hat printed role lines: %r" % run.stdout)
+        self.assert_bullet(first, NAME, "control: the holder's take")
+        self.assert_no_bullet(run, "a refused take of a held hat")
 
     def test_a_take_of_a_name_that_is_no_hat_prints_no_role_lines(self):
         self.need()
@@ -988,6 +1215,7 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
         self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+        self.assert_no_bullet(run, "a take of a name that is no hat")
 
     def test_a_take_of_the_coordinator_hat_prints_one_delegate_first_line(self):
         self.need()
@@ -1003,14 +1231,23 @@ class LeaseCommandTest(LeaseCase):
         self.assertIn("check", line, "the delegate-first line does not name checks: %r" % lines[0])
         self.assertIn(self.delegate_first_text(), lines[0], "the delegate-first line is not lease.DELEGATE_FIRST: %r" % lines[0])
 
+    def test_a_take_of_the_triage_hat_prints_one_delegate_first_line(self):
+        self.need()
+        run = self.command("take", "triage", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of the free triage hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease triage: taken by %s" % ALPHA, run.stdout, "control: the take of triage did not read taken")
+        self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "a take of the triage hat did not print one delegate-first line: %r" % run.stdout)
+
     def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
         self.need()
-        for hat in ("triage", "consultant", "batch-runner"):
+        for hat in ("consultant",):
             with self.subTest(hat=hat):
                 run = self.command("take", hat, "--holder", ALPHA)
                 self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
                 self.assertIn("lease %s: taken by %s" % (hat, ALPHA), run.stdout, "control: the take of %s did not read taken" % hat)
                 self.assertEqual(len(self.role_lines(run)), 2, "control: a take of the hat %s did not print its role lines: %r" % (hat, run.stdout))
+                self.assert_bullet(run, hat, "control: a bullet that may say delegate")
+                self.assertNotIn(self.delegate_first_text(), run.stdout, "a take of the hat %s printed DELEGATE_FIRST" % hat)
                 self.assertEqual(self.delegate_lines(run), [], "a take of the hat %s printed a delegate-first line: %r" % (hat, run.stdout))
 
     def test_an_own_retake_of_the_coordinator_hat_prints_one_delegate_first_line(self):
@@ -1020,6 +1257,65 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "the holder's own re-take of the coordinator hat did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease coordinator: own by %s" % ALPHA, run.stdout, "control: the re-take did not read own")
         self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "the holder's own re-take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
+
+    def test_the_bullet_is_read_from_the_template_beside_lease_and_a_failed_read_prints_none(self):
+        self.need()
+        home = tempfile.mkdtemp(prefix="home-", dir=self.base)
+        os.makedirs(os.path.join(home, "hooks"))
+        shutil.copy(LEASE_CMD, os.path.join(home, "hooks", "lease.py"))  # the copy reads the template beside itself
+        env = dict(os.environ, PYTHONPATH=HERE)  # its imports come from the real hooks folder
+        templates = os.path.join(home, "skills", "project-ops", "templates")
+        os.makedirs(templates)
+        model = os.path.join(templates, "operating-model.md")
+        head = b"# Operating model\n\n"
+        fake = head + b"- **Triage.** Sentinel duty one.\n  Sentinel duty two.\n- **Lane.** Not this one.\n"
+
+        def take(content):
+            if content is None:
+                os.remove(model)
+            else:
+                with open(model, "wb") as handle:
+                    handle.write(content)
+            return subprocess.run([sys.executable, os.path.join(home, "hooks", "lease.py"), "take", NAME, "--holder", ALPHA,
+                                   "--repo-dir", self.repo], capture_output=True, text=True, timeout=60, env=env)
+
+        run = take(fake)
+        self.assertEqual(run.returncode, 0, "control: the take did not exit 0: " + run.stdout + run.stderr)
+        self.assertTrue(self.printed_bullet(run, NAME, model),
+                        "the take did not print the bullet of the template beside lease.py: %r" % run.stdout[:600])
+        self.assertNotIn("Not this one", run.stdout, "the take printed past the end of its bullet")
+        for cause, content in (("no bullet for the hat", head + b"- **Lane.** Not this one.\n"),
+                               ("bytes that are not UTF-8", head + b"- **Triage.** \xff\xfe\n"),
+                               ("no template file", None)):
+            with self.subTest(cause=cause):
+                run = take(content)
+                self.assertEqual(run.returncode, 0, "a failed read of the role text failed the take: " + run.stdout + run.stderr)
+                self.assertNotIn("Traceback", run.stderr, "a failed read of the role text crashed")
+                self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "the take did not report its result")
+                self.assertEqual(len(self.role_lines(run)), 2, "the take dropped its two path lines: %r" % run.stdout)
+                for text in ("Sentinel", "Not this one", "Standing session"):
+                    self.assertNotIn(text, run.stdout, "a failed read printed text that is not this hat's bullet")
+                self.assert_no_bullet(run, cause)
+
+    def test_the_printed_bullet_adds_no_process_start_to_a_take(self):
+        """The bullet starts no process. The one extra start of a take of a hat is the fetch of its tracking ref."""
+        self.need()
+        log = os.path.join(self.base, "starts.log")
+
+        def starts(name):
+            open(log, "w").close()
+            run = subprocess.run([sys.executable, "-c", COUNT_STARTS, LEASE_CMD, "take", name, "--holder", ALPHA,
+                                  "--repo-dir", self.repo], capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ, LEASE_STARTS=log))
+            self.assertIn("lease %s: taken by %s" % (name, ALPHA), run.stdout, "control: the take did not read taken: " + run.stderr)
+            with open(log, encoding="utf-8") as handle:
+                return run, len(handle.read().splitlines())
+
+        _, plain = starts("merge")
+        self.assertGreater(plain, 0, "control: the audit hook counted no process start")
+        run, hat = starts(NAME)
+        self.assert_bullet(run, NAME, "scope: the counted take prints the bullet")
+        self.assertEqual(hat, plain + 1, "a take of a hat does not start exactly one process more (the ref fetch) than a take of no hat")
 
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
@@ -1239,10 +1535,10 @@ SUBCOMMAND = ("def _subcommand(args):\n"
               "    return ''\n")
 # REFUSED_PUSH_BODY refuses every push with a plain rejection, not a `cannot lock ref` (that one reads as unread, not refused).
 REFUSED_PUSH_BODY = (SUBCOMMAND + "_real_git = lease._git\n"
-                     "def _refuse(repo, args, timeout, input=None):\n"
+                     "def _refuse(repo, args, *rest, **kwargs):\n"
                      "    if _subcommand(args) == 'push':\n"
                      "        return 1, '', 'fixture: push refused'\n"
-                     "    return _real_git(repo, args, timeout, input)\n"
+                     "    return _real_git(repo, args, *rest, **kwargs)\n"
                      "lease._git = _refuse\n")
 # CLOCK_BODY gives the queue a synthetic monotonic clock that moves only when the queue sleeps. A verdict that depends on the wait's
 # elapsed time (the `waiting:` line before the deadline, `waited=`) then reads no real clock.
@@ -1352,10 +1648,10 @@ def run_options(args):
 def count_body(path):
     """A patch of lease._git that appends each git start's subcommand to `path`: the run's git starts, counted with no shim."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
-                         "def _counted(repo, args, timeout, input=None):\n"
+                         "def _counted(repo, args, *rest, **kwargs):\n"
                          "    with open(%r, 'a', encoding='utf-8') as handle:\n"
                          "        handle.write(_subcommand(args) + '\\n')\n"
-                         "    return _real_git(repo, args, timeout, input)\n"
+                         "    return _real_git(repo, args, *rest, **kwargs)\n"
                          "lease._git = _counted\n") % (path,)
 
 
@@ -1368,14 +1664,14 @@ def moving_body(bare):
     """A patch that moves every compile cell of `bare` to a fresh commit before each fetch or push, so no take lands on the sha it read."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
             "_moves = [0]\n"
-            "def _move(repo, args, timeout, input=None):\n"
+            "def _move(repo, args, *rest, **kwargs):\n"
             "    if _subcommand(args) in ('push', 'fetch'):\n"
             "        _moves[0] += 1\n"
             "        tree = _real_git(%(bare)r, ['mktree'], 30, input='')[1]\n"
             "        commit = _real_git(%(bare)r, ['-c', 'user.name=shim', '-c', 'user.email=shim@localhost', 'commit-tree', tree, '-m', 'moved ' + str(_moves[0])], 30)[1]\n"
             "        for ref in _real_git(%(bare)r, ['for-each-ref', '--format=%%(refname)', 'refs/heads/lease/compile-*'], 30)[1].split():\n"
             "            _real_git(%(bare)r, ['update-ref', ref, commit], 30)\n"
-            "    return _real_git(repo, args, timeout, input)\n"
+            "    return _real_git(repo, args, *rest, **kwargs)\n"
             "lease._git = _move\n") % {"bare": bare}
 
 
@@ -1412,12 +1708,15 @@ def alive(pid):
 class CompileCase(LeaseCase):
     """LeaseCase's bare remote and clone, plus the new store: the bare remote is the store, its own --repo-dir with remote `.`, and no
     clone is used by a queue run. Also a config folder for the queue's log and default store, latch files that hold a run's command, and an
-    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
+    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case, and
+    the load per CPU is then pinned quiet: a queued run waits with no cap while the CPU is over the load brake's limit, so the host's
+    real load would hold a case's run past the hang guard."""
 
     def setUp(self):
         super().setUp()
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
+        os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = "0.5"
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
@@ -1506,11 +1805,11 @@ class CompileCase(LeaseCase):
     def open_latch(self, label):
         open(self.latch_path(label), "w").close()
 
-    def spawn(self, label, args, cmd, env=None, body="", via="queued", host="Darwin", store=True, cwd=None):
+    def spawn(self, label, args, cmd, env=None, body="", via="queued", host="Darwin", store=True, cwd=None, pipe=None):
         """Start one queued run as a child process, with its stdout and stderr in label.out and label.err. `args` are the run's own options
         (--wait, --repo-dir, --remote, --work). With `store` and no --repo-dir, the run takes this case's bare repo: the new store, its own
         --repo-dir with remote `.`. via='queued' runs q.queued (the acquire path, on every OS). via='main' runs q.main (the command path:
-        refusals, the no-op check, signals), with `host` as the uname -s it reads."""
+        refusals, the no-op check, signals), with `host` as the uname -s it reads. `pipe` is launch's."""
         args = list(args)
         if store and "--repo-dir" not in args:
             args += ["--repo-dir", self.remote, "--remote", "."]
@@ -1520,18 +1819,21 @@ class CompileCase(LeaseCase):
                                     "wait": RUN_WAIT_S if opts.wait is None else opts.wait}
         else:
             code = MAIN_LAUNCH % {"hooks": HERE, "body": host_body(host) + "\n" + body, "argv": ["run", *args, "--", *cmd]}
-        return self.launch(label, code, env, cwd)
+        return self.launch(label, code, env, cwd, pipe)
 
-    def launch(self, label, code, env=None, cwd=None):
-        """Start `code` as `python -c` in a child, with its stdout and stderr in label.out and label.err. Drained at cleanup."""
+    def launch(self, label, code, env=None, cwd=None, pipe=None):
+        """Start `code` as `python -c` in a child, with its stdout and stderr in label.out and label.err, or both on the file
+        descriptor `pipe` when given. Drained at cleanup."""
         out = open(os.path.join(self.base, label + ".out"), "w", encoding="utf-8")
         err = open(os.path.join(self.base, label + ".err"), "w", encoding="utf-8")
         try:
-            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out, stderr=err, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out if pipe is None else pipe,
+                                    stderr=err if pipe is None else pipe, stdin=subprocess.DEVNULL,
                                     env=dict(os.environ, **(env or {})), cwd=cwd)
         finally:
             out.close()
             err.close()
+        proc.run_label = label
         self.procs.append(proc)
         return proc
 
@@ -1561,7 +1863,9 @@ class CompileCase(LeaseCase):
         try:
             return proc.wait(timeout=cap_s)
         except subprocess.TimeoutExpired:
-            self.fail("a run ran past the hang guard")
+            label = getattr(proc, "run_label", None)
+            tail = "" if label is None else self.text(label)[-2000:]  # long enough for the whole CPU wait line of the load brake
+            self.fail("a run ran past the hang guard: label %s, stderr tail: %s" % (label or "unknown", tail or "(none read)"))
 
     def log_path(self):
         return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.log")
@@ -2147,6 +2451,172 @@ class CompileDiskTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
+# The bodies below stand in, inside the queue's process, for what a busy runner can starve: the child's CPU and the time it needs to
+# print. bin/verdict's check still judges; only what it reads is supplied. STAND_IN_BODY replaces what load_verdict gives the queue.
+STAND_IN_BODY = ("import os, time\n"
+                 "_load = q._nowindow.load_verdict\n"
+                 "_looks = [0]\n"
+                 "def _sample(proc, cpu):\n"
+                 "    pid = str(proc.pid)\n"
+                 "    return {pid: [pid, '1', 'R', '0:00']}, {pid: cpu}\n"
+                 "%s"
+                 "def _stand_in():\n"
+                 "    verdict = _load()\n"
+                 "    _patch(verdict)\n"
+                 "    return verdict\n"
+                 "q._nowindow.load_verdict = _stand_in\n")
+# Each CPU sample reads one second more than the last. The third one, after the first comparison, opens the child's latch.
+CPU_ADVANCES_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                     "    def sample(proc):\n"
+                                     "        _looks[0] += 1\n"
+                                     "        with open(%(looks)r, 'w') as handle:\n"
+                                     "            handle.write(str(_looks[0]))\n"
+                                     "        if _looks[0] == 3:\n"
+                                     "            open(%(latch)r, 'w').close()\n"
+                                     "        return _sample(proc, float(_looks[0]))\n"
+                                     "    verdict.hang_sample = sample\n")
+# The CPU reads flat, so only output can keep the child. Each of the first five looks asks the child for a line and waits for it
+# (at most 30 s) before the real check reads the output. The sixth opens the latch and judges nothing.
+LINE_PER_LOOK_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                      "    real = verdict.hang_check\n"
+                                      "    def check(proc, out, state, hang, now):\n"
+                                      "        _looks[0] += 1\n"
+                                      "        if _looks[0] > 5:\n"
+                                      "            open(%(latch)r, 'w').close()\n"
+                                      "            return None\n"
+                                      "        size, end = os.fstat(out.fileno()).st_size, time.monotonic() + 30\n"
+                                      "        with open(%(asked)r, 'w') as handle:\n"
+                                      "            handle.write('x' * _looks[0])\n"
+                                      "        while os.fstat(out.fileno()).st_size == size and time.monotonic() < end:\n"
+                                      "            time.sleep(0.02)\n"
+                                      "        return real(proc, out, state, hang, now)\n"
+                                      "    verdict.hang_check = check\n"
+                                      "    verdict.hang_sample = lambda proc: _sample(proc, 0.0)\n")
+
+
+class CompileHangTest(CompileCase):
+    """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
+    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). A child_cmd child writes its pid
+    to label.pid, and one that runs to its end writes label.end, so a stop shows as no label.end and a dead pid. The computing case runs
+    latch_cmd, which writes neither: its end is the `C-end` event."""
+    WINDOW_S = 1
+    LONG_S = 8  # past the stop (about 2 N s) and under the hang guard HANG_S
+
+    def child_cmd(self, label, body):
+        """A Python command that writes its pid to label.pid, runs `body`, then writes label.end."""
+        code = ("import os, sys, time\n"
+                "open(%r, 'w').write(str(os.getpid()))\n%s\nopen(%r, 'w').write('x')\n"
+                % (os.path.join(self.base, label + ".pid"), body, os.path.join(self.base, label + ".end")))
+        return [sys.executable, "-c", code]
+
+    def end_mark(self, label):
+        return os.path.exists(os.path.join(self.base, label + ".end"))
+
+    def run_child(self, label, body, window, patch=""):
+        self.need_queue()
+        self.slots(1)
+        env = {} if window is None else {"VERDICT_HANG_SECONDS": str(window)}
+        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main", body=patch))
+
+    def test_a_silent_child_is_stopped_with_a_hang_line_and_gives_the_slot_back(self):
+        rc = self.run_child("S", "time.sleep(%d)" % self.LONG_S, self.WINDOW_S)
+        shown = self.text("S") + self.text("S", "out")
+        self.assertFalse(self.end_mark("S"), "scope: the silent child ran to its end, so no hang stop ended it")
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
+        hang = [line for line in shown.splitlines() if line.startswith("HANG ")]
+        self.assertEqual(len(hang), 1, "want one HANG line, got %s in: %s" % (hang, shown))
+        pid = int(read_text(os.path.join(self.base, "S.pid")))
+        self.assertFalse(alive(pid), "the stopped child is still running")
+        after = self.spawn("S-after", ["--wait", "1"], self.touch_cmd("S-after"))
+        self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
+
+    def test_a_run_whose_own_tree_goes_during_the_wait_keeps_its_hang_stop(self):
+        """An install removes the live folder this queue runs from while the run waits (merge/install_from_main.sh prune_trees). The
+        window and the check are then gone from the disk, and the run still stops its silent child."""
+        self.need_queue()
+        self.slots(1)
+        tree = os.path.join(self.base, "live")
+        for folder, names in (("hooks", ("*.py", "*.json")), ("bin", ("verdict",))):
+            os.makedirs(os.path.join(tree, folder))
+            for name in names:
+                for path in glob.glob(os.path.join(ROOT, folder, name)):
+                    shutil.copy(path, os.path.join(tree, folder))
+        body = (host_body("Darwin") + "\nimport os, shutil\n_wait = q.wait_for_cpu\n"
+                "def _gone(wait_s):\n"
+                "    left = _wait(wait_s)\n"
+                "    shutil.rmtree(%r)\n"
+                "    return left\n"
+                "q.wait_for_cpu = _gone\n" % tree)
+        argv = ["run", "--repo-dir", self.remote, "--remote", ".", "--", *self.child_cmd("G", "time.sleep(%d)" % self.LONG_S)]
+        code = MAIN_LAUNCH % {"hooks": os.path.join(tree, "hooks"), "body": body, "argv": argv}
+        rc = self.finish(self.launch("G", code, {"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}))
+        self.assertFalse(os.path.exists(tree), "scope: the tree was still there after the wait: " + self.text("G"))
+        self.assertTrue(self.text("G", "pid"), "scope: the child never started: " + self.text("G"))
+        self.assertFalse(self.end_mark("G"), "the run lost its hang stop with its tree: " + self.text("G"))
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
+
+    def test_a_child_that_prints_is_not_stopped(self):
+        asked, latch = os.path.join(self.base, "P.asked"), self.latch_path("P")
+        child = ("seen, end = '', time.monotonic() + 60\n"
+                 "while not os.path.exists(%r) and time.monotonic() < end:\n"
+                 "    want = open(%r).read() if os.path.exists(%r) else ''\n"
+                 "    if len(want) > len(seen):\n"
+                 "        seen = want\n"
+                 "        print('tick', seen, flush=True)\n"
+                 "    time.sleep(0.02)") % (latch, asked, asked)
+        rc = self.run_child("P", child, self.WINDOW_S, patch=LINE_PER_LOOK_BODY % {"latch": latch, "asked": asked})
+        self.assertTrue(os.path.exists(asked), "scope: the hang stop never looked at the run, so it judged nothing")
+        self.assertEqual(rc, 0, "a child that prints was stopped: rc=%s %s" % (rc, self.text("P")))
+        self.assertTrue(self.end_mark("P"), "the printing child did not run to its end")
+        self.assertIn("tick xxxxx", self.text("P", "out"), "the child's output did not reach the run's stdout")
+
+    @unittest.skipIf(os.name == "nt", "a non-blocking pipe is set with fcntl, a POSIX call")
+    def test_a_non_blocking_pipe_read_slowly_gets_every_byte(self):
+        """A parent may hand the run a pipe set non-blocking, as node does with 2>&1. A full pipe then makes a write fail with
+        EAGAIN, which is no sign that the reader is gone. The reader starts once the pipe is full and the child has ended."""
+        import fcntl
+        self.need_queue()
+        self.slots(1)
+        body = "for i in range(40000):\n    print('~' * 100)\nprint('END', flush=True)"
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        try:
+            fcntl.fcntl(write, fcntl.F_SETFL, fcntl.fcntl(write, fcntl.F_GETFL) | os.O_NONBLOCK)
+            proc = self.spawn("N", [], self.child_cmd("N", body), env={"VERDICT_HANG_SECONDS": "60"}, via="main", pipe=write)
+            self.wait_until(lambda: self.end_mark("N") and not select.select([], [write], [], 0)[1],
+                            "the child never ended with the run's pipe full")
+        finally:
+            os.close(write)
+        got = bytearray()
+        while True:
+            self.assertTrue(select.select([read], [], [], HANG_S)[0], "hang guard: the pipe gave no byte and no end of file")
+            data = os.read(read, 4096)
+            if not data:
+                break
+            got += data
+        rc = self.finish(proc)
+        self.assertEqual(got.count(b"~"), 4000000, "output was lost on a full non-blocking pipe")
+        self.assertIn(b"END", got, "the child's last line did not arrive")
+        self.assertEqual(rc, 0, "the run did not exit 0: rc=%s" % rc)
+
+    def test_a_child_that_computes_is_not_stopped(self):
+        looks = os.path.join(self.base, "C.looks")
+        patch = CPU_ADVANCES_BODY % {"looks": looks, "latch": self.latch_path("C")}
+        self.need_queue()
+        self.slots(1)
+        run = self.spawn("C", [], self.latch_cmd("C"), env={"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}, via="main", body=patch)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(looks) and int(read_text(looks)) >= 2,
+                        "scope: the hang stop never compared two CPU samples, so it judged nothing")
+        self.assertEqual(rc, 0, "a child that uses CPU was stopped: rc=%s %s" % (rc, self.text("C")))
+        self.assertIn("C-end", self.events_list(), "the computing child did not run to its end")
+
+    def test_a_zero_window_turns_the_stop_off(self):
+        rc = self.run_child("Z", "time.sleep(3.5)", 0)
+        self.assertEqual(rc, 0, "VERDICT_HANG_SECONDS=0 did not turn the stop off: rc=%s %s" % (rc, self.text("Z")))
+        self.assertTrue(self.end_mark("Z"), "the silent child did not run to its end with the stop off")
+
+
 class CompileUnreadTest(CompileCase):
     """Remote-only: passes --repo-dir and --remote, and needs git on the remote."""
 
@@ -2397,7 +2867,9 @@ class CompileStaleTicketTest(CompileCase):
         self.assertTrue(os.path.exists(self.mark("N")), "control: the newcomer's command did not run")
 
     def test_control_a_wait_with_every_slot_held_says_so(self):
-        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held."""
+        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held.
+        The wait also gives the offer a CPU wait gives for a run the web CI can do (guard_load_brake.CPU_PUSH_OFFER)."""
+        import guard_load_brake
         self.need_queue()
         self.slots(2)
         self.seed({
@@ -2409,6 +2881,8 @@ class CompileStaleTicketTest(CompileCase):
         err = self.text("N")
         self.assertEqual(rc, 1, "control: a newcomer with every slot held did not wait out --wait: rc=%s %s" % (rc, err))
         self.assertRegex(err, r"(?i)every slot is held", "control: the wait line does not say every slot is held: " + err)
+        self.assertNotIn("the CPU is over", err, "scope: a CPU wait also spoke, so its offer could stand in for the slot wait's: " + err)
+        self.assertIn(guard_load_brake.CPU_PUSH_OFFER, err, "the wait for a compile slot does not offer the push to CI: " + err)
 
 
 class CompileSkipTest(CompileCase):
@@ -2953,12 +3427,12 @@ class CompileLocalStoreTest(CompileCase):
         mark = os.path.join(self.base, "ran")
         body = ("real = lease._git\n"
                 "refused = []\n"
-                "def refuse_first_push(repo, args, timeout, input=None):\n"
+                "def refuse_first_push(repo, args, *rest, **kwargs):\n"
                 "    if 'push' in args and not refused:\n"
                 "        refused.append(1)\n"
                 "        open(%r, 'w').close()\n"
                 "        return 1, '', \"error: cannot lock ref 'refs/heads/lease/x': Unable to create the lock: File exists.\"\n"
-                "    return real(repo, args, timeout, input)\n"
+                "    return real(repo, args, *rest, **kwargs)\n"
                 "lease._git = refuse_first_push\n") % lock
         proc = self.child(body, self.queued_call(self.remote, ".", self.py_touch_cmd(mark)), **self.queue_env())
         self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"

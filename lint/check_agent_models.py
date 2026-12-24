@@ -7,6 +7,11 @@ the files instead. Sonnet is the floor, except for the agent files named in
 the guard's HAIKU_ROLES.
 
     python3 lint/check_agent_models.py [file ...]
+    python3 lint/check_agent_models.py --base REF
+
+With `--base REF` it runs only the restated-row reader (restated_row_problems): a line the range REF..HEAD adds or edits that pairs a model
+word with a role or round word is red unless it holds `model-row-ok: <reason>`, and the file kinds and shapes that pass are in row_path_exempt
+and row_lines (decision agent-model-cap, "The judge rows: one spot"). Exit 1 names each red as path:line, exit 2 is an unreadable base or file.
 
 With no argument it checks agents/*.md and skills/*/SKILL.md. Exits 0 and prints nothing when
 clean. With no argument it also compares the guard's role lists with the role table (role_list_drift).
@@ -832,7 +837,6 @@ NO_POINTER_EXCEPTIONS = (
     ("hooks/guard_agent_spawn.py", "JUDGE_FALLBACK_EFFORT", "it runs only when neither the pointer's record nor the record beside the code can be read", "judge fallback", "effort"),
     ("hooks/shared_names.py", "LANE_MODEL", "the lane-start helper prints it and the guard's lane-start rules judge the same value, with no record read there", "lane", "model"),
     ("bin/hook-cap-test", "MODEL", "a stand-alone script that starts its own `claude` run", "hook cap test", "model"),
-    ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
     ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
     ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
     ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
@@ -858,8 +862,7 @@ NO_POINTER_EXCEPTIONS = (
   + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with",
            ("MODEL_FAMILIES", "haiku", "sonnet", "opus", "fable")) \
   + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", ("lane_opus_without_grant", "opus")) \
-  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku")) \
-  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", ("REVIEW_GRANTED_FLOOR", "haiku"))
+  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku"))
 
 
 def row_model(rows, key):
@@ -1433,7 +1436,125 @@ def judge_call_problems():
     return red, unknown
 
 
+# THE RESTATED ROW (`--base REF`). A line a range adds or edits that pairs a model word with a role or round word is the table's row said again,
+# and it goes stale the day the row moves (decision agent-model-cap, "The judge rows: one spot"). Only the lines of the range are read, so old
+# prose is no debt. A line passes with `model-row-ok: <reason>`; the paths and shapes below are the named departures from "every line".
+ROW_MARKER = re.compile(r"""model-row-ok:(?!\s*(?:"\s*"|'\s*'|\u201c\s*\u201d|\u2018\s*\u2019))(?:(?!-->|\*/|\|).)*\w""")  # a reason is a word before any comment closer or table pipe, and empty quotes are none
+ROUND_WORD = r"(?:rounds?(?:\s+\d+)?|tier|fix[- ]verifier)"
+ROW_ROLE = re.compile(r"(?<![\w-])(?:%s|%s)(?![\w-])" % (PROSE_ROLES, ROUND_WORD), re.IGNORECASE)
+ROW_MODEL = re.compile(PROSE_MODEL, re.IGNORECASE)
+ROW_WORD = re.compile(r"[\w'-]+")
+ROW_NEAR = 3  # words allowed between the model word and the role or round word
+ROW_QUOTE = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
+ROW_HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+ROW_LIST_MARK = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?")
+ROW_BINARY = (".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".zip", ".gz", ".mp4", ".mov", ".webp", ".icns")
+ROW_SKIP_KINDS = tuple(kind for kind in PROSE_SKIP_KINDS if kind != "plans")  # the work records of incident history; plans are read
+ROW_FIX = "Point at the row (decision `agent-model-cap`), or add `model-row-ok: <reason>` on the line."
+
+
+def row_path_exempt(rel):
+    """True for the one home of the table, a file that is its own reader (an agent file, a skill, settings), a test, a lane record, a generated page
+    and a work record of the notes, debts and debt-notes layout kinds."""
+    from hook_catalog import is_generated_page  # noqa: E402  the generator's one list of the pages it writes
+    parts = rel.split("/")
+    return (is_lane_record(os.path.join(ROOT, rel)) or parts[0] in ("agents", "skills") or rel == "settings.json" or bool(TEST_FILE.search(rel))
+            or any(part in ("tests", "testing") for part in parts[:-1]) or rel == "hooks/mutate_guard.py" or is_generated_page(rel)
+            or any(rel == prefix or rel.startswith(prefix + "/") for prefix in (layout.path(ROOT, kind) for kind in ROW_SKIP_KINDS)))
+
+
+def row_line_states(line):
+    """True when the line says a model beside a role or round word: within ROW_NEAR words either way, or anywhere in one table row. A model word
+    inside a quote that a date, time or ruling cite stands before is a dated owner quote, and is no model word here."""
+    models = []
+    for found in ROW_MODEL.finditer(line):
+        quote = next((q for q in ROW_QUOTE.finditer(line) if q.start() <= found.start() < q.end()), None)
+        if not (quote and HISTORY_SIGNAL.search(line[:quote.start()])):
+            models.append(found)
+    roles = [found for found in ROW_ROLE.finditer(line)]
+    if line.lstrip().startswith("|") and models and roles:
+        return True
+    for model in models:
+        for role in roles:
+            if role.end() <= model.start():
+                between = line[role.end():model.start()]
+            elif model.end() <= role.start():
+                between = line[model.end():role.start()]
+            else:
+                continue
+            if len(ROW_WORD.findall(between)) <= ROW_NEAR:
+                return True
+    return False
+
+
+def row_covered(rel, line):
+    """True when a NO_POINTER_EXCEPTIONS entry of this file, a prose or held one, names a phrase the line holds."""
+    flat = " ".join(line.split())
+    return any(r == rel and field in ("prose", "held") and name in flat for r, name, _w, _r, field in NO_POINTER_EXCEPTIONS)
+
+
+def row_lines(rel, text, added, plan):
+    """[(line number, text)] of the added lines of one file that restate a row."""
+    from check_plan_refuter import REFUTER  # noqa: E402  a Refuter line of a plan is its own record of a role's model
+    lines = text.splitlines()
+    markdown = rel.endswith(".md")
+    history, fenced, found = False, False, []
+    for number, line in enumerate(lines, 1):
+        if markdown:
+            if FENCE_LINE.match(line):
+                fenced = not fenced
+            elif not fenced and ROW_HEADING.match(line):
+                history = bool(HISTORY_HEADING.search(line))
+        if number not in added or history and markdown:
+            continue
+        if ROW_MARKER.search(line) or not row_line_states(line):
+            continue
+        if plan and REFUTER.match(ROW_LIST_MARK.sub("", line, count=1)):
+            continue
+        if THIS_REPO == os.path.realpath(ROOT) and row_covered(rel, line):
+            continue
+        found.append((number, line))
+    return found
+
+
+def restated_row_problems(base):
+    """(exit code) of the range check: prints one `path:line: restated model row` per red line and one `unknown:` per unread file or base."""
+    import check_comment_narration as narration
+    plans = layout.path(ROOT, "plans")
+
+    def classify(rel):
+        return None if rel.endswith(ROW_BINARY) or row_path_exempt(rel) else "text"
+
+    try:
+        changed = narration.added_lines(base, None, cwd=ROOT, classify=classify)
+        unseen = narration.unseen_files(base, classify, cwd=ROOT)
+    except narration.Unread as error:
+        print("unknown: %s (base %s)" % (" ".join(str(error).split()), base))
+        return 2
+    red, unknown = [], ["unknown: %s: %s" % row for row in unseen]
+    for rel, (_kind, added) in sorted(changed.items()):
+        if not added:
+            continue
+        try:
+            with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as handle:
+                text = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("unknown: %s: this file cannot be read, so its added lines cannot be read." % rel)
+            continue
+        plan = rel == plans or rel.startswith(plans + "/")
+        for number, line in row_lines(rel, text, added, plan):
+            red.append("%s:%d: restated model row: %s. %s" % (rel, number, " ".join(line.split())[:90], ROW_FIX))
+    for row in red + unknown:
+        print(row)
+    return 1 if red else 2 if unknown else 0
+
+
 def main(argv) -> int:
+    if argv[:1] == ["--base"]:
+        if len(argv) != 2:
+            print("usage: check_agent_models.py --base REF")
+            return 2
+        return restated_row_problems(argv[1])
     files = argv or sorted(
         glob.glob(os.path.join(ROOT, "agents", "*.md"))
         + glob.glob(os.path.join(ROOT, "skills", "*", "SKILL.md"))
@@ -1479,4 +1600,6 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

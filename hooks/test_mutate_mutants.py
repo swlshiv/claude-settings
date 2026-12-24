@@ -140,7 +140,7 @@ class FolderFailsLoudly(unittest.TestCase):
         hooks = make_tree(name)
         write_rules(hooks, files)
         proc = import_mutate_guard(hooks)
-        self.assertNotEqual(proc.returncode, 0, "the run went on past a bad folder file; its rows were dropped without a word")
+        self.assertNotEqual(proc.returncode, 0, "the loader accepted a bad folder file")
         for text in names:
             self.assertIn(text, proc.stderr, "the error does not name %r" % text)
 
@@ -161,6 +161,18 @@ class FolderFailsLoudly(unittest.TestCase):
 
     def test_a_row_of_the_wrong_length_fails_the_run_and_names_the_file(self):
         self.assert_fails_naming("short", [("aa-short.py", "ROWS = [('only a label',)]\n")], "aa-short.py")
+
+    # The MUTATE_SINCE base reader parses a row file and never runs it, so the loader takes only what that reader takes:
+    # one ROWS assignment, of a literal.
+    def test_rows_that_join_a_name_to_a_string_fail_the_run_and_name_the_file(self):
+        text = "RULE = 'joined'\nROWS = [(RULE + ': row', 'def decide', 'def decide', 'guard', 'a case name')]\n"
+        self.assert_fails_naming("joined", [("aa-joined.py", text)], "aa-joined.py")
+
+    def test_rows_assigned_twice_fail_the_run_and_name_the_file(self):
+        text = rows_text(["first: row"]) + rows_text(["second: row"])
+        self.assert_fails_naming("twice", [("aa-twice.py", text)], "aa-twice.py")
+        added = rows_text(["first: row"]) + rows_text(["second: row"]).replace("ROWS =", "ROWS +=")
+        self.assert_fails_naming("added", [("aa-added.py", added)], "aa-added.py")
 
 
 class FolderAddsNothingElse(unittest.TestCase):

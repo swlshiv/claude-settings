@@ -33,7 +33,7 @@ the whole old read-only page. Nothing publishes it.
   nothing. Offline, a GitHub-origin checkout with no local record exits 1 and writes no block (fail closed); with a
   local record it reads that copy and warns on stderr. The block is as old as that read.
 - `--block` needs `--out`, on either path.
-- `--status-json FILE` writes the `ROADMAP_DATA` data as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
+- `--status-json FILE` writes the `ROADMAP_DATA` data, plus the drawn fields of `ROADMAP_BUILD` under `build`, as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
 
 The record homes (decisions, debts, debt notes, notes, plans, specs) come from the checkout, at the paths
 `lint/layout.py` gives. A home that is not there reads "unknown", never "none". The notes folder is optional in the
@@ -92,7 +92,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   optional. A missing or unreadable `createdAt` is not a wrong shape. Only the joint line reads it; the
   stale-draft row reads GitHub itself. `head` is the pull's head commit sha, also optional: the lanes-to-archive row reads it to
   release a lane whose draft pull is already in the default branch. `held` and `reviewLog` are optional JSON
-  bools (absent means false) that triage fills: `held` is true when the batch runner's hand-in or hold list names
+  bools (absent means false) that triage fills: `held` is true when a hold list (no role keeps one now) names
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
@@ -109,7 +109,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
-  such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
+  such as `arbiter`, or `null` for none. Copy it when the item has one; leave the key out when the
   page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
   and the red line reads `lane` for stalled items. A live file with no `items` list still renders Live work.
@@ -187,7 +187,7 @@ read stripped, as idle_lanes reads it. A `cs-topic:` tag never keeps a step live
 
 An open waiting-page item whose `lane` is a non-empty text and has no live work is stalled too. It
 prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and exits 1. The lane is live
-by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `batch-runner`. A closed item is
+by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `arbiter`. A closed item is
 never stalled, and a `null` lane names no lane.
 
 With no usable live read the lines read `stalled step: unknown (<why>)` and `stalled step: items
@@ -348,19 +348,14 @@ After each build the roadmap build script prints the upkeep list for the triage 
   So does an open pull on a `lane/<slug>-*` branch (the archive guard counts it as the lane's own). The lane's session
   row needs `idle_since` (ISO time with a zone) over 12 h before `readAt`. It also needs `unarchived_epoch` as the JSON
   int 0 (not false, 0.0 or text). One open pull whose title or branch holds the word
-  `records` stops every joint line. The batch runner pushes each branch to `archive/<branch>`, closes each draft, then
-  archives the lane. The joint pass reads rows already loaded: no process, file or log of its own.
+  `records` stops every joint line. Triage closes each draft (decision `stalled-steps`). No role owns the push of
+  each branch to `archive/<branch>`. Whoever started the lane archives it (decision `session-tiers`, Archive). The joint pass reads rows already loaded: no process, file or log of its own.
 
   The live file's optional `keepSessions` (`[{id, reason}]`, the lanes the owner keeps) names the sessions to leave. A kept session that
   would be read as idle prints one `hold (kept: <reason>; lane <session id>)` line, never a lane line, and is not counted among the lanes to archive.
   An absent key keeps nothing. A `keepSessions` that is not a list of rows with a text `id` makes the whole list unknown, never an empty keep list.
   A live lane row whose `unarchived_epoch` is an int below 0 also makes the whole list unknown. A row of a kept session (keepSessions) is the exception: the owner holds it and the check skips it.
-  After a landed merge onto the default branch, `merge --confirm` reads `roadmap/live/live.json` on origin's roadmap branch and prints this
-  report when its `readAt` is later than the merge commit's time. Otherwise it prints one line saying the pass is owed because the file is stale
-  or unread, then one `check this lane (...)` line for each lane behind the merged steps (the step record's `lane`, else the session link at the
-  foot of the pull request body). A check line is not a lane to archive: the lane's session state, open pull requests and keep list decide that.
-  A lane still working prints no check line, whatever its keep list. A merged step still recorded doing does not count as working. A live file or `keepSessions` that cannot be read prints one unknown line for each lane not still working: the owner may keep it. `keepSessions` is read from the file at any age. With no roadmap branch on origin it prints nothing,
-  and a merge onto another base prints nothing. The merge's exit code is unchanged.
+  No merge prints this report: the automatic list is parked (decision `session-tiers`). The report runs by hand, with `merge --idle-lanes --live FILE`.
 
   An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
   `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
@@ -380,7 +375,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   - the record branch has no steps;
   - the repo's GitHub name cannot be read.
 
-  `merge --idle-lanes --live FILE` prints the same list for the batch runner: lane lines and hold lines, then
+  `merge --idle-lanes --live FILE` prints the same list: lane lines and hold lines, then
   a summary line that gives the held count when there are holds. A lane tagged `cs-archive-ready:<slug>` whose `roadmap/outbox/<slug>-handoff.md` is not on the record branch
   ends with `HOLD: handoff <slug> is not on the record branch`. The summary then reads `N lanes to archive, M held`. N counts only the clear lanes. M counts the hold lines and the HOLD-flagged lanes. The held lanes count only in M. The page row lists every flagged lane, with no count of its own. An empty slug,
   or one with `/` or `..`, or a handoff read that fails, reads the lane unknown. It exits 1, with no summary line, when every entry is unknown;
@@ -416,4 +411,4 @@ No watcher, no timer, no log.
 
 ## Tests
 
-`python3 skills/roadmap/test_build.py` and `python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.
+`compile-queue run -- python3 skills/roadmap/test_build.py` and `compile-queue run -- python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.

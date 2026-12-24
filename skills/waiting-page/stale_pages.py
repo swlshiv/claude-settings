@@ -81,7 +81,7 @@ Session-start mode, run by hooks/session_start.sh in a repo whose extras name a 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --session-line <repo toplevel> [--main-checkout <dir>]
 
 Two stamps hold main's page.html blob sha at the last publish: the page-built stamp roadmap/data/meta/page-built.json on
-origin/roadmap of the repo (JSON {"blob", "at"}; triage writes it at each republish; the format is at RECORD_PATH below), and
+the record branch of the repo (JSON {"blob", "at"}; triage writes it at each republish; the format is at RECORD_PATH below), and
 the local stamp an allowed publish wrote (<git common dir>/waiting-page-built). It prints nothing when either stamp equals
 main's blob sha, and the behind line when at least one stamp exists and none equals it. A missing or unreadable page-built
 stamp (no branch, no file, no parse, no 40-hex blob) leaves the local stamp alone: behind when it differs from main's blob,
@@ -221,11 +221,12 @@ count; exit 1. All right: `awaiting-report: ok (N listed)`, exit 0. The incident
 reply.
 Cost: one python process, reads 2 files, writes none, starts no git, no timer.
 
-Cost: one python process, at most one read-only git process (no fetch, no network, 30 s cap; --session-line at most two, see its mode), no
+Cost: one python process, at most one read-only git process (no fetch, no network, stopped only on a hang; --session-line at most two, see its mode), no
 extra process for --answers (it reads one more file, a folder one per answer), no
-file written without --write, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
+file written without --write but the hang stop's temp files, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
 Without --items: 0 gh processes. With it: one gh process per open item with a `waits` field, at most WAIT_CAP, each
-run to its end or its 30 s cap before the next (a lane line starts none); no file written, no timer, no process left running.
+run to its end, stopped only on a hang (its temp files are removed), before the next (a lane line starts none); no timer,
+no process left running.
 """
 import argparse
 import datetime
@@ -440,15 +441,22 @@ def pointer_checkout():
     return None
 
 
-def read_origin_main(checkout):
+def _silence():
+    """The silence that ends a git read here: hooks/git_reads.py `silence_window`, the hook's window unless the caller set one."""
+    import git_reads
+    return git_reads.silence_window()
+
+
+def read_origin_main(checkout, hang=None):
     """(page text, short commit sha, blob sha) of page.html at origin/main in `checkout`, or None. The blob
     sha is the full 40-hex id of main's page.html, the one name of "main's page version" (the guard's stamp
-    and the session-start line compare it). One git process, read only."""
+    and the session-start line compare it). One git process, read only, stopped on a hang: after `hang` seconds of silence,
+    else _silence()."""
     want = ("origin/main\norigin/main:%s\n" % TEMPLATE_IN_GIT).encode()
     try:
         import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); never a raw spawn
         done = _nowindow.run(["git", "-C", checkout, "cat-file", "--batch"], input=want,
-                             capture_output=True, timeout=GIT_TIMEOUT)
+                             capture_output=True, hang=_silence() if hang is None else hang)
     except (ImportError, OSError, subprocess.SubprocessError):
         return None
     out, objects = done.stdout, []
@@ -463,15 +471,22 @@ def read_origin_main(checkout):
     return objects[1][1].decode("utf-8", errors="replace"), objects[0][0][:8], objects[1][0]
 
 
-def find_template(main_path):
+def find_template(main_path, hang=None):
     """(text, source name, blob sha) of main's page.html for single-page mode, or None when main cannot be
-    read. The blob sha is None for a --main file. Raises OSError when --main names a file that cannot be read."""
+    read. The blob sha is None for a --main file. Raises OSError when --main names a file that cannot be read.
+    Single-page mode is no hook, so its read stops after the default silence; a hook passes its own `hang`."""
     if main_path:
         with open(main_path, encoding="utf-8", errors="replace", newline="") as f:
             return f.read(), main_path, None
     checkout = checkout_of(HERE) or pointer_checkout()
     if checkout:
-        got = read_origin_main(checkout)
+        if hang is None:
+            try:
+                import _nowindow
+                hang = _nowindow.hang_seconds_default()
+            except ImportError:
+                pass  # read_origin_main reads this as main not readable
+        got = read_origin_main(checkout, hang=hang)
         if got:
             return got[0], "origin/main %s" % got[1], got[2]
         print("stale_pages: origin/main is not readable in %s" % checkout, file=sys.stderr)
@@ -563,20 +578,34 @@ def read_published(root):
 #         returns as its sha; `git rev-parse origin/main:skills/waiting-page/page.html`). Written only from a real
 #         republish: a stamp for a build that did not happen would hide a stale page.
 #   at:   the republish time, ISO 8601 with the US Central offset, e.g. 2026-11-15T01:23:00-06:00. Informational: no reader reads it.
-RECORD_REF = "origin/roadmap"
 RECORD_PATH = "roadmap/data/meta/page-built.json"
 # The one home of the session line for a page with neither stamp (decision page-stale-publish: an unread state is named, never silent).
 # `%s` is the page's url. The tests read this constant.
 FRESHNESS_UNKNOWN_LINE = "waiting page %s: freshness unknown, no page-built stamp"
 
 
+def record_ref(root):
+    """The remote ref of the record branch of `root` ("refs/remotes/origin/<branch>", from lint/ruled_store.py record_refs,
+    which reads the key through lint/layout.py), or None when lint/ cannot be loaded or the key is unreadable. Lazy: single-page
+    mode must run without lint/. Starts no git."""
+    try:
+        import ruled_store
+        refs, why = ruled_store.record_refs(root)
+    except (ImportError, AttributeError, OSError, ValueError):
+        return None
+    return None if why or not refs else refs[0]
+
+
 def read_record_stamp(root):
-    """The blob sha in the page-built stamp on origin/roadmap of `root`, or None: no branch, no file, unparseable text and a
-    missing or non-hex `blob` all read as missing. One git process, read only."""
+    """The blob sha in the page-built stamp on the record branch of `root` (record_ref), or None: no ref (key or lint/ unreadable),
+    no branch, no file, unparseable text and a missing or non-hex `blob` all read as missing. One git process, read only."""
+    ref = record_ref(root)
+    if ref is None:
+        return None
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (RECORD_REF, RECORD_PATH)],
-                             capture_output=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (ref, RECORD_PATH)],
+                             capture_output=True, hang=_silence(), stdin=subprocess.DEVNULL)
         if done.returncode != 0:
             return None
         blob = json.loads(done.stdout.decode("utf-8", errors="replace")).get("blob")
@@ -587,7 +616,7 @@ def read_record_stamp(root):
 
 def session_line(root, main_checkout=None, blob=None, url=None):
     """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
-    line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on origin/roadmap, the local stamp) equal to main's blob gives
+    line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on the record branch, the local stamp) equal to main's blob gives
     "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
     page-stale-publish). With stamps but main unreadable, "" too. `blob` is main's blob sha when the caller already read it
     ("" for unreadable); None reads it here. `url` is layout.waiting_page(root) when the caller already read it."""
@@ -616,11 +645,13 @@ def turn_line(root, url, base):
     root's own extras file names, or None for a root with no extras file, whose default branch's file then names it. `base`
     is the session's file stem. git runs only when `url` or a file in `watched` changed since this session's last check,
     which <base>.pagecheck records. <base>.pageshown is the mark: one line per version already printed. packed-refs is
-    watched because a packed ref has no file of its own."""
+    watched because a packed ref has no file of its own. Each prompt, before the cache check, it reads the extras file and imports
+    ruled_store (record_ref) to name the record branch's ref file; with no lint/ or an unreadable key that ref is left out."""
     checkout = checkout_of(HERE) or pointer_checkout()
     watched = [url]
+    record = record_ref(root)
     for top, names in ((checkout, ("refs/remotes/origin/main", "packed-refs", "FETCH_HEAD")),
-                       (root, ("refs/remotes/" + RECORD_REF, "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
+                       (root, ((record,) if record else ()) + ("refs/remotes/origin/HEAD", "refs/remotes/origin/main",
                                "packed-refs", STAMP))):  # glossary-ok: STAMP is this file's constant for the page stamp
         common = common_git_dir(top) if top else None
         for name in names if common else ():
@@ -706,11 +737,12 @@ def parse_waits(waits):
 
 
 def ask_gh(argv):
-    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, ended or killed at GIT_TIMEOUT."""
+    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, with no time limit, stopped only on a hang."""
     gh = os.environ.get("WAITING_PAGE_GH") or "gh"
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             hang=_nowindow.hang_seconds_default())
     except (ImportError, OSError, subprocess.SubprocessError) as err:
         raise ValueError("gh did not run (%s)" % type(err).__name__)
     if done.returncode != 0:
@@ -1767,4 +1799,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:  # the script needs no hooks/ folder (see its docstring): with none reachable it runs with the stream's own encoding
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    except ImportError:
+        pass
+    else:
+        utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

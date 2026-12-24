@@ -49,6 +49,10 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
   parent commit whose glossary the run read.
 - `Supersede`: child text that departs from a shared rule with no known exemption named (`probes.md`,
   Supersede). A claude-settings rule wins over it. The fix goes in the child.
+- `CI`: the child's workflow with an `all-jobs-passed` job, graded on its pull request run, draft skip and merge
+  queue readiness (`probes.md`, CI).
+- `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
+  Test pick). A repo it cannot grade is `unknown`.
 - `Caution`: listing only, for the owner to prune. It has no grade. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as
@@ -61,20 +65,65 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 
 Run each probe in `probes.md` from the child's root. Run the copy probe in `copies.md` too. One bounded command per probe, and keep
 its verdict, not its stream. Some probes cannot run, for example with no `gh` login or no
-network. Mark each of them `unknown`, never pass or fail. Defer CI shape to the `ci-hygiene`
-skill and docs staleness to the `fresh-prose` skill. Name the skill and its top finding, and do
+network. Mark each of them `unknown`, never pass or fail. Defer CI shape that the `CI` group does not grade
+to the `ci-hygiene` skill, and docs staleness to the `fresh-prose` skill. Name the skill and its top finding, and do
 not repeat its steps.
+
+### The strict command
+
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
+probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
+line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
+`strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
+wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
+`strict: pass` exits 0. The command writes no file.
+
+### Hand readings
+
+A hand row is a row that no probe reads in full. `probes.md` (Probes per group) and skill `ci-hygiene` (Audit
+a repo) mark each one `<!-- hand:<id> -->`. A `probe:<group>` row is read by the command, and a `none` row
+needs no reading. Read each hand row in the child. Then add the `hand` group to the lines you pipe into
+`scorecard` (step 4). `scorecard` rewrites the whole file, so pipe the `hand` lines with all the other group
+lines.
+
+```
+hand: in shape - child <40-hex>, parent <40-hex>
+  - <id>: pass - "<quote>" (<path>:<line>, <path>:<line>)
+  - <id>: pass - "<quote of its output>" (ran <command>)
+  - <id>: pass - "<subject>" (commit <sha>, <sha>)
+  - <id>: pass - "<what they show>" (runs <id>, <id>)
+  - <id>: pass - n/a: <reason>
+  - <id>: gap - <what is missing> (<source>)
+```
+
+`child` is the child's `HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
+Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line:
+
+| Source | Strict checks |
+| --- | --- |
+| `<path>:<line>` | a tracked file of the child, not the scorecard. The quote, 12 characters or more, is on the first cited line. Each other cited line exists |
+| `ran <command>` | the command and the quote are not empty. Strict never runs the command |
+| `commit <sha>` | each commit resolves in the child. Strict does not compare the subject |
+| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` |
+| `n/a: <reason>` | the row's marker ends in `n/a` |
+
+The `waiter-loops` reading cites every line that `git grep sleep` finds in the child, the scorecard aside.
+A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
+text changed since `parent`.
+
+The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede and the Caution listing:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI, Test-pick and the Caution listing:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
 ```
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
-known score, and lists each unknown probe after it. Layout, Design, iOS, Words and Supersede list each item under the
+known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede, CI and Test-pick list each item under the
 group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.

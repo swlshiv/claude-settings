@@ -56,7 +56,6 @@ OK_SHAPE = {"ok": (True, False)}
 # command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The wording call is given
 # a limit limits row WORDING_MARGIN_ROW shorter, and the join waits until the deadline, so a refusal prints before the
 # app's cut. The row keeps its old name (busy) because limits.json and its readers name it.
-RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
 BUSY_MARGIN_ROW = "judge-margin-send-busy"
 WORDING_MARGIN_ROW = "judge-margin-send-wording"
 RULE = "parallelism-no-mid-task-talk"
@@ -229,8 +228,9 @@ def key_words(text, slug=""):
 def read_rulings(root):
     """({ruling id: [(slug, sentence)]}, state) from the ruled store's `"ref":` lines on the record branch, local and
     origin, both read when both exist (lint/ruled_store.py, the one reader). A first `git for-each-ref` says which
-    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. One deadline
-    (RULINGS_TIMEOUT) covers both starts."""
+    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. Each start stops
+    only on a hang (git_reads.silence_window), with no total time; a hung one raises _nowindow.ChildHung."""
+    import git_reads
     import question_form
     repo = question_form._git_root_of(root)
     if repo is None:
@@ -245,12 +245,11 @@ def read_rulings(root):
     pair, why = ruled_store.record_refs(repo)
     if why:
         return {}, why
-    deadline = time.monotonic() + RULINGS_TIMEOUT
     env = dict(os.environ, LC_ALL="C")
 
     def git(argv):
         proc = _nowindow.run(["git", "-C", root, *argv[1:]], stdin=subprocess.DEVNULL, capture_output=True,
-                             timeout=max(0.1, deadline - time.monotonic()), env=env)
+                             hang=git_reads.silence_window(), env=env)
         return subprocess.CompletedProcess(argv, proc.returncode, proc.stdout.decode("utf-8", "replace"),
                                            proc.stderr.decode("utf-8", "replace"))
 
@@ -427,4 +426,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

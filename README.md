@@ -21,10 +21,10 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `skills/` | The shipped skills, one folder each. |
 | `output-styles/` | The `shiv-stylisms` output style. |
 | `docs/design/` | The house UX rules. |
-| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
+| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line, and `session-setup`, which sets up a checkout's untracked state from the steps the repo names in `.session-setup.json`. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
-| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`). Callers pin them by commit SHA. |
+| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`, `phone-install`). Callers pin them by commit SHA. |
 | `mods/`, `.claude-plugin/` | The vendored mods, and the marketplace file that lists them. |
 | `githooks/` | Git hooks for a repo, such as `main-ref`. |
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
@@ -133,7 +133,8 @@ A repo's own `.claude/settings.json` hooks, deny rules, and `SessionStart` hooks
 project's cloud thread. The docs say repo hooks run "outside a project thread" in
 [Setup scripts vs. SessionStart hooks](https://code.claude.com/docs/en/cloud-environments#setup-scripts-vs-sessionstart-hooks).
 So a repo that needs a `SessionStart` hook or its own deny rule for setup or safety must provision
-in the environment setup script instead. A guard that must hold in project threads belongs in this
+in the environment setup script instead. A repo with a `.session-setup.json` steps file can call
+`~/.claude/bin/session-setup run --wait --tree <path>` from that script. A guard that must hold in project threads belongs in this
 repo's guard, `hooks/guard.py`: it still loads there, while the repo's own settings did not
 (measured 2026-11-03 in a project thread). Whether the `SessionStart` refresh above runs in project
 threads is not measured.
@@ -234,7 +235,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   neither, it clones the public repo into a temporary folder. The checkout must have `origin`
   set to `swlshiv/claude-settings`. Any other result stops before a pull request read. A
   repo's own wrapper, such as a `make merge` target, may hold the same lookup instead.
-* **Another checkout.** A batch runner that merges in a second checkout runs
+* **Another checkout.** A session that merges in a second checkout runs
   `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd <checkout> && merge ...`. The flag
   is `-C` (or `--repo-dir`); the tool refuses a prefix such as `--repo`. It runs in the
   foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03
@@ -376,21 +377,35 @@ The app repos need no wrapper script. `install` refuses `PHONE_APPS_JSON` (exit 
   also says that the phone may need unlocking or a cable.
 * `--app NAME` limits a run to the named apps. A name that is not in the config exits 2. `profile` needs exactly one.
 
+**Install over the tailnet, with no Mac beside the phone.** `actions/phone-install` installs a signed `.ipa` from a
+Linux runner. Its caller builds the `.ipa` on a Mac job first. The caller's repo holds the phone's address, the pair
+record and the Tailscale OAuth client. The action's inputs and the tailnet grant it needs are in its `action.yml`.
+
+```yaml
+- uses: swlshiv/claude-settings/actions/phone-install@<sha>
+  with:
+    host: ${{ vars.PHONE_HOST }}
+    ipa: ${{ runner.temp }}/ipa/App.ipa
+    pair-record: ${{ secrets.PHONE_PAIR_RECORD }}
+    ts-oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    ts-oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+    tags: ${{ vars.PHONE_TAILNET_TAG }}
+```
+
 ## Simulator tests
 
 `bin/sim-test` runs `xcodebuild test` on one phone simulator. It runs on macOS only, under `/bin/bash` 3.2.
 Run it from the folder that holds the project: `sim-test <xcodebuild test args without -destination>`.
-It runs on the Duo by default, or on the iPhone 18 Pro with `--device pro`. It reuses the first booted device of that role. With none booted, it boots the role's device, runs the tests, and shuts that simulator down, also on failure, INT and TERM. With the other phone kind booted, it boots nothing and exits 1. `--hold [--for S] [-- CMD]` keeps the device for S seconds (default 300, max 900) under the same lock, with no xcodebuild.
-Before that boot it applies the guard's cap itself: with 2 devices of any kind booted, it boots nothing, names them, and exits 1.
+It runs on the Duo by default, or on the iPhone 18 Pro with `--device pro`. It reuses the first booted device of that role. With none booted, it boots the role's device, runs the tests, and shuts that simulator down, also on failure, INT and TERM. A booted phone of the other kind does not stop it. `--hold [--for S] [-- CMD]` keeps the device for S seconds (default 300, max 900) under the same lock, with no xcodebuild.
 It never shuts down a simulator it did not boot. Before its own boot it deletes that device's PosterBoard store (`PRBPosterExtensionDataStore`), which the simulator runtime never frees. The exit code is xcodebuild's. It holds the lock of its device for the whole run (`state/sim-test.lock.<UDID>` under the config folder), so two runs on two devices, such as the two Duos, run at once. A second run on one device waits for it, up to `SIM_TEST_LOCK_WAIT` seconds (default 300), then exits 1. It also stops a simulator whose SpringBoard crash-loops.
-On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid] [--avoid UDID]`, `give` and `status`. After the grant it takes the machine-wide cap lock and checks the booted list again before it boots, so the 2-device cap holds across runs. A take waits for its turn and the load brake's CPU limit (5-minute load per CPU under the row `load-per-cpu-darwin`; owner ruling 92a), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
+On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid] [--avoid UDID]`, `give` and `status`. After the grant it takes the machine-wide boot lock and checks the booted list again before it boots, so boots go one at a time. A take waits for its turn and the load brake's CPU limit (5-minute load per CPU under the row `load-per-cpu-darwin`; owner ruling 92a), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
 
 After its own boot it tries to disable the Siri, intelligence, Mail and Spotlight daemons that crash on every boot; the list lives in `bin/sim-noise-services`.
 
 ## Session tiers and a roadmap record for a repo
 
 The `project-ops` skill packages how the claude-settings project on claude.ai runs. It holds the
-session roles (a coordinator that starts triage and the batch runner, then lanes), one roster,
+session roles (a coordinator that starts triage, then lanes), one roster,
 rotation of a standing session that goes stale or breaks, and autopilot deferral. It also holds a record branch for the roadmap data, briefs and role handoff notes. Its
 `scripts/scaffold.py` writes the record-branch skeleton. Its `templates/` hold the operating model,
 the roster, a brief and a role handoff note. A repo adopts it only on the owner's grant. See

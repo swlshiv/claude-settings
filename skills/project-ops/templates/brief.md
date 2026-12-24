@@ -37,7 +37,7 @@ Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, rela
 ## Failure classes
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-Remold before add, red first (test-practices P12).
+Remold before add, red first (test-practices P12). A red test is re-pointed, never a reason to keep a worse outcome for the person the software serves.
 A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
@@ -48,12 +48,12 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
 First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
-Before hand-in, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
+Before you merge, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never merges. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there. A cloud session runs no lane lint where CI can prove the head: it reports its PR's CI run instead.
 When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
 [lane] Before you mark the PR ready, run `~/.claude/bin/merge <pr> --fast-checks` (repos with `merge.readyChecks` in `.github/stamp.json`, the one list of ready checks).
 [lane] A ready PR takes no push: return it to draft, push, then run `~/.claude/bin/merge <pr> --ready` (a cloud lane sends `--role lane --step <step>` in that call; decision `standing-merge-grant`).
 [lane] After an amend, or a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
-A coordinator-started lane hands in a draft PR to the batch runner. Only in claude-settings does it merge its own PR (decision `session-tiers`, merge path).
+A coordinator-started lane merges its own PR (decision `session-tiers`, merge path). Where the merge tool refuses its confirm, a local session or the repo's coordinator, triage or consultant merges it.
 
 ## Report cap
 
@@ -72,4 +72,4 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 None for product code or docs.
 
 An `Audit:` Explore names no `model`: the spawn hook fills the `Explore that audits or judges meaning` row of `agent-model-cap`.
-Each spawn but an exempt role's (Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
+An Agent spawn, a lane start and a lane brief need no `Prior work:` line: the guard adds the search hits to the text. A lane start or lane brief that gets no hits (decision `spawn-searches-existing-builds`) and a Workflow `agent()` call need the line (an `agent()` call of an exempt role needs none: Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer; nor does a blind `agent()` call), backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

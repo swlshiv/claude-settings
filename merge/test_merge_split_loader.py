@@ -6,15 +6,15 @@ Run: python3 merge/test_merge_split_loader.py
 A family moves from merge/merge.py into a flat sibling merge/merge_<family>.py. merge.py loads the sibling with load_family, binds
 each name the family defines (`name = <handle>.name`), and the family reads merge.py's names through a view. Each case reads the
 files with ast: merge.py's load_family calls name the family files and its rebinds, and the rest is derived from those files, never
-a list kept here, except the move sets: the audit set (case i), and the lost-work, queue and ready-pass sets (cases h, m, n) stay here on
+a list kept here, except the move sets: the audit set (case i), and the lost-work, queue, ready-pass, review log, review read, host, PR ledger and lock sets (cases h, m, n, o, p, q, r, s) stay here on
 purpose, since reading them from their family file would check that file against itself. The cases pin that:
   (a) each family file exists, and each name merge.py rebinds from it is defined in it (identity);
   (b) two copies of merge.py loaded by path each keep their own family module, and that module reads its own copy's names;
   (c) no family file imports merge;
   (d) a family binds no name merge.py keeps itself, so a split name cannot reach one binding only;
   (e) no test patch reaches nothing: a patch on merge names no name a family file reads itself (side one); a patch through a family
-      handle, merge.<handle>, names no name merge.py's own code reads, and a patch through merge.<x> names a name merge.py binds
-      (side two);
+      handle, merge.<handle>, names no name merge.py's own code reads and no name a sibling family reads as _m.<name>, and a patch
+      through merge.<x> names a name merge.py binds (side two);
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
@@ -26,8 +26,16 @@ purpose, since reading them from their family file would check that file against
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
   (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
-  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 58 names; merge.py rebinds
-      exactly those 58 from `_rp` and binds none of them any other way.
+  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 59 names; merge.py rebinds
+      exactly those 59 from `_rp` and binds none of them any other way.
+  (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
+  (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
+      of them any other way.
+  (q) merge.py loads the host family, merge/merge_host.py, as `_ho`, rebinds exactly `Host` from it, and binds `Host` no other way.
+  (r) merge.py loads the PR ledger family, merge/merge_pr_ledger.py (the PR list and release readers), as `_pl`, rebinds exactly its 15
+      names from it, and binds none of them any other way.
+  (s) merge.py loads the lock family, merge/merge_lock.py, as `_lk`, rebinds exactly its 17 names from it, and binds none of them any other way.
+A family's class is tied to its file through a method's code object: load_family registers no module, so inspect.getfile cannot.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -77,10 +85,10 @@ MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the fifth family: the main-run ve
 MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 QUEUE_FAMILY = "merge/merge_queue.py"  # the queue and enqueue family (decision merge-split-by-family)
 QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clash", "queue_clash", "enqueue_step", "queue_merged",
-               "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
+               "QUEUED_LINE")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
-READY_PASS_MOVE_SET = (  # the 58 names the ready pass cut moves out of merge.py (decision merge-split-by-family), in merge.py's rebind order
+READY_PASS_MOVE_SET = (  # the 59 names of the ready pass family: 57 of the 58 its cut moved out of merge.py (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
     "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT",
     "READY_PASS_SKIPPED_FMT", "READY_NO_CHECKS_LINE", "READY_DRY_FMT", "READY_UNCHECKED_FMT", "READY_RECORDS_CURRENT_FMT",
     "READY_RECORDS_PUSHED_FMT", "READY_PAGE_FIRST_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
@@ -89,7 +97,8 @@ READY_PASS_MOVE_SET = (  # the 58 names the ready pass cut moves out of merge.py
     "debt_verdict", "CLASH_ROW_NAME", "clash_verdict", "ready_job_groups", "ready_diff_rows", "ready_list_at_head",
     "base_read_phrases", "pre_ready_rows", "run_ready_checks", "close_replaced", "open_merge_worktree", "fast_checks",
     "draft_run_verdict", "DRAFT_READY_NOT_READ", "bare_row", "ReadyLoad", "ready_load_word", "ready_busy_text",
-    "records_body_covered", "draft_ready_read", "draft_ready_covered", "head_has_draft_workflow", "closes_a_debt",
+    "records_body_covered", "draft_ready_read", "head_has_draft_workflow", "closes_a_debt",
+    "queue_judges_close", "READY_CLOSE_QUEUED_LINE",
     "READY_WAITING_REMEDY", "READY_WAITING_PASS_FMT", "READY_BUSY_WAITING_FMT", "READY_BUSY_UNFINISHED_FMT",
     "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS", "ready_page_state",
 )
@@ -115,6 +124,17 @@ def sibling_text_file(text):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
     return path
+
+
+def defined_file(obj):
+    """-> the file that defines `obj`. A class of a family file has no file for inspect.getfile, since its module is not in sys.modules,
+    so a class is read from its first function's code. A decorator such as contextlib.contextmanager is unwrapped first."""
+    import inspect  # inside: the by-path probe embeds this function's source
+    if inspect.isclass(obj):
+        for value in vars(obj).values():
+            if inspect.isfunction(value):
+                return inspect.unwrap(value).__code__.co_filename
+    return inspect.getfile(inspect.unwrap(obj))
 
 
 def load_copy(tag):
@@ -261,6 +281,11 @@ def family_reads(tree):
 def merge_reads(merge_tree):
     """-> every name merge.py's own code reads through its global (a Name Load anywhere in merge.py)."""
     return {n.id for n in ast.walk(merge_tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+
+
+def view_reads(tree):
+    """-> the names a family file reads through its view of merge.py, as `_m.<name>`."""
+    return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_m"}
 
 
 def is_patch(node):
@@ -421,18 +446,21 @@ def merge_side_findings(targets, families):
 
 
 def handle_side_findings(targets, merge_tree, families):
-    """Side two: a patch through a family handle, merge.<handle>, names a name merge.py's own code reads, so merge.py's callers never see it;
+    """Side two: a patch through a family handle, merge.<handle>, names a name merge.py's own code or a sibling family's `_m.<name>` reads, so
+    those readers never see it;
     a patch through merge.<x> with x that merge.py does not bind reaches nothing at all. -> one line per finding."""
     bound = top_binds(merge_tree)
     loaded = merge_reads(merge_tree)
+    viewed = {handle: view_reads(tree) for handle, (_, tree) in families.items()}
     found = []
     for where, holder, name in targets:
         if holder == "merge":
             continue
         attr = holder.split(".")[1]
         if attr in families:
-            if name in loaded:
-                found.append("%s patches %s.%s, which merge.py's own code reads: the patch reaches nothing there" % (where, holder, name))
+            if name in loaded or any(name in reads for handle, reads in viewed.items() if handle != attr):
+                found.append("%s patches %s.%s, which merge.py's own code or a sibling family reads: the patch reaches nothing there"
+                             % (where, holder, name))
         elif attr not in bound:
             found.append("%s patches %s.%s, and merge.py binds no %s: the patch reaches nothing" % (where, holder, name, attr))
     return found
@@ -514,7 +542,7 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class ReadyPassFamilyMoveSet(unittest.TestCase):
-    # The 58 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 59 names are pinned here, not derived: the family file and merge.py cannot say which names belong to it.
     def test_merge_py_loads_the_ready_pass_family_as_rp(self):
         bound = family_handles(parse(MERGE_PY)).get(READY_PASS_HANDLE)
         self.assertEqual(bound, READY_PASS_FAMILY,
@@ -529,14 +557,224 @@ class ReadyPassFamilyMoveSet(unittest.TestCase):
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rp(self):
         # Exact equality, not a subset: a name merge.py rebinds that the cut did not move, or a moved name it drops, both fail here.
-        self.assertEqual(len(READY_PASS_MOVE_SET), 58, "the pinned move set holds %d names, not the 58 the cut moves" % len(READY_PASS_MOVE_SET))
+        self.assertEqual(len(READY_PASS_MOVE_SET), 59, "the pinned set holds %d names, not the 59 of the ready pass family" % len(READY_PASS_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), READY_PASS_HANDLE)), sorted(READY_PASS_MOVE_SET),
-                         "merge.py does not rebind exactly the 58 ready pass names from %s" % READY_PASS_HANDLE)
+                         "merge.py does not rebind exactly the 59 ready pass names from %s" % READY_PASS_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rp(self):
         # Named failure: merge.py binds a ready pass name itself as well as from _rp, so the name has two binds and a patch reaches only one.
         own = binds_other_than(parse(MERGE_PY), READY_PASS_MOVE_SET, READY_PASS_HANDLE)
         self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), READY_PASS_HANDLE))
+
+
+REVIEW_LOG_FAMILY = "merge/merge_review_log.py"  # the eighth family: the review log parser (decision merge-split-by-family)
+REVIEW_LOG_HANDLE = "_rl"
+REVIEW_LOG_MOVE_SET = (  # the 18 names the review log parser cut moves out of merge.py: 10 functions, then 8 constants
+    "time_real", "grant_valid", "grant_pr", "review_body", "header_end", "parse_review", "unparsed_cause", "unparsed_note",
+    "last_design_line", "review_next_round", "REVIEW_CI_LINE", "REVIEW_KIND_READ", "REVIEW_NETS", "REVIEW_MODEL",
+    "REVIEW_ROUND_LINE", "REVIEW_GRANT", "REVIEW_GRANT_RULING", "REVIEW_FIX_VERDICTS",
+)
+
+
+class ReviewLogFamilyMoveSet(unittest.TestCase):
+    # The 18 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_review_log_family_as_rl(self):
+        bound = family_handles(parse(MERGE_PY)).get(REVIEW_LOG_HANDLE)
+        self.assertEqual(bound, REVIEW_LOG_FAMILY,
+                         "merge.py does not load %s as %s with load_family, so the review log parser has not moved out of merge/merge.py"
+                         % (REVIEW_LOG_FAMILY, REVIEW_LOG_HANDLE))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_from_rl(self):
+        self.assertEqual(len(REVIEW_LOG_MOVE_SET), 18, "the pinned move set holds %d names, not the 18 the cut moves" % len(REVIEW_LOG_MOVE_SET))
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), REVIEW_LOG_HANDLE)), sorted(REVIEW_LOG_MOVE_SET),
+                         "merge.py does not rebind exactly the 18 review log parser names from %s" % REVIEW_LOG_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_rl(self):
+        # Named failure: merge.py binds a moved name itself as well as from _rl, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), REVIEW_LOG_MOVE_SET, REVIEW_LOG_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), REVIEW_LOG_HANDLE))
+
+
+REVIEW_READ_FAMILY = "merge/merge_review_read.py"  # the ninth family: the review log readers (decision merge-split-by-family)
+REVIEW_READ_HANDLE = "_rr"
+REVIEW_READ_MOVE_SET = (  # the 32 names the review log reader cut moves out of merge.py: lint comment, review state, carry, lint verdict
+    "lint_body", "lint_state", "lint_heads", "lint_passed", "LINT_NOT_READY",
+    "review_round_model", "review_policy", "review_state", "older_start_record", "pr_had_head",
+    "restart_remedies", "REVIEW_SURVIVAL_UNKNOWN", "live_review_state", "own_records",
+    "REVIEW_MERGE_WALK", "merge_state", "clean_merges_after", "REPLACES_LINE", "replaces_source",
+    "tree_of", "same_tree", "CARRY_BY_TREE", "CARRY_BY_MERGE", "fetch_main_once", "carries_by_tree", "carry_source",
+    "lint_carried", "lint_carrying_head", "source_lint_passed", "lint_check", "lint_verdict", "lint_proves_head",
+)
+
+
+class ReviewReadFamilyMoveSet(unittest.TestCase):
+    # The 32 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_review_read_family_as_rr(self):
+        bound = family_handles(parse(MERGE_PY)).get(REVIEW_READ_HANDLE)
+        self.assertEqual(bound, REVIEW_READ_FAMILY,
+                         "merge.py does not load %s as %s with load_family, so the review log readers have not moved out of merge/merge.py"
+                         % (REVIEW_READ_FAMILY, REVIEW_READ_HANDLE))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_from_rr(self):
+        self.assertEqual(len(REVIEW_READ_MOVE_SET), 32, "the pinned move set holds %d names, not the 32 the cut leaves" % len(REVIEW_READ_MOVE_SET))
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), REVIEW_READ_HANDLE)), sorted(REVIEW_READ_MOVE_SET),
+                         "merge.py does not rebind exactly the 32 review log reader names from %s" % REVIEW_READ_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_rr(self):
+        # Named failure: merge.py binds a moved name itself as well as from _rr, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), REVIEW_READ_MOVE_SET, REVIEW_READ_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), REVIEW_READ_HANDLE))
+
+
+HOST_FAMILY = "merge/merge_host.py"  # the tenth family: the class Host, the GitHub half of the merge tool (decision merge-split-by-family)
+HOST_HANDLE = "_ho"
+HOST_MOVE_SET = ("Host",)  # the one name the host cut moves out of merge.py
+
+
+class HostFamilyMoveSet(unittest.TestCase):
+    # The name is pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_host_family_as_ho(self):
+        bound = family_handles(parse(MERGE_PY)).get(HOST_HANDLE)
+        self.assertEqual(bound, HOST_FAMILY, "merge.py does not load %s as %s with load_family, so the class Host has not moved out of merge/merge.py"
+                         % (HOST_FAMILY, HOST_HANDLE))
+
+    def test_merge_py_rebinds_exactly_host_from_ho(self):
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), HOST_HANDLE)), sorted(HOST_MOVE_SET),
+                         "merge.py does not rebind exactly Host from %s" % HOST_HANDLE)
+
+    def test_merge_py_binds_host_only_from_ho(self):
+        # Named failure: merge.py keeps its own class Host as well as the rebind, so a patch reaches only one of the two.
+        own = binds_other_than(parse(MERGE_PY), HOST_MOVE_SET, HOST_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), HOST_HANDLE))
+
+
+PR_LEDGER_FAMILY = "merge/merge_pr_ledger.py"  # the eleventh family: the PR list and release readers (decision merge-split-by-family)
+PR_LEDGER_HANDLE = "_pl"
+# The 15 names the PR ledger cut moves out of merge.py. rollup_green stays in merge.py.
+PR_LEDGER_MOVE_SET = (
+    "PR_STATE_AGE_HOURS", "PR_HOLD_LABELS", "PR_BATCH_LABEL", "PR_RECORD_STATES", "PR_WAITS_LINE", "gh_epoch", "pr_waits_item",
+    "pr_next_round", "pr_event_label", "pr_next_act", "reviewed_read", "RELEASE_LINT_OK", "RELEASE_LINT_UNKNOWN_NOTE",
+    "RELEASE_READ_ERRORS", "release_check",
+)
+
+
+class PrLedgerFamilyMoveSet(unittest.TestCase):
+    # The 15 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_pr_ledger_family_as_pl(self):
+        bound = family_handles(parse(MERGE_PY)).get(PR_LEDGER_HANDLE)
+        self.assertEqual(bound, PR_LEDGER_FAMILY,
+                         "merge.py does not load %s as %s with load_family, so the PR list and release readers have not moved out of merge/merge.py"
+                         % (PR_LEDGER_FAMILY, PR_LEDGER_HANDLE))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_from_pl(self):
+        self.assertEqual(len(PR_LEDGER_MOVE_SET), 15, "the pinned move set holds %d names, not the 15 the cut moves" % len(PR_LEDGER_MOVE_SET))
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), PR_LEDGER_HANDLE)), sorted(PR_LEDGER_MOVE_SET),
+                         "merge.py does not rebind exactly the 15 PR ledger names from %s" % PR_LEDGER_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_pl(self):
+        # Named failure: merge.py binds a moved name itself as well as from _pl, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), PR_LEDGER_MOVE_SET, PR_LEDGER_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), PR_LEDGER_HANDLE))
+
+
+LOCK_FAMILY = "merge/merge_lock.py"  # the twelfth family: the merge lock (decision merge-split-by-family)
+LOCK_HANDLE = "_lk"
+# The 17 names the lock cut moves out of merge.py. pid_alive and take_merge_lock stay in merge.py.
+LOCK_MOVE_SET = (
+    "SESSION_MAX", "LOCK_MARGIN", "LOCK_MAX_HOLD", "lock_ref", "old_lock_ref", "refuse_old_lock", "boot_stamp", "same_boot",
+    "lock_message", "expiry_of", "holder_text", "holder_state", "refuse_or_take_over", "release_on_signals", "Lock", "GitLock", "GhLock",
+)
+
+
+class LockFamilyMoveSet(unittest.TestCase):
+    # The 17 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_lock_family_as_lk(self):
+        bound = family_handles(parse(MERGE_PY)).get(LOCK_HANDLE)
+        self.assertEqual(bound, LOCK_FAMILY, "merge.py does not load %s as %s with load_family, so the merge lock has not moved out of merge/merge.py"
+                         % (LOCK_FAMILY, LOCK_HANDLE))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_from_lk(self):
+        self.assertEqual(len(LOCK_MOVE_SET), 17, "the pinned move set holds %d names, not the 17 the cut moves" % len(LOCK_MOVE_SET))
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), LOCK_HANDLE)), sorted(LOCK_MOVE_SET),
+                         "merge.py does not rebind exactly the 17 lock names from %s" % LOCK_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_lk(self):
+        # Named failure: merge.py binds a moved name itself as well as from _lk, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), LOCK_MOVE_SET, LOCK_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), LOCK_HANDLE))
+
+
+# The later families, one row each (decision merge-split-by-family): handle -> (family file, the names its cut moves out of merge.py).
+LATER_MOVE_SETS = {
+    "_al": ("merge/merge_after_land.py", (
+        "holder", "ff_main", "_keep_words", "remove_held_tree", "cut_branch", "cut_local", "after_merge", "finish_after_merge",
+        "after_merge_lock", "after_landed", "JUDGE_FLAGS_MARKER", "save_judge_flags", "after_lock",
+    )),
+    "_nt": ("merge/merge_net.py", (
+        "GH_API_TAIL", "NOT_FOUND", "AUTH_REJECTED", "is_net", "_HEAD_BLOCK", "split_headers", "_ROUTE_REPO", "_ROUTE_SHA",
+        "_ROUTE_NUM", "route_template", "HOSTS_MADE", "route_cost_line", "has_next_link", "_seconds", "rate_wait", "retry_net",
+        "APP_CITE", "APP_ROUTES", "APP_REFUSED", "_APP_TOKENS", "_APP_LOCK", "reset_app_state", "mint_app_token", "app_token",
+        "drop_app_token",
+    )),
+    "_hl": ("merge/merge_heal.py", (
+        "merge_read", "holds_base", "off_main_pages", "page_conflict_only", "page_repair", "push_branch", "origin_head",
+        "revert_claim", "stale_page_remedy", "base_merge_message", "merge_base_in", "base_merge_commit", "heals_stale_page",
+        "proven_head", "relayed_head_holds", "merged_page_stale", "take_base_page", "drop_pages", "REPAIR_UNCHANGED", "heal_page",
+        "HEAL_BLOCKED", "HEAL_BLOCKED_LIST", "wait_healed_head",
+    )),
+    "_tr": ("merge/merge_trees.py", (
+        "LANE_LINT_LOCK_MARK", "MERGE_LOCK", "RUN_FOLDER", "_descends_from", "RUN_COPY", "folder_owner", "PF_KTHREAD",
+        "kernel_thread", "held_by_live_process", "WINDOWS_DEAD_PID_DEBT", "sweep_dead_folders", "sweep_dead_trees",
+        "add_worktree", "add_lane_lint_worktree", "other_lane_lint_pids", "drop_worktree",
+    )),
+    "_rc": ("merge/merge_records.py", (
+        "node_stamp", "stamp_stop", "base_stamp", "base_stamp_config", "head_claim", "claim_only", "PAGE_SUBJECT",
+        "GENERATOR_REL", "_GENERATOR", "_CLAIM_COMMAND", "VERIFIED_CLAIM", "VERIFIED_PAGE", "_CATALOG_GENERATOR",
+        "VERIFIED_PAGES", "VERIFIED_BASE_PAGE", "beyond_records", "page_only", "PAGE_CLEANUP_SECONDS", "committed_page",
+        "pages_generated", "concepts_generated", "page_is_generated", "head_under_claims", "claim_under_head", "own_claim",
+        "do_claim", "identity", "commit_claim", "rebuild_records", "tracked_pages", "pages_dropped_by_base", "head_generator",
+        "rebuild_pages", "run_records", "conflicted", "records_proof",
+    )),
+    "_cf": ("merge/merge_config.py", (
+        "MERGE_DEFAULTS", "MERGE_FIELDS", "GIT_FOLDERS", "stamp_git", "head_none_stamp", "load_config", "base_config",
+        "parse_config", "head_config_refusal", "workflow_dir", "workflow_name", "ignore_clashes", "JobCaps", "expression_name",
+        "job_caps", "base_workflows", "base_job_caps",
+    )),
+    "_fz": ("merge/merge_freeze.py", (
+        "BATCH_PREFIX", "integration_branch", "is_integration_pr", "freeze_markers", "parse_freeze", "freeze_lines",
+        "NAMED_REPLACED_LINE", "replaced_names", "BATCH_BEGIN", "BATCH_END",
+    )),
+    "_ro": ("merge/merge_role.py", (
+        "LANE_ROLE", "STANDING_ROLE", "MERGE_ROLES", "LANE_MERGE_REPO", "LOCAL_LEASE_REMOTE", "role_path", "read_merge_record",
+        "lane_role_record", "read_merge_role", "own_lane_head", "lane_on_another_head", "lane_own_pr_refusal", "write_merge_role",
+        "standing_draft_refusal", "draft_records_refusal", "standing_refusal",
+    )),
+}
+
+
+class LaterFamilyMoveSets(unittest.TestCase):
+    # The names are pinned here, not derived: a family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_each_later_family_under_its_handle(self):
+        handles = family_handles(parse(MERGE_PY))
+        for handle, (rel, _) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                self.assertEqual(handles.get(handle), rel, "merge.py does not load %s as %s with load_family, so that family has not moved out of "
+                                                           "merge/merge.py" % (rel, handle))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_of_each_later_family(self):
+        tree = parse(MERGE_PY)
+        for handle, (rel, names) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                self.assertEqual(sorted(rebound(tree, handle)), sorted(names),
+                                 "merge.py does not rebind exactly the %d moved names of %s from %s" % (len(names), rel, handle))
+
+    def test_merge_py_binds_each_moved_name_of_a_later_family_only_from_its_handle(self):
+        # Named failure: merge.py binds a moved name itself as well as from its handle, so the name has two binds and a patch reaches only one.
+        tree = parse(MERGE_PY)
+        for handle, (rel, names) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                own = binds_other_than(tree, names, handle)
+                self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), handle))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
@@ -552,8 +790,8 @@ class FamilyLoadsFromSibling(unittest.TestCase):
                     obj = getattr(merge, name)
                     self.assertIs(obj, getattr(getattr(merge, handle), name), "merge.%s is not the %s binding" % (name, handle))
                     if name in top_defs(tree):
-                        self.assertTrue(os.path.realpath(inspect.getfile(obj)) == os.path.realpath(os.path.join(REPO, rel)),
-                                        "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, inspect.getfile(obj), rel))
+                        self.assertTrue(os.path.realpath(defined_file(obj)) == os.path.realpath(os.path.join(REPO, rel)),
+                                        "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, defined_file(obj), rel))
 
     def test_by_path_load_with_merge_folder_off_sys_path_gives_each_family_function_from_its_file(self):
         # The guard loads merge.py by path, in a process where merge/ is not on sys.path. -I keeps the script's folder and the cwd off
@@ -570,8 +808,8 @@ class FamilyLoadsFromSibling(unittest.TestCase):
             "spec = importlib.util.spec_from_file_location('merge_tool', sys.argv[1])\n"
             "module = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(module)\n"
-            "import inspect\n"
-            "print(json.dumps({n: inspect.getfile(getattr(module, n)) for n in json.loads(sys.argv[3])}))\n"
+            + inspect.getsource(defined_file) +
+            "print(json.dumps({n: defined_file(getattr(module, n)) for n in json.loads(sys.argv[3])}))\n"
         )
         done = subprocess.run([sys.executable, "-I", "-c", code, MERGE_PY, HERE, json.dumps(sorted(expected))], cwd=REPO,
                               capture_output=True, text=True, timeout=120)
@@ -581,6 +819,15 @@ class FamilyLoadsFromSibling(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(os.path.realpath(got.get(name, "")) == os.path.realpath(rel),
                                 "by-path merge_tool: %s is defined in %s, not in %s" % (name, got.get(name), rel))
+
+    def test_a_class_of_an_unregistered_module_is_read_from_its_own_file(self):
+        # A family class: its module is not in sys.modules, and its first method is wrapped by a decorator from another file.
+        path = sibling_text_file("import contextlib\nclass Host:\n    @contextlib.contextmanager\n    def read(self):\n        yield\n")
+        spec = importlib.util.spec_from_file_location("unregistered_%s" % uuid.uuid4().hex, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(os.path.realpath(defined_file(module.Host)), os.path.realpath(path),
+                         "a class of a module that sys.modules does not hold is not read as defined in its own file")
 
     def test_every_name_a_family_file_binds_is_rebound_on_merge(self):
         # The reverse of the identity case above: a name a family file binds that merge.py does not rebind is missing on merge, so a
@@ -667,10 +914,10 @@ class FamilyBindsNoKeptName(unittest.TestCase):
                                             "own calls read its own" % (rel, ", ".join(bound)))
 
     def test_a_family_bind_of_a_kept_name_is_reported(self):
-        # merge.py keeps add_lane_lint_worktree. A family file that binds it too splits the name in two; the derivation must name that bind.
-        path = sibling_text_file("def add_lane_lint_worktree(root, head):\n    return root\n")
+        # merge.py keeps open_worktree. A family file that binds it too splits the name in two; the derivation must name that bind.
+        path = sibling_text_file("def open_worktree(root, head):\n    return root\n")
         keeps = merge_keeps(parse(MERGE_PY), family_map(parse(MERGE_PY)))
-        self.assertIn("add_lane_lint_worktree", top_binds(parse(path)) & keeps,
+        self.assertIn("open_worktree", top_binds(parse(path)) & keeps,
                       "the scan does not name a family bind of a name merge.py keeps")
 
     def test_a_family_bind_of_a_moved_name_is_not_a_kept_name(self):
@@ -704,7 +951,7 @@ class FamilyViewReads(unittest.TestCase):
         gives = top_binds(merge_tree) | served_by_getattr(merge_tree)
         for rel, tree in family_map(merge_tree).values():
             with self.subTest(file=rel):
-                reads = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_m"}
+                reads = view_reads(tree)
                 self.assertTrue(reads, "%s reads no _m.<name>, so the scan reached no view read" % rel)
                 unbound = sorted(reads - gives)
                 self.assertEqual(unbound, [], "%s reads _m.<name> that merge.py neither binds nor serves: %s" % (rel, ", ".join(unbound)))
@@ -806,6 +1053,17 @@ class PatchTargets(unittest.TestCase):
         targets = [("t.py:2", "merge._pj", "X")]
         self.assertEqual(len(handle_side_findings(targets, merge_tree, {})), 1,
                          "a patch through merge.<x> with x unbound by merge.py is not a finding")
+
+    def test_a_sibling_family_read_patched_through_a_handle_is_a_finding(self):
+        # merge.py reads neither name. The sibling family reads base_runs through its view, which is merge's binding, so the patch through
+        # _mr never reaches that read. unread_name is the control: no one else reads it.
+        merge_tree = ast.parse("def run():\n    return 1\n")
+        families = {"_mr": ("merge/merge_x.py", ast.parse("def base_runs():\n    return 1\ndef unread_name():\n    return 2\n")),
+                    "_ho": ("merge/merge_y.py", ast.parse("class Host:\n    def read(self):\n        return _m.base_runs()\n"))}
+        targets = [("t.py:2", "merge._mr", "base_runs"), ("t.py:3", "merge._mr", "unread_name")]
+        found = handle_side_findings(targets, merge_tree, families)
+        self.assertEqual([line.split(",")[0] for line in found], ["t.py:2 patches merge._mr.base_runs"],
+                         "a patch through a family handle of a name a sibling family reads through _m is not a finding")
 
 
 if __name__ == "__main__":

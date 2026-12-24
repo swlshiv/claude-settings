@@ -124,9 +124,9 @@ a turn end in these cases:
     or Undone wake with no note in parentheses after `Items:`, needs one item line of two forms: `[task] -> step:<slug>`
     whose step file at origin/<record branch> holds shared_names.TEMPLATE_DIR, or `[note] -> not-page-form`. The
     remedy names both. Risk kind: likely risk. Incident: owner, Nov 10 09:13 CST (every page feedback goes into the
-    shared template). Cost: one regex per block plus the transcript read the guard already makes, and one
-    cat-file per step home, inside the Stop process. No process, timer or file. A repo, layout or git read that
-    fails passes the block;
+    shared template). Cost: one regex per block plus the transcript read the guard already makes, and, for a step
+    home, one read of the whole step folder per Stop, two git starts (lint/ruled_store.py step_texts). No
+    long-lived process or file. A repo, layout or git read that fails passes the block;
   - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
     or `not-a-grant`. `noted` and `process-only` are not one. The refusal says a ledger sheet is not a home. An item is closed by `[closed]` as a
@@ -189,7 +189,7 @@ state file that predates the key counts every item there as judged. One model ca
 all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (`git ls-tree`, then `git cat-file --batch`, each stopped only on a hang, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names
@@ -390,13 +390,15 @@ def burst_indexes(blocks, seen, burst, mid=()):
 
 
 def write_state(turns, count, burst, judged):
-    """Records the turn state. A write failure goes to stderr: the next Stop then counts these
-    messages again, as part of its own turn, and judges these items again."""
+    """Records the turn state and returns True. A write failure goes to stderr and returns False: the next Stop then counts
+    these messages again, as part of its own turn, and judges these items again."""
     try:
         with open(turns, "w", encoding="utf-8") as f:
             json.dump({"seen": count, "burst": sorted(burst), "judged": judged}, f)
     except OSError as e:
         print("feedback_guard: turn state not saved: %s" % e, file=sys.stderr)
+        return False
+    return True
 
 
 def parse(text):
@@ -609,7 +611,7 @@ class Homes:
         self._history = {}  # since -> history_items result, so the filing and the answer reads share one log and one cat-file
         self._answers = None  # {n: [item data]} from the same parse as _filed; None while the copy is unread or unreadable
         self._top = None  # (the cwd's repo top or None,), read once per Stop
-        self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
+        self._step_texts = {}  # repo root -> ruled_store.step_texts result, read once per Stop
         self._roots = {}  # folder -> its repo top or None, one rev-parse per folder per Stop
         self._unread = {}  # repo top -> the _GitFailure its prefetch hit; its homes stand down as main's per-item reads do
 
@@ -830,18 +832,19 @@ class Homes:
 
     def step_names_template(self, root, branch, slug):
         """True when the step file `slug` at origin/<branch> holds TEMPLATE_DIR, False when it holds none. None when
-        the read fails (the ref does not resolve, or the cat-file fails): the rule stands down and `skip_form` says
-        so, as filed_numbers does. One cat-file per step, asked once."""
-        key = (branch, slug)
-        if key not in self._templated:
-            path = ruled_store.step_path(slug)
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
-            if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (path, branch)
-                self._templated[key] = None
-            else:
-                self._templated[key] = TEMPLATE_DIR in run.stdout
-        return self._templated[key]
+        the read holds no such file or fails: the rule stands down and `skip_form` says so, as filed_numbers does.
+        A git that timed out or did not start raises _GitFailure instead, with no message. The steps are read by
+        ruled_store.step_texts, which reads the record branch of `root`; `branch` names it in the message."""
+        if root not in self._step_texts:
+            self._step_texts[root] = ruled_store.step_texts(root)
+        texts, state = self._step_texts[root]
+        if state in (ruled_store.TIMED_OUT, ruled_store.NOT_STARTED):
+            raise ruling_home._GitFailure(state)
+        path = ruled_store.step_path(slug)
+        if path not in texts:
+            self.skip_form = "no step file %s at origin/%s" % (path, branch)
+            return None
+        return TEMPLATE_DIR in texts[path]
 
     def page_form_scope(self, url, repos=(SETTINGS_REPO,)):
         """(root, branch) when the cwd is a checkout of one of `repos` (default: the claude-settings repo) and `url` is
@@ -1503,8 +1506,8 @@ UNDONE_WAKE = "Undone on the waiting page"  # page.html builds it with a tail, s
 
 def page_form_problem(text, items, homes, pages, session):
     """The reason text, or None (rule page-form-to-template, in the docstring above). The cheap gates run first: the
-    banner regex, then the repo and page of the cwd, then the transcript for the page writer, then one cat-file per
-    step home."""
+    banner regex, then the repo and page of the cwd, then the transcript for the page writer, then one read of
+    the step folder for a step home."""
     banner = PAGE_BANNER.match(text)
     if banner is None or homes is None or pages is None:
         return None
@@ -1673,7 +1676,7 @@ def roadmap_candidates(root):
     one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
     title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
     import ruled_store  # lint/ruled_store.py, the one reader of the step folder
-    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    records, state, _bad = ruled_store.step_records(root)
     if state != "ok":
         return []
     out, done = [], set()
@@ -2249,7 +2252,10 @@ def inbox_stop(hook):
             burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
-            write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
+            saved = write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
+            home = sys.modules.get("decision_watch")
+            if not saved and home:
+                home.drop_judge_events()  # telling Claude starts a turn whose Stop would judge these items again, without end
         if hook.get("stop_hook_active"):
             msg = " ".join(flags + ([note] if note else []))
             return {"systemMessage": msg} if msg else {}
@@ -2297,4 +2303,6 @@ def inbox_stop(hook):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

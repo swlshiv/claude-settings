@@ -12,7 +12,7 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # reaches the guard unchanged, and the guard's reader decides it.
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
-from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
+from guard import role_key  # noqa: E402  the guard's own role reader
 from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
 from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
 from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
@@ -33,11 +33,8 @@ PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNOREC
 
 
 def _is_build_spawn(tool, tool_input):
-    """True for an Agent or Task spawn of any role but a reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, and a lane
-    brief (its first line after any Grant line). Each reading is the guard's: its spawn tools, its role reader, its
-    exempt roles, its lane tag and its lane brief line."""
-    if tool in SPAWN_TOOLS:
-        return role_key(tool_input.get("subagent_type")) not in PRIOR_WORK_EXEMPT_ROLES
+    """True for a lane start and a lane brief (its first line after any Grant line), as the guard reads them. An Agent or
+    Task call needs no Prior work line; a Workflow script gets its lines from _workflow_with_default_lines."""
     if is_lane_create_session(tool, tool_input):
         return True
     if tool == BRIEF_TOOL:
@@ -173,13 +170,14 @@ def backed_transcript(path, brief):
 def _reads_the_cpu(case):
     """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
     case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
-    CPU, so nothing else does there. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
+    CPU, so nothing else does there. A case whose env makes it a cloud session is judged by the cloud row on any host. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
     and a running agent's or a lane's shell and write at CPU Full (running_agent_hit, lane_session_hit). A lane is named
     by the remote session id the case's env sets; decide() drops the runner's own id."""
     tool = case.get("tool")
     if case.get("load") is not None or tool in dict(LB_TOOLS).values():
         return True
-    if cpu_limit() is None and cpu_full_limit() is None:
+    platform = "cloud" if (case.get("env") or {}).get("CLAUDE_CODE_REMOTE") == "true" else None
+    if cpu_limit(platform) is None and cpu_full_limit(platform) is None:
         return False
     lane = (case.get("env") or {}).get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if tool in RUNNING_AGENT_TOOLS and (case.get("agent_id") or lane):
@@ -215,6 +213,8 @@ def decide(case):
             body["agent_id"] = case["agent_id"]
         if case.get("agent_type"):
             body["agent_type"] = case["agent_type"]
+        if case.get("scratchpad_dir"):
+            body["scratchpad_dir"] = case["scratchpad_dir"]
         payload = json.dumps(body)
     env = dict(os.environ)
     if case.get("temp"):   # the temp folder this case reads as its own (see TEMP_DIR)
@@ -244,7 +244,7 @@ def decide(case):
     # The scratchpad base the guard reads from CLAUDE_SCRATCHPAD_BASE. The runner's own value would move the base of
     # every case, so it is dropped here, and a case that names one sets it through `env` (SCRATCH_BASE_ENV).
     env.pop("CLAUDE_SCRATCHPAD_BASE", None)
-    # A cloud session (CLAUDE_CODE_REMOTE "true") skips the load brake. Every run judges a
+    # A cloud session (CLAUDE_CODE_REMOTE "true") is braked by rules of its own. Every run judges a
     # local machine, as lb_run does.
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())   # the suite stands in for `claude`

@@ -1,0 +1,1 @@
+- chat-view-tree-grows: GET /threads reads the whole mail tree on each page (`core.mjs` `readTree`), and `done/` is never pruned, so its CPU and reply size grow. Parse and index measured on local node, not a Worker: 1k files 0.9 ms, 28k files 41.5 ms and 8.5 MB; the Workers Free limit is 10 ms CPU. A cut tree is a permanent 502. Seen: 2026-12-23 x1

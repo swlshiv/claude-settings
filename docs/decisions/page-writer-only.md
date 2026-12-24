@@ -35,7 +35,8 @@ Rule `page-writer-only` refuses an item write of this repo's waiting page unless
 ## Built and not built
 
 - Built in the page-writer check (PR 4765): `hooks/guard.py` (`judge`), `hooks/guard_pages.py` (`page_writer_hit`, `PAGE_WRITER_SESSION_REASON`).
-- Not built: the Stop-side page right. `_is_page_writer` in `lint/report_guard.py` still reads the tag (decision `session-tiers`).
+- Built after PR 4765: the Stop-side page right reads the lease alone. `_is_page_writer(root)` in `lint/report_guard.py` is true for a session that holds the live `lease/triage` of the checkout `root` under its own id (`own_session.lease_held_by`, the `holder:` line). No session tag is read, so a tag with no lease makes no page writer. A lease read that fails, or no `root`: not the page writer. Cost: one local `git for-each-ref`; unmeasured. The lease command fetches the hat's tracking ref after a take, give back or lift (decision `lease`). A take, give back or lift from another clone, machine or cloud session is not seen until the next fetch.
+- Out of scope: the other `_is_page_writer`, in `hooks/feedback_guard.py`, which reads no tag.
 
 Kind: build
 Plan: docs/decisions/page-writer-only.md#the-ruling (all)

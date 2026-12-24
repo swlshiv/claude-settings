@@ -116,13 +116,17 @@ add("draft-pr: MCP create with draft true is allowed", "allow",
 # "true". There the Bash guard refuses a gh write made outside the merge tool: gh pr create|merge|comment|edit|close|review|ready,
 # gh issue create|comment|edit|close, and gh api with a write method (-X or --method POST, PATCH, PUT or DELETE,
 # any case, also --method=POST and -XPOST), or with -f, -F, --field, --raw-field or --input and no GET method.
+# One write is allowed (owner, 00:51 CST Dec 23, 2026, page item 1283): `gh api repos/<o>/<r>/pulls` as a POST that opens a
+# draft (decision gh-write-cloud, the rows after the reads). A refused create names that form. Another write names the MCP
+# tools and a session on the owner's computer.
 # A read stays allowed: gh pr view|list|diff|checks|status, gh issue view|list, a plain gh api route (with --jq
 # or -q), gh api with an explicit GET, gh auth, and the merge tool's `merge <pr> --confirm`.
 # Each refused write has a twin outside a cloud session, which must allow. The twin is the green control, and
 # it pins the cloud scope.
 GH_WRITE_RULE = "gh-write-cloud"
 GH_WRITE_CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
-GH_WRITE_REMEDY = ("mcp__github__",)   # the remedy names a GitHub MCP tool; which one is the builder's choice
+GH_WRITE_REMEDY = ("mcp__github__", "owner's computer")   # a GitHub MCP tool, else a session on the owner's computer
+GH_CREATE_REMEDY = ("gh api repos/", "/pulls", "-F draft=true")   # the allowed form, with its exact flags
 GH_MERGE_FIXTURE = {"env_path": GHMAIN + os.pathsep + PY_PATH, "config": MERGECFG}   # a green head, as the merge rows use
 
 
@@ -131,11 +135,11 @@ def gh_verb(command):
     return " ".join(command.split()[:3])
 
 
-def gh_write_refused(name, command, lacks_verb="", **fixture):
+def gh_write_refused(name, command, lacks_verb="", remedy=GH_WRITE_REMEDY, **fixture):
     """One gh write refused in a cloud session, and the same write allowed outside one. `lacks_verb` is the
     verb the refusal must not print; it defaults to the command's first three words."""
     sh("gh-write-cloud: %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
-       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY, lacks=(lacks_verb or gh_verb(command),),
+       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=remedy, lacks=(lacks_verb or gh_verb(command),),
        **fixture)
     sh("gh-write-cloud: %s is allowed outside a cloud session" % name, command, "allow", cwd=NOGIT, **fixture)
 
@@ -165,7 +169,7 @@ GH_WRITES = (
     ("api with --input and no method", "gh api repos/x/y/issues --input body.json"),
 )
 for _name, _command in GH_WRITES:
-    gh_write_refused(_name, _command)
+    gh_write_refused(_name, _command, remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY)
 gh_write_refused("pr merge", "gh pr merge 12 --squash", **GH_MERGE_FIXTURE)
 
 # A repo flag after the group word (`gh pr -R o/r comment 5`) is valid gh, and the verb comes after it. Each
@@ -179,7 +183,8 @@ for _flag in GH_REPO_FLAGS:
         _words = _command.split()
         _flagged = " ".join(_words[:2] + _flag.split() + _words[2:])
         gh_write_refused("%s, %s after the group word" % (_name, _flag), _flagged,
-                         lacks_verb=" ".join(_words[:3]), **_fixture)
+                         lacks_verb=" ".join(_words[:3]),
+                         remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY, **_fixture)
 # A repo value that reads as a verb is a value. The verb after it is the one judged, in both directions: a read
 # verb never hides a write, and a write-looking value never makes a read a write. The reads are the controls.
 sh("gh-write-cloud: a repo value named like a read verb does not hide a comment after the group word",
@@ -212,7 +217,7 @@ sh("draft-pr: pr create, -R o/r after the group word, with --draft is allowed",
 # names an MCP tool, never the refused form. Each refusal has a twin outside a cloud session.
 sh("gh-write-cloud: a pull request opened without --draft is refused in a cloud session",
    "gh pr create --title x --body y", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh pr create",))
+   carries=GH_CREATE_REMEDY, lacks=("gh pr create",))
 sh("gh-write-cloud: a merge with a pending head is refused in a cloud session, not by merge-checks",
    "gh pr merge 12", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY,
    lacks=("pending",), env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -260,6 +265,218 @@ for _command in (
 ):
     sh("gh-write-cloud: %s is allowed in a cloud session" % _command, _command, "allow", cwd=NOGIT,
        env=GH_WRITE_CLOUD)
+
+# The one allowed write (decision gh-write-cloud): a POST to repos/<o>/<r>/pulls whose `draft` is a typed true and whose body
+# names this session. The session id comes from CLAUDE_CODE_REMOTE_SESSION_ID (cse_x reads as session_x). The body passes
+# as -f body=, -F body=@file or the --input JSON file. A part the guard cannot read refuses the call.
+GH_DRAFT_ENV = dict(GH_WRITE_CLOUD, CLAUDE_CODE_REMOTE_SESSION_ID="cse_x")
+GH_DRAFT_BODY = "Summary. https://claude.ai/code/session_x"
+GH_DRAFT_DIR = slash(os.path.join(ROOT, "gh_draft"))
+GH_DRAFT_PULLS = "gh api repos/o/r/pulls -f title=t -f head=h -f base=main"
+GH_DRAFT_FIELD = " -f body='%s'" % GH_DRAFT_BODY
+GH_DRAFT_OK = GH_DRAFT_PULLS + " -F draft=true" + GH_DRAFT_FIELD
+
+
+def gh_input(**fields):
+    """The text of an --input file: a whole create, with `fields` laid over it. A field set to None is dropped."""
+    values = dict({"title": "t", "head": "h", "base": "main", "draft": True, "body": GH_DRAFT_BODY}, **fields)
+    return json.dumps({key: value for key, value in values.items() if value is not None})
+
+
+GH_DRAFT_FILES = {
+    "body.md": GH_DRAFT_BODY + "\n",
+    "blank.md": "  \n",
+    "nolink.md": "Summary.\n",
+    "ok.json": gh_input(),
+    "nodraft.json": gh_input(draft=None),
+    "false.json": gh_input(draft=False),
+    "string.json": gh_input(draft="true"),
+    "nobody.json": gh_input(body=None),
+    "nolink.json": gh_input(body="Summary."),
+    # Folders a and b hold the same names with other text: a is a whole draft, b is not.
+    "a/pr.json": gh_input(),
+    "b/pr.json": gh_input(draft=False),
+    "a/body.md": GH_DRAFT_BODY + "\n",
+    "b/body.md": "Summary.\n",
+}
+
+
+def gh_file(name):
+    return GH_DRAFT_DIR + "/" + name
+
+
+def _build_gh_draft():
+    for name, text in GH_DRAFT_FILES.items():
+        write(gh_file(name), text)
+
+
+lazy_fixture([GH_DRAFT_DIR], _build_gh_draft)
+
+
+def gh_draft_scope():
+    """The file rows name their files by what is on disk. A missing file would refuse a deny row for the wrong cause."""
+    materialize(GH_DRAFT_DIR)  # the name the fixture is registered under
+    for name, want in GH_DRAFT_FILES.items():
+        try:
+            with open(gh_file(name), encoding="utf-8") as handle:
+                if handle.read() != want:
+                    return False, "%s on disk is not the text the case names" % name
+        except OSError as error:
+            return False, "%s is unreadable: %s" % (name, error)
+    if os.path.exists(gh_file("missing")):
+        return False, "the file the missing-file rows name is on disk"
+    return True, "each file of the create rows holds its text, and the missing one is absent"
+
+
+# LOG_CHECKS_EXTRA is created by a later section, so the check joins through SKIP_ROWS, as in section 13410.
+GH_DRAFT_SCOPE_LABEL = "gh-write-cloud: scope: the create rows' files hold the text each row names"
+LOG_FAMILY[GH_DRAFT_SCOPE_LABEL] = FAMILY
+SKIP_ROWS.append((GH_DRAFT_SCOPE_LABEL, gh_draft_scope))
+FIXTURELESS_CHECKS.add(gh_draft_scope)  # it builds only the files it reads, through materialize
+
+for _name, _command in (
+    ("-f body=", GH_DRAFT_OK),
+    ("-F body=@file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("body.md")),
+    ("an --input file", "gh api repos/o/r/pulls --input " + gh_file("ok.json")),
+    ("an explicit -X POST", GH_DRAFT_OK + " -X POST"),
+    ("a leading slash on the route", GH_DRAFT_OK.replace("api repos", "api /repos")),
+    ("--field and --raw-field", "gh api repos/o/r/pulls --raw-field title=t --raw-field head=h --raw-field base=main "
+     "--field draft=true --raw-field body='%s'" % GH_DRAFT_BODY),
+    ("a body with comment openers and a lone quote", GH_DRAFT_PULLS + " -F draft=true -f body=\"Don't # /* stop\n// here "
+     "%s\"" % GH_DRAFT_BODY),
+    ("a sh -c wrapper", "sh -c \"%s\"" % GH_DRAFT_OK),
+    # Only an unreadable draft, body or input file refuses a create: head, title and base may be unread.
+    ("an unread part: a substitution in head", GH_DRAFT_OK.replace("head=h", 'head="$(git branch --show-current)"')),
+    ("an unread part: an unset variable in title", GH_DRAFT_OK.replace("title=t", 'title="$TITLE"')),
+    ("an unread part: an unset variable in base", GH_DRAFT_OK.replace("base=main", 'base="$BASE"')),
+):
+    sh("gh-write-cloud: a draft create with %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
+       env=GH_DRAFT_ENV)
+
+
+def gh_create_refused(name, command, more=()):
+    """A call on the pulls route that is no allowed create. The refusal names the allowed form."""
+    sh("gh-write-cloud: a create %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
+       cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY + more)
+
+
+for _name, _command in (
+    ("with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
+    ("with draft=false", GH_DRAFT_PULLS + " -F draft=false" + GH_DRAFT_FIELD),
+    ("with draft as a string, -f draft=true", GH_DRAFT_PULLS + " -f draft=true" + GH_DRAFT_FIELD),
+    ("with a second draft field that turns it off", GH_DRAFT_OK + " -F draft=false"),
+    ("with a blank body", GH_DRAFT_PULLS + " -F draft=true -f body='   '"),
+    ("with a blank body file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("blank.md")),
+    ("with no body", GH_DRAFT_PULLS + " -F draft=true"),
+    ("with a body file with no session link", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("nolink.md")),
+    ("with a variable in the draft field", GH_DRAFT_PULLS + " -F draft=\"$DRAFT\"" + GH_DRAFT_FIELD),
+    ("with a substitution in the draft field", GH_DRAFT_PULLS + " -F draft=\"$(echo true)\"" + GH_DRAFT_FIELD),
+    ("with a variable in the body", GH_DRAFT_PULLS + " -F draft=true -f body=\"%s $MORE\"" % GH_DRAFT_BODY),
+    ("with a substitution in the body", GH_DRAFT_PULLS + " -F draft=true -f body=\"%s $(echo more)\"" % GH_DRAFT_BODY),
+    ("with a body from stdin", GH_DRAFT_PULLS + " -F draft=true -F body=@-"),
+    ("with a missing body file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("missing")),
+    ("with a body file the same call writes",
+     "printf x > %s && %s -F draft=true -F body=@%s" % (gh_file("body.md"), GH_DRAFT_PULLS, gh_file("body.md"))),
+    ("with a variable as the input file", "gh api repos/o/r/pulls --input \"$PAYLOAD\""),
+    ("with a substitution as the input file", "gh api repos/o/r/pulls --input \"$(echo %s)\"" % gh_file("ok.json")),
+    ("with input from stdin", "gh api repos/o/r/pulls --input -"),
+    ("with a missing input file", "gh api repos/o/r/pulls --input " + gh_file("missing")),
+    ("with an input file the same call writes",
+     "printf x > %s && gh api repos/o/r/pulls --input %s" % (gh_file("ok.json"), gh_file("ok.json"))),
+    ("with an input file with no draft", "gh api repos/o/r/pulls --input " + gh_file("nodraft.json")),
+    ("with an input file with draft false", "gh api repos/o/r/pulls --input " + gh_file("false.json")),
+    ("with an input file with draft as a string", "gh api repos/o/r/pulls --input " + gh_file("string.json")),
+    ("with an input file with no body", "gh api repos/o/r/pulls --input " + gh_file("nobody.json")),
+    ("with an input file whose body has no session link", "gh api repos/o/r/pulls --input " + gh_file("nolink.json")),
+    ("with --input and a field", "gh api repos/o/r/pulls --input %s -F draft=true" % gh_file("ok.json")),
+    ("made by gh pr with --draft", "gh pr create --draft --title t --body '%s'" % GH_DRAFT_BODY),
+):
+    gh_create_refused(_name, _command)
+# The refusal of a create names the line the body needs.
+gh_create_refused("with a body with no session link", GH_DRAFT_PULLS + " -F draft=true -f body=Summary.",
+                  more=("Session: https://claude.ai/code/session_",))
+sh("gh-write-cloud: a create in one-call form, after cp onto the body file is refused in a cloud session",
+   "cp x body.md && " + GH_DRAFT_PULLS + " -F draft=true -F body=@body.md", "deny", GH_WRITE_RULE, cwd=GH_DRAFT_DIR,
+   env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY)
+
+# Allowed forms that hold more than the create. A relative path is read from the folder the call acts in.
+GH_DRAFT_REL = GH_DRAFT_PULLS + " -F draft=true -F body=@body.md"
+for _name, _command, _cwd in (
+    ("inside a quoted $( ) with a relative input file", 'echo "$(gh api repos/o/r/pulls --input ok.json)"', GH_DRAFT_DIR),
+    ("inside a quoted $( ) with a relative body file", 'echo "$(%s)"' % GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after cat of the body file", "cat body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after git add of the body file", "git add body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("with --jq and -H (control)", GH_DRAFT_OK + " -H 'Accept: application/vnd.github+json' --jq .html_url", NOGIT),
+    ("with a relative body path after a cd (control)", "cd %s && %s" % (GH_DRAFT_DIR, GH_DRAFT_REL), NOGIT),
+):
+    sh("gh-write-cloud: a draft create in one-call form, %s, is allowed in a cloud session" % _name, _command, "allow",
+       cwd=_cwd, env=GH_DRAFT_ENV)
+
+# The draft, body, input path, route and method stand in the command as literal text. A variable there is refused, also
+# one the same call sets: the guard cannot tell which of its values bash sends.
+GH_DRAFT_D = GH_DRAFT_PULLS + " -F draft=$D" + GH_DRAFT_FIELD
+GH_DRAFT_TWO = "F=%s; [ -f x ] && F=%s; " % (gh_file("b/%s"), gh_file("a/%s"))
+for _name, _command in (
+    ("a draft value set false, then true by an && test", 'D=false; [ -n "$READY" ] && D=true; ' + GH_DRAFT_D),
+    ("a draft value set false, then true by an if", 'D=false; if [ -n "$READY" ]; then D=true; fi; ' + GH_DRAFT_D),
+    ("a draft value set true in the same call", "D=true; " + GH_DRAFT_D),
+    ("an input path held in a variable set twice",
+     GH_DRAFT_TWO % ("pr.json", "pr.json") + 'gh api repos/o/r/pulls --input "$F"'),
+    ("a body file path held in a variable set twice",
+     GH_DRAFT_TWO % ("body.md", "body.md") + GH_DRAFT_PULLS + ' -F draft=true -F body=@"$F"'),
+    ("a body text held in a variable set twice",
+     "B=Summary.; [ -f x ] && B='%s'; %s -F draft=true -f body=\"$B\"" % (GH_DRAFT_BODY, GH_DRAFT_PULLS)),
+    ("an input file that an earlier command names, with a --jq substitution",
+     'python3 gen.py %s && URL=$(gh api repos/o/r/pulls --input %s --jq "$(echo .html_url)")'
+     % (gh_file("ok.json"), gh_file("ok.json"))),
+):
+    gh_create_refused("with " + _name, _command)
+# The folder after `cd a || cd b` is either one.
+gh_create_refused("with a relative input file after cd || cd",
+                  "cd %s || cd %s; gh api repos/o/r/pulls --input pr.json" % (gh_file("b"), gh_file("a")),
+                  more=("absolute path",))
+for _name, _command in (
+    ("the route", 'E=repos/o/r/pulls; ' + GH_DRAFT_OK.replace("repos/o/r/pulls", '"$E"')),
+    ("the method", 'M=POST; ' + GH_DRAFT_OK + ' -X "$M"'),
+):
+    sh("gh-write-cloud: a create with %s held in a variable is refused in a cloud session" % _name, _command, "deny",
+       GH_WRITE_RULE, cwd=NOGIT, env=GH_DRAFT_ENV)
+for _name, _command in (
+    ("in a subshell after a cd", "(cd %s && %s)" % (gh_file("a"), GH_DRAFT_OK)),
+    ("in a $( ) after git push", "URL=$(git push -u origin HEAD && %s)" % GH_DRAFT_OK),
+    ("in a subshell after a cd, with a relative input file",
+     "(cd %s && gh api repos/o/r/pulls --input pr.json)" % gh_file("a")),
+    ("with head, base and title in variables and git reads set in the same call",
+     'H=$(git branch --show-current); B=main; ' + GH_DRAFT_OK.replace("head=h", 'head="$H"')
+     .replace("base=main", 'base="$B"').replace("title=t", 'title="$(git log -1 --format=%s)"')),
+):
+    sh("gh-write-cloud: a draft create %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
+       env=GH_DRAFT_ENV)
+
+# Every other write stays refused, although each carries the fields of an allowed create. The two chains hold an allowed create
+# and a refused write: the refused write decides.
+for _name, _command in (
+    ("PATCH on pulls", GH_DRAFT_OK + " -X PATCH"),
+    ("PUT on pulls", GH_DRAFT_OK + " -X PUT"),
+    ("DELETE on pulls", GH_DRAFT_OK + " -X DELETE"),
+    ("a POST to pulls/<n>", GH_DRAFT_OK.replace("/pulls ", "/pulls/1 ")),
+    ("a POST to pulls/<n>/merge", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/merge ")),
+    ("a POST to pulls/<n>/comments", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/comments ")),
+    ("a POST to issues", GH_DRAFT_OK.replace("/pulls ", "/issues ")),
+    ("graphql", GH_DRAFT_OK.replace("repos/o/r/pulls", "graphql")),
+    ("an unread part: a substitution in head that holds a gh write", GH_DRAFT_OK.replace("head=h", 'head="$(gh pr merge 5)"')),
+    ("an allowed create chained with a refused write", GH_DRAFT_OK + " && gh api -X DELETE repos/o/r/issues/comments/1"),
+    ("a sh -c of an allowed create and a refused write", "sh -c \"%s; gh pr comment 12 --body hi\"" % GH_DRAFT_OK),
+):
+    sh("gh-write-cloud: %s is refused in a cloud session" % _name, _command, "deny", GH_WRITE_RULE, cwd=NOGIT,
+       env=GH_DRAFT_ENV, carries=GH_WRITE_REMEDY)
+
+# A local session keeps gh: a call that a cloud session refuses on the pulls route is allowed there.
+for _name, _command in (
+    ("a create with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
+    ("a create with input from stdin", "gh api repos/o/r/pulls --input -"),
+):
+    sh("gh-write-cloud: %s is allowed outside a cloud session" % _name, _command, "allow", cwd=NOGIT)
 
 # False alarms: text that names a write is not a write. Each must allow in a cloud session.
 for _name, _command in (
@@ -443,13 +660,10 @@ sh("merge-checks: a flag value is no pull request", "gh pr merge -b note 12 -R y
 add("merge-checks: the host merge tool reads the pull request and repo it names", "allow",
     silent=True, tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=12, repo="x",
     owner="y", env_path=NEED_ON, config=MERGECFG)
-# A case whose guard is still judging at HOOK_BUDGET_S (this case's wall-time cap, in s00442-misc.py) fails there,
-# not after every slow call (4 calls x 20 s, its mutant took 98 s). The app's limit is the command-hook-timeout row, not this cap.
-# The correct guard ends near MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
-add("merge-checks: a gh slower than the guard waits is unknown, and denies", "deny", "merge-checks",
-    carries="could not run", cwd=NOGIT, env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG,
-    max_seconds=HOOK_BUDGET_S if os.name != "nt" else None, command="gh pr merge 12 --squash")
-# Incident 2026-10-03: MERGE_READ_TIMEOUT (3s) sits under real `gh` latency (3.0-3.9s measured),
+# No total: each of these reads is silent for under the window, so the guard waits them all out, however long they take together.
+add("merge-checks: reads that take over 25 s together, none silent for long, are not cut", "allow", cwd=NOGIT,
+    env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG, command="gh pr merge 12 --squash")
+# A read bound of 3 s sits under real `gh` latency (3.0-3.9s measured),
 # so a settled, all-green head still reads as unknown and the guard cries wolf on passing CI.
 # c53: a branch name, a pull request URL and the current branch are read through REST: the open pull request list matched on head.ref, or the number.
 sh("merge-checks: a branch name is read through the open pull request list", "gh pr merge feat --squash", "allow", silent=True,
@@ -968,15 +1182,10 @@ ROLE_LINES = {
     "newest-wins": role_call("g1", RUNNER_TAGS) + role_call("g2", LANE_TAGS),
     "pending-newest": role_call("g1", RUNNER_TAGS) + [role_use("g2", GET_SESSION)],
     "foreign-newest": role_call("g1", RUNNER_TAGS) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
-    # trust-card-in-build shapes: an own record with no cs-build tag, and foreign records beside or in place of it.
+    # An own record with no cs-build tag.
     "untagged": role_call("g1", ["cs-repo:o/r"]),
-    "other-untagged": role_call("g1", ["cs-repo:o/r"], session=ROLE_OTHER),
-    "foreign-lane-newest": role_call("g1", ["cs-repo:o/r"]) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
     # A session reads its record untagged at start, then tags itself: the untagged read is stale from then on.
     "untagged-then-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1"),
-    "tags-then-untagged": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1") + role_call("g2", ["cs-repo:o/r"]),
-    "tags-then-coordinator": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1") + role_call("g2", COORD_TAGS),
-    "untagged-then-lane": role_call("g1", ["cs-repo:o/r"]) + role_call("g2", LANE_TAGS),
     # roadmap-one-writer reads these too: a triage record, its tag set after, a title, another session, and
     # the newest own record in either order.
     "triage": role_call("g1", TRIAGE_TAGS),
@@ -986,10 +1195,8 @@ ROLE_LINES = {
     "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", ids=False),
     # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
     "tags-no-record": role_tag_call("t1"),
-    "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
     "untagged-then-both-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER)
     + role_tag_call("t2"),
-    "untagged-then-tags-no-ids": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", ids=False),
     "triage-title": role_call("g1", LANE_TAGS, title="handed to cs-build:triage"),
     "other-triage": role_call("g1", TRIAGE_TAGS, session=ROLE_OTHER),
     "triage-then-lane": role_call("g1", TRIAGE_TAGS) + role_call("g2", LANE_TAGS),
@@ -1191,9 +1398,9 @@ def write_role_transcripts():
 lazy_fixture([role_path(name) for name in ROLE_LINES] + [role_path("unreadable")], write_role_transcripts)
 
 
-def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, lacks=(), **kw):
     """A `merge --role` the guard refuses. The reason names its rule, and never the role flag. `cwd` is the checkout the call runs in."""
-    sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG,
+    sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG + lacks,
        transcript=transcript, env=env, cwd=cwd, **kw)
 
 
@@ -1212,11 +1419,12 @@ role_refuse("a batch runner that records coordinator is refused", MERGE_SHIM + "
           role_path("runner"))
 role_refuse("a coordinator that records batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("coordinator"))
-# A lane is refused, and the reason steers it to hand off: its lane branch first (ruling own-998-b-lane-branch-proof), then list_sessions
-# for the runner. ROLE_REASON no longer steers by get_session, so the pin names only the remedy text that is still there.
-role_refuse("a lane that records batch-runner is refused, and the refusal steers it to hand off",
+# A lane is refused, and the reason names its lane branch (ruling own-998-b-lane-branch-proof), then leaves the merge to the session
+# that started it or a local one (ruling own-eliminate-batch-runner).
+role_refuse("a lane that records batch-runner is refused, and the refusal leaves the merge to its starter",
           MERGE_SHIM + " --role batch-runner", role_path("lane"),
-          carries=("list_sessions", "cs-build:batch-runner", "cs-repo", "branch"))
+          carries=("branch", "Leave the merge to the session that started you, or to a local session."),
+          lacks=("batch runner",))
 # Only the own record's tags count. A title, a foreign record, a list, a near miss and a quote do not.
 role_refuse("a lane whose title holds cs-build:batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("lane-title"))
@@ -1880,79 +2088,38 @@ def lane_repo_other_owner_case():
 # The three own-tags cases are registered at the end of section 29942: LOG_CHECKS_EXTRA exists only from section 21304 on.
 
 
-# =========================================================================== 5f. the trust card in a cs-build session
+# =========================================================================== 5f. the trust card
 #
-# Rule trust-card-in-build, decision session-tiers. A session whose own newest get_session record carries a
-# cs-build: tag may not call the two tools that open the owner's trust card, because the card blocks every
-# message into that session. These cases prove the refusal, and that it holds when the tags are missing.
-# The tags are read as merge-role-proof reads them (same transcript fixtures, same env id), and the read
-# fails closed: no own record is a refusal.
+# Rule trust-card-in-build, decision session-tiers. No session may call the two tools that open the owner's trust
+# card, because the card blocks every message into that session (owner, 13:24 CST Dec 23, 2026, page item 1260 a).
+# The verdict reads no tag, no transcript and no env id, so every shape below is refused alike.
 TRUST_RULE = "trust-card-in-build"
 TRUST_TOOLS = {
     "mcp__claude-code-remote__confirm_repository_trust": {"content_digest": "0" * 64},
     "mcp__claude-code-remote__request_computer_folder": {
         "environment_id": "env_X", "computer_name": "box", "folder": "repo"},
 }
-# The remedy steers to get_session. It never tells the session to call either tool.
+# The remedy steers to the owner. It never names either tool.
 TRUST_NAMED = ("confirm_repository_trust", "request_computer_folder")
 
 
-def trust_refuse(name, tool, transcript, carries=(), env=ROLE_ENV):
-    """A trust-card call the guard refuses. The reason names its rule, and never either tool."""
+def trust_refuse(name, tool, transcript, env=ROLE_ENV):
+    """A trust-card call the guard refuses. The reason names its rule and the owner, and never either tool."""
     add("trust-card-in-build: " + name, "deny", rule=TRUST_RULE, tool=tool, cwd=NOGIT, lacks=TRUST_NAMED,
-        carries=carries, transcript=transcript, env=env, **TRUST_TOOLS[tool])
-
-
-def trust_allow(name, tool, transcript):
-    """A call the guard lets through silently."""
-    add("trust-card-in-build: " + name, "allow", tool=tool, cwd=NOGIT, silent=True, transcript=transcript,
-        env=ROLE_ENV, **TRUST_TOOLS.get(tool, {}))
+        carries=("owner",), transcript=transcript, env=env, **TRUST_TOOLS[tool])
 
 
 for _trust_tool in TRUST_TOOLS:
     _trust_word = _trust_tool.rsplit("__", 1)[1]
     trust_refuse(_trust_word + " in a coordinator session is refused", _trust_tool, role_path("coordinator"))
-    trust_refuse(_trust_word + " in a lane session is refused", _trust_tool, role_path("lane"))
-    trust_allow(_trust_word + " in a session whose record has no cs-build tag allows", _trust_tool,
-                role_path("untagged"))
-    # No own record to read is a refusal, and the reason steers to get_session alone, then a retry.
-    for _trust_why, _trust_file in (
-        ("no get_session record", "no-record"),
-        ("a get_session result that is not JSON", "not-json"),
-        ("only a record of another session, with no tags", "other-untagged"),
-    ):
-        trust_refuse(_trust_word + " with " + _trust_why + " is refused", _trust_tool, role_path(_trust_file),
-                   carries=("get_session", "alone", ("retry", "Retry")))
-    # A transcript or env id the guard cannot use is a refusal too, never a crash that lets the call through.
-    # No remedy text is pinned: get_session cannot help when there is no transcript to read.
-    for _trust_why, _trust_file in (
-        ("a transcript_path that names no file", role_path("missing")),
-        ("a transcript_path that cannot be read", role_path("unreadable")),
-        ("a payload with no transcript_path", None),
-    ):
-        trust_refuse(_trust_word + " with " + _trust_why + " is refused", _trust_tool, _trust_file)
-    trust_refuse(_trust_word + " with no session id in the env is refused, whatever the record holds",
-               _trust_tool, role_path("untagged"), env=None)
-    # The own-id filter: a newer foreign cs-build:lane record is not this session's tag.
-    trust_allow(_trust_word + " beside a newer record of another session that is tagged allows", _trust_tool,
-                role_path("foreign-lane-newest"))
-    # A set_session_tags call after the newest own read makes that read stale: the tags may have changed.
-    trust_refuse(_trust_word + " after an untagged read and then a set_session_tags call is refused",
-               _trust_tool, role_path("untagged-then-tags"), carries=("get_session",))
-    trust_allow(_trust_word + " after a set_session_tags call and then a newer untagged read allows",
-                _trust_tool, role_path("tags-then-untagged"))
-    trust_allow(_trust_word + " after an untagged read and then a set_session_tags call on another session allows",
-                _trust_tool, role_path("untagged-then-other-tags"))
-    trust_refuse(_trust_word + " after an untagged read and set_session_tags calls on another session and on this one is refused",
-               _trust_tool, role_path("untagged-then-both-tags"), carries=("get_session",))
-    trust_refuse(_trust_word + " after an untagged read and a set_session_tags call that names no sessions is refused",
-               _trust_tool, role_path("untagged-then-tags-no-ids"), carries=("get_session",))
-    trust_refuse(_trust_word + " after a set_session_tags call and then a newer coordinator read is refused",
-               _trust_tool, role_path("tags-then-coordinator"))
-    trust_refuse(_trust_word + " after an untagged read and then a newer lane read is refused",
-               _trust_tool, role_path("untagged-then-lane"))
-trust_allow("an unrelated remote tool (list_sessions) in a lane session allows", LIST_SESSIONS,
-            role_path("lane"))
+    trust_refuse(_trust_word + " in a lane is refused", _trust_tool, role_path("lane"))
+    trust_refuse(_trust_word + " in a session whose record has no cs-build tag is refused", _trust_tool,
+                 role_path("untagged"))
+    trust_refuse(_trust_word + " with no get_session record is refused", _trust_tool, role_path("no-record"))
+    trust_refuse(_trust_word + " with a payload with no transcript_path is refused", _trust_tool, None)
+    trust_refuse(_trust_word + " with no session id in the env is refused", _trust_tool, role_path("untagged"), env=None)
+add("trust-card-in-build: an unrelated remote tool (list_sessions) in a lane allows", "allow", tool=LIST_SESSIONS,
+    cwd=NOGIT, silent=True, transcript=role_path("lane"), env=ROLE_ENV)
 
 
 # =========================================================================== 5g. archive of a lane

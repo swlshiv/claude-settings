@@ -4,7 +4,8 @@ guard.py is the only entry point, and it calls these checks in its fixed order. 
 scanner, the step-up check (rule roles-third-round-steps-up), the readers of the role rows and round rows in the model
 record, the fill of a call's model and effort, the role model check (rules agent-role-model and agent-role-model-unread), the Opus ceiling and the cap lift
 past its deadline (rule agent-model-cap), and the spawn reader the checks share.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -119,6 +120,9 @@ def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> s
         rounds = role_round_table(pointer_checkout())
     named = role_model_rank(model) if model else None
     for kind, n in brief_markers(prompt):
+        if role == "reviewer" and kind.lower() == "round" and int(n) > int(ROLE_REVIEWER_FREE_ROUNDS[-1]):
+            return ("There is no reviewer round %s (decision hold-unsafe-after-round-3): after a failed round 3, a fresh judge "
+                    "and a fresh refuter run the net-value test." % n)
         if role == "reviewer" and kind.lower() == "round" and n != "1":
             want = role_round_model(rounds, role, n)
             if want and (named is None or named < ROLE_MODEL_RANK.index(want)
@@ -184,9 +188,9 @@ ROLE_ABOVE_FILLED_REMEDY = "drop the model field"
 ROLE_ABOVE_UNFILLED_REMEDY = "drop the model field, or name the role's model"
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
-ROLE_REVIEWER_FIX_CHECK_REMEDY = (", or, when this brief is a fix check, open its first line with the `%s` marker, "
+ROLE_REVIEWER_FIX_VERIFIER_REMEDY = (", or, when this brief is a fix verifier, open its first line with the `%s` marker, "  # glossary-ok: names the literal round form below
                                   "or with `Round N of 3 (fix check)` (N = %s)")
-# Last sentence of a reviewer's refusal. It says the first review runs on the role's model only while the first round has no row above the reviewer's row.
+# Last sentence of a reviewer's refusal. It says the role model applies only while no round row sits above the reviewer row.
 ROLE_REVIEWER_FIRST_ROUND_NOTE = "; review round 1 and the test-author run on their role's model"
 ROLE_TEST_AUTHOR_NOTE = "; the test-author runs on its role's model"
 # An Explore has a second way past its row, so only its refusal names it, and only for a ranked model: the marker
@@ -690,7 +694,7 @@ def owner_holds(hold, role, rank) -> bool:
 
 def hold_exempt(spawn, role, rounds) -> bool:
     """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
-    brief, a reviewer whose brief names a later round or a fix check. A hold that names no role leaves
+    brief, a reviewer whose brief names a later round or a fix verifier. A hold that names no role leaves
     these as they are; a role the hold names is followed, exempt or not."""
     brief = spawn.get("prompt")
     return (spawn.get("subagent_type") in OPUS_STANDING_ROLES
@@ -727,7 +731,7 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
     """(reason, matched, unread) for one spawn against its role's row. `reason` is the deny, or "".
     `unread` is true when the table or the agent files could not be read: the spawn then passes. With no pointer checkout the rule stands down, silent. A spawn on Opus or Fable is left to
     opus_spawn_hit. An Explore on an audit brief
-    (EXPLORE_AUDIT_MARKER), a reviewer on a later-round brief and a reviewer on a fix check brief
+    (EXPLORE_AUDIT_MARKER), a reviewer on a later-round brief and a reviewer on a fix verifier brief
     (FIX_CHECK_MARKER) run above the row. Pure, so never_lifted may call it too.
     An above-row refusal is liftable by the general override (decision agent-model-cap); the
     no-model refusal (matched ROLE_NO_MODEL_MATCH...) is not, and never_lifted reads only that one.
@@ -781,7 +785,7 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
                 free = reviewer_free_rounds(rounds, row)
                 if free:  # with no round row above the reviewer's row no marker lifts anything, so the refusal names none
                     extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
-                    extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
+                    extra += ROLE_REVIEWER_FIX_VERIFIER_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
             if tool_input.get(BRIEF_UNREAD):
                 extra += ", or " + BRIEF_LITERAL_REMEDY
             if role == "reviewer":

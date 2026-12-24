@@ -2,7 +2,9 @@
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the test-path
 and workflow-path readers, the builder's write and commit refusals, the role write rules, and the diff judged at
-commit, push and stop. Other files reach these names through `guard`. The rule index stays in guard.py's header.
+commit, push and stop. Other files reach these names through `guard`.
+This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -98,9 +100,9 @@ WRITER_SCOPE_REASON = (
     "file in your report. The orchestrator assigns it to a builder."
 )
 # A record-writer's spawn carries no prior-work line (decision spawn-searches-existing-builds), so it creates no new capability
-# file: a builder writes it, and a builder's spawn names what it searched. Edits to a file that exists stay allowed.
+# file: a builder writes it, and a builder's spawn gets the prior-work hits. Edits to a file that exists stay allowed.
 WRITER_NEW_CAPABILITY_REASON = (
-    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn names the prior work it searched."
+    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn gets the prior-work hits."
 )
 CAPABILITY_FILE_NAMES = frozenset(("CLAUDE.md", "AGENTS.md", "SKILL.md"))  # in any folder, in this case only: a record slug is lower case
 DESIGNER_SCOPE_REASON = (
@@ -1123,7 +1125,7 @@ def own_changes(root: str, top: str = ""):
     lost = set()
     if kinds:
         # `kinds --not HEAD` lists what HEAD does not reach: a commit in it was reset or amended away.
-        answer = guard_core._git(root, "rev-list", *kinds, "--not", "HEAD")
+        answer = guard_core._git(root, "rev-list", "--stdin", stdin=guard_core.rev_input(kinds, ["HEAD"]))  # one id per own reflog commit: unbounded
         if answer is None or answer.returncode != 0:
             return None
         lost = set(answer.stdout.split())

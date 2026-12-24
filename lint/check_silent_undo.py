@@ -470,7 +470,7 @@ def branch_only_lines(cwd, p, bases, path, lines, refs):
     a merge's own resolution show up. The oldest marked commit is the real adder: a line from main
     always has main's own commit in the range, older than any merge that carried it."""
     try:
-        _, out = git(cwd, "log", "-m", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=%x00%H", p, "--not", *bases, "--", path)
+        _, out = git(cwd, "log", "-m", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=%x00%H", p, "--not", *bases, "--", path)  # bounded: bases are the merge bases of two parents, one in practice and a few after a criss-cross merge
     except Unknown:
         return set()
     commits = []  # (sha, the set of that diff's normalized changed lines)
@@ -1494,4 +1494,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

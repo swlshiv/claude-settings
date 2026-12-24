@@ -357,6 +357,15 @@ class SelectorBase(unittest.TestCase):
         self.assertIsInstance(commands, dict, f"{key}= is not a JSON object: {outputs[key]!r}")
         return commands
 
+    def use_table(self, table_text=None):
+        """-> the module, with its SECONDS_TABLE set to a fixture written from `table_text` (the TABLE dict as JSON when None)."""
+        module = self.selector_module()
+        table = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "suite-seconds.json")
+        with open(table, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.TABLE) if table_text is None else table_text)
+        module.SECONDS_TABLE = table
+        return module
+
     def exits_1(self, base, change=None, delete=()):
         """Run the selector on a checks.yml it cannot read. -> its stderr. The run exits 1 and writes no output."""
         repo, sha, out = self.fixture(base, change, delete)
@@ -614,11 +623,31 @@ class Selector(SelectorBase):
                 self.assertIn(never_raise, linux, f"a change to {module} does not list {never_raise} on the Linux leg: {linux}")
                 self.assertNotIn(never_raise, windows, f"a change to {module} lists {never_raise} on Windows: {windows}")
                 self.assertNotIn(never_raise, macos, f"a change to {module} lists {never_raise} on macOS: {macos}")
-        with self.subTest(module="hooks/ci_wake.py"):  # control: green on the old code, since no guard module changes
-            base = with_checks({never_raise: text, "hooks/ci_wake.py": "old\n"}, linux_checks([never_raise]))
-            _, _, linux, stdout = self.placed(base, {"hooks/ci_wake.py": "new\n"})
-            self.assertIn("touched hooks/ci_wake.py", stdout, "the selector did not read the change to hooks/ci_wake.py, so this case probes nothing")
+        with self.subTest(module="hooks/daily_note.py"):  # control: green on the old code, since no guard module changes
+            base = with_checks({never_raise: text, "hooks/daily_note.py": "old\n"}, linux_checks([never_raise]))
+            _, _, linux, stdout = self.placed(base, {"hooks/daily_note.py": "new\n"})
+            self.assertIn("touched hooks/daily_note.py", stdout, "the selector did not read the change to hooks/daily_note.py, so this case probes nothing")
             self.assertNotIn(never_raise, linux, f"a change to another hook lists {never_raise} on the Linux leg: {linux}")
+
+    def test_a_merge_family_change_lists_the_split_loader_suite_on_linux_not_windows(self):
+        """merge/test_merge_split_loader.py reads merge.py, each family file and each merge test file as text, so a change to one lists
+        it on the Linux leg. It names no new family file, so the rule must reach one by its pattern. A Windows job of the fixture runs
+        the suite too, and its leg still leaves a suite no one edited to the merge queue."""
+        loader = "merge/test_merge_split_loader.py"
+        text = "def test_loader():\n    assert True\n"
+        both = linux_checks([loader]) + f"  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {loader}\n"
+        for path in ("merge/merge.py", "merge/merge_new_family.py", "merge/test_new_family.py"):
+            with self.subTest(path=path):
+                base = with_checks({loader: text, path: "old = 1\n"}, both)
+                windows, _, linux, stdout = self.placed(base, {path: "new = 1\n"})
+                self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                self.assertIn(loader, linux, f"a change to {path} does not list {loader} on the Linux leg: {linux}")
+                self.assertNotIn(loader, windows, f"a change to {path} lists {loader} on Windows: {windows}")
+        with self.subTest(path="merge/launch.py"):  # control: green on the old code, since the suite never reads this file
+            base = with_checks({loader: text, "merge/launch.py": "old = 1\n"}, linux_checks([loader]))
+            _, _, linux, stdout = self.placed(base, {"merge/launch.py": "new = 1\n"})
+            self.assertIn("touched merge/launch.py", stdout, "the selector did not read the change to merge/launch.py, so this case probes nothing")
+            self.assertNotIn(loader, linux, f"a change to merge/launch.py lists {loader} on the Linux leg: {linux}")
 
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"
@@ -2710,6 +2739,24 @@ class QueueFamilySelection(PlainHeavyEntry, SelectorBase):
     TEST = "merge/test_merge_queue.py"
 
 
+class ReadyPassFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_ready_pass.py runs whole and unsharded, so the selector lists it as HEAVY and PLAIN_HEAVY, as the queue cases."""
+
+    TEST = "merge/test_merge_ready_pass.py"
+
+
+class RecordsFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_records.py runs whole and unsharded, so the selector lists it as HEAVY and PLAIN_HEAVY, as the queue cases."""
+
+    TEST = "merge/test_merge_records.py"
+
+
+class HeadRunsSelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_head_runs.py runs whole and unsharded, so the selector lists it as HEAVY and PLAIN_HEAVY, as the queue cases."""
+
+    TEST = "merge/test_merge_head_runs.py"
+
+
 class MergeShardSuitePins(SelectorBase):
     """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
     checks.yml by lint/workflow_steps.py and the lists from the selector, so a sharded family file added later with no entry goes red here."""
@@ -3139,15 +3186,6 @@ class WindowsShardSplit(SelectorBase):
     HALVES = ["merge/test_merge.py::RedMainBrake::1/2", "merge/test_merge.py::RedMainBrake::2/2",
               "merge/test_merge.py::GhHalf::1/3", "merge/test_merge.py::GhHalf::2/3", "merge/test_merge.py::GhHalf::3/3"]
 
-    def use_table(self, table_text=None):
-        """-> the module, with its SECONDS_TABLE set to a fixture written from `table_text` (the TABLE dict as JSON when None)."""
-        module = self.selector_module()
-        table = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "suite-seconds.json")
-        with open(table, "w", encoding="utf-8") as f:
-            f.write(json.dumps(self.TABLE) if table_text is None else table_text)
-        module.SECONDS_TABLE = table
-        return module
-
     def split(self, picks, table_text=None):
         """-> (items, entries): windows_items and windows_entries of the module for `picks`, read from the fixture table."""
         module = self.use_table(table_text)
@@ -3235,6 +3273,52 @@ class WindowsShardSplit(SelectorBase):
         commands = self.commands_of(outputs, "commands_windows")
         self.assertEqual({item: commands.get(item) for item in halves}, {item: "python3" for item in halves},
                          f"commands_windows does not name each half's command from its unit's run line: {commands}")
+
+
+class MacShardSplit(SelectorBase):
+    """The hosted macOS leg of the draft run, split in two (owner, 14:55 CST Dec 21 2026: "explore more sharding opportunities for windows,
+    mac, linux"), balanced by the seconds table's `files` rows as the Windows leg is. Each case drives write_outputs with a fixture table."""
+
+    def mac_leg(self, picks, seconds):
+        """-> (macOS matrix entries, each entry's files, commands_macos) that write_outputs gives the macOS pick `picks`, read with a
+        fixture table whose `files` rows are `seconds` ({path: s}); a path with no row is unlisted."""
+        table = {"windows_unlisted_s": 60, "files": {p: {"s": s} for p, s in seconds.items()}, "windows_units": {}}
+        module = self.use_table(json.dumps(table))
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
+            os.environ.pop("GITHUB_OUTPUT", None)  # unset, so write_outputs prints its lines
+            module.write_outputs([], list(picks), {"windows": {}, "macos": {p: "python3" for p in picks}})
+        outputs = dict(line.split("=", 1) for line in printed.getvalue().splitlines() if "=" in line)
+        entries = [e for e in self.json_value(outputs["matrix"], "matrix")["include"] if e.get("os") == "macos-latest"]
+        shards = [sorted(self.json_list(e.get("files", "[]"), "files")) for e in entries]
+        return entries, shards, self.commands_of(outputs, "commands_macos")
+
+    def test_a_long_macos_pick_splits_into_two_shards_balanced_by_seconds(self):
+        """Longest first into the lighter shard: 1000 and 400 s on one, 600, 500 and the unlisted file on the other. Each file is on
+        exactly one shard, and each shard's job name carries the macos token the merge tool reads."""
+        files = ["lint/test_w%02d.py" % i for i in range(5)]
+        entries, shards, commands = self.mac_leg(files, dict(zip(files, (1000, 600, 500, 400))))
+        self.assertEqual(len(entries), 2, f"a long macOS pick is not two jobs: {entries}")
+        self.assertEqual([e.get("name") for e in entries], ["macos-latest, shard 1 of 2", "macos-latest, shard 2 of 2"],
+                         f"the macOS jobs are not named as shards of two: {entries}")
+        self.assertEqual(sorted(sum(shards, [])), files, f"the macOS shards do not hold each file exactly once: {shards}")
+        self.assertEqual(sorted(shards), [[files[0], files[3]], [files[1], files[2], files[4]]],
+                         f"the macOS shards are not the balance by seconds: {shards}")
+        self.assertEqual(commands, {p: "python3" for p in files}, "commands_macos does not name each file's command")
+
+    def test_every_macos_pick_of_two_or_more_files_splits_and_one_file_stays_one_job(self):
+        """As the Windows leg does: no cut-off on the seconds a split saves. One file cannot be divided."""
+        short = ["lint/test_w%02d.py" % i for i in range(3)]
+        for label, seconds, want in (
+                ("three files of a few seconds", dict(zip(short, (5, 4, 3))), [[short[0]], [short[1], short[2]]]),
+                ("one long file", {short[0]: 1000}, [[short[0]]]),
+                ("one long file and one of a few seconds", {short[0]: 1000, short[1]: 5}, [[short[0]], [short[1]]])):
+            with self.subTest(pick=label):
+                entries, shards, _ = self.mac_leg(list(seconds), seconds)
+                self.assertEqual([e.get("name") for e in entries],
+                                 ["macos-latest, shard %d of %d" % (n, len(want)) for n in range(1, len(want) + 1)],
+                                 f"{label}: the macOS jobs are not named as {len(want)} shard(s): {entries}")
+                self.assertEqual(sorted(shards), want, f"{label}: the macOS shards are not the balance by seconds: {shards}")
 
 
 SHARD_CLASSES = {"Halves": ["test_a", "test_b", "test_c", "test_d", "test_e"], "Solo": ["test_only"]}

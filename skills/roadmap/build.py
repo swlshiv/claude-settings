@@ -22,8 +22,8 @@ With --block this script writes only the marked data block (window.ROADMAP_DATA 
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
 
-With --status-json FILE this script also writes the same data ROADMAP_DATA holds, as canonical JSON (sorted keys, a
-trailing newline, no build time), to FILE. Without --out or --block it writes only that file, and needs no --out.
+With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
+ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
 The folder of FILE must exist: a missing folder stops the build before anything is written.
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
@@ -38,7 +38,7 @@ main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
 With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
 live beside the session tags. Cost: one `git remote get-url` for the origin check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a
-record new to the process, inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run.
+record new to the process, each git call stopped only on a hang; five on a git without `--porcelain`, unmeasured), once per build run.
 
 After it runs, this script prints an upkeep list for the triage thread (step c55): open-step notes over
 NOTE_WORDS words; in phases that hold a doing or active step (a live phase), todo, ready, doing and
@@ -88,7 +88,7 @@ draft with no live pulls row reads `unknown (#N has no live pulls row, ...)`, ne
 name the rate limit), a transport error cut short, a rate-limit count of 0 before the last page, a reply that is not a JSON list, a row of the wrong shape, or
 more than 20 pages. A pull names a step when its branch equals the step id or
 its title holds the id as a whole token (names_step), used by the pair line below. The stale-draft row's lane check is
-unlaned's: the branch, bare or as lane/<id>, equals a live session step. On each live pulls row, triage sets `held` from the batch runner's hand-in or hold list and `reviewLog`
+unlaned's: the branch, bare or as lane/<id>, equals a live session step. On each live pulls row, triage sets `held` from a hold list (no role keeps one now) and `reviewLog`
 from the pull's posted review log. A present key must be a JSON bool (`null` and text are not); absent means false. A
 pull row with a non-bool value is skipped, so the stale-draft, pair, unlaned and lanes-to-archive rows read unknown.
 
@@ -372,8 +372,8 @@ class Tree:
             raise SystemExit("git ls-files failed in %s" % self.repo)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        return ruled_store.data_files(self.repo, folder)
+    def data_texts(self, folders):
+        return ruled_store.tree_data_texts(self.repo, folders)
 
     def read(self, names):
         found = {}
@@ -397,34 +397,14 @@ class Ref:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        names = ruled_store.data_names(self.repo, self.ref, folder)
-        if names is None:
+    def data_texts(self, folders):
+        texts = ruled_store.ref_data_texts(self.repo, self.ref, folders)
+        if texts is None:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
-        return names
+        return texts
 
     def read(self, names):
-        """Every blob in one git cat-file process."""
-        if not names:
-            return {}
-        try:
-            done = _nowindow.run(["git", "-C", str(self.repo), "cat-file", "--batch"], capture_output=True,
-                                  input="".join("%s:%s\n" % (self.ref, n) for n in names).encode("utf-8"))
-        except OSError:
-            return {}
-        raw, at, found = done.stdout, 0, {}
-        for name in names:
-            end = raw.find(b"\n", at)
-            if end < 0:  # cat-file stopped early; the rest reads as missing
-                break
-            head = raw[at:end]
-            at = end + 1
-            if head.endswith(b" missing"):
-                continue
-            size = int(head.rsplit(b" ", 1)[1])
-            found[name] = raw[at:at + size].decode("utf-8", errors="replace")
-            at += size + 1
-        return found
+        return ruled_store.blob_texts(self.repo, self.ref, names)
 
 
 def fetch_origin_record(repo, branch):
@@ -512,16 +492,13 @@ class Meta(dict):
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
-    names = {folder: source.jsons(folder) for folder in folders}
-    texts = source.read([n for folder in folders for n in names[folder]])
+    texts = source.data_texts(folders)
     data = {}
     for folder in folders:
         data[folder] = Meta() if folder == "meta" else {}
-        for name in names[folder]:
-            if name not in texts:
-                continue
+        for name, text in texts[folder].items():
             try:
-                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(text)
             except ValueError as err:
                 # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
                 # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a
@@ -740,7 +717,7 @@ def extras(repo, source):
 
 def github_slug(repo, extra):
     """The repo's `owner/name`: the extras' "github" key, else the origin (git_reads.github_repo, shared with the guard)."""
-    return git_reads.github_repo(repo, extra)
+    return git_reads.github_repo(repo, extra, hang=_nowindow.hang_seconds_default())
 
 
 def shallow_edge(repo):
@@ -854,10 +831,10 @@ def read_step_leases(repo, slug=None):
     is "" when the holder is a bare local uuid that no send can name: the lease still marks its step live. With `slug` given, an origin
     that is a different repo (compared without case, as repo_tag_names does) reads unknown. Cost: one `git remote get-url` for the origin
     check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a record new to the process,
-    inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
+    each git call stopped only on a hang; five on a git without `--porcelain`, unmeasured), once per build run."""
     import lease, own_session  # lease loads own_session and override: only a build that reads leases pays for them
     from shared_names import step_lease_name
-    origin = git_reads.github_repo(repo, {})
+    origin = git_reads.github_repo(repo, {}, hang=_nowindow.hang_seconds_default())
     if slug and (origin or "").casefold() != slug.casefold():
         return None, "unknown (the step leases could not be read: origin is %s, not %s)" % (origin, slug)
     try:
@@ -909,7 +886,7 @@ def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answe
     the kept rows, which pull_landed_marks reads. A row that is not an object, whose number is not an int, whose
     branch is not text, whose `merged` is present and not a JSON bool or whose `replacedBy` is present and not an int is counted in `skipped`; a value that is not a
     list adds one skipped entry and reads as no list (`landedPulls` is None); an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
-    A pulls row's optional `held` (the batch runner's hand-in or hold list names the pull) and `reviewLog` (the
+    A pulls row's optional `held` (a hold list names the pull) and `reviewLog` (the
     pull carries a posted review log) are JSON bools that triage fills; a present non-bool value skips the row.
     stale_drafts skips a draft pull whose `held` or `reviewLog` is true.
     `path` is a file path, or the live file already parsed (a dict).
@@ -1139,7 +1116,7 @@ def live_ledger(path, work):
     Every row of work["pulls"] gains `act`, `owner`, `ageHours` and `red`; `work` gains `ledgerAt` (the ledger's readAt, when it is a
     time), `ledgerWhy` (None, or why every act reads unknown: said once, for the list head, never on a row) and `laneWhy` (None, or why
     a draft reads `lane unknown`, shaped like ledgerWhy). A pull with no ledger row reads act `act unknown`, owner None; one whose row has
-    the wrong shape reads the same, with `actWhy` naming that. A draft whose ledger act is the lane's first act (merge.py pr_next_act sets it for a draft) is the parked mark: with the sessions list read,
+    the wrong shape reads the same, with `actWhy` naming that. A draft whose ledger act is the lane's first act (merge_pr_ledger.py pr_next_act sets it for a draft) is the parked mark: with the sessions list read,
     no live lane holding its branch (live_lane_holds) reads act `no live lane`, owner `coordinator`, never red; with the sessions list
     unread, a session row skipped, or no branch on the draft, it reads act `lane unknown`, owner `unknown`. A ledger row with the wrong shape is added to `skipped`. A live file that gave
     no pulls list (work has no `pulls`) is left alone. The ledger comes from `merge --reviewed --json`; this reads the live file again
@@ -1267,10 +1244,59 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
-def status_json(data):
-    """The data render_block embeds as ROADMAP_DATA, as canonical JSON: sorted keys at every level, a trailing newline.
-    It carries no build info, so two runs on one store write the same bytes."""
-    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file is public)"
+
+
+def status_build(info, slug):
+    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
+    each field is taken by name. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
+    counts it with no detail of the row. A list whose every row was left out is None, never empty."""
+    def only(row, *keys):
+        return {k: row[k] for k in keys if k in row}
+
+    def rows(value, *keys):
+        return None if value is None else [only(r, *keys) for r in value]
+
+    home = "https://github.com/%s/" % (slug or "").lower()
+
+    def ours(row):
+        url = row.get("url")
+        return not url or str(url).lower().startswith(home)
+
+    live, stall = info["live"], info["stalled"]
+    out = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
+    out.update(threads=None, threadsWhy=STATUS_THREADS_WHY)
+
+    # page.html tells a left-out entry from a wrong-shape one by the words "<kind> pull row(s) left out".
+    def kept(value, kind):
+        if value is None:
+            return None
+        good = [r for r in value if ours(r)]
+        left = len(value) - len(good)
+        if left:
+            out["skipped"] = out.get("skipped", []) + [
+                "%d %s pull row%s left out: URL not under this repo" % (left, kind, "" if left == 1 else "s")]
+        return good if good or not left else None
+
+    # With no slug no pull row can be told from another repo's, so the lists stay unread, never empty.
+    if "pulls" in live and not slug:
+        out["read"] = "unknown (the repo's GitHub name is unknown, so no pull row was read)"
+    elif "pulls" in live:
+        out["pulls"] = rows(kept(live["pulls"], "open"), "number", "title", "draft", "url", "branch", "checks",
+                            "act", "actWhy", "owner", "ageHours", "red")
+        out["branches"] = rows(live["branches"], "name", "updatedAt")
+        out["landedPulls"] = rows(kept(live["landedPulls"], "landed"), "number", "title", "url", "mergedAt", "merged")
+    stalled_out = only(stall, "why", "paused", "itemsWhy")
+    stalled_out.update(steps=rows(stall["steps"], "id", "fix"), badPause=rows(stall["badPause"], "id", "why"),
+                       items=rows(stall.get("items"), "n", "lane"))
+    return {"builtAt": info["builtAt"], "panels": rows(info["panels"], "name", "home", "read"), "landed": info["landed"],
+            "stalled": stalled_out, "live": out}
+
+
+def status_json(data, info, slug):
+    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes, as canonical
+    JSON (sorted keys at every level, a trailing newline). build.builtAt changes at each run."""
+    return json.dumps(dict(data, build=status_build(info, slug)), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def status_path_refusal(raw):
@@ -1307,7 +1333,7 @@ def main(argv=None):
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
     ap.add_argument("--status-json", metavar="FILE",
-                    help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
+                    help="write the Status tab's data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
@@ -1361,7 +1387,7 @@ def main(argv=None):
     if page_wanted:
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
     if status_path is not None and data is not None:
-        status_path.write_text(status_json(data), encoding="utf-8")
+        status_path.write_text(status_json(data, info, slug), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
@@ -1814,7 +1840,7 @@ def stale_drafts(work, rest=None, now=None, source=LIVE_FILE_SOURCE, repo=None, 
     titles = {p["number"]: p["title"] for p in rows}
     out = []
     for row in draft_table(rows, now, lanes, marks, marks_why, times, slug):
-        # A pull the batch runner holds or whose review log is posted waits on a named owner, not forgotten.
+        # A pull that a hold list names or whose review log is posted waits on a named owner, not forgotten.
         if row["verdict"] == "fresh" or row["lane"] in ("live", "held"):
             continue
         if row["lane"] == "unknown":
@@ -1866,7 +1892,7 @@ def waits_on_closed_pulls(open_, work, repo=None, ref=None):
 def lane_live(work, lane, item=False):
     """True when `lane` has live work: a live session of this repo carries cs-step:<lane>, or an open pull's branch
     is `<lane>` or `lane/<lane>`. An item's lane (`item=True`, a waiting-page item's answer route) is also live on
-    cs-topic:<lane> and cs-build:<lane>, so a topic lane or a tier such as batch-runner counts. A step never is: a
+    cs-topic:<lane> and cs-build:<lane>, so a topic lane or a tier such as arbiter counts. A step never is: a
     topic session does not work one step, and every lane session carries cs-build:lane. The caller has checked
     live_why(work) first. A step's lane session counts unless it has ended (liveSteps)."""
     tags = work["laneTags"]
@@ -2380,7 +2406,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
 
     A lane that passes every test above except an open pull, and whose only holders are stale drafts (stale_draft_pull),
     reads `joint (close #<n> ...; archive archive/<branch> ...; archive lane <session id>)` instead of nothing: the
-    batch runner pushes each branch to archive/<branch>, closes each draft, then archives the lane. It needs the lane's
+    session that acts pushes each branch to archive/<branch>, closes each draft, then archives the lane. It needs the lane's
     `idle_since` over STALE_DRAFT_HOURS before the live read, its `unarchived_epoch` the int 0 (joint_pulls), and no open
     pull whose title or branch holds the word records. A stale draft with no head sha gives no joint line: the lane
     keeps waiting. The merge summary counts a joint line among the lanes to archive.
@@ -2645,72 +2671,6 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
 
 
-SESSION_LINK = re.compile(r"claude\.ai/code/(session_[A-Za-z0-9_]+)")
-
-
-def lanes_to_check(steps, slugs, body, raw, landed, open_heads):
-    """Lines for the lanes behind the merged steps `slugs`, for a merge whose live file could not list the idle lanes
-    (stale, missing or unreadable). The lane is the step record's `lane`, else the last session link in the pull request
-    `body`. `raw` is the live file parsed, or None; `landed` is the set of steps whose Step trailer is on main (landed_marks), or None
-    when main could not be read; `open_heads` is a function that returns the set of head refs with an
-    open pull (it may raise: the read then counts as not read). It runs once, and only for a lane no earlier test skipped. Each line says to check the lane by hand, and none says to archive it: a stale file cannot prove
-    the lane is done. No line for a lane that is still working (its row is not completed or review ready, a step outside `slugs` is doing
-    under it and has no Step trailer on main, or an open pull is on its head; a step in `slugs` just landed, so its doing record does not hold the lane) or archived. A session in keepSessions (read at any age) prints one hold
-    line; a keepSessions that could not be read, or a live file that could not be read (`raw` None), prints an unknown line for a lane not already
-    skipped as working. Reads only what the caller loaded."""
-    keep, keep_why = keep_sessions(raw) if raw is not None else ({}, None)
-    rows = {r["id"]: r for r in raw.get("sessions") or [] if isinstance(r, dict) and isinstance(r.get("id"), str)} \
-        if raw is not None and isinstance(raw.get("sessions"), list) else {}
-    out, seen, read = [], set(), []
-
-    def heads_read():
-        if not read:
-            try:
-                read.append(open_heads())
-            except Exception:  # a failed read is unread, not empty
-                read.append(None)
-        return read[0]
-    for slug in sorted(set(slugs)):
-        step = steps.get(slug)
-        if step is None:
-            out.append("unknown (step %s has no record on the record branch, so its lane is not named)" % slug)
-            continue
-        lane = step.get("lane")
-        sid = lane.strip() if isinstance(lane, str) else ""
-        if not sid:
-            links = SESSION_LINK.findall(body or "")
-            sid = links[-1] if links else ""
-        if not sid:
-            out.append("unknown (step %s names no lane and the pull request body has no session link)" % slug)
-            continue
-        if sid in seen:
-            continue
-        seen.add(sid)
-        row = rows.get(sid)
-        if row and (row.get("session_status") == ARCHIVED_SESSION or row.get("status_bucket") not in IDLE_BUCKETS):
-            continue
-        holding = [k for k, d in steps.items() if k not in slugs and running_under(d, sid)]
-        if holding and landed is None:  # without main's trailers a doing step cannot be shown landed, and a lane is not dropped unread
-            out.append("unknown (the Step trailers on main could not be read, so lane %s is not named)" % sid)
-            continue
-        if any(k not in landed for k in holding):
-            continue  # a lane still working needs no keep list; a step in `slugs` just landed, and a doing step with a trailer on main is landed (as idle_lanes reads it)
-        if raw is None or keep_why:  # an unreadable file has no keep list: the owner may keep this lane
-            out.append("unknown (the keep list could not be read, so lane %s is not named)" % sid)
-            continue
-        if sid in keep:
-            out.append(kept_hold(keep[sid], sid))
-            continue
-        mine = {slug} | {k for k, d in steps.items() if isinstance(d.get("lane"), str) and d["lane"].strip() == sid}
-        heads = heads_read()
-        if heads is not None and {h for k in mine for h in lane_head_refs(k)} & heads:
-            continue
-        unread = [why for why, missing in (("its session state is not in the live file", row is None),
-                                          ("open pull requests were not read", heads is None)) if missing]
-        out.append("check this lane (step %s landed%s; lane %s)" % (slug, "; " + "; ".join(unread) if unread else "", sid))
-    return out
-
-
 def status_drift(steps, work, repo, main_branch, ref):
     """([(id, hand, derived)] in step order, why or None): each step whose hand status differs from the derived one.
 
@@ -2826,4 +2786,6 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     main()

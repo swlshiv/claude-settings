@@ -4,8 +4,8 @@ FAMILY = "lane-closes-after-records"
 # Rule lane-closes-after-records. The cases pin when archive_session of a lane is refused and when it is allowed,
 # on the remote archive tool and on the desktop app's archive tool, which takes the same session id and the same checks.
 # A lane must not close while its records pull request is open, or those records are lost. The guard reads
-# the target's newest get_session record in this session's own transcript, as merge-role-proof and
-# trust-card-in-build read theirs:
+# the target's newest get_session record in this session's own transcript, as merge-role-proof
+# reads its own:
 #   - the record has no cs-build:lane tag: allow, the target is not a lane;
 #   - a lane, with no record of the target in the transcript: refuse, and the remedy steers to get_session;
 #   - a lane: the guard reads the open pull requests of the lane's cs-repo. Any open one whose head names the
@@ -714,19 +714,15 @@ archive_refuse("a current_branches that is a list, not a map, is refused, and sa
 archive_refuse("a current_branches that is a string, not a map, is refused, and says retry: no add_repo for either repo",
                role_path("archive-inc-str"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
                lacks=ARCHIVE_READ_LACKS + ARCHIVE_NO_ACT)
-# One read budget covers the branch reads (MERGE_READ_TIMEOUT, 25s). Each q_max compare sleeps 13s, under the budget alone;
-# the second outlasts what the first left, so the archive refuses as unreadable. A budget per call would let both through.
-# A timeout is no 403 or 404, so it names no act: the refusal says to retry.
-archive_refuse("a lane whose two branch compares outlast one read budget, each under it alone, is refused, and says retry",
-               role_path("archive-inc-slow"), fake_gh_path(ARCHINC_SLOW), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
-               lacks=ARCHIVE_READ_LACKS + ARCHIVE_NO_ACT)
-# One read budget across the whole archive check, not one per read: the draft's containment read and the branch read sum
-# past MERGE_READ_TIMEOUT. The branch read runs out of the shared budget and refuses as unreadable. A budget per read lets
-# the branch read run its own 25s, and the lane is refused for its branch instead, with no read failing.
+# No total across the archive's reads: each compare of q_max sleeps 13s, 26s for the two, and neither is silent past the window.
+# Both reads finish, and both branches are behind main, so the archive passes.
+archive_allow("a lane whose two branch compares take over 25 s together is read to the end and allowed",
+              role_path("archive-inc-slow"), fake_gh_path(ARCHINC_SLOW))
+# The draft's containment read and the branch read after it take over 25 s together. Both finish, so the lane is refused for
+# what the branch read found, a branch ahead with no pull request, and never for a read that failed.
+archive_refuse("a lane whose slug draft containment read and branch read take over 25 s together is refused for its branch",
+               role_path("archive-inc"), fake_gh_path(ARCHDRAFT_SLOW), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 ARCHIVE_BRANCH_READ_LACKS = ARCHIVE_READ_LACKS + ("open pull requests",)  # a branch-read refusal is neither the open-list one nor the no-pull-request one
-archive_refuse("a lane whose slug draft containment read and branch read sum past one read budget, each under it alone, is refused, and says retry",
-               role_path("archive-inc"), fake_gh_path(ARCHDRAFT_SLOW), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
-               lacks=ARCHIVE_BRANCH_READ_LACKS + ARCHIVE_NO_ACT)
 # Shape drift in the record's sources and branch values fails closed, with the branch read's reason. The branch is behind main
 # in q_max (or sits in its own tagged repo), so only the drift can refuse the archive.
 archive_refuse("a session_context.sources that is a string, not a list, is refused, and says retry: no add_repo",

@@ -11,11 +11,12 @@ Modes:
 
 SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
-the start and addresses a session whose own get_session record (no session_id) carries the tag cs-build:lane. A
-parent_session_id alone makes no lane: triage and the batch runner carry one (decision machine-load-brake). The text names
-the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
-(send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
-runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
+the start and addresses a session whose first message gives a task that opens with the Lane brief line, after any
+Grant line (shared_names.lane_brief_first_line). A parent_session_id alone makes no lane: triage carries one (decision
+machine-load-brake). The text names the readings and the decision, and tells the session what to do. A session with the
+line does no work and tells its parent (send_message @parent) what it started in. A session without the line (the
+owner's own, the coordinator, triage) goes on.
+A Haiku start is not flagged: the spawn guard already checked the owner's model name
 (owner_names_model in hooks/guard_lane_start.py, re-exported by guard.py). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
@@ -36,7 +37,7 @@ unknown. With no state file (an owner session, or a start that recorded none) th
 
 UserPromptSubmit, role word (decision lease). A prompt with a whole line that declares the session's role prints one UserPromptSubmit
 additionalContext line that tells the session to run `lease take <hat>`, which prints the hat's role text and brief paths. The whole line is
-"you are" or "you're", an optional "now", an optional "the", the hat (coordinator, triage, batch runner or batch-runner, consultant), an
+"you are" or "you're", an optional "now", an optional "the", the hat (coordinator, triage, consultant), an
 optional "now", an optional "for <name>" (one word of letters, digits, _ . / -), then an optional . or !, in any case. Spaces and tabs may
 surround it. A line with any other word matches nothing, so talk about roles ("are you coordinator?", "if you are the coordinator") matches
 nothing. Lane and arbiter have no hat, so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over
@@ -54,11 +55,11 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
-LANE_TAG = "cs-build:lane"
+LANE_LINE = "Lane brief:"  # a copy of shared_names.LANE_BRIEF_MARKER: this hook imports nothing of ours at load, so that it fails open; hooks/test_start_check.py keeps them equal
 LANE_AND_OWNER = (
-    "Read this session's own record with get_session, passing no session_id. If its tags include %s, it is a lane "
-    "and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session "
-    "without the tag (the owner's own, the coordinator, triage, the batch runner) goes on." % LANE_TAG
+    "Look at this session's first message. If its task opens with a `%s` line (a Grant line may come first), this "
+    "session is a lane and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session without the line "
+    "(the owner's own, the coordinator, triage) goes on." % LANE_LINE
 )
 
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
@@ -75,7 +76,7 @@ BLOCK_REASON = (
 
 
 ROLE_WORD = re.compile(
-    r"^[ \t]*you(?:'re|\u2019re| are)[ \t]+(?:now[ \t]+)?(?:the[ \t]+)?(coordinator|triage|batch[ -]runner|consultant)"
+    r"^[ \t]*you(?:'re|\u2019re| are)[ \t]+(?:now[ \t]+)?(?:the[ \t]+)?(coordinator|triage|consultant)"
     r"(?:[ \t]+now)?(?:[ \t]+for[ \t]+[\w./-]+)?[ \t]*[.!]?[ \t]*$",
     re.IGNORECASE | re.MULTILINE)
 ROLE_WORD_TEXT = (
@@ -300,6 +301,8 @@ def quiet_note_reason(prompt) -> str:
     parse. The app's own Linked-sessions blocks and side-sessions-event frames are not owner text. A string scan: no
     file read, no process."""
     import shared_names as names
+    # Imported by name so the rule audit can read the cite in the block reason.
+    from shared_names import QUIET_REPORT_REASON
     if not isinstance(prompt, str) or names.SIDE_NOTE_TURN_END not in prompt:
         return ""
     reminder = re.compile(r"<system-reminder>\n(.*?)\n</system-reminder>", re.S)
@@ -314,22 +317,32 @@ def quiet_note_reason(prompt) -> str:
         head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
         # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
         # after the report, or a second report, makes it a note this hook does not know, and it passes.
-        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s(?: \(branch "[^"]*"\))?\. Its Claude Code session is \S+\. '
-                % re.escape(names.SIDE_NOTE_TURN_END), head)):
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s%s%s'
+                % (re.escape(names.SIDE_NOTE_TURN_END), names.SIDE_NOTE_HEAD_SUFFIX_RE, names.SIDE_NOTE_HEAD_END_RE), head)):
             return ""
         quoted = tail.lstrip()
         cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
-        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+        if not quoted.startswith('"') or cut < 1:
             return ""
         if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
             return ""
-        report = quoted[1:cut].strip()
-        if report.startswith(names.HOOK_BLOCK_PREFIX):
+        report = quoted[1:cut].replace(names.SIDE_NOTE_BREAK, "\n").strip()
+        blocked = report.startswith(names.HOOK_BLOCK_PREFIX)
+        if blocked:
             report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
-        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
+        if not report.startswith(names.QUIET_REPORT_MARK):
+            return ""
+        # A note for a child's own blocked prompt quotes the hook's reason line, then the whole prompt over many lines.
+        own_prompt = blocked and "\n" in report and report.split("\n", 1)[0].strip() == QUIET_REPORT_REASON
+        if "\n" in report and not own_prompt:
+            return ""
+        # That prompt may itself hold a note, whose quotes the app makes single. Any other further report lead is a second report.
+        after = next((line.strip() for line in report.split("\n")[1:] if line.strip()), "")
+        nested = quoted.split(names.SIDE_NOTE_REPORT_LEAD)[1:]
+        if nested and not (own_prompt and after.startswith("Original prompt:") and all(part.startswith("'") for part in nested)):
             return ""
         reports += 1
-    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
+    return QUIET_REPORT_REASON if reports else ""
 
 
 def main() -> int:
@@ -365,4 +378,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

@@ -37,7 +37,7 @@ class ReaderCase(unittest.TestCase):
     """The base of the cases below. A reader function it names must exist, or the case fails with the name."""
 
     def reader(self, name):
-        self.assertTrue(hasattr(ws, name), "lint/workflow_steps.py has no %s: the hang-shell reader is absent" % name)
+        self.assertTrue(hasattr(ws, name), "lint/workflow_steps.py has no %s" % name)
         return getattr(ws, name)
 
 
@@ -153,6 +153,29 @@ class FormsOnTheBranch(ReaderCase):
                 self.assertIsNotNone(hang_shell_line(value), "%s: its shell line is not matched as a hang-shell line" % form)
                 self.assertFalse(is_hang_shell_default(value), "%s: its shell line is read as the default, but it names bash" % form)
                 self.assertEqual(shell_name(value), "bash", "%s: its shell line is not read as bash" % form)
+
+def one_job(cond, name):
+    """A workflow of one job `j` with one suite step called `name`, with the if: `cond` (None for no if:)."""
+    guard = "        if: ${{ %s }}\n" % cond if cond else ""
+    return ("on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - name: %s\n%s        run: python3 test_a.py\n"
+            % (name, guard))
+
+
+class TouchedStepFlags(ReaderCase):
+    """touched_step_flags(old, new, flags, event) -> the names of the off flags of `flags` to turn on for the steps that differ."""
+
+    FLAGS = {"code": "true", "guard": "false", "shoot": "false"}
+
+    def flags_of(self, old, new):
+        return set(self.reader("touched_step_flags")(old, new, dict(self.FLAGS), "merge_group"))
+
+    def test_a_touched_step_that_already_starts_adds_no_flag(self):
+        either = "needs.scope.outputs.code == 'true' || needs.scope.outputs.guard == 'true'"
+        for label, cond in (("no if", None), ("an if that code satisfies", either)):
+            with self.subTest(step=label):
+                self.assertEqual(self.flags_of(one_job(cond, "a"), one_job(cond, "b")), set(), "a step that starts already needs no flag")
+        guard = "needs.scope.outputs.guard == 'true'"
+        self.assertEqual(self.flags_of(one_job(guard, "a"), one_job(guard, "b")), {"guard"}, "control: a step only guard starts needs guard")
 
 
 if __name__ == "__main__":

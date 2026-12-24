@@ -18,8 +18,8 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
+import string
 import subprocess
 import sys
 import tarfile
@@ -39,6 +39,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
 import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -691,6 +693,25 @@ class SessionLinesTests(RepoCase):
         self.assertIn("lint/test_x.py::case_a", lines[1], "entry line does not name its supersedes ref: %r" % lines[1])
         self.assertIn("python3 lint/ruled_store.py list", lines[2], "command line: %r" % lines[2])
         self.assertIn(repo, lines[2], "command line does not name the repo: %r" % lines[2])
+        # The two windows: the session start and the question hook are hooks, the store check is not.
+        import limits
+        import question_form
+        in_hook = limits.limit("hook-read-silence-seconds")
+        for label, call, window in (
+                ("session start", lambda: ruled_store.session_lines(repo), in_hook),
+                ("question hook", lambda: question_form._ruled_candidates([repo], [], set()), in_hook),
+                ("check", lambda: ruled_store.check_store(repo), ruled_store._nowindow.hang_seconds_default())):
+            with self.subTest(window=label):
+                real, seen = ruled_store._nowindow.run, []
+
+                def run(argv, *args, **kwargs):
+                    seen.append((kwargs.get("hang"), kwargs.get("timeout")))
+                    return real(argv, *args, **kwargs)
+
+                with mock.patch.object(ruled_store._nowindow, "run", run):
+                    call()
+                self.assertTrue(seen, "scope: %s started no git" % label)
+                self.assertEqual(set(seen), {(window, None)}, "%s: (hang, total limit) of its git reads" % label)
 
     def test_a_supersedes_none_entry_says_none(self):
         repo = self.make_repo("none", store=fixture.ruling_files({
@@ -1217,6 +1238,11 @@ class CostAndCliTests(RepoCase):
         proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, PATH=empty_path))
         self.assertUnknown(proc)
+        args = ["rev-parse", "--verify", "-q", "HEAD"]
+        with stand_in.silent_child(ruled_store._nowindow, lambda argv: "rev-parse" in argv) as reached:
+            read = ruled_store._git(repo, args)
+        self.assertTrue(reached, "scope: no `git rev-parse` start was picked")
+        self.assertEqual(read, (None, b""), "a silent git read was waited out, not stopped on a hang")
 
     def test_check_exits_three_and_says_unknown_when_a_ruling_blob_is_lost(self):
         repo = self.make_repo("lost-blob", store=fixture.ruling_files({"ok": fixture.entry("ok")}))
@@ -1577,6 +1603,18 @@ class ReadStoreAtCommitTests(RepoCase):
                              % (len(fetches), fetches))
 
 
+class SilentStoreFetch(RepoCase):
+    def test_a_silent_store_fetch_is_stopped_as_a_hang_and_the_commit_reads_absent(self):
+        repo = self.make_repo("silent")
+        err = io.StringIO()
+        with mock.patch.object(ruled_store, "_fetched", False), contextlib.redirect_stderr(err), \
+                test_nowindow.silent_starts(ruled_store._nowindow, lambda argv: "fetch" in argv) as ends:
+            answer = ruled_store.read_store_at_commit(repo, "1" * 40)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertEqual(answer, ([], "absent"), "a stopped fetch changed the read")
+        self.assertIn("did not run", err.getvalue(), "a stopped fetch was not reported")
+
+
 class FilesAtCommitStates(RepoCase):
     """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
     state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
@@ -1882,21 +1920,26 @@ SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 STEP_TEXT = ("data/steps", "roadmap/rulings")  # a string literal that holds one of these reads a step or ruled-store folder
 REF_TEXT = ("origin/roadmap", "refs/remotes/origin/roadmap")  # a string literal equal to one of these names the record branch
 ENV_TEXT = ("ROADMAP_STEPS_FOLDER",)  # an env name whose value is the step folder; a literal equal to it reads that folder
-DATA_ROOT = "roadmap/data"  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
-FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
+DATA_ROOT = ruled_store.DATA_DIR.rstrip("/")  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
+FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STEP_PATH", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
 HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
+HOME_FUNCS = ("step_path", "ruling_path", "data_names", "data_files", "step_folder")  # their results are home paths
+LISTERS = ("data_names", "data_files")  # their last argument is the data folder; only "steps" is a home
+HOME_PATH, RECORD_REF = object(), object()  # marks among a string's pieces: a home function's result, the record-branch call
+READ_VERBS = ("show", "cat-file", "ls-tree", "grep", "log", "diff", "archive", "rev-list", "blame")  # git verbs that read content
+PATH_READS = ("read_text", "read_bytes", "open", "iterdir", "glob", "rglob")  # methods that read the path they are called on
+PATH_CALLS = ("open", "io.open", "os.listdir", "os.scandir", "os.walk", "glob.glob", "glob.iglob")  # calls that read the path they are given
+PASSED_THROUGH = ("encode", "decode", "strip", "rstrip", "lstrip")  # methods that hand on their receiver
+WRAPS = ("str", "fspath", "abspath", "realpath", "normpath", "expanduser", "sorted", "list", "tuple", "set", "reversed",
+         "enumerate")  # calls that hand on their first argument
+MESSAGE_CALLS = ("log", "debug", "info", "warning", "warn", "error", "say", "print")  # their words are text, not git arguments
 INCIDENTS = (  # two readers found out of line once; each replay test checks that the scan flags its reader at its commit
     ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
-    ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
-    ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
 }
 
 
@@ -1905,14 +1948,68 @@ def _is_text(stmt):
     return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
 
 
+class Seq(list):
+    """The pieces of each element of a tuple or list, kept apart so that a join or a `*` can splice them."""
+
+
+def dotted(node):
+    """`a.b` for a name or an attribute of a name, else "" (a call, a subscript)."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.value.id + "." + node.attr
+    return ""
+
+
+def called(node):
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def marked(parts, mark):
+    if isinstance(parts, Seq):
+        return any(marked(item, mark) for item in parts)
+    return any(part is mark for part in parts)
+
+
+def own_nodes(scope):
+    """The nodes of a module, class or def, without those of the defs and classes inside it, in source order."""
+    out, stack = [], list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, SCOPES):
+            out.append(node)
+            stack.extend(ast.iter_child_nodes(node))
+    def place(node):  # a comprehension clause carries no position, so it takes its target's
+        at = node.target if isinstance(node, ast.comprehension) else node
+        return getattr(at, "lineno", 0), getattr(at, "col_offset", 0)
+
+    return sorted(out, key=place)
+
+
 def reader_hits(src, name="<source>"):
     """-> sorted [(line, function, what)], one per read of a step or ruled-store folder in `src`. `function` is the scope:
-    Class.method for a method, <module> outside any def. A docstring is text, and a comment is not in the tree at all."""
+    Class.method for a method, <module> outside any def. A docstring is text, and a comment is not in the tree at all.
+    Besides a spelled folder or ref, a raw read of what lint/ruled_store.py or the record-branch call gives is a read."""
     tree = ast.parse(src, filename=name)
     docstrings = {id(node.body[0].value) for node in ast.walk(tree)
                   if isinstance(node, (ast.Module,) + SCOPES) and node.body and _is_text(node.body[0])}
 
+    # The names bound to the home module and to its parts, so another module's `data_files` is not the home's.
+    homes, imported = {"ruled_store"}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            homes.update(a.asname for a in node.names if a.name == "ruled_store" and a.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == "ruled_store":
+            imported.update({a.asname or a.name: a.name for a in node.names})
+
     consts = {}  # a module-level name bound to a string the file spells out in full, so a use of the name reads that string
+
+    def home_name(node):
+        """The ruled_store name `node` refers to, or None."""
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in homes:
+            return node.attr
+        return imported.get(node.id) if isinstance(node, ast.Name) else None
 
     def reads_text(text):
         bare = text.strip("/")  # a join's "/" pieces sit at the edge of a run whose other end is unknown
@@ -1927,69 +2024,239 @@ def reader_hits(src, name="<source>"):
     def is_format(func):
         return isinstance(func, ast.Attribute) and func.attr == "format"
 
-    def pieces(node):
-        """The pieces of a string-valued expression: a str where the text is known, None where it is not. A join or a `/`
-        puts a "/" between its parts, so a folder spelled across arguments reads as one run."""
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return [node.value]
-        if isinstance(node, ast.Name) and node.id in consts:
-            return [consts[node.id]]
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            return pieces(node.left) + pieces(node.right)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            return pieces(node.left) + ["/"] + pieces(node.right)
+    def pieces(node, env):
+        """The pieces of a string-valued expression: a str where the text is known, None where it is not, and a mark for a
+        home path or the record branch. A join or a `/` puts a "/" between its parts, so a folder spelled across
+        arguments reads as one run. `env` holds the pieces of each name bound so far in the scope."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            return [node.value.decode("utf-8", "replace") if isinstance(node.value, bytes) else node.value]
+        if home_name(node) == "DATA_DIR":
+            return [ruled_store.DATA_DIR]
+        if isinstance(node, ast.Name):
+            return env.get(node.id, [None])
+        if isinstance(node, (ast.Tuple, ast.List)):
+            return Seq(pieces(item, env) for item in node.elts)
+        if isinstance(node, ast.Starred):
+            return pieces(node.value, env)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Div)):
+            left, right = pieces(node.left, env), pieces(node.right, env)
+            if isinstance(left, Seq) or isinstance(right, Seq):
+                return Seq((left if isinstance(left, Seq) else [left]) + (right if isinstance(right, Seq) else [right]))
+            return left + (["/"] if isinstance(node.op, ast.Div) else []) + right
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-            return format_pieces(node)
+            return format_pieces(node, env)
+        if isinstance(node, ast.IfExp):
+            body, other = pieces(node.body, env), pieces(node.orelse, env)
+            return other if marked(other, HOME_PATH) or marked(other, RECORD_REF) else body
+        if isinstance(node, ast.Subscript):
+            value = pieces(node.value, env)
+            return [HOME_PATH] if marked(value, HOME_PATH) else [None]
         if isinstance(node, ast.JoinedStr):
             out = []
             for part in node.values:
-                out += pieces(part.value) if isinstance(part, ast.FormattedValue) else pieces(part)
+                out += flat(pieces(part.value if isinstance(part, ast.FormattedValue) else part, env))
             return out
-        if isinstance(node, ast.Call) and is_format(node.func):
-            return format_call_pieces(node)
-        if isinstance(node, ast.Call) and is_join(node.func):
-            out = []
-            for i, arg in enumerate(node.args):
-                out += (["/"] if i else []) + pieces(arg)
-            return out
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            inner = dict(env)
+            for clause in node.generators:
+                bind_loop(inner, clause)
+            return flat(pieces(node.elt, inner))
+        if isinstance(node, ast.Call):
+            return call_pieces(node, env)
+        if isinstance(node, ast.NamedExpr):
+            return pieces(node.value, env)
+        if isinstance(node, ast.BoolOp):
+            values = [pieces(value, env) for value in node.values]
+            return next((v for v in values if marked(v, HOME_PATH) or marked(v, RECORD_REF)), [None])
         return [None]
 
-    def filled(template, args, mark):
+    def flat(parts):
+        return [None] if isinstance(parts, Seq) else parts
+
+    def call_pieces(node, env):
+        what = home_name(node.func)
+        if what in HOME_FUNCS:
+            folder = pieces(node.args[-1], env) if what in LISTERS and node.args else [None]
+            return [None] if len(folder) == 1 and folder[0] not in (None, "steps") else [HOME_PATH]
+        if called(node) == "record_branch":
+            return [RECORD_REF]
+        if is_format(node.func):
+            return format_call_pieces(node, env)
+        if is_join(node.func):
+            return join_pieces(node, env)
+        if called(node) in WRAPS:
+            return pieces(node.args[0], env) if node.args else [None]
+        if called(node) in PASSED_THROUGH and isinstance(node.func, ast.Attribute):
+            return pieces(node.func.value, env)
+        return [None]
+
+    def join_pieces(node, env):
+        sep, args = "/", node.args
+        holder = getattr(node.func, "value", None)
+        if isinstance(holder, ast.Constant) and isinstance(holder.value, str) and len(args) == 1:  # "x".join(items)
+            sep = holder.value
+            items = pieces(args[0], env)
+            items = list(items) if isinstance(items, Seq) else [items]
+        else:
+            items = []
+            if called(node) == "joinpath" and holder is not None:
+                items.append(flat(pieces(holder, env)))
+            for arg in args:
+                value = pieces(arg, env)
+                items += list(value) if isinstance(arg, ast.Starred) and isinstance(value, Seq) else [flat(value)]
+        out = []
+        for i, item in enumerate(items):
+            out += ([sep] if i else []) + flat(item)
+        return out
+
+    def filled(template, args, mark, env):
         """`template` with each `mark` replaced by the pieces of the argument that takes its place, in order."""
         parts = template.split(mark)
         if len(args) != len(parts) - 1:
-            return [template]
+            return [template] + [m for a in args for m in flat(pieces(a, env)) if m in (HOME_PATH, RECORD_REF)]
         out = [parts[0]]
         for arg, part in zip(args, parts[1:]):
-            out += pieces(arg) + [part]
+            out += flat(pieces(arg, env)) + [part]
         return out
 
-    def format_pieces(node):
+    def format_pieces(node, env):
         """`"%s/%s" % (a, b)`: the template's text between its %s marks, with each argument's pieces between them."""
-        template = pieces(node.left)
-        if len(template) != 1 or template[0] is None:
+        template = pieces(node.left, env)
+        if len(template) != 1 or not isinstance(template[0], str):
             return [None]
-        return filled(template[0], node.right.elts if isinstance(node.right, ast.Tuple) else [node.right], "%s")
+        return filled(template[0], node.right.elts if isinstance(node.right, ast.Tuple) else [node.right], "%s", env)
 
-    def format_call_pieces(node):
-        """`"roadmap/data/{}".format(folder)`: the same fill as `%`, with each {} mark taking one positional argument."""
-        template = pieces(node.func.value)
-        if len(template) != 1 or template[0] is None:
+    def format_call_pieces(node, env):
+        """`"{}/{0}/{kind}".format(...)`: each field takes its positional or keyword argument."""
+        template = pieces(node.func.value, env)
+        if len(template) != 1 or not isinstance(template[0], str):
             return [None]
-        return filled(template[0], node.args, "{}")
+        try:
+            fields = list(string.Formatter().parse(template[0]))
+        except ValueError:
+            return [template[0]]
+        keywords = {k.arg: k.value for k in node.keywords if k.arg}
+        out, auto = [], 0
+        for text, field, _spec, _conversion in fields:
+            out.append(text)
+            if field is None:
+                continue
+            if field == "":
+                field, auto = str(auto), auto + 1
+            arg = node.args[int(field)] if field.isdigit() and int(field) < len(node.args) else keywords.get(field)
+            out += [None] if arg is None else flat(pieces(arg, env))
+        return out
+
+    def runs_of(parts):
+        """The known text between two unknown pieces or marks is one run."""
+        runs = [""]
+        for part in flat(parts):
+            if isinstance(part, str):
+                runs[-1] = re.sub("//+", "/", runs[-1] + part)
+            else:
+                runs.append("")
+        return runs
 
     def hits_of(parts):
-        """The `what` of each read in one string expression. The known text between two unknown pieces is one run: a run that
-        names a folder is a read, and a run that ends at the data root with an unknown piece after it reads an unnamed folder."""
-        runs = [""]
-        for part in parts:
-            if part is None:
-                runs.append("")
-            else:
-                runs[-1] += part
+        """The `what` of each read in one string expression: a run that names a folder is a read, and a run that ends at
+        the data root with an unknown piece after it reads an unnamed folder."""
+        runs = runs_of(parts)
         out = ["text %r" % run[:40] for run in runs if reads_text(run)]
         out += ["data root joined with an unnamed folder" for run in runs[:-1] if run.rstrip("/").endswith(DATA_ROOT)]
         return out
+
+    def bind(env, target, value):
+        if isinstance(target, ast.Name):
+            env[target.id] = value
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            apart = isinstance(value, Seq) and len(value) == len(target.elts)
+            unsplit = [HOME_PATH] if marked(value, HOME_PATH) else [None]  # `for i, p in enumerate(listing)`
+            for i, item in enumerate(target.elts):
+                bind(env, item, value[i] if apart else unsplit)
+
+    def grown(before, added):
+        """A name after `+=`: a list gains elements, and a string gains text."""
+        if isinstance(before, Seq) or isinstance(added, Seq):
+            return Seq((before if isinstance(before, Seq) else [before]) + (added if isinstance(added, Seq) else [added]))
+        return before + added
+
+    def bind_loop(env, loop):
+        """The target of a `for` or a comprehension clause takes a home mark from what it walks, else it is unknown."""
+        bind(env, loop.target, [HOME_PATH] if marked(pieces(loop.iter, env), HOME_PATH) else [None])
+
+    def env_of(scope, outer):
+        """The pieces of each name the scope binds, read in source order over the enclosing scope's names."""
+        env = dict(outer)
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            spec = scope.args
+            for arg in spec.posonlyargs + spec.args + spec.kwonlyargs + [spec.vararg, spec.kwarg]:
+                if arg is not None:
+                    env.pop(arg.arg, None)
+        for node in own_nodes(scope):
+            if isinstance(node, ast.Assign):
+                value = pieces(node.value, env)
+                for target in node.targets:
+                    bind(env, target, value)
+            elif isinstance(node, (ast.For, ast.comprehension)):
+                bind_loop(env, node)
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                bind(env, node.target, pieces(node.value, env))
+            elif isinstance(node, ast.NamedExpr):
+                bind(env, node.target, pieces(node.value, env))
+            elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) and isinstance(node.target, ast.Name):
+                env[node.target.id] = grown(env.get(node.target.id, [None]), pieces(node.value, env))
+            elif isinstance(node, ast.Call) and called(node) == "append" and len(node.args) == 1:
+                name = dotted(getattr(node.func, "value", node))
+                if isinstance(env.get(name), Seq):
+                    env[name] = Seq(env[name] + [pieces(node.args[0], env)])
+        return env
+
+    def is_record_read(args, env):
+        """The `what` of each home value a git read is given. A home path always counts. The record branch counts when
+        no path follows it: after a `:` or a `--`, the path decides."""
+        values, todo = [], list(args)
+        while todo:
+            arg = todo.pop(0)
+            if isinstance(arg, (ast.List, ast.Tuple)):
+                todo = list(arg.elts) + todo
+                continue
+            value = pieces(arg.value if isinstance(arg, ast.Starred) else arg, env)
+            values += list(value) if isinstance(value, Seq) else [value]
+        values = [flat(v) for v in values]
+        if not any(len(v) == 1 and v[0] in READ_VERBS for v in values):
+            return []
+        out = ["a git read of a home path" for v in values if marked(v, HOME_PATH)]
+        if ["--"] not in values:
+            for v in values:
+                at = next((i for i, part in enumerate(v) if part is RECORD_REF), None)
+                if at is not None and ":" not in "".join(p for p in v[at:] if isinstance(p, str)):
+                    out.append("a git read of the record branch")
+        return out
+
+    def writes(node, at):
+        """True when an open call's mode, at position `at` or `mode=`, only writes."""
+        modes = node.args[at:at + 1] + [k.value for k in node.keywords if k.arg == "mode"]
+        return any(isinstance(m, ast.Constant) and isinstance(m.value, str) and "+" not in m.value
+                   and set(m.value) & set("wax") for m in modes)
+
+    def raw_reads(node, env):
+        """The `what` of each raw read the call `node` makes of a home path, ref or folder."""
+        out = []
+        verb = called(node)
+        if verb == "Ref" and any(marked(pieces(a, env), RECORD_REF) for a in node.args):
+            out.append("the record branch in Ref")
+        if dotted(node.func) in PATH_CALLS and node.args and not writes(node, 1) and marked(pieces(node.args[0], env), HOME_PATH):
+            out.append("%s of a home path" % dotted(node.func))
+        if isinstance(node.func, ast.Attribute):
+            if verb in PATH_READS and not (verb == "open" and writes(node, 0)) and marked(pieces(node.func.value, env), HOME_PATH):
+                out.append(".%s of a home path" % verb)
+            if verb == "jsons" and len(node.args) == 1:
+                folder = flat(pieces(node.args[0], env))
+                if len(folder) != 1 or folder[0] in (None, "steps") or not isinstance(folder[0], str):
+                    out.append("jsons of the steps or an unnamed folder")
+        if verb in MESSAGE_CALLS:
+            return out
+        return out + is_record_read(node.args + [k.value for k in node.keywords if k.arg == "input"], env)
 
     def names_folder(node, tainted):
         if isinstance(node, ast.Name):
@@ -1997,10 +2264,13 @@ def reader_hits(src, name="<source>"):
         return isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES
 
     tainted = set()  # a module-level name bound to a read holds it too, so a function that uses that name is a reader
+    module_env = {}
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign):
-            value, names = pieces(stmt.value), [t.id for t in stmt.targets if isinstance(t, ast.Name)]
-            if len(names) == 1 and None not in value:
+            value, names = pieces(stmt.value, module_env), [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            for target in stmt.targets:
+                bind(module_env, target, value)
+            if len(names) == 1 and not isinstance(value, Seq) and all(isinstance(part, str) for part in value):
                 consts[names[0]] = "".join(value)
             # A tuple or a call (`re.compile(...)`) is not a piece-wise string, so each string it spells is judged as well.
             spelled = [n.value for n in ast.walk(stmt.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
@@ -2020,25 +2290,29 @@ def reader_hits(src, name="<source>"):
             return is_join(node.func) or is_format(node.func)
         return isinstance(node, ast.JoinedStr)
 
-    def visit(node, scope):
+    def visit(node, scope, env):
         if isinstance(node, SCOPES):
             scope = scope + [node.name]
+            env = env_of(node, env)
         where = ".".join(scope) or "<module>"
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if id(node) not in docstrings and reads_text(node.value):
-                found.append((node.lineno, where, "text %r" % node.value[:40]))
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            text = pieces(node, env)[0]
+            if id(node) not in docstrings and reads_text(text):
+                found.append((node.lineno, where, "text %r" % text[:40]))
         elif builds(node):
             # A run can hold a read that no one constant holds, so each builder is judged on its pieces. A nested builder
             # is judged again, on a part of the same text: the set below keeps one hit per read.
-            found.extend((node.lineno, where, what) for what in hits_of(pieces(node)))
+            found.extend((node.lineno, where, what) for what in hits_of(pieces(node, env)))
+        if isinstance(node, ast.Call):
+            found.extend((node.lineno, where, what) for what in raw_reads(node, env))
         if names_folder(node, tainted):
             found.append((node.lineno, where, "name %s" % (node.id if isinstance(node, ast.Name) else node.attr)))
         elif isinstance(node, ast.ImportFrom) and any(alias.name in FOLDER_NAMES for alias in node.names):
             found.append((node.lineno, where, "import"))
         for child in ast.iter_child_nodes(node):
-            visit(child, scope)
+            visit(child, scope, env)
 
-    visit(tree, [])
+    visit(tree, [], env_of(tree, {}))
     return sorted(set(found))
 
 
@@ -2150,7 +2424,13 @@ def growth_verdict(base_src, messages, kept):
 def growth_check(root, base, head="HEAD"):
     """The growth verdict for base..head in `root`: the KEPT pairs that head's copy of this file adds over base's, and that no
     commit of the range names. The range is read by check_red_run.commits, the read the commit checks use. It leaves out
-    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit."""
+    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit.
+    Both the base copy and the range start at the merge base of base and head, so a pair that main dropped after the branch
+    was cut, or after a CI merge commit's older main, reads as unchanged. Git finding no merge base is unknown."""
+    try:
+        base = git(root, "merge-base", base, head)
+    except (RuntimeError, OSError):
+        return "unknown", "git finds no merge base of %s and %s, so KEPT growth is not checked" % (base, head)
     try:
         messages = [row[3] for row in check_red_run.commits(root, base, head, "", lambda rel: False)]
     except check_red_run.Unknown as err:
@@ -2190,7 +2470,7 @@ class StepReadersOneHome(unittest.TestCase):
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
         self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
-        self.assertIn(("skills/waiting-page/stale_pages.py", "read_record_stamp"), hits, "scope: the scan did not reach skills/waiting-page/stale_pages.py, which reads the page stamp in read_record_stamp")
+        self.assertIn(("skills/project-ops/scripts/scaffold.py", "plan"), hits, "scope: the scan did not reach skills/project-ops/scripts/scaffold.py, which lists the folders in plan")
         stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
                  for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
         self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
@@ -2225,6 +2505,44 @@ class StepReadersOneHome(unittest.TestCase):
                   message="Merge the base into pr-merge")
         with self.subTest("a merge of a base that already holds the pair"):
             self.assertEqual(growth_check(root, "refs/heads/base-ahead", "refs/heads/pr-merge"), ("checked", []))
+
+    def moved_main(self, name):
+        """-> (root, scratch, old, new, dropped): main at `old` holds `dropped`; main later moved to `new`, which dropped it."""
+        root, scratch = growth_repo(name)
+        dropped = ("skills/old.py", "read_old")
+        old = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([dropped])}, scratch, message="old main")
+        new = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([])}, scratch, parents=[old], message="main drops the pair")
+        return root, scratch, old, new, dropped
+
+    def test_growth_a_branch_cut_before_main_dropped_a_pair_adds_nothing(self):
+        root, scratch, old, new, dropped = self.moved_main("cut-before-drop")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old], message="Test: unrelated")
+        self.assertEqual(growth_check(root, new, "refs/heads/pr"), ("checked", []),
+                         "a branch cut before main dropped %s::%s is read as adding it" % dropped)
+
+    def test_growth_still_flags_a_pair_added_beyond_the_merge_base_when_main_moved(self):
+        root, scratch, old, new, dropped = self.moved_main("add-beyond-base")
+        added = ("skills/new.py", "read_new")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped, added])}, scratch, parents=[old], message="Test: add a reader")
+        self.assertEqual(growth_check(root, new, "refs/heads/pr"), ("checked", [added]),
+                         "only the pair the branch adds past its merge base should be flagged")
+
+    def test_growth_a_merge_commit_built_on_older_main_adds_nothing_once_main_moved(self):
+        root, scratch, old, new, dropped = self.moved_main("merge-on-older-main")
+        branch = point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old], message="Test: unrelated")
+        point_ref(root, "refs/heads/ci-merge", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old, branch],
+                  message="Merge the pull request into older main")
+        self.assertEqual(growth_check(root, new, "refs/heads/ci-merge"), ("checked", []),
+                         "a CI merge commit on older main is read as adding %s::%s" % dropped)
+
+    def test_growth_with_no_merge_base_is_unknown_not_clear(self):
+        root, scratch = growth_repo("no-merge-base")
+        pair = ("skills/x.py", "read_it")
+        point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([pair])}, scratch, message="one root")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([pair])}, scratch, message="Test: another root")
+        verdict, why = growth_check(root, "refs/heads/main", "refs/heads/pr")
+        self.assertEqual(verdict, "unknown", "histories with no common commit were read as %r: %r" % (verdict, why))
+        self.assertIn("no merge base", why)
 
     def test_growth_names_each_added_pair_that_no_trailer_names(self):
         base = "KEPT = {('a.py', 'f'): 'r'}\n"
@@ -2300,6 +2618,16 @@ class StepReadersOneHome(unittest.TestCase):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
         hits, _ = scan({"hooks/new_sync.py": src})
         self.assertEqual(sorted(hits), [("hooks/new_sync.py", "sync")])
+        self.assertRows((
+            ("Ref with an f-string of the call",
+             'def f(root):\n    return build.load(build.Ref(root, f"origin/{layout.record_branch(root)}"))\n'),
+            ("Ref of a name bound on the line above",
+             'def f(root):\n    ref = "origin/" + layout.record_branch(root)\n    return build.Ref(root, ref)\n'),
+            ("a git log of the ref",
+             'def f(root):\n    branch = layout.record_branch(root)\n    return git(root, "log", "-1", "refs/remotes/origin/" + branch)\n'),
+            ("an argv list bound first",
+             'def f(root):\n    argv = ["git", "ls-tree", "origin/%s" % layout_module().record_branch(root)]\n    return run(argv)\n'),
+        ), "the scan misses the record branch used as a ref")
 
     def test_text_that_is_a_docstring_or_a_comment_is_not_a_read(self):
         cases = (
@@ -2411,6 +2739,119 @@ class StepReadersOneHome(unittest.TestCase):
                 want = [("hooks/x.py", function)] if function else []
                 self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
                                                       if function else "the scan flags a control, %s: %s") % (label, hits))
+        self.assertRows((
+            ("a keyword format", 'def f():\n    return "roadmap/data/{kind}".format(kind="steps")\n'),
+            ("an indexed format", 'def f():\n    return "{0}/{1}".format("roadmap/data", "steps")\n'),
+            ("a join on a slash string", 'def f():\n    return "/".join(["roadmap", "data", "steps"])\n'),
+            ("a function-local data root",
+             'def f(repo):\n    data = "roadmap/data"\n    return os.path.join(repo, data, "steps")\n'),
+            ("starred parts", 'def f(repo):\n    parts = ("roadmap", "data", "steps")\n    return Path(repo, *parts)\n'),
+            ("bytes", 'def f(out):\n    return out.split(b"roadmap/data/steps/")\n'),
+            ("an imported STEP_PATH", 'def f(slug):\n    from feedback_guard import STEP_PATH\n    return slug\n'),
+            ("the steps folder by jsons", 'def f(source):\n    return source.jsons("steps")\n'),
+            ("an unnamed folder by jsons",
+             'def f(source):\n    return {folder: source.jsons(folder) for folder in ("steps", "topics")}\n'),
+            ("the home's data folder plus steps", 'def f():\n    return ruled_store.DATA_DIR + "steps"\n'),
+            ("the home's data folder imported and joined",
+             'def f(repo):\n    from ruled_store import DATA_DIR as base\n    return os.path.join(repo, base, "steps")\n'),
+        ), "the scan misses a spelling of the step folder")
+
+    def assertRows(self, rows, message):
+        """Each row is (label, source): the source's one function `f` must be the one flagged pair, or nothing when
+        `message` is the control's."""
+        for label, src in rows:
+            with self.subTest(label):
+                hits, unread = scan({"hooks/x.py": src})
+                self.assertEqual(unread, [], "scope: the row does not parse: %s" % label)
+                want = [] if message.startswith("control") else [("hooks/x.py", "f")]
+                self.assertEqual(sorted(hits), want, "%s: %s gives %s" % (message, label, hits))
+
+    def test_a_home_path_that_is_opened_listed_or_read_by_git_is_a_read(self):
+        self.assertRows((
+            ("step_path to open", 'def f(s):\n    return open(ruled_store.step_path(s))\n'),
+            ("step_path joined, then read_text",
+             'def f(root, s):\n    path = root / ruled_store.step_path(s)\n    return path.read_text()\n'),
+            ("a spec bound first, then git show",
+             'def f(r, ref, s):\n    spec = "%s:%s" % (ref, ruled_store.step_path(s))\n    return git(r, "show", spec)\n'),
+            ("a path, then a spec, then cat-file",
+             'def f(r, branch, s):\n    path = ruled_store.step_path(s)\n'
+             '    return run(r, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])\n'),
+            ("ruling_path in a git log pathspec",
+             'def f(r, rid):\n    return git(r, "log", "-1", "HEAD", "--", ruled_store.ruling_path(rid))\n'),
+            ("data_names, each name opened",
+             'def f(r, ref):\n    for name in ruled_store.data_names(r, ref, "steps"):\n        open(os.path.join(r, name))\n'),
+            ("data_files, the first opened",
+             'def f(r):\n    from ruled_store import data_files as found\n    return io.open(found(r, "steps")[0])\n'),
+            ("step_folder listed", 'def f():\n    folder = ruled_store.step_folder()\n    return os.listdir(folder)\n'),
+            ("a listing bound first, then a comprehension",
+             'def f(r, ref):\n    names = ruled_store.data_names(r, ref, "steps")\n    return [open(n) for n in names]\n'),
+            ("a list of specs sent to cat-file",
+             'def f(ref, slugs):\n    specs = ["%s:%s" % (ref, ruled_store.step_path(s)) for s in slugs]\n'
+             '    return run(["git", "cat-file", "--batch"], input="\\n".join(specs))\n'),
+            ('a listing with a fallback, then git show',
+             'def f(r, ref):\n    for n in ruled_store.data_names(r, ref, "steps") or []:\n        git(r, "show", n)\n'),
+            ('glob over step_folder',
+             'def f():\n    return glob.glob(os.path.join(ruled_store.step_folder(), "*.json"))\n'),
+            ('walk over step_folder',
+             'def f():\n    return list(os.walk(ruled_store.step_folder()))\n'),
+            ('a sorted listing',
+             'def f(r):\n    return [open(n) for n in sorted(ruled_store.data_files(r, "steps"))]\n'),
+            ('an enumerated listing',
+             'def f(r):\n    for i, n in enumerate(ruled_store.data_files(r, "steps")):\n        open(n)\n'),
+            ('abspath of a home path',
+             'def f(s):\n    return open(os.path.abspath(ruled_store.step_path(s)))\n'),
+            ('an annotated binding',
+             'def f(s):\n    p: str = ruled_store.step_path(s)\n    return open(p)\n'),
+            ('a walrus binding',
+             'def f(s):\n    if (p := ruled_store.step_path(s)):\n        return open(p)\n'),
+            ('argv grown by +=',
+             'def f(s):\n    argv = ["git", "show"]\n    argv += [ruled_store.step_path(s)]\n    return run(argv)\n'),
+            ('argv grown by append',
+             'def f(ref, s):\n    argv = ["git", "show"]\n    argv.append("%s:%s" % (ref, ruled_store.step_path(s)))\n    return run(argv)\n'),
+            ('a read-and-write open',
+             'def f(s):\n    return open(ruled_store.step_path(s), "r+")\n'),
+        ), "the scan misses a raw read of a home's path")
+
+    def test_a_home_call_that_reads_nothing_raw_is_not_a_read(self):
+        self.assertRows((
+            ("another module's data_files", 'def f(d):\n    return [open(p) for p in mutate_shared.data_files(d)]\n'),
+            ("a home path to a checker", 'def f(self, s):\n    return self._held(ruled_store.step_path(s))\n'),
+            ("a home path in a message",
+             'def f(root, rid):\n    record = layout.record_branch(root)\n'
+             '    return f"no entry at origin/{record}:{ruled_store.ruling_path(rid)}"\n'),
+            ("a plans spec sent to cat-file",
+             'def f(root, slugs):\n    ref = "origin/" + layout.record_branch(root)\n'
+             '    asked = "".join("refs/remotes/%s:plans/%s.md\\n" % (ref, s) for s in slugs)\n'
+             '    return run(["git", "cat-file", "--batch"], input=asked.encode("utf-8"))\n'),
+            ("a fetch and an ls-remote of the record branch",
+             'def f(root):\n    record = layout.record_branch(root)\n    git(root, "fetch", "origin", record)\n'
+             '    return git(root, "ls-remote", "origin", f"refs/heads/{record}")\n'),
+            ("a pathspec of another folder",
+             'def f(root, home):\n    ref = "origin/" + layout.record_branch(root)\n'
+             '    return git(root, "ls-tree", ref, "--", home)\n'),
+            ("the same name bound in another function",
+             'def g(r, s):\n    spec = ruled_store.step_path(s)\n    return spec\n\n\n'
+             'def f(r, spec):\n    return git(r, "show", spec)\n'),
+            ("the topics folder by jsons", 'def f(source):\n    return source.jsons("topics")\n'),
+            ("a Ref of main", 'def f(r):\n    return build.Ref(r, "origin/main")\n'),
+            ("the home's data folder plus meta", 'def f():\n    return ruled_store.DATA_DIR + "meta"\n'),
+            ("the topics folder by data_names",
+             'def f(r, ref):\n    return [open(n) for n in ruled_store.data_names(r, ref, "topics")]\n'),
+            ('a home path opened to write',
+             'def f(s, text):\n    with open(ruled_store.step_path(s), "w") as out:\n        out.write(text)\n'),
+            ('a home path opened to append by keyword',
+             'def f(s):\n    return io.open(ruled_store.step_path(s), mode="ab")\n'),
+            ('a home path opened to write by its method',
+             'def f(root, s):\n    return (root / ruled_store.step_path(s)).open("w")\n'),
+            ('a message call whose first word is a git verb',
+             'def f(s):\n    return log("diff", ruled_store.step_path(s))\n'),
+        ), "control: the scan flags a call that is no raw read")
+
+    def test_each_home_name_the_scan_matches_exists_in_the_home(self):
+        for name in HOME_FUNCS + ("DATA_DIR",):
+            with self.subTest(name):
+                self.assertTrue(hasattr(ruled_store, name), "lint/ruled_store.py holds no %s, which the scan matches" % name)
+
 
 STEP_FOLDER = "roadmap/data/steps"  # the record branch's folder of step files, one JSON object each
 STEP_FILE = STEP_FOLDER + "/%s.json"
@@ -2426,41 +2867,27 @@ DEEP = 1000000  # levels of nesting: json parses 1000 levels on Python 3.12 and 
 
 @contextlib.contextmanager
 def git_starts_recorded():
-    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
-    starts = []
+    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs.
+    Each is counted once: run(hang=) starts its child through the module's Popen, which is not counted again."""
+    starts, in_run = [], threading.local()
     real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
 
     def popen(argv, *args, **kwargs):
-        starts.append(list(argv))
+        if not getattr(in_run, "yes", False):
+            starts.append(list(argv))
         return real_popen(argv, *args, **kwargs)
 
     def run(argv, *args, **kwargs):
         starts.append(list(argv))
-        return real_run(argv, *args, **kwargs)
+        in_run.yes = True
+        try:
+            return real_run(argv, *args, **kwargs)
+        finally:
+            in_run.yes = False
 
     with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
             mock.patch.object(ruled_store._nowindow, "run", new=run):
         yield starts
-
-
-class TimeoutSpy:
-    """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
-    case can check the timeout reached the git process; every other attribute is the wrapped object's."""
-
-    def __init__(self, proc):
-        self.proc = proc
-        self.timeouts = []
-
-    def __getattr__(self, name):
-        return getattr(self.proc, name)
-
-    def communicate(self, *args, **kwargs):
-        self.timeouts.append(kwargs.get("timeout", args[1] if len(args) > 1 else None))
-        return self.proc.communicate(*args, **kwargs)
-
-    def wait(self, *args, **kwargs):
-        self.timeouts.append(kwargs.get("timeout", args[0] if args else None))
-        return self.proc.wait(*args, **kwargs)
 
 
 class StepRecordsTests(RepoCase):
@@ -2563,14 +2990,16 @@ class StepRecordsTests(RepoCase):
         self.assertTrue(state.startswith("unreadable: "), "the state of a failed git start: %r" % state)
         self.assertEqual((records, bad), ({}, []))
 
-    def test_one_git_start_reads_every_step(self):
-        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+    def test_two_git_starts_read_every_step(self):
+        """The tree, then the blobs by id: each start stops on the hook's silence window (decision hang-stop), which
+        the one live `cat-file --batch` pipe could not."""
+        repo = self.make_repo("two-starts", store=step_tree("alpha", "beta", "gamma"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
         with git_starts_recorded() as starts:
             records, state, bad = self.reader()(repo)
         self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
-        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
-        self.assertIn("cat-file", starts[0])
+        self.assertEqual(len(starts), 2, "git starts, not one for the tree and one for the blobs: %r" % starts)
+        self.assertEqual(starts[1][-2:], ["cat-file", "--batch"], "the second start does not read the blobs: %r" % starts)
 
     def test_a_record_branch_key_that_is_no_branch_name_reads_as_unreadable_with_no_git_start(self):
         import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
@@ -2585,99 +3014,21 @@ class StepRecordsTests(RepoCase):
         self.assertEqual((records, bad), ({}, []))
         self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
 
-    def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
-        """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
-        nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
-        timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
-        git gave no tree", so the state names the timer. No clock is read: the answer is the state."""
+    def test_a_silent_git_is_stopped_at_the_window_and_ends_the_read(self):
+        """A git that prints nothing and uses no CPU is stopped at the hang window (testing/silent_child.py), the read
+        is TIMED_OUT, and no second git starts after the hung one. The thread's join is a hang cap only."""
         reader = self.reader()
         repo = self.make_repo("stalled", store=step_tree("alpha"))
-        started, box = [], {}
-        real_popen = ruled_store._nowindow.Popen
-
-        def stalled(argv, *args, **kwargs):
-            # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
-            proc = real_popen([sys.executable, "-c", "import time; time.sleep(5)"], *args, **kwargs)
-            started.append((argv, proc))
-            return proc
-
-        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=1)), daemon=True)
-        try:
-            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
-                worker.start()
-                worker.join(30)  # a hang guard, well above the stub's 5 s sleep; the state below is the answer
-            self.assertTrue(started, "scope: step_records started no git process")
-            self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
-            self.assertFalse(worker.is_alive(), "step_records still blocked 30 s after timeout=1, on the header line")
-            _records, state, _bad = box["out"]
-            self.assertEqual(state, "unreadable: git timed out", "the state of a stalled read with timeout=1")
-            self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
-                             "child processes still running after the read")
-        finally:
-            for _argv, proc in started:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
-            worker.join(5)
-
-    def test_a_grandchild_that_holds_the_pipes_does_not_hold_the_read_past_its_timeout(self):
-        """timeout ends the whole read when a child of git holds git's stdout and stderr open. The timer ends git and
-        every process below it, so the read answers "unreadable: git timed out" at the timeout, and the grandchild is
-        gone when the call returns. The stub git starts that grandchild, which inherits the pipes and blocks on a pipe
-        this test holds, then blocks on the grandchild. No clock is read: the answer is the state and the thread's join."""
-        if os.name == "nt":
-            self.skipTest("POSIX only: the stub passes a pipe to its grandchild with pass_fds, which has no Windows form")
-        reader = self.reader()
-        repo = self.make_repo("pipe-holder", store=step_tree("alpha"))
-        stub = (
-            "import os, subprocess, sys\n"
-            "child = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=int(sys.argv[1]))\n"
-            "os.write(int(sys.argv[2]), str(child.pid).encode() + b'\\n')\n"
-            "child.wait()\n"
-        )
-        hold_read, hold_write = os.pipe()  # the grandchild's stdin; only this test holds hold_write, so the grandchild blocks on it
-        ready_read, ready_write = os.pipe()  # the stub writes its grandchild's pid here, once the grandchild holds the pipes
-        started, holders, box = [], [], {}
-        real_popen = ruled_store._nowindow.Popen
-
-        def stalled(argv, *args, **kwargs):
-            proc = real_popen([sys.executable, "-c", stub, str(hold_read), str(ready_write)], *args,
-                              pass_fds=(hold_read, ready_write), **kwargs)
-            started.append(proc)
-            # The timer starts after this call returns, so it starts only once the grandchild holds the pipes.
-            holders.extend(int(pid) for pid in os.read(ready_read, 32).split())
-            return proc
-
-        def read():
-            try:
-                box["out"] = reader(repo, timeout=1)
-            except Exception as exc:  # a raise fails the case by name, not as an unhandled error in the thread
-                box["raised"] = exc
-
-        worker = threading.Thread(target=read, daemon=True)
-        try:
-            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
-                worker.start()
-                worker.join(10)  # a hang cap, far above timeout=1: only a read that never returns reaches it
-            self.assertTrue(started and holders, "scope: the stub git did not start its grandchild")
-            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=1: the timer ended git, "
-                                                "and the grandchild that holds git's pipes outlived it")
-            self.assertNotIn("raised", box, "step_records raised: %r" % (box.get("raised"),))
-            _records, state, _bad = box["out"]
-            self.assertTrue(state.startswith("unreadable"), "the state of a read whose git timed out: %r" % (state,))
-        finally:
-            os.close(hold_write)  # the grandchild reads EOF here and exits
-            for pid in holders:
-                with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)  # reap the grandchild, whatever the read did
-            for proc in started:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
-            os.close(ready_write)  # with the stub ended, this is the last write end: a read still waiting for a pid ends
-            worker.join(10)
-            os.close(ready_read)
-            os.close(hold_read)
+        box = {}
+        with stand_in.silent_child(ruled_store._nowindow, lambda argv: argv[0] == "git") as reached:
+            worker = threading.Thread(target=lambda: box.update(out=reader(repo)), daemon=True)
+            worker.start()
+            worker.join(60)  # a hang cap, far above the child's silence
+        self.assertFalse(worker.is_alive(), "step_records still blocked 60 s after a silent git")
+        self.assertTrue(reached, "scope: step_records started no git process")
+        _records, state, _bad = box["out"]
+        self.assertEqual(state, ruled_store.TIMED_OUT, "a silent git was not stopped at the hang window: %r" % state)
+        self.assertEqual(len(reached), 1, "%d git starts, though the first one hung" % len(reached))
 
     def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
         """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
@@ -2698,28 +3049,60 @@ class StepRecordsTests(RepoCase):
         self.assertTrue(state.startswith("unreadable"), "state of a non-UTF-8 extras file: %r" % state)
         self.assertEqual((records, bad), ({}, []))
 
-    def test_the_timeout_given_reaches_the_git_process(self):
-        repo = self.make_repo("timeout", store=step_tree("alpha"))
-        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
-        spies = []
-        real_popen = ruled_store._nowindow.Popen
+    def test_no_hook_caller_puts_a_total_time_on_the_step_read(self):
+        """Each hook caller of the step reader reads a git that is silent for 11 s, past the old 10 s total and far
+        under the 60 s window: the read ends "ok". The four callers run at once, so the case waits one delay chain."""
+        import feedback_guard
+        import override
+        import question_form
+        self.reader()
+        shared = importlib.import_module("ruled_store")  # the module object the hooks import; ruled_store here is this file's own copy
+        repo = self.make_repo("slow", store=step_tree("alpha"))
+        states, failed = [], []
+        records_real, texts_real = shared.step_records, shared.step_texts
 
-        def popen(argv, *args, **kwargs):
-            spy = TimeoutSpy(real_popen(argv, *args, **kwargs))
-            spies.append(spy)
-            return spy
+        def records_spy(*args, **kwargs):
+            out = records_real(*args, **kwargs)
+            states.append(("step_records", out[1]))
+            return out
 
-        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen):
-            records, state, bad = self.reader()(repo, timeout=7)
-        self.assertEqual(state, "ok")
-        timed = [t for spy in spies for t in spy.timeouts if t is not None]
-        self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
-        self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+        def texts_spy(*args, **kwargs):
+            out = texts_real(*args, **kwargs)
+            states.append(("step_texts", out[1]))
+            return out
 
+        callers = (lambda: question_form._read_steps(repo),
+                   lambda: override._take_step("lane-one", "builder", repo),
+                   lambda: feedback_guard.roadmap_candidates(repo),
+                   lambda: feedback_guard.Homes(repo).step_names_template(repo, "roadmap", "alpha"))
+
+        def call(caller):
+            try:
+                caller()
+            except Exception as exc:  # named below, so a raise is not lost in a thread
+                failed.append(type(exc).__name__)
+
+        def slow_read(argv):
+            return "cat-file" in argv or "ls-tree" in argv
+
+        with mock.patch.dict(os.environ, {override.LANE_ENV: ""}), \
+                mock.patch.object(shared, "step_records", records_spy), \
+                mock.patch.object(shared, "step_texts", texts_spy), \
+                stand_in.silent_child(ruled_store._nowindow, slow_read, delay=11, window=None,
+                                          then_run=True) as reached:
+            workers = [threading.Thread(target=call, args=(caller,), daemon=True) for caller in callers]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(90)  # a hang cap, far above the delays
+        self.assertFalse(any(worker.is_alive() for worker in workers), "a caller is still blocked after 90 s")
+        self.assertGreaterEqual(len(reached), 4, "scope: not every caller reached a slow git: %d starts" % len(reached))
+        self.assertEqual(sorted(state for _name, state in states), ["ok"] * 4,
+                         "a step read that was slow but answered was cut on total time: %r (raised: %r)" % (states, failed))
 
 class StepTextsTests(RepoCase):
     """step_texts in lint/ruled_store.py, the raw view of the step folder: ({git path: text}, state). It reads through the
-    reader step_records uses, so a file that does not parse is kept as its text. Cost: one git start in each case's repo
+    reader step_records uses, so a file that does not parse is kept as its text. Cost: two git starts in each case's repo
     under this run's folder. Writes only into that folder, which teardown removes. Adds no timer of its own."""
 
     def reader(self):
@@ -2783,14 +3166,14 @@ class StepTextsTests(RepoCase):
         self.assertEqual(self.reader()(no_folder), ({}, "absent"), "step_texts with no steps folder did not read as absent")
         self.assertEqual(self.reader()(plain), ({}, "absent"), "step_texts with no repository did not read as absent")
 
-    def test_one_git_start_reads_every_step(self):
-        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+    def test_two_git_starts_read_every_step(self):
+        repo = self.make_repo("texts-starts", store=step_tree("alpha", "beta", "gamma"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
         with git_starts_recorded() as starts:
             texts, state = self.reader()(repo)
         self.assertEqual((sorted(texts), state), (sorted(STEP_FILE % slug for slug in ("alpha", "beta", "gamma")), "ok"))
-        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
-        self.assertIn("cat-file", starts[0])
+        self.assertEqual(len(starts), 2, "git starts, not one for the tree and one for the blobs: %r" % starts)
+        self.assertEqual(starts[1][-2:], ["cat-file", "--batch"], "the second start does not read the blobs: %r" % starts)
 
 
 class RecordRefsTests(RepoCase):
@@ -3249,6 +3632,13 @@ class StepNamesGoneTests(unittest.TestCase):
         guard = importlib.import_module("guard_merge")
         self.assertFalse(hasattr(guard, "_STEP_FILE"),
                          "hooks/guard_merge.py still holds _STEP_FILE, a second spelling of the step file pattern")
+
+    def test_build_holds_no_blob_batch_parser(self):
+        # The one parser of a `cat-file --batch` answer is the home's; build.py starts no batch read of its own.
+        with open(os.path.join(REPO, "skills", "roadmap", "build.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == "--batch"]
+        self.assertEqual(lines, [], "skills/roadmap/build.py starts a cat-file --batch of its own, at these lines")
 
     def test_build_holds_no_data_constant(self):
         spec = importlib.util.spec_from_file_location("roadmap_build_under_test", os.path.join(REPO, "skills", "roadmap", "build.py"))

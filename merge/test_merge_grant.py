@@ -1,52 +1,35 @@
 #!/usr/bin/env python3
-"""Suite for the Grant line of a review record (merge/merge.py) and for the --grant flag that goes with --review-record.
+"""Suite for the old form of a review log: a Grant line and a fourth round (merge/merge_review_log.py).
 
 Run: python3 merge/test_merge_grant.py
 
-A record with a Grant line may hold a fourth round, the one round past the usual limit of three. The cases here cover the
-parser, the printed body, review_state's reading of round four, and the flag's usage errors.
-The review-record fixtures (record_text, parse_text, review_fn and the REVIEW_* constants) and the flag base (ReviewEnv) come
-from merge/test_merge.py: a case extends that fixture, it does not copy it. Importing it runs none of its cases.
+No fourth review pass exists (decision hold-unsafe-after-round-3). Old logs that hold one still parse, so a reader of history reads them, and
+review_state never reads one done. The cases here cover that parser form and that reading.
+The review-record fixtures (record_text, parse_text, review_fn and the REVIEW_* constants) come from merge/test_merge.py: a case
+extends that fixture, it does not copy it. Importing it runs none of its cases.
 """
-import inspect, os, sys, unittest
-import unittest.mock
+import os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the review-record fixtures and the flag base (ReviewEnv); importing it runs none of its cases
 
-# A valid Grant text, the form a record's Grant line carries after "Grant: ": `#<pr>, <cite>`. The PR is the record's own PR (7 in these
-# cases), and the cite is the owner's grant of one fourth round past the usual limit of three. GRANT_CITE is the cite part alone.
+# A Grant text as an old record carries it after "Grant: ": `#<pr>, <cite>`. The PR is the record's own PR (7 in these cases).
+# GRANT_CITE is the cite part alone.
 GRANT_CITE = "item 396 a, owner, 2026-11-08 06:08 CST"
 
 def grant_text(pr=7, cite=GRANT_CITE):
-    """The Grant text for pull request `pr`: `#<pr>, <cite>`. Every grant literal in the review-record cases is built here."""
+    """The Grant text for pull request `pr`: `#<pr>, <cite>`. Every grant literal in these cases is built here."""
     return f"#{pr}, {cite}"
 
 REVIEW_GRANT = grant_text()
-REVIEW_FOUR_ROUNDS = ((1, "reviewer", "sonnet", "FAIL"), (2, "reviewer", "sonnet", "FAIL"), (3, "reviewer", "opus", "FAIL"), (4, "reviewer", "opus", "PASS"))
 
 def round_four_text(verdict="PASS"):
     """The Round lines of a record with a fourth round: the three rounds before it fail, then the fourth is `verdict`."""
     return tm.REVIEW_FAILED_THREE + (f"Round 4: reviewer, opus, {verdict}",)
 
-def body_with_grant(test, rounds, net, grant):
-    """review_body for pull request 7 at REVIEW_HEAD, a change with no kind line, with the Grant text `grant`. A merge.py that takes no grant argument fails here by name."""
-    fn = tm.review_fn(test, "review_body")
-    if "grant" not in inspect.signature(fn).parameters:
-        test.fail("merge.review_body takes no grant argument")
-    test.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
-    return fn(7, tm.REVIEW_HEAD, rounds, net, grant=grant)
-
-def ruled_entry(rid, **fields):
-    """The entry of ruling `rid` as the ruled store reads it: an open entry that check_entry passes. `fields` replace its keys. This file is the one
-    home of the fixture: test_merge.py holds no caller of a ruling file."""
-    # copy-of: lint/test_report_guard_review.py: a ruling entry's key names, which the ruled store reads; that suite writes one as a file and imports nothing from this one
-    return {"id": rid, "at": "2026-11-15T01:43:00-06:00", "ruling": "fixture: the owner's ruling", "source": "fixture",
-            "status": "open", "supersedes_none": "fixture: the ruling names no guard rule", **fields}
-
 class ReviewGrantForm(unittest.TestCase):
-    """A record with a Grant line may hold a fourth round, the one round past the usual limit, and no more. The Grant
+    """The old form with a Grant line holds a fourth round, and no more. The Grant
     line comes directly after Head and before the rounds, and its text is `#<pr>, <cite>`: the PR must be the record's own PR. parse_review
     returns its text as rec["grant"], and None without the line. Each refusal sits beside a well-formed sibling that must parse, so the case
     is red until the parser knows the line."""
@@ -110,28 +93,11 @@ class ReviewGrantForm(unittest.TestCase):
                           "parse_review accepted a Grant line with no #pr part")
         tm.parse_text(self, tm.record_text(rounds=round_four_text(), grant=(f"Grant: {REVIEW_GRANT}",)))  # the sibling: the same cite with its PR part parses
 
-    def test_a_matching_pr_and_cite_parse_and_round_four_reads_final(self):
-        rec = tm.parse_text(self, tm.record_text(rounds=round_four_text(), grant=(f"Grant: {REVIEW_GRANT}",)))
-        self.assertEqual(rec.get("grant"), REVIEW_GRANT, f"the matching Grant line did not parse to its text: {rec.get('grant')!r}")
-        state, why = tm.review_fn(self, "review_state")(rec, tm.REVIEW_HEAD)
-        self.assertEqual(state, "done", f"round 4 is the final round of a granted record, and it reads {state!r}: {why!r}")
-        self.assertIn("round 4", why, f"the why does not name round 4: {why!r}")
-
     def test_a_grant_line_after_the_round_lines_is_not_a_record(self):
         tm.parse_text(self, tm.record_text(rounds=round_four_text(), grant=(f"Grant: {REVIEW_GRANT}",)))  # the sibling: the Grant line before the rounds
         # the same line where the fix check goes, after the rounds: the form puts the Grant line before them, and the parser refuses a field out of order
         self.assertIsNone(tm.review_fn(self, "parse_review")(tm.record_text(rounds=round_four_text(), fix=(f"Grant: {REVIEW_GRANT}",))),
                           "parse_review accepted a Grant line after the round lines")
-
-    def test_the_grant_line_round_trips_through_review_body(self):
-        text = tm.record_text(rounds=round_four_text(), grant=(f"Grant: {REVIEW_GRANT}",))
-        rec = tm.parse_text(self, text)
-        self.assertEqual(tm.review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
-
-    def test_review_body_prints_the_grant_line_directly_after_head_and_before_the_rounds(self):
-        body = body_with_grant(self, REVIEW_FOUR_ROUNDS, "not owed", REVIEW_GRANT)
-        self.assertEqual(body.splitlines(), [tm.REVIEW_MARKER, "PR: #7", f"Head: {tm.REVIEW_HEAD}",
-                                             f"Grant: {REVIEW_GRANT}", *round_four_text(), "Net value: not owed", tm.REVIEW_CI_LINE])
 
     def test_a_record_with_no_grant_line_has_a_none_grant_and_round_trips_unchanged(self):
         # the form on main: no Grant line gives grant None, and the body is byte-identical to the record
@@ -142,7 +108,7 @@ class ReviewGrantForm(unittest.TestCase):
                 rec = tm.parse_text(self, text)
                 self.assertIn("grant", rec, "parse_review returned no grant key for a record with no Grant line")
                 self.assertIsNone(rec["grant"], f"a record with no Grant line has grant {rec['grant']!r}")
-                self.assertEqual(tm.review_fn(self, "review_body")(**rec), text, "the body of a record with no Grant line is not byte-identical")
+                self.assertEqual(tm.reprint(self, rec), text, "the body of a record with no Grant line is not byte-identical")
 
     def test_a_grant_on_an_impossible_date_is_not_a_record(self):
         # the sibling dates are real, a leap day among them, so each refusal below is for the date alone
@@ -171,191 +137,20 @@ class ReviewGrantForm(unittest.TestCase):
                                   f"parse_review accepted a Grant line with {cause}")
 
 class ReviewGrantRules(unittest.TestCase):
-    """review_state over a record with a Grant line. The fourth round is the last one a grant allows, and it follows the rules of the last round with no grant. The why
-    names the fourth round, not the third. Design-reviewer lines stay out of these cases, so the why carries no design note."""
+    """review_state over an old log with a fourth round. It reads open whatever its verdict, net value or fix check say."""
 
-    def granted_state(self, verdict, **kw):
-        """-> (state, why) of a record with a Grant line whose fourth round is `verdict`; the rest of the form comes from `kw`."""
-        return tm.record_verdict(self, tm.record_text(rounds=round_four_text(verdict), grant=(f"Grant: {REVIEW_GRANT}",), **kw))
-
-    def assert_names_round_four(self, why):
-        self.assertIn("round 4", why, f"the why does not name round 4: {why!r}")
-        self.assertNotIn("round 3", why, f"the why names round 3, not round 4: {why!r}")
-
-    def test_round_four_pass_is_done_with_no_net_value_written(self):
-        state, why = self.granted_state("PASS", net="not owed")
-        self.assertEqual(state, "done", "round 4 is the final round, and a passing round 4 is done with no net value written")
-        self.assert_names_round_four(why)
-
-    def test_round_four_fail_with_zero_or_positive_net_value_is_done(self):
-        # the fourth round's verdict is FAIL, so the net value alone decides done
-        for net in ("zero", "positive"):
-            with self.subTest(net=net):
-                state, why = self.granted_state("FAIL", net=net)
-                self.assertEqual(state, "done", f"round 4 with net value {net} is done")
-                self.assert_names_round_four(why)
-
-    def test_round_four_fail_with_negative_net_value_is_open(self):
-        self.assertEqual(self.granted_state("FAIL", net="negative")[0], "open")
-
-    def test_round_four_fail_with_no_net_value_written_is_open(self):
-        # a FAIL final round owes its net value for every change (record hold-unsafe-after-round-3), so a change with none written stays open
-        state, why = self.granted_state("FAIL", net="not owed")
-        self.assertEqual(state, "open", "a net value a failed round 4 owes is not settled by round 4")
-        self.assert_names_round_four(why)
-
-    def test_a_round_four_pass_is_done_whatever_the_net_value_but_negative(self):
-        # owner, page item 741: a passing final round reads done with net "not owed"; a negative net value keeps it open
-        for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "open")):
-            with self.subTest(net=net):
-                self.assertEqual(self.granted_state("PASS", net=net)[0], want)
-
-    def test_a_granted_fourth_round_with_a_fix_check_reads_the_fix_on_the_fourth_round(self):
-        # the allowed case: a granted record with a valid Fix check line parses, and its PASS is read on the fourth round
-        for net in ("not owed", "zero"):
-            with self.subTest(net=net):
-                text = tm.record_text(rounds=round_four_text("PASS"), grant=(f"Grant: {REVIEW_GRANT}",), net=net, fix=(tm.fix_verifier_line(),))
-                rec = tm.parse_text(self, text)
-                self.assertEqual(rec.get("fix"), tm.REVIEW_FIX_PASS, f"the fix line did not parse on a granted record: {rec.get('fix')!r}")
-                state, why = tm.review_fn(self, "review_state")(rec, tm.REVIEW_HEAD)
-                self.assertEqual(state, "done", f"a granted fourth round with a fix PASS reads {state!r}: {why!r}")
-                self.assert_names_round_four(why)
-
-class ReviewGrantFlag(tm.ReviewEnv):
-    """`--grant TEXT` goes with --review-record and lets a fourth round in: the one round past the usual limit. Its text is `#<pr>, <cite>`,
-    and its PR must be the positional PR. Every refusal sits beside the good value, which must exit 0, so a parser that never learned the
-    flag fails there too. A usage error prints no record."""
-
-    THREE = ("--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:FAIL", "--round", "3:reviewer:sonnet:FAIL")
-    FOUR = (*THREE, "--round", "4:reviewer:sonnet:PASS")
-    OPUS_FOUR = (*THREE, "--round", "4:reviewer:opus:PASS")  # a granted last round on opus: refused, since the row runs it on sonnet
-
-    def granted(self, *tail, rounds=FOUR, pr="7"):
-        """The review flags for a change at the live head, for pull request `pr`, with `rounds`, then `tail`."""
-        return (pr, "--review-record", "--head", self.head(), *rounds, *tail)
-
-    def test_a_grant_naming_another_pr_is_a_usage_error(self):
-        # A merge run for one pull request, with a grant cite copied from another, is refused. The control, with the grant for its
-        # own pull request, must exit 0: the same form passes there, so only the pull request differs. A parser that never learned
-        # the pull request part fails at the control.
-        rc, out, err = self.run_args(*self.granted("--grant", grant_text(2005), pr="2005"))
-        self.assertEqual(rc, 0, "merge refused the matching --grant for pull request 2005:\n" + out + err)
-        out, _err = self.assert_usage_error(*self.granted("--grant", grant_text(1979), pr="2005"))
-        self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def expected_body(self, grant):
-        """The record the granted run prints for FOUR, with net value not owed, with `grant` as its Grant text, line by line."""
-        return [tm.REVIEW_MARKER, "PR: #7", f"Head: {self.head()}", f"Grant: {grant}",
-                "Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, sonnet, FAIL",
-                "Round 4: reviewer, sonnet, PASS", "Net value: not owed", tm.REVIEW_CI_LINE]
-
-    def test_round_four_with_a_grant_passes_and_prints_the_grant_line_directly_after_head(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
-        self.assertEqual(rc, 0, "merge refused --round 4 with --grant:\n" + out + err)
-        body = tm.posted_body(self, out)
-        self.assertEqual(body.splitlines()[3:4], [f"Grant: {REVIEW_GRANT}"], "the Grant line is not directly after Head:\n" + body)
-        self.assertEqual(body.splitlines(), self.expected_body(REVIEW_GRANT), "the record of the item-form grant is not the record main prints:\n" + body)
-        self.assertEqual(tm.parse_text(self, body).get("grant"), REVIEW_GRANT)
-
-    # A grant may cite a ruling instead of an item: `#<pr>, own-<pr>-<letters>`, which must name an open, checked ruling of this pull
-    # request in the ruled store (the store reader ruled_store). The store is faked
-    # with tm.ruled_store.read_store, as the other ruling cases fake it, so no real store is read.
-    OWN_RULING = "own-7-a"
-
-    def ruled(self, *entries):
-        """Run with the ruled store reading as `entries`, all of them held as read (state ok)."""
-        return unittest.mock.patch.object(tm.ruled_store, "read_store", return_value=(list(entries), "ok"))
-
-    def test_a_grant_citing_an_open_ruling_of_its_pull_request_is_accepted_and_printed(self):
-        # The cite is printed in the Grant line as the owner wrote it, and the record it prints reads back with it.
-        grant = grant_text(cite=self.OWN_RULING)
-        with self.ruled(ruled_entry(self.OWN_RULING)):
-            rc, out, err = self.run_args(*self.granted("--grant", grant))
-        self.assertEqual(rc, 0, "merge refused a grant that cites an open ruling of its own pull request:\n" + out + err)
-        body = tm.posted_body(self, out)
-        self.assertEqual(body.splitlines(), self.expected_body(grant), "the record of the ruling grant is not the printed form:\n" + body)
-        self.assertEqual(tm.parse_text(self, body).get("grant"), grant)
-
-    def test_a_grant_citing_an_unknown_closed_or_another_pulls_ruling_is_a_usage_error(self):
-        # Control: the open ruling of this pull request is accepted (the case above). Each refusal is the usage error a malformed grant gets:
-        # an id the store does not hold, a closed ruling, and a ruling of pull request 3 cited by pull request 7 (the cite's number must be the record's own).
-        store = (ruled_entry(self.OWN_RULING), ruled_entry("own-7-b", status="closed"), ruled_entry("own-3-a"))
-        with self.ruled(*store):
-            rc, out, err = self.run_args(*self.granted("--grant", grant_text(cite=self.OWN_RULING)))
-            self.assertEqual(rc, 0, "the control (an open ruling of this pull request) was refused:\n" + out + err)
-            for cite in ("own-7-zz", "own-7-b", "own-3-a"):
-                with self.subTest(cite=cite):
-                    out, err = self.assert_usage_error(*self.granted("--grant", grant_text(cite=cite)))
-                    self.assertIn("--grant", err, f"the refusal of {cite} does not name --grant:\n" + err)
-                    self.assertNotIn(tm.REVIEW_MARKER, out, f"a refused grant citing {cite} still printed a record")
-
-    def test_round_four_without_a_grant_refuses_with_the_message_it_has_today(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))  # the sibling: the same rounds with the grant pass
-        self.assertEqual(rc, 0, "merge refused --round 4 with --grant:\n" + out + err)
-        out, err = self.assert_usage_error(*self.granted())
-        self.assertIn("--round: the rounds must start at 1, rise by one at a time and stop at 3", err)
-        self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def test_round_four_on_opus_with_a_grant_is_refused_and_names_round_four_and_sonnet(self):
-        # The control is FOUR, the same rounds with the last on sonnet, which passes with the grant. The opus last round is refused by the --round
-        # check, whose message names the round and the model the row allows (decision agent-model-cap, the round rows).
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
-        self.assertEqual(rc, 0, "merge refused the sonnet round 4 control with --grant:\n" + out + err)
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT, rounds=self.OPUS_FOUR))
-        self.assertEqual(rc, 2, "a granted round 4 on opus was not refused with a usage error:\n" + out + err)
-        self.assertIn("--round 4", err, "the refusal of a granted round 4 on opus does not name round 4")
-        self.assertIn("sonnet", err, "the refusal of a granted round 4 on opus does not name sonnet")
-        self.assertNotIn(tm.REVIEW_MARKER, out, "a refused granted round 4 on opus still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_round_five_with_a_grant_refuses(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
-        self.assertEqual(rc, 0, "merge refused --round 4 with --grant:\n" + out + err)
-        out, _err = self.assert_usage_error(*self.granted("--round", "5:reviewer:sonnet:PASS", "--grant", REVIEW_GRANT))
-        self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def test_grant_needs_review_record(self):
-        argv = self.granted("--grant", REVIEW_GRANT)
-        rc, out, err = self.run_args(*argv)
-        self.assertEqual(rc, 0, "merge refused the good --grant:\n" + out + err)
-        without = tuple(a for a in argv if a != "--review-record")  # the same argv with the one flag that makes it a record taken away
-        out, _err = self.assert_usage_error(*without)
-        self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def test_a_malformed_grant_exits_two_and_prints_no_record(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
-        self.assertEqual(rc, 0, "merge refused the good --grant:\n" + out + err)
-        bad = (grant_text(cite="item 396 A, owner, 2026-11-08 06:08 CST"), grant_text(cite="item 396, owner, 2026-11-08 06:08 CST"),
-               grant_text(cite="item 396 a, owner, 2026-11-08 06:08 PST"), grant_text(cite="item 396 a, owner, 2026-11-8 06:08 CST"),
-               grant_text(cite="item 396 a, lead, 2026-11-08 06:08 CST"), grant_text(cite="item 396 a, owner, 2026-11-08 06:08"),
-               f"#x, {GRANT_CITE}", GRANT_CITE)  # the last one is today's form, with no #pr part: it is a usage error now
-        for text in bad:
-            with self.subTest(bad=text):
-                out, _err = self.assert_usage_error(*self.granted("--grant", text))
-                self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def test_grant_with_no_round_four_refuses(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
-        self.assertEqual(rc, 0, "merge refused the good --grant:\n" + out + err)
-        out, _err = self.assert_usage_error(*self.granted("--grant", REVIEW_GRANT, rounds=self.THREE))
-        self.assertNotIn(tm.REVIEW_MARKER, out)
-
-    def test_without_a_grant_the_usage_line_is_the_one_the_tool_prints(self):
-        # with no --grant, the flags that go with --review-record are named exactly as main names them, so the whole line is compared
-        rc, out, err = self.run_args("7", "--head", tm.REVIEW_HEAD)
-        self.assertEqual(rc, 2, out + err)
-        messages = [line.split(": error: ", 1)[1] for line in err.splitlines() if ": error: " in line]
-        self.assertTrue(any("go with --review-record" in m and "--head" in m for m in messages), "the usage line does not name --head with --review-record:\n" + err)
-        self.assertFalse(any("--guard" in m for m in messages), "the usage line still names --guard, which --review-record no longer takes:\n" + err)
-
-    def test_a_grant_on_an_impossible_date_is_a_usage_error(self):
-        rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))  # the sibling: a real date passes
-        self.assertEqual(rc, 0, "merge refused the good --grant:\n" + out + err)
-        for date in ("2026-99-99 25:99 CST", "2026-02-30 06:08 CST"):
-            with self.subTest(date=date):
-                out, _err = self.assert_usage_error(*self.granted("--grant", grant_text(cite=f"item 396 a, owner, {date}")))
-                self.assertNotIn(tm.REVIEW_MARKER, out)
-
+    def test_an_old_log_with_a_round_four_reads_open_whatever_it_says(self):
+        # control: three rounds with a passing last one read done, so "open" below is for the fourth pass alone
+        three = tm.REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS",)
+        self.assertEqual(tm.record_state(self, tm.record_text(rounds=three)), "done", "the three-round control does not read done")
+        for verdict in ("PASS", "FAIL"):
+            for net in ("not owed", "zero", "positive"):
+                for fix in ((), (tm.fix_verifier_line(),)):
+                    with self.subTest(verdict=verdict, net=net, fix=bool(fix)):
+                        text = tm.record_text(rounds=round_four_text(verdict), grant=(f"Grant: {REVIEW_GRANT}",), net=net, fix=fix)
+                        state, why = tm.record_verdict(self, text)
+                        self.assertEqual(state, "open", f"an old log with a round 4 reads {state!r}: {why!r}")
+                        self.assertIn("there is no round 4", why, f"the why does not say there is no round 4: {why!r}")
 
 
 if __name__ == "__main__":
