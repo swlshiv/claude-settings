@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-requeue-allowed",
+ "at": "2026-12-24T12:20:00-06:00",
+ "title": "A cloud session may re-queue its own dropped pull request",
+ "ruling": "Owner, 12:20 CST Dec 24, typed in lane session-tags-unread's chat (relayed): a cloud session should already be allowed to put its own dropped pull request back in the merge queue. The lane reads it as yes to card 1331, option a: once its fix passes, every time.",
+ "quote": "cloud requeue should already be allowed i believe",
+ "source": "Mail 5e4df8bbbdfa from cloud/session_01MVD32NPkXMyNCjz3hZnk86. Card 1331.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": "new ground: the grant covered local sessions only",
+ "step": "session-tags-retired-readers-rest"
+}
