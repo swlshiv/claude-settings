@@ -5807,6 +5807,7 @@ class TestPick(unittest.TestCase):
     SELECT = ("import sys\n"
               "PICKS = %r\n"
               "WHOLE_TREE_SUITES = []\n"
+              "RECORD_FREE_SUITES = []\n"
               "def queue_pick(changes, root):\n"
               "    return sorted({test for status, path in changes for test in PICKS.get(path, [])})\n"
               "if __name__ == '__main__':\n"
@@ -5846,21 +5847,17 @@ class TestPick(unittest.TestCase):
         return repo
 
     def test_a_pick_miss_is_a_gap(self):
-        self.assertIn("  pick-miss: gap - 7: t/test_b.py; total: 1 (pick_check.py)",
-                      self.graded(self.replayed(self.TESTS[1]), 1, "test-pick: out - skip-any: 1 of 2 (pick_check.py)"))
+        for ran_all in (False, True):
+            with self.subTest(ran_all=ran_all):
+                self.assertIn("  pick-miss: gap - 7: t/test_b.py; total: 1 (pick_check.py)",
+                              self.graded(self.replayed(self.TESTS[1], ran_all=ran_all), 1,
+                                          "test-pick: out - skip-any: 1 of 2 (pick_check.py)"))
 
     def test_a_stale_case_is_unknown(self):
         code, out = self.replayed("t/test_gone.py").run("test-pick")
         self.assertEqual(code, 2, out)
         self.assertTrue(head(out).startswith("test-pick: unknown - "), out)
         self.assertIn("stale-case", out)
-
-    def test_a_pick_warning_is_shown_and_not_graded(self):
-        items = self.graded(self.replayed(self.TESTS[1], ran_all=True), 0,
-                            "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)")
-        self.assertEqual(len(items), 1, items)
-        self.assertTrue(items[0].startswith("  pick-warning: "), items)
-        self.assertIsNone(load_probes().ITEM_LINE.match(items[0]), "a pick-warning line holds no grade: " + items[0])
 
     def unknown(self, out, code, *named):
         self.assertEqual(code, 2, out)
