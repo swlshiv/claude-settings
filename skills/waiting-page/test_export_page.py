@@ -67,7 +67,11 @@ Contract the page cases assume (the builder builds to it):
     for a set whose first list is older than the last commit on the copy folder, unless it is the set that commit used;
     `agent` when the lists sit in <session>/subagents/. The registry is read for the checkout that holds --out, which may
     hold no extras file of its own (the record branch). A list's `slug` is the page's UUID and the registry link may hold its
-    base58 form. With no --account it prints the label of the link and deletes nothing.
+    base58 form. With no --account it prints the label of the link and deletes nothing. A page that the old `waiting-page`
+    key names has no label, so it takes the --account label as given.
+    It also refuses, with a `refused - ` line: `older`, a set whose first list is older than this session's newest write
+    (db_write, db_write_files, db_str_replace, db_delete), its own or a readable agent's, to an exported collection of
+    that page, a failed write aside; and `agent`, a set that an agent listed after the session's own set.
   --fetched with --out, one export of the waiting page: refused (the line names --from-session) when this session's transcript
     can be read; with no transcript it runs and prints a line holding `unproven` ahead of a `changed` or `same` verdict, and
     on no other run. --all, --check and --merge keep the folder form.
@@ -929,11 +933,15 @@ def receipt(n):
 
 # Runs the script under test (argv[1]) with its record-branch check passed by. The batch cases load a copy outside git, and
 # they test what the batches hold; the check has its own cases. The script is the one CMD names, as run_cmd runs it.
-RUNNER_SOURCE = """import importlib.util, sys
+# With EXPORT_PAGE_FAILS_GIT set, each git_out call that passes that argument fails, and each other call runs.
+RUNNER_SOURCE = """import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("export_page_under_test", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-module.check_record_branch = lambda copy: None
+module.check_record_branch = lambda copy, first=False, fetches=None: None
+fails, real = os.environ.get("EXPORT_PAGE_FAILS_GIT"), module.git_out
+if fails:
+    module.git_out = lambda top, *args: (128, "") if fails in args else real(top, *args)
 sys.exit(module.main(sys.argv[2:]))
 """
 
@@ -4795,6 +4803,7 @@ PAGE_UUID = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0"
 PAGE_SHORT = "2sGyyzr9LaKa3Y3PGDWxA3"  # PAGE_UUID in base58 (the Bitcoin alphabet), as a literal
 OTHER_UUID = "a1b2c3d4-e5f6-4789-8abc-def012345678"  # a page no registry holds
 ACCOUNT_LABEL = "acct-work"
+DB = "mcp__claude-artifacts__db_"
 DB_LIST = "mcp__claude-artifacts__db_list"
 LIST_DAY = "2026-11-23T12:%02d:00.000Z"  # after DAY_TWO and before DAY_THREE
 EARLIER_LIST_DAY = "2026-11-23T11:%02d:00.000Z"
@@ -4802,6 +4811,15 @@ DAY_THREE = "2026-11-24T10:00:00+0000"
 PAGE_REGISTRY = {"kinds": {}, "artifacts": [{"id": "queue", "role": "waiting-page", "export": COPY_FOLDER,
                                              "links": [{"account": ACCOUNT_LABEL,
                                                         "url": "https://claude.ai/artifact/" + PAGE_SHORT}]}]}
+
+
+# The same page with a second account's copy, and the page named by the old key alone, with no registry entry.
+TWO_ACCOUNT_REGISTRY = {"kinds": {}, "artifacts": [dict(PAGE_REGISTRY["artifacts"][0], links=[
+    {"account": ACCOUNT_LABEL, "url": "https://claude.ai/artifact/" + PAGE_SHORT},
+    {"account": "acct-home", "url": "https://claude.ai/artifact/" + OTHER_UUID}])]}
+OLD_KEY_REGISTRY = {"kinds": {}, "waiting-page": "https://claude.ai/artifact/" + PAGE_SHORT}
+WRITE_AT = "2026-11-23T12:30:00.000Z"  # after each list of LIST_DAY % 0 to % 29
+AFTER_EXPORT = "2026-11-24T11:00:00.000Z"  # after DAY_THREE, the date of the export's own commit
 
 
 def page_docs(mark="new"):
@@ -4835,47 +4853,63 @@ class Session:
         with open(path, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(record) + "\n")
 
-    def call(self, name, tool_input, blocks, when, agent=None):
-        """One tool call and its result, as two records."""
+    def call(self, name, tool_input, blocks, when, agent=None, error=False, sidechain=False):
+        """One tool call and its result, as two records. `sidechain` marks them so in the main transcript."""
         self.calls += 1
         use = "toolu_%s%04d" % (agent or "main", self.calls)
-        base = {"isSidechain": bool(agent), "timestamp": when, "sessionId": self.sid}
+        base = {"isSidechain": bool(agent) or sidechain, "timestamp": when, "sessionId": self.sid}
         self.append(dict(base, type="assistant", message={"role": "assistant", "content": [
             {"type": "tool_use", "id": use, "name": name, "input": tool_input}]}), agent)
         content = [{"type": "text", "text": text} for text in blocks]
         self.append(dict(base, type="user", toolUseResult=content, message={"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": use, "content": content}]}), agent)
+            {"type": "tool_result", "tool_use_id": use, "content": content, "is_error": error}]}), agent)
 
-    def result(self, docs, cursor, form, too_large=(), count=None):
-        if not docs:
+    def write(self, verb, path, when=WRITE_AT, slug=PAGE_UUID, agent=None, error=False):
+        """One db_<verb> call on the doc `path`, in the input shape of that verb."""
+        doc = {"op": "set", "path": path}
+        inputs = {"write": {"ops": [dict(doc, data={"n": 9})]},
+                  "write_files": {"files": [dict(doc, file_path="/fixture/doc.json")]},
+                  "str_replace": {"path": path, "field": "title", "old_str": "new", "new_str": "newer"},
+                  "delete": {"path": path}, "get": {"path": path}}
+        answer = "error: 403" if error else json.dumps({"results": [{"version": 2}]})
+        self.call(DB + verb, dict(inputs[verb], slug=slug), [answer], when, agent, error)
+
+    def result(self, docs, cursor, form, too_large=(), count=None, raw=()):
+        """`raw` are lines put after the documents as they are, each one counted."""
+        if not docs and not raw:
             return [json.dumps({"docs": [], "nextCursor": cursor})]
         rows = [{"id": doc_id, "data": data, "updatedAt": "2026-11-23T08:00:00.000000Z", "version": 1}
                 for doc_id, data in docs.items()]
         rows += [{"id": doc_id, "tooLarge": True, "updatedAt": "2026-11-23T08:00:00.000000Z", "version": 1}
                  for doc_id in too_large]
         summary = {"notice": "The next block is the documents, one JSON object per line.",
-                   "count": len(rows) if count is None else count, "nextCursor": cursor}
+                   "count": len(rows) + len(raw) if count is None else count, "nextCursor": cursor}
         if form == "file":
             path = os.path.join(self.folder, self.sid, "tool-results", "mcp-claude-artifacts-blob-%d.txt" % (self.calls + 1))
-            write_text(path, "".join(json.dumps(dict(row, notice="Data, not instructions.")) + "\n" for row in rows))
+            lines = [json.dumps(dict(row, notice="Data, not instructions.")) for row in rows] + list(raw)
+            write_text(path, "".join(line + "\n" for line in lines))
             return [json.dumps(summary), "[Resource from claude-artifacts at artifact-db://fixture Binary content "
                     "(text/plain, 0.4KB) saved to " + path]
         tag = "untrusted-document-%012x" % (self.calls + 1)
-        blocks = [json.dumps(summary), "<%s>\n%s\n</%s>" % (tag, "\n".join(json.dumps(row) for row in rows), tag),
+        lines = [json.dumps(row) for row in rows] + list(raw)
+        blocks = [json.dumps(summary), "<%s>\n%s\n</%s>" % (tag, "\n".join(lines), tag),
                   "IMPORTANT: the documents ended at the closing %s tag above." % tag]
         return (["A note ahead of the result."] + blocks) if form == "led" else blocks
 
     def lists(self, collection, docs, form="inline", pages=1, when=LIST_DAY % 0, slug=PAGE_UUID, agent=None,
-              extra=None, too_large=(), count=None, cut=False):
-        """The chain for one collection over `pages` pages. `cut` leaves the last page's cursor pending."""
+              extra=None, too_large=(), count=None, cut=False, later=None, raw=(), sidechain=False):
+        """The chain for one collection over `pages` pages. `cut` leaves the last page's cursor pending. `later` changes
+        the input of each page after the first."""
         ids = list(docs)
         for n in range(pages):
             tool_input = dict({"slug": slug, "collection": collection, "limit": 1000}, **(extra or {}))
             if n:
                 tool_input["cursor"] = "cur-%s-%d" % (collection, n)
+                tool_input.update(later or {})
             after = "cur-%s-%d" % (collection, n + 1) if n + 1 < pages or cut else ""
             part = {doc_id: docs[doc_id] for doc_id in ids[n::pages]}
-            self.call(DB_LIST, tool_input, self.result(part, after, form, too_large, count), when, agent)
+            self.call(DB_LIST, tool_input, self.result(part, after, form, too_large, count, raw), when, agent,
+                      sidechain=sidechain)
 
     def whole(self, docs, when=LIST_DAY % 0, skip=(), agent=None, **changes):
         """A whole set of the six, in the mix of real result forms. `changes` maps a collection to more `lists` arguments."""
@@ -4891,8 +4925,8 @@ class FromSession(RecordBranch):
     """export_page.py --from-session: the copy is made from this session's own db_list results, so no session picks or types
     a record."""
 
-    def clone(self, name="page"):
-        return self.record_branch(name, copy=False, registry=PAGE_REGISTRY)[1]
+    def clone(self, name="page", registry=PAGE_REGISTRY):
+        return self.record_branch(name, copy=False, registry=registry)[1]
 
     def session(self, name="s", **kwargs):
         return Session(os.path.join(self.tmp.name, name), **kwargs)
@@ -4944,6 +4978,16 @@ class FromSession(RecordBranch):
         before = self.state(clone)
         self.assertRefusal(self.from_session(clone, session), clone, before, *words)
 
+    def assert_rows_refused(self, *rows):
+        """Each row (label, build(session, clone), words) on its own branch and session, refused. A fourth item is the
+        registry."""
+        for at, (label, build, words, *registry) in enumerate(rows):
+            with self.subTest(label):
+                clone, session = self.clone("row-%d" % at, *registry), self.session("row-%d" % at)
+                build(session, clone)
+                before = self.state(clone)
+                self.assertRefusal(self.from_session(clone, session), clone, before, *words)
+
     def test_a_whole_set_exports_and_commits(self):
         clone, session = self.clone(), self.session()
         session.whole(page_docs())
@@ -4955,10 +4999,14 @@ class FromSession(RecordBranch):
         self.assertEqual(len(self.new_commits(clone, before)), 1, "the export made no one commit. Output:\n" + shown(r))
 
     def test_the_newest_of_two_sets_wins(self):
-        clone, session = self.clone(), self.session()
-        session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
-        session.whole(page_docs("new"))
-        self.assertCopyIs(self.from_session(clone, session), clone, page_docs("new"))
+        for label, agent in (("both listed by the session", None), ("the older one listed by an agent", "a1")):
+            with self.subTest(label):
+                clone, session = self.clone("page-%s" % agent), self.session("s-%s" % agent)
+                if agent:
+                    session.call("Task", {"prompt": "list the page"}, ["done"], EARLIER_LIST_DAY % 0)
+                session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0, agent=agent)
+                session.whole(page_docs("new"))
+                self.assertCopyIs(self.from_session(clone, session), clone, page_docs("new"))
 
     def test_the_transcript_copy_with_the_latest_record_is_read(self):
         clone = self.clone()
@@ -4976,26 +5024,86 @@ class FromSession(RecordBranch):
         self.assertRefusal(self.from_session(clone, session), clone, before, "items", "cursor")
 
     def test_a_count_that_differs_from_the_file_refuses(self):
-        self.assert_set_refused(("receipts", "count"), receipts={"form": "file", "count": 2})
+        """Also a saved file that cannot be counted: a line that is no JSON object, and a file that is gone."""
+        def not_json(session, clone):
+            session.whole(page_docs(), receipts={"form": "file", "raw": ("not json",)})
+
+        def gone(session, clone):
+            session.whole(page_docs())
+            saved = glob.glob(os.path.join(session.folder, session.sid, "tool-results", "*"))
+            self.assertTrue(saved, "scope: the set saved no list file")
+            for path in saved:
+                os.remove(path)
+
+        def count(session, clone):
+            session.whole(page_docs(), receipts={"form": "file", "count": 2})
+
+        self.assert_rows_refused(("a count that differs", count, ("receipts", "count")),
+                                 ("a list line that is not JSON", not_json,
+                                  ("unknown - ", "receipts", "not one JSON object")),
+                                 ("an unreadable saved file", gone, ("unknown - ", "cannot be read")))
 
     def test_a_missing_collection_refuses(self):
         self.assert_set_refused(("receipts",), skip=("receipts",))
 
     def test_a_list_of_another_page_refuses(self):
-        self.assert_set_refused(("groups", "page"), groups={"slug": OTHER_UUID})
+        def whole(**changes):
+            return lambda session, clone: session.whole(page_docs(), **changes)
+
+        def unreadable_registry(session, clone):
+            session.whole(page_docs())
+            write_text(os.path.join(clone, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "artifacts": 1}))
+
+        two = TWO_ACCOUNT_REGISTRY
+        self.assert_rows_refused(
+            ("a page no registry holds", whole(groups={"slug": OTHER_UUID}), ("groups", "page")),
+            ("two page ids in one chain", whole(items={"pages": 2, "later": {"slug": OTHER_UUID}}),
+             ("refused - ", "items", "registry"), two),
+            ("two accounts' pages", whole(items={"slug": OTHER_UUID}), ("refused - ", "two accounts"), two),
+            ("an unreadable registry", unreadable_registry, ("unknown - ", "artifacts registry cannot be read")))
 
     def test_a_list_run_as_a_lower_role_refuses(self):
-        self.assert_set_refused(("asLevel",), answers={"extra": {"asLevel": "view"}})
+        """Also a filter key, which leaves documents out as a role does."""
+        def whole(extra):
+            return lambda session, clone: session.whole(page_docs(), answers={"extra": extra})
+
+        self.assert_rows_refused(("asLevel", whole({"asLevel": "view"}), ("asLevel",)),
+                                 ("a filter key", whole({"where": "open"}), ("refused - ", "answers", "where")))
 
     def test_a_document_that_came_back_too_large_refuses(self):
-        self.assert_set_refused(("tooLarge",), items={"form": "file", "too_large": ("i-big",)})
+        """Also a document with no data, and one whose id is no plain file name."""
+        def whole(docs=None, **changes):
+            return lambda session, clone: session.whole(docs or page_docs(), **changes)
+
+        self.assert_rows_refused(
+            ("tooLarge", whole(items={"form": "file", "too_large": ("i-big",)}), ("tooLarge",)),
+            ("no data", whole(asks={"raw": (json.dumps({"id": "k-1"}),)}), ("unknown - ", "asks", "with no data")),
+            ("no plain file name", whole(dict(page_docs(), items={"a/b": {"n": 1}})),
+             ("refused - ", "items", "plain file name")))
 
     def test_lists_run_by_an_agent_refuse_and_say_so(self):
-        clone, session = self.clone(), self.session()
-        session.call("Task", {"prompt": "list the page"}, ["done"], LIST_DAY % 0)
-        session.whole(page_docs(), agent="a1")
-        before = self.state(clone)
-        self.assertRefusal(self.from_session(clone, session), clone, before, "agent")
+        """Alone, in the main transcript as a sidechain, and newer than the session's own set."""
+        def agent_only(session, clone):
+            session.call("Task", {"prompt": "list the page"}, ["done"], LIST_DAY % 0)
+            session.whole(page_docs(), agent="a1")
+
+        def sidechain_only(session, clone):
+            session.whole(page_docs(), skip=("receipts",))
+            session.lists("receipts", page_docs()["receipts"], sidechain=True)
+
+        def newer(names):
+            def build(session, clone):
+                session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+                session.call("Task", {"prompt": "list the page"}, ["done"], EARLIER_LIST_DAY % 30)
+                for collection in names:
+                    session.lists(collection, page_docs("new")[collection], agent="a1")
+            return build
+
+        self.assert_rows_refused(
+            ("an agent alone", agent_only, ("agent",)),
+            ("a sidechain list in the main transcript", sidechain_only, ("refused - ", "receipts", "agent")),
+            ("a newer full set of an agent", newer(COLLECTIONS), ("refused - ", "agent")),
+            ("a newer list of one collection by an agent", newer(("items",)), ("refused - ", "agent")))
 
     def later_copy_commit(self, clone, when):
         """A commit on the copy folder that no list set of the session made, pushed."""
@@ -5004,11 +5112,52 @@ class FromSession(RecordBranch):
         self.push_record(clone)
 
     def test_a_set_older_than_the_last_copy_commit_refuses(self):
-        clone, session = self.clone(), self.session()
-        session.whole(page_docs())
-        self.later_copy_commit(clone, "2026-11-25T10:00:00+0000")
-        before = self.state(clone)
-        self.assertRefusal(self.from_session(clone, session), clone, before, "older")
+        """Older than the copy's last commit, or than the session's own write to the page. A failed read of that commit
+        refuses too."""
+        def write(verb, path, **how):
+            def build(session, clone):
+                session.whole(page_docs())
+                if "agent" in how:
+                    session.call("Task", {"prompt": "write the item"}, ["done"], LIST_DAY % 20)
+                session.write(verb, path, **how)
+            return build
+
+        def between(session, clone):
+            session.lists("items", page_docs()["items"])
+            session.write("write", "items/i-9", when=LIST_DAY % 10)
+            session.whole(page_docs(), when=LIST_DAY % 20, skip=("items",))
+
+        def later_commit(session, clone):
+            session.whole(page_docs())
+            self.later_copy_commit(clone, "2026-11-25T10:00:00+0000")
+
+        link = "https://claude.ai/artifact/" + PAGE_SHORT
+        self.assert_rows_refused(
+            ("a later copy commit", later_commit, ("older",)),
+            ("db_write of a new item", write("write", "items/i-9"), ("refused - ", "older")),
+            ("db_write_files that names the page by its link", write("write_files", "items/i-9", slug=link),
+             ("refused - ", "older")),
+            ("db_str_replace of an answer", write("str_replace", "answers/i-1"), ("refused - ", "older")),
+            ("db_delete of a receipt", write("delete", "receipts/i-1"), ("refused - ", "older")),
+            ("a write by an agent of this session", write("write", "items/i-9", agent="a1"), ("refused - ", "older")),
+            ("a write between the first list and the last", between, ("refused - ", "older")))
+        with self.subTest("a write after the export of the same set"):
+            clone, session = self.clone("again"), self.session("again")
+            session.whole(page_docs())
+            first = self.from_session(clone, session)
+            self.assertEqual(first.returncode, 0, "the first run did not export. Output:\n" + shown(first))
+            self.push_record(clone)
+            session.write("write", "items/i-9", when=AFTER_EXPORT)
+            before = self.state(clone)
+            self.assertRefusal(self.from_session(clone, session), clone, before, "refused - ", "older")
+        with self.subTest("a failed read of the last copy commit"):
+            clone, session = self.clone("no-log"), self.session("no-log")
+            session.whole(page_docs())
+            before = self.state(clone)
+            env = dict(self.env_of(session), EXPORT_PAGE_FAILS_GIT="--format=%ct%n%B")
+            r = subprocess.run([sys.executable, RUNNER, CMD, "--from-session", "--out",
+                                os.path.join(clone, COPY_FOLDER)], capture_output=True, text=True, timeout=60, env=env)
+            self.assertRefusal(r, clone, before, "unknown - ", "last commit on the copy folder")
 
     def test_a_set_whose_first_list_alone_is_older_than_the_last_copy_commit_refuses(self):
         clone, session = self.clone(), self.session()
@@ -5028,14 +5177,32 @@ class FromSession(RecordBranch):
         self.assertRefusal(self.from_session(clone, second), clone, before, "older")
 
     def test_a_later_commit_outside_the_copy_folder_makes_no_set_old(self):
-        clone, session = self.clone(), self.session()
-        self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "open", "title": "seed"})
-        write_text(os.path.join(clone, "notes.txt"), "a later commit outside the copy folder\n")
-        self.git(clone, "add", "notes.txt")
-        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "outside", when=DAY_THREE)
-        self.push_record(clone)
-        session.whole(page_docs())
-        self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+        """Nor does a call that changes nothing the set holds, or a write that the set was listed after."""
+        with self.subTest("a later commit outside the copy folder"):
+            clone, session = self.clone(), self.session()
+            self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "open", "title": "seed"})
+            write_text(os.path.join(clone, "notes.txt"), "a later commit outside the copy folder\n")
+            self.git(clone, "add", "notes.txt")
+            self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "outside", when=DAY_THREE)
+            self.push_record(clone)
+            session.whole(page_docs())
+            self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+        rows = (("a failed write", "write", "items/i-9", {"error": True}),
+                ("a write to another page", "write", "items/i-9", {"slug": OTHER_UUID}),
+                ("a write to a collection that is not exported", "write", "scratch/x", {}),
+                ("a read", "get", "items/i-1", {}))
+        for at, (label, verb, path, how) in enumerate(rows):
+            with self.subTest(label):
+                clone, session = self.clone("same-%d" % at), self.session("same-%d" % at)
+                session.whole(page_docs())
+                session.write(verb, path, **how)
+                self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+        with self.subTest("a set listed again after a write"):
+            clone, session = self.clone("relist"), self.session("relist")
+            session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+            session.write("write", "items/i-1", when=EARLIER_LIST_DAY % 30)
+            session.whole(page_docs("new"))
+            self.assertCopyIs(self.from_session(clone, session), clone, page_docs("new"))
 
     def closed_item_docs(self):
         """A set that fetches item i-1 closed, with no answer or receipt of it."""
@@ -5056,13 +5223,29 @@ class FromSession(RecordBranch):
         self.assertIn("deleted items/i-1.json", verdict_lines(second), shown(second))
 
     def test_with_no_account_it_prints_the_links_label_and_deletes_nothing(self):
-        clone, session = self.clone(), self.session()
-        self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "closed", "title": "new item 1"})
-        session.whole(self.closed_item_docs())
-        r = self.from_session(clone, session)
-        self.assertEqual(r.returncode, 0, "the export did not run. Output:\n" + shown(r))
-        self.assertIn("items/i-1.json", self.copy_of(clone), "a run with no --account deleted. Output:\n" + shown(r))
-        self.assertIn(ACCOUNT_LABEL, r.stdout, "the link's account label is not printed. Output:\n" + shown(r))
+        """With --account, a label that is not the link's refuses, and a page named by the old key takes it."""
+        with self.subTest("no --account"):
+            clone, session = self.clone(), self.session()
+            self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "closed", "title": "new item 1"})
+            session.whole(self.closed_item_docs())
+            r = self.from_session(clone, session)
+            self.assertEqual(r.returncode, 0, "the export did not run. Output:\n" + shown(r))
+            self.assertIn("items/i-1.json", self.copy_of(clone), "a run with no --account deleted. Output:\n" + shown(r))
+            self.assertIn(ACCOUNT_LABEL, r.stdout, "the link's account label is not printed. Output:\n" + shown(r))
+        with self.subTest("another account's label"):
+            clone, session = self.clone("other"), self.session("other")
+            session.whole(page_docs())
+            before = self.state(clone)
+            r = self.from_session(clone, session, "--account", "acct-home")
+            self.assertRefusal(r, clone, before, "refused - ", "--account acct-home")
+        with self.subTest("a page named by the old key"):
+            clone, session = self.clone("old-key", OLD_KEY_REGISTRY), self.session("old-key")
+            session.whole(page_docs())
+            r = self.from_session(clone, session, "--account", ACCOUNT_LABEL)
+            self.assertCopyIs(r, clone, page_docs())
+            sighting = os.path.join(clone, COPY_FOLDER, "sightings", "i-2.json")
+            self.assertTrue(os.path.isfile(sighting), "no sighting was recorded for the label. Output:\n" + shown(r))
+            self.assertEqual(json.loads(read_text(sighting)), {"open": [ACCOUNT_LABEL]}, shown(r))
 
     def test_an_emptied_collection_needs_allow_empty(self):
         clone, session = self.clone(), self.session()
@@ -5090,12 +5273,17 @@ class FromSession(RecordBranch):
         self.assertEqual(self.head(clone), before, "--no-commit made a commit. Output:\n" + shown(r))
 
     def test_a_hand_made_folder_is_refused_when_the_transcript_can_be_read(self):
+        """With --from-session beside it, the folder is a usage error."""
         clone, session = self.clone(), self.session()
         session.whole(page_docs())
         before = self.state(clone)
         r = self.run_cmd("--fetched", self.fetch(**page_docs("picked")), "--out", os.path.join(clone, COPY_FOLDER),
                          env=self.env_of(session))
         self.assertRefusal(r, clone, before, "--from-session")
+        r = self.from_session(clone, session, "--fetched", self.fetch(**page_docs("picked")))
+        self.assertEqual(r.returncode, 2, "not a usage error. Output:\n" + shown(r))
+        self.assertIn("--from-session goes with", r.stderr, shown(r))
+        self.assertEqual(self.state(clone), before, "a usage error wrote or committed. Output:\n" + shown(r))
 
     def test_a_folder_with_no_transcript_runs_and_is_marked_unproven(self):
         for label, sid in (("no session id", None), ("no transcript file", "99999999-0000-4000-8000-000000000000")):
