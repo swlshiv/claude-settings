@@ -55,7 +55,7 @@ The archive:
 - The sweep reads the remote ref back with `git ls-remote`. The tree goes only when it equals the pushed commit.
 - Right before the `--force`, `remove_worktree` reads the tree again (`dirty_tree_unchanged`): the tree of the files on disk and the tree of the index must equal what the archive took, or, for a tree with build output only, nothing outside the build folders may have changed. A file written after the archive keeps the tree, and the archive stays on origin.
 - Removal goes through `remove_worktree` with one `--force`, set only after those proofs. One `--force` does not lift a lock: the unlock step runs first, as before.
-- Build output stays out: every folder `build_dir_names` names (`build-dirs-reaped-at-agent-end`), ignored or not, and every trash folder, unless git tracks a file in it. A tree whose only dirty state is that output is removed with no archive and no push.
+- Build output stays out: every folder `build_dir_names` names (`build-dirs-reaped-at-agent-end`), ignored or not, and every trash folder, unless git tracks a file in it. A tree whose only dirty state is that output is removed with no archive of that state and no push of it. Its unpushed commits are still archived first ("Unpushed commits").
 
 Keeps, each with a printed reason that starts `dirty:`:
 
@@ -74,13 +74,13 @@ Cost, per full run: no `gh` call. For each archived tree: at most one push when 
 
 ### Unpushed commits
 
-A clean tree with commits that neither a remote head nor the default branch holds is archived, then removed, with its local branch.
+A tree with commits that neither a remote head nor the default branch holds is archived, then removed, with its local branch. A dirty one has its commits pushed first, then its dirty state archived on top of them ("A dirty tree"). A dirty state that keeps the tree leaves the pushed commits on origin.
 
 Where it runs: a full sweep run with no deadline, the same as for a dirty tree, and the agent-end reap for the ending agent's own tree only. The SessionEnd run, a preview, `--fast` and the merge tool push nothing.
 
 The sweep archives a tree only when all of these hold:
 
-- It sits directly under `<repo>/.claude/worktrees/` and is clean.
+- It sits directly under `<repo>/.claude/worktrees/`, clean or dirty.
 - It has no lock, no live session and no process inside.
 - It is idle 4 hours (an `agent-*` tree) or 24 hours (any other), with `--attended` too.
 - Origin lists no branch of the tree's branch name.
@@ -89,11 +89,11 @@ The sweep archives a tree only when all of these hold:
 
 The commit that was scanned is the one pushed, to `archive/<branch>`, or `archive/<folder name>` for a detached HEAD, with the move forward, the `-1` to `-19` suffixes and the read-back of "A dirty tree" (`_push_archive`, one home for both). The sweep then judges the tree again by the rules above, where it now reads as pushed, and removes it without `--force`. A HEAD that moved since keeps the tree, and the archive stays. The local branch goes with a tombstone and a restore-log line, unless a protected prefix holds it. Every keep has a reason that starts `unpushed:`, or is `unreadable-subject`.
 
-At agent end, the reaper pushes the own tree's commits under the same secret checks, origin-branch test and opt-outs, when the tree is clean and no live session stands in it (`archive_own_tree`). A dirty tree, or a failed status, live-session or merged read, pushes nothing, and the row's `notArchived` says why. A Claude agent lock does not stop the push; any other lock does. The tree stays. There is no idle wait and no process check, since a push changes nothing in the tree. A failed push or a secret leaves the commits unpushed.
+At agent end, the reaper pushes the own tree's commits under the same secret checks, origin-branch test and opt-outs, when no live session stands in it (`archive_own_tree`). Dirty files are neither pushed nor touched. A failed status, live-session or merged read, pushes nothing, and the row's `notArchived` says why. A Claude agent lock does not stop the push; any other lock does. The tree stays. There is no idle wait and no process check, since a push changes nothing in the tree. A failed push or a secret leaves the commits unpushed.
 
 Risk accepted with "A dirty tree": a secret that the name and token-shape checks miss goes to the origin, a public one included.
 
-Cost, per full run, for each tree that reaches the archive check: at most one `ls-remote` and three `git log` runs, each with a temp file for its input, and, for a tree that is archived, at most one push and one read-back `ls-remote` (at most two more pushes, one `ls-remote` and one `merge-base` for each taken name), then a second judgment of the tree. Files written: a tombstone ref and a restore-log line for each branch deleted. A HEAD that moved before the second judgment can add one more secret check. Each archive push is preceded by at most two local `git remote get-url` reads. Per agent end: at most one `git branch -r --contains`, plus one `git worktree list` when another stage of the repository holds the lock. When HEAD is on a remote-tracking ref, nothing more. When it is on none, at most also: `git status`; one `ls-remote` per remote to tell whether HEAD is pushed (none when the stage already listed them); the merged test, `git cherry` included; then, for an unpushed, unmerged tree, the secret check's `ls-remote` and three `git log` runs and the pushes and reads of one archive push. The other local git reads are not pinned. No test pins these counts.
+Cost, per full run, for each tree that reaches the archive check: at most one `ls-remote` and three `git log` runs, each with a temp file for its input, and, for a tree that is archived, at most one push and one read-back `ls-remote` (at most two more pushes, one `ls-remote` and one `merge-base` for each taken name), then a second judgment of the tree. A dirty tree also pays the costs of "A dirty tree" after that second judgment. Files written: a tombstone ref and a restore-log line for each branch deleted. A HEAD that moved before the second judgment can add one more secret check. Each archive push is preceded by at most two local `git remote get-url` reads. Per agent end: at most one `git branch -r --contains`, plus one `git worktree list` when another stage of the repository holds the lock. When HEAD is on a remote-tracking ref, nothing more. When it is on none, at most also: `git status`; one `ls-remote` per remote to tell whether HEAD is pushed (none when the stage already listed them); the merged test, `git cherry` included; then, for an unpushed, unmerged tree, the secret check's `ls-remote` and three `git log` runs and the pushes and reads of one archive push. The other local git reads are not pinned. No test pins these counts.
 
 ### Unattended run
 

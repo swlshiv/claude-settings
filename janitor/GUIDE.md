@@ -131,10 +131,11 @@ says whether that worked. The preview lists the worktree as `REAP` and unlocks
 nothing.
 
 A commit that is on no remote branch is `unpushed`. A detached HEAD counts. A
-full sweep with no deadline pushes the commits of a clean, unlocked, idle tree
+full sweep with no deadline pushes the commits of an unlocked, idle tree
 under `.claude/worktrees/` to `archive/<branch>` (detached:
-`archive/<folder name>`), then removes the tree and its local branch. The agent
-end does the push for its own tree and keeps the tree. A secret in a commit, a
+`archive/<folder name>`), then removes the tree and its local branch. A dirty
+tree's dirty state is archived on top of those commits before the removal. The
+agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
 commits". A repository with no remote keeps every worktree. A failed fetch

@@ -953,8 +953,8 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     lets a dirty tree through every check above and below as if clean, then asks `_dirty_verdict`: a
     tree that passes is `reap` with a `dirty_plan`, and `archive_dirty_tree` archives it before the
     removal. With it absent, a dirty tree is kept as `dirty`.
-    ENTRY["archive_unpushed"] (absent by default; set with `archive_dirty`) lets a clean, unlocked tree directly
-    under `.claude/worktrees/` with unpushed commits pass, once idle 4 hours (agent tree) or 24 (any other),
+    ENTRY["archive_unpushed"] (absent by default; set with `archive_dirty`) lets an unlocked tree directly
+    under `.claude/worktrees/` with unpushed commits pass, clean or (under `archive_dirty`) dirty, once idle 4 hours (agent tree) or 24 (any other),
     ATTENDED or not: after the live-session and process checks, `_unpushed_verdict` makes it a keep, or a `reap`
     with `unpushed_head` for the caller to archive before it judges the tree again."""
     lock_idle = None  # an agent lock's idle is read even when attended, and before any status
@@ -1026,7 +1026,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
             return {"path": path, "action": "keep", "reason": "unreadable-subject"}
         if not merged:
             need = AGENT_IDLE_SECONDS if _is_agent_worktree(where, path) else STRICT_UNMERGED_IDLE_SECONDS
-            to_archive = bool(entry.get("archive_unpushed") and not dirty_tree and entry.get("locked_reason") is None
+            to_archive = bool(entry.get("archive_unpushed") and entry.get("locked_reason") is None
                               and _under_worktrees(where, path) and (entry.get("idle") or 0) >= need)
             if not to_archive:
                 return {"path": path, "action": "keep",
@@ -3899,17 +3899,14 @@ def _archive_unpushed(path: str, decision: dict, judge_again):
 
 def archive_own_tree(where: str, entry: dict):
     """At agent end: push the ended agent's own unpushed commits to their archive ref, under the sweep's secret
-    checks, and leave the tree. A Claude agent lock (its host's) does not stop the push; any other lock does. Returns
+    checks, and leave the tree. Dirty files are neither pushed nor touched. A Claude agent lock (its host's) does not stop the push; any other lock does. Returns
     `{"archive": ref}`, `{"notArchived": why}`, or `{}` when there is nothing to push or a live session stands
     in the tree. A tree whose HEAD is on a remote-tracking ref costs one local read and no network."""
     path = entry["path"]
     if _remote_tracking_keep(path) is None:
         return {}
-    status = git_reads.porcelain(path)
-    if status is None:
+    if git_reads.porcelain(path) is None:
         return {"notArchived": "unpushed: git status could not be read"}
-    if status:
-        return {"notArchived": "unpushed: the tree has uncommitted changes"}
     live = git_reads.worktree_live_session(path, absent_is_out=True)
     if live is None:
         return {"notArchived": "unpushed: the live sessions could not be read"}
@@ -4743,9 +4740,10 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             decision["reason"] += ": fetch throttled"  # no fetch and no ls-remote ran this window
         result["worktrees"].append(decision)
         if confirm and decision.get("unpushed_head") and not _past_deadline():
-            _archive_unpushed(entry["path"], decision,
-                              lambda: decide_worktree(root, entry, attended, agent_rule, batch,
-                                                      own_lock_rule=own_lock_rule))
+            # The second judgment keeps the archive flags: without them a dirty tree reads as plain dirty.
+            _archive_unpushed(entry["path"], decision, lambda: decide_worktree(
+                root, dict(entry, archive_dirty=True, archive_unpushed=True), attended, agent_rule, batch,
+                own_lock_rule=own_lock_rule))
         if confirm and decision["action"] == "reap":
             if _past_deadline():
                 decision.update(action="keep", reason="not removed: deadline")
