@@ -149,7 +149,9 @@ job that an older installer wrote is strict with no reinstall. A person passes
 
 An agent worktree is removed at agent end, and by the session-end sweep, under
 its own limits. See decision `when-a-worktree-may-be-removed`
-(when a worktree may be removed).
+(when a worktree may be removed). At agent end one run per repository judges the trees, and a second one
+skips them. It writes its place after each tree it keeps. It runs no patch read, so a squash-merged tree
+on no live remote head waits for the daily run.
 
 The sweep keeps a worktree that any process sits inside, not only a
 listener. It names the pids. This check runs right before the removal

@@ -736,8 +736,10 @@ def _merged_read(where: str, path: str, batch=None):
     when git could not tell. HEAD is read in the worktree itself, never in WHERE. One home: the
     strict keep and the unpushed keep both ask it. BATCH (`merged_batch`) holds the commits that
     are in the default branch: a HEAD in it is merged with no further read. Any other HEAD is
-    asked of git as before (ancestry, then patch), and the default branch is read once."""
-    if batch is not None:
+    asked of git as before (ancestry, then patch), and the default branch is read once. A BATCH of
+    only `{"patch": False}` holds no commits and asks for ancestry alone (agent end)."""
+    patch = (batch or {}).get("patch", True)
+    if batch is not None and patch:
         head = git_reads._git(path, "rev-parse", "HEAD")
         if head is None or head.returncode != 0 or not head.stdout.strip():
             return None
@@ -749,7 +751,7 @@ def _merged_read(where: str, path: str, batch=None):
     if base is None:
         return None
     merged = git_reads.branch_is_ancestor(path, base, "HEAD")
-    if merged is False:
+    if merged is False and patch:
         merged = git_reads.branch_cherry_empty(path, base, "HEAD")
     return merged
 
@@ -1062,7 +1064,8 @@ def decide_agent_end_worktree(where: str, entry: dict, min_idle=None):
     that is not proven the agent's own keeps the tree. The rest is
     `decide_worktree` with the person's run flag, which skips its merged and idle keeps and keeps
     the clean, lock, session, live-ls-remote and process checks. Then HEAD must be on a
-    remote-tracking ref. Any failed read keeps. A tree an earlier remove left half done
+    remote-tracking ref. It runs no patch read (`git cherry`), so a squash-merged tree on no remote
+    head waits for the full sweep. Any failed read keeps. A tree an earlier remove left half done
     (`_restore_cut_short`) gets its deleted tracked files back first, when no lock, session or
     process holds it, so it can be decided again."""
     path = entry["path"]
@@ -1074,7 +1077,7 @@ def decide_agent_end_worktree(where: str, entry: dict, min_idle=None):
             return {"path": path, "action": "keep",
                     "reason": "recently-active: git activity %d minutes ago" % (idle // 60)}
     _restore_cut_short(where, entry)
-    decision = decide_worktree(where, entry, attended=True, own_lock_rule=False,
+    decision = decide_worktree(where, entry, attended=True, own_lock_rule=False, batch={"patch": False},
                                finished_host_lock=bool(entry.get("finished")))
     if decision["action"] != "reap":
         return decision
