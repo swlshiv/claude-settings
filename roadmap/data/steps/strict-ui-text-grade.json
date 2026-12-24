@@ -1,0 +1,12 @@
+{
+  "id": "strict-ui-text-grade",
+  "title": "Settle how the strict check grades screen text",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T10:10:01-06:00",
+  "why": "The strict check fails every repo with web screen files on a known gap, so no app repo can pass.",
+  "note": "Asked on the waiting page. The compliance lane local_c98bb4e3 applies the answer.",
+  "source": "Message from local_c98bb4e3, 10:08 CST Dec 24."
+}
