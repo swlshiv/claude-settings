@@ -392,6 +392,26 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a record with no tags field
                          archive_no_tags_one_read_case))
 
 
+def archive_target_work_topic_case():
+    """_target_work, the one reader of what a target with no tags works on, gives the topic with the step and the repo,
+    from this transcript's start call and from a live step lease."""
+    guard_merge = _load_guard_merge()
+    transcript = role_path("arch-notags-start")
+    materialize(transcript)
+    materialize(ARCH_LEASE_HELD)
+    made = guard_merge.own_session.created_sessions(transcript)
+    want = ([(ARCHIVE_SLUG, "o/r", "arch-topic")], False)
+    for source, got in (("the start call", guard_merge._target_work(ROLE_OTHER, made, NOGIT)),
+                        ("the step lease", guard_merge._target_work(ARCH_LEASE_LANE, {}, ARCH_LEASE_HELD))):
+        if got != want:
+            return False, "from %s want step, repo and topic %r, got %r" % (source, want, got)
+    return True, "both sources give the topic"
+
+
+LOG_CHECKS_EXTRA.append(("lane-closes-after-records: the reader of a target's work carries its topic",
+                         archive_target_work_topic_case))
+
+
 def archive_none_ccr_case():
     """A lane whose record reads as a lane, but whose ccr reads None, is refused. The branch read takes its branches from
     the ccr, so with none it cannot rule out a stranded branch, and the archive is refused rather than allowed. The control
