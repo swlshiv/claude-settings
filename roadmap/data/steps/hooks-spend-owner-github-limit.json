@@ -1,0 +1,12 @@
+{
+  "id": "hooks-spend-owner-github-limit",
+  "title": "Hooks use up the owner's hourly GitHub limit and merges wait",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:57:52-06:00",
+  "why": "Every merge waits when the limit is gone, and it ran out twice on Dec 24.",
+  "note": "Home decision gh-api-budget. Read 02:57 CST Dec 24: 5471 of 5000 used, reset 03:30:48; the hour before ran out too, at 02:30:47. In 90 s, 83 new gh processes; 36 from Python hooks in claude-settings worktrees (merge-queue-grant 11, brake-critical-ready 10, agent 8), about 18 from banchi helpers. Wanted: hooks that read GitHub on each tool call share one answer cached for a minute, or read by GraphQL or git. Likely part of it: sessions started before the shell profile fix still run plain gh, see step gh-shim-order-unchecked (not measured).",
+  "source": "Message from the banchi design pass session (local_f59ea19b), 02:57 CST Dec 24."
+}
