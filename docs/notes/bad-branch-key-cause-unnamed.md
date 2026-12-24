@@ -1,1 +1,0 @@
-- bad-branch-key-cause-unnamed: with a record-branch key that is no branch name, `hooks/question_form.py` says "unreadable: git" and `lint/hook_catalog.py` says "(unreadable: BranchNameError) is absent", so neither names the key. See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1

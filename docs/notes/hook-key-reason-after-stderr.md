@@ -1,1 +1,0 @@
-- hook-key-reason-after-stderr: `_run_attempt` in `hooks/decision_watch.py` joins stderr before the stdout `result`, so a stderr over about 170 characters pushes the reason past the 200-character cut and the error shows no reason (failover still works). Seen: 2026-12-17 x1

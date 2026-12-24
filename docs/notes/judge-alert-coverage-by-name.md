@@ -1,1 +1,0 @@
-- judge-alert-coverage-by-name: `hooks/test_judge_fail_alert.py` coverage test checks module names, not calls, so a new model-entry call in a module that already has a row (`hooks/override.py`, `hooks/local_time.py`, `hooks/call_judge.py`) passes with no row and no red test (decision `judge-fail-alert`). Seen: 2026-12-20 x1

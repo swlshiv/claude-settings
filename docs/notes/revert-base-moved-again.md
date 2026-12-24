@@ -1,1 +1,0 @@
-- revert-base-moved-again: CI still fails a reverted pending commit wrongly when `origin/$BASE_REF` moved past the merge ref's base and changed the same file again. Cause not traced; the base half of `nets_to_nothing` (lint/check_red_run.py) is the place to look. Seen: 2026-12-19 x1

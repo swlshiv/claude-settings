@@ -1,1 +1,0 @@
-- merge-decision-omits-reread: The standing merge grant (docs/decisions/standing-merge-grant.md:73) does not say main is read a second time, after one NET_PAUSE, before a refusal reverts; `Host.main_merge_of` (merge/merge_host.py) does. Seen: 2026-11-25 x1

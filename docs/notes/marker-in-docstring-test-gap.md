@@ -1,1 +1,0 @@
-- marker-in-docstring-test-gap: No test covers a marker shown inside a docstring (#4726 review, F18). Seen: 2026-12-12 x1

@@ -1,1 +1,0 @@
-- session-setup-nested-clone-skip: In `hooks/session_setup.py`, when one step's `clone` folder lies inside another step's, or an earlier step writes inside a later step's `clone` folder, the later step counts as a person's own install and is skipped with no message. Kept on purpose: each case needs an unusual `.session-setup.json`. Seen: 2026-12-23 x1

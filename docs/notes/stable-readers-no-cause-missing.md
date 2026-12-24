@@ -1,1 +1,0 @@
-- stable-readers-no-cause-missing: The PR step 'Stable readers accept this tree' gives no cause when origin/stable is missing (#4700 review). Seen: 2026-12-12 x1

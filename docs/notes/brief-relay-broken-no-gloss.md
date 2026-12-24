@@ -1,1 +1,0 @@
-- brief-relay-broken-no-gloss: the Report cap block of `skills/project-ops/templates/brief.md` names `RELAY_BROKEN_RE` with no plain gloss. Its word list is in `lint/report_guard.py`. Seen: 2026-12-20 x1

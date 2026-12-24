@@ -1,1 +1,0 @@
-- stderr-progress-not-counted: queued PR 5159 (hooks/mutate_shared.py run_in_group; bin/verdict hang_wait): the hang stop counts the child's output file only. run_in_group's stderr argument takes stderr out of that file, so progress written there is not counted. Review nit F2. Seen: 2026-12-20 x1

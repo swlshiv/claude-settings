@@ -1,1 +1,0 @@
-- parenthesis-numbers-pass: A report pick whose options are written `(1)` and `(2)` passes the consult check (`hooks/question_form.py` `_NUMBERED_OPTION`, `lint/report_guard.py` `section_offers_a_pick`). Seen: 2026-12-19 x1

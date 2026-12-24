@@ -1,1 +1,0 @@
-- cut-check-flags-partition: the cut-list check flagged `"".join(x.partition(y)[:2])`, which hides nothing from a reader; the line was rewritten instead of marked (decision `cut-lists-end-with-total`). Seen: 2026-12-13 x1

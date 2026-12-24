@@ -1,1 +1,0 @@
-- session-setup-ls-files-check: The `git ls-files` check in `unignored()` in `hooks/session_setup.py` may be redundant. A test author found that `git check-ignore` already reports a folder with a tracked file as not ignored, on one Mac. Linux and Windows are unchecked. A reviewer who read only the code believed the check is needed. Measure before deleting it. Seen: 2026-12-23 x1

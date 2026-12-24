@@ -1,1 +1,0 @@
-- meta-writer-uuid-no-match: `meta/page` names the writer by bare uuid, so a session that read it is refused after a send to that writer's live `local_` id (decision `questions-go-to-owner`, `question_problem`). Seen: 2026-12-13 x1

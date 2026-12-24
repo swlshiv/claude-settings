@@ -1,1 +1,0 @@
-- uncommitted-note-no-test: PR 4059 (concept records pin): no test asserts the "(uncommitted)" glossary note on a dirty fixture. Seen: 2026-11-29 x1

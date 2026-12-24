@@ -1,1 +1,0 @@
-- child-form-no-queue-trigger: `child_problems` in `lint/all_jobs_passed_rules.py` accepts the fast pull request form on a child whose workflow has no `merge_group` trigger. In a repo whose queue requires `all-jobs-passed`, the queue run then never starts, and the pull request waits in the queue. Seen: 2026-12-23 x1

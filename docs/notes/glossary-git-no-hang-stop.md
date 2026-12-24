@@ -1,1 +1,0 @@
-- glossary-git-no-hang-stop: `git` in `lint/check_glossary.py` calls `_nowindow.run` with no `hang=`, so a hung git stalls a strict run with no stop. Seen: 2026-12-23 x1

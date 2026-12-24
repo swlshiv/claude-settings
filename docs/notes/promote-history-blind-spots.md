@@ -1,1 +1,0 @@
-- promote-history-blind-spots: the branch rule in `lint/check_record_slugs.py` that keeps a twice-seen note's debt misses a raise that was squashed away before the push, a raise made inside a merge commit and reverted later, and it accepts any edit of a same-slug debt as kept without reading that debt's count. Seen: 2026-12-19 x1

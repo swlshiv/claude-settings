@@ -1,1 +1,0 @@
-- members-stay-drafts-text: Decision `session-tiers` item 3 opens "Members stay drafts until the integration PR merges", which reads against ready members. Seen: 2026-11-29 x1

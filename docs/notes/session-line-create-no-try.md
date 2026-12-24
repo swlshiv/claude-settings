@@ -1,1 +1,0 @@
-- session-line-create-no-try: `hooks/guard.py` calls `create_pr_link_hit` outside any try, while the sibling clauses in `hooks/guard_merge.py` wrap their calls and fail closed. A raised error becomes a guard crash, which allows. Main allowed every shell create, so this is no worse, and no crashing input was found. Decision `pr-create-session-link`. Seen: 2026-12-17 x1

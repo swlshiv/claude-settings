@@ -1,1 +1,0 @@
-- trailers-cite-old-shas: Some trailers on the step reader lane's commits cite SHAs from before the history was reworded (which ones: unverified). The old commits sit on archive/step-readers-one-home-pre-reword. Commit ab1d8979bd has no Case trailer. Seen: 2026-12-17 x1

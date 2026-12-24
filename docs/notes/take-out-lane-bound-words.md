@@ -1,1 +1,0 @@
-- take-out-lane-bound-words: Seen: 2026-12-22 x1. Open: decisions `standing-merge-grant`, `auto-mode-owner-acts` and `session-tiers` say a cloud lane takes out only its own pull request. Take-out refuses every cloud session (`take_out` in `merge/merge_queue.py`), so the bound is true and never reached.

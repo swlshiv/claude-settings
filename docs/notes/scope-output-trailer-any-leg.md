@@ -1,1 +1,0 @@
-- scope-output-trailer-any-leg: `parse_trailers` in `lint/test_scope_differential.py` keeps a `Scope-output:` trailer's output name, values and reason only, with no path or event. `compare_outputs` then waives that change on every leg, not only the leg it meant. Seen: 2026-12-23 x1

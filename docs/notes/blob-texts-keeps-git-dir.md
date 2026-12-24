@@ -1,1 +1,0 @@
-- blob-texts-keeps-git-dir: `blob_texts` in `lint/ruled_store.py` keeps `GIT_DIR` while `data_names` strips it, so with a `GIT_DIR` that names no repo the roadmap build reads every step as absent and could write an empty roadmap. The old parser in `skills/roadmap/build.py` did the same. See decision `copied-lists-fail`. Seen: 2026-12-22 x1

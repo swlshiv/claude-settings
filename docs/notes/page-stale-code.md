@@ -1,1 +1,0 @@
-- page-stale-code: On 2026-12-20 the stale-page hook repeated for the claude-settings page after triage was told. Whether triage republished that page is unchecked. Note, not a debt (no incident traced yet). Seen: 2026-12-20 x1

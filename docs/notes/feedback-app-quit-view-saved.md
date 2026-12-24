@@ -1,1 +1,0 @@
-- feedback-app-quit-view-saved: the feedback inbox saves two app texts as the owner's words: the app-quit notice behind an app block, when its transcript record is not on disk, and the artifact view element with no app block ahead of it. Seen: 2026-12-12 x1

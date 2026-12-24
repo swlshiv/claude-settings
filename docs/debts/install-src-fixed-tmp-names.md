@@ -1,8 +1,0 @@
-# Install-src tests share fixed temp file names
-
-- **What.** `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. Two runs at once on one machine can share a file. A case can then read the size of the other run's output, or find no file, and report "wrote to stderr". On Dec 17 the cheap-lints run on branch msg-pick-cite-port, head commit 0e5e7cb7da, failed the unknown-read member once while many lints ran at the same time. The same head passed when run alone (170 s run; the check alone passed). Cause unproven: no one has reproduced the failure. Read from the code (origin/main 84dc2bf484): each case runs `rm -f` on its file right after `wc -c` reads it. If another run's `rm` lands first, `wc` finds no file, the size is empty, and the case reports "wrote to stderr". An earlier report of the same symptom is roadmap step unknown-read-lint-flake (Nov 15, cause unmeasured).
-- **Where.** Cases caseF4 (no reachable origin) and caseF6 (fetch killed by the timeout) write /tmp/cF4err and /tmp/cF6err. The unknown-read contract check, `lint/check_unknown_reads_contract.py`, runs those two cases alone. The same fixed pattern sits in cases 4, 5, 6, 9, 10, F2, F3 and F5 (/tmp/c4err, /tmp/c5err, /tmp/c6err, /tmp/c9err, /tmp/c10err, /tmp/cF2err, /tmp/cF3err, /tmp/cF5err).
-- **Decision.** `test-temp-standard` (each test run writes only to its own run folder).
-- **Retire.** Not built. Each case writes its stderr under `$work`, the per-run folder that the file already sets, instead of a fixed /tmp name. A test author makes that change. No runnable test file exists yet, so this debt holds its close.
-
-Seen: 2026-12-17 x2

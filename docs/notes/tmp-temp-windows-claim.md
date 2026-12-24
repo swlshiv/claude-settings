@@ -1,1 +1,0 @@
-- tmp-temp-windows-claim: PR 4858 (temp folder test, unmerged): a comment in `lint/test_touched_tests.py` says TMP and TEMP cover Windows. `tempfile` reads TMPDIR first on every OS. Seen: 2026-12-14 x1

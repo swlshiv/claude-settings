@@ -1,1 +1,0 @@
-- reply-reload-unsent-untested: Two paths of the waiting page's New replies row have no case: a reload while a row holds typed, unsent words, and a card's Change, then a newer reply, then a row reply, then the bar's Send. Source: the #5316 builder's report. Seen: 2026-12-22 x1

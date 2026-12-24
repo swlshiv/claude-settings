@@ -1,1 +1,0 @@
-- guard-spawn-names-gone-check: hooks/guard_agent_spawn.py names judge_row_problems, which is gone (#4725 review). Seen: 2026-12-12 x1

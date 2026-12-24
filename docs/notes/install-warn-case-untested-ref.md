@@ -1,1 +1,0 @@
-- install-warn-case-untested-ref: From review item L4. The under-5-s WARN in install.sh (line 825) has one test, cloud_tarball_floor1 in hooks/test_install_src.sh (line 1027). That test passes an empty ref, and cloud_install falls back to main (line 6577). So no case runs the 5-s floor with another ref. Seen: 2026-12-18 x1

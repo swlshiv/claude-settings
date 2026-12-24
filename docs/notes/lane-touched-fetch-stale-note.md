@@ -1,1 +1,0 @@
-- lane-touched-fetch-stale-note: PR 4835 (touched-tests fetch, unmerged): the top comment of `lint/test_lane_touched_fetch.py` says `touched-tests.py` reads one diff, `BASE_SHA...HEAD`. The review found that claim stale. Seen: 2026-12-14 x1

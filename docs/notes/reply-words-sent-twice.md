@@ -1,1 +1,0 @@
-- reply-words-sent-twice: Words typed in a waiting question's add box while its save runs are sent twice. `writeAdd` clears the box only when it still holds the sent text (`skills/waiting-page/page.html`, line 2786 at 5e4351723ec; PR #5316 head cde72cf0a4d, `writeAdd` at line 2802), so the next Send sends the old text again with the new words. Seen: 2026-12-22 x1

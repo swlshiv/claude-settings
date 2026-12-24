@@ -1,1 +1,0 @@
-- win-cpu-turbo-row-could-pass-one: `_cpu_row` in hooks/guard_load_brake.py bounds only the base win32 row to 1 or less. A future win32 light or turbo factor row could lift a limit past 1, and a busy share never exceeds 1, so that wait would never fire. Seen: 2026-12-21 x1

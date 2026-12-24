@@ -1,1 +1,0 @@
-- aligned-rerun-reads-old-body: rerunning the `aligned` check reads the pull request body from the run's event file, so a `Rules checked` line added after the push needs a new push, not a rerun (decision `child-cites-not-copies`). Seen: 2026-12-13 x1

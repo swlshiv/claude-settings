@@ -1,1 +1,0 @@
-- zsh-record-measure-claim: Decision `zsh-var-modifier` says `hooks/test_guard_zsh_var.py` holds the measurement. That file keeps the letter list as a comment and names `zsh -fc` as the method. Unmeasured: whether the list matches zsh today. Seen: 2026-12-23 x1

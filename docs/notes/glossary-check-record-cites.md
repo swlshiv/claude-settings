@@ -1,1 +1,0 @@
-- glossary-check-record-cites: PR 5246 (glossary prose check), the merge prose judge found lines 19 and 21 of decision glossary-meets-owner-halfway with no cite (the check mapping, the compliance probe claim, the measured counts). Seen: 2026-12-21 x1

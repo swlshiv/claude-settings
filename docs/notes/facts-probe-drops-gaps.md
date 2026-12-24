@@ -1,1 +1,0 @@
-- facts-probe-drops-gaps: `probe_facts` in `lint/compliance_probes.py` stops at the first claim that `fact_value` cannot read (CannotRun), so the gaps found before it never reach `finish`. Unchecked: whether `words` does the same. Seen: 2026-12-23 x1

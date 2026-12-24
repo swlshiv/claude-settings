@@ -1,1 +1,0 @@
-- merge-rule-private-repos: Seen: 2026-12-19 x1. The merge rule `git-main-only-by-pr` in `CLAUDE.md` says "any repo of mine". Decision `standing-merge-grant` (the merge grant) holds the private repos until a setup PR per repo. The rule sentence does not say so. Found by review round 1 of PR 5029.

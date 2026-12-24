@@ -1,1 +1,0 @@
-- builder-path-forms-unread: `Path('tests').joinpath(...)`, `dd of=`, `sort -o` and `touch` of a test path are not read, so a builder's write through one passes (hooks/guard_frozen.py _py_paths, _shell_write_hit). Fix: none, rare and harmless. Seen: 2026-12-23 x1

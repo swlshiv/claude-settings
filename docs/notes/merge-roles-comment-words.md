@@ -1,1 +1,0 @@
-- merge-roles-comment-words: Seen: 2026-12-22 x1. Open: the comment on `MERGE_ROLES` in `merge/merge_role.py` says session roles; the set holds merge role values, and `standing` is no session role in `GLOSSARY.md`.

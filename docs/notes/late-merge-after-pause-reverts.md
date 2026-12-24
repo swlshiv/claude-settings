@@ -1,1 +1,0 @@
-- late-merge-after-pause-reverts: A merge that reaches main only after the second read, about 5 s after the first, still reverts (NET_PAUSE at merge/merge.py:514, second read in `Host.main_merge_of`, merge/merge_host.py). A squash or rebase merge has no second parent, so the match in `Host._read_main_merge` never holds there. Seen: 2026-11-25 x1

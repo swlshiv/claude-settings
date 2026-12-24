@@ -1,1 +1,0 @@
-- git-dir-read-takes-temp-files: a git read of hooks/git_reads.py called from a folder inside `.git` takes the hang stop and writes temp files where main used pipes. Seen: 2026-12-22 x1

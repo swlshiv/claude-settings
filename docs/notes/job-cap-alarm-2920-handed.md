@@ -1,1 +1,0 @@
-- job-cap-alarm-2920-handed: Still open. Unmeasured: the `in:title` lookup in `actions/ci-alarm/issue.sh` line 7, and "at most 100 jobs reads per alarm". Unruled: lane names. A red non-cap alarm still opens an issue.

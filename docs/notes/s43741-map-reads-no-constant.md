@@ -1,1 +1,0 @@
-- s43741-map-reads-no-constant: The test map note in decision time-limits-end-hangs-only says tests/guard/s43741-compaction-audit-hold.py reads the constant of the row Audit silence window. The file reads no constant. Its cases set fixed minutes (`AH_QUIET = 9`, `AH_SILENT = 11`), and its header says the cases read the flag text, not the constant's name. Seen: 2026-12-13 x1

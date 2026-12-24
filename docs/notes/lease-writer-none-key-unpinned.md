@@ -1,1 +1,0 @@
-- lease-writer-none-key-unpinned: no test pins that key `none` passes a delivered send to a live lease writer, or prints the no-writer note for a held record with no id; both passed by probe (decision `questions-go-to-owner`). Seen: 2026-12-13 x1

@@ -1,1 +1,0 @@
-- page-stale-under-msg-limit: The waiting page was behind main's `page.html`, and a lane under an owner message limit could not tell the page writer, so only the owner's report carried it (skill waiting-page, "Keep the page on main's code"). Seen: 2026-12-20 x1

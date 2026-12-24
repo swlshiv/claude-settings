@@ -1,1 +1,0 @@
-- ruled-store-check-exit-3: `python3 lint/ruled_store.py check` still exits 3 when the store cannot be read, and its test pins 3 (lint/test_ruled_store.py line 1184). The growth check (growth_cli in lint/test_ruled_store.py) exits 2 when git cannot read the range. The two unknown reads use two codes. Seen: 2026-12-17 x1

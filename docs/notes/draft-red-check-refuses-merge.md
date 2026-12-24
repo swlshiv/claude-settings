@@ -1,1 +1,0 @@
-- draft-red-check-refuses-merge: the merge tool counts every check on a head. A red draft-run check on a lane head refuses a merge of that head, until a new push, or a newer run of that workflow that passes the job on the same head, clears it (merge/merge_host.py `Host.classify`). Decision: draft-until-reviewed. Seen: 2026-12-22 x1

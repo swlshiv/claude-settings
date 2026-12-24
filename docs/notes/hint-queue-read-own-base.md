@@ -1,1 +1,0 @@
-- hint-queue-read-own-base: PR 4834 (batch-outside-queue-window lane), the `--confirm` hint in merge/merge.py. Its queue read takes the merge queue rule of the PR's own base, not main's. For a PR based on another branch, the hint reads that branch's queue, not main's, where the batches merge. Decision `merge-needs-current-base` (merge queue trial). Seen: 2026-12-14 x1

@@ -1,1 +1,0 @@
-- cap-lock-mutants-survive: PR 4253 (sim-test lock per device), round 2 review F4 (Nit): two mutants left the suite green. In one, the post-grant reuse path keeps the boot lock. In the other, `cleanup` skips `drop_boot_lock` in bin/sim-test. Only one case pins "never held across the tests", and only on the own-boot path. Seen: 2026-12-03 x1

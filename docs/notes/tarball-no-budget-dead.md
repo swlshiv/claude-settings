@@ -1,1 +1,0 @@
-- tarball-no-budget-dead: install.sh:825 sets TARBALL_NO_BUDGET only when CLOUD=1, and the fallback at install.sh:841 needs CLOUD != 1, so its `-z "$TARBALL_NO_BUDGET"` test is always true and never stops the fallback. Seen: 2026-12-17 x1

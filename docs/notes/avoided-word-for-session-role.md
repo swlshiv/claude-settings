@@ -1,1 +1,0 @@
-- avoided-word-for-session-role: `hooks/guard_merge.py` (near line 2814) and decision merge-confirm-repo use a word that the session role row of GLOSSARY.md lists in its Not cell. `lint/check_glossary.py` passes on both, so no lint catches it. Seen: 2026-12-19 x1

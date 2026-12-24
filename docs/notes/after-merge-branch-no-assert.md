@@ -1,1 +1,0 @@
-- after-merge-branch-no-assert: The branch with no afterMerge has no assert (#4728 review). Seen: 2026-12-12 x1

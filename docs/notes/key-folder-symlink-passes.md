@@ -1,1 +1,0 @@
-- key-folder-symlink-passes: A key folder reached through a symlink passes (#4714 review). Seen: 2026-12-12 x1

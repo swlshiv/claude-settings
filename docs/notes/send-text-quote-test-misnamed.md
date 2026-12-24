@@ -1,1 +1,0 @@
-- send-text-quote-test-misnamed: The case named `a quote that never closes` (hooks/test_send_text.py:497) pins a false alarm under a false name. Its payload `echo $'it\'s'` is closed in bash, which prints `it's`. Rename it as a named limit when a test author next edits the file. Measure: unmeasured in real sends. This is a test-name fault, not a missed send. Seen: 2026-12-17 x1
