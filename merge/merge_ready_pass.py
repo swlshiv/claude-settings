@@ -676,17 +676,19 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                 if checks:
                     covered = read_rows[0]
                     queued = queue_judges_close(host)
-                    owed = None
+                    owed = unread = None
                     if queued:  # read before the ready rows: a cite the queue run would miss is refused here, not after its wait
                         try:
                             debt = _m.load_debt_retire()
-                        except ImportError:
-                            debt = None
-                        if debt:
+                        except ImportError as e:
+                            unread = e
+                        else:
                             try:
                                 owed = debt.owed_cites(wt, f"origin/{base}", info["head"], info.get("body") or "")
                             except (debt.Unknown, OSError, _m.subprocess.SubprocessError) as e:
-                                _m.say(f"merge: unknown whether this head closes a debt that owes a cite ({' '.join(str(e).split())[:200]}); the merge queue run judges it.")
+                                unread = e
+                        if unread:
+                            _m.say(f"merge: unknown whether this head closes a debt that owes a cite ({' '.join(str(unread).split())[:200]}); the merge queue run judges it.")
                         if owed:
                             raise _m.Stop("\n".join([*owed, f"#{n} stays a draft and nothing was pushed. Edit the PR body, then run this again. {_m.DEBT_CITE}"]))
                     passed = run_ready_checks(wt, n, base, checks, pre=pre, covered=covered, part="checks" if queued else None)  # the ci-job steps read the head's tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info

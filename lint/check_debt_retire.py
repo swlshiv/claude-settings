@@ -335,7 +335,7 @@ def closes(wt, base_ref, head):
         debt = records.debt_file(wt)
     except layout.LayoutError as e:
         raise Unknown("the debts folder is not known: %s" % e)
-    # A rename inside the folder is a close only when its Retire changed (decided in judge_close, once the texts are read).
+    # A rename inside the folder is a close only when its Retire changed (decided in close_retire, once the texts are read).
     closed = [(old, new) for status, old, new in records.changes(wt, base_ref, head)[1]
               if debt(old) and (status == "D" or (status == "R" and (not debt(new) or new != old)))]
     if not closed:
@@ -366,6 +366,7 @@ def owed_cites(wt, base_ref, head, pr_body):
         return None
     debt, closed, head, mb, tracked = got
     counted, anywhere = cites(pr_body), cite_lines(pr_body)
+    unfenced = cite_lines(undo.FENCE.sub("", pr_body))
     owed = []
     for old, new in closed:
         slug = os.path.basename(old)[:-3]
@@ -373,7 +374,9 @@ def owed_cites(wt, base_ref, head, pr_body):
         if text is SKIP or slug in counted or spans(text, tracked):
             continue
         line = "`%s: %s -- <run URL>`" % (CITE, slug)
-        if slug in anywhere:
+        if slug in anywhere and slug not in unfenced:
+            owed.append("debt %s: its `%s:` line stands in a code block, so it does not count. Write %s outside the code fence, in the body's last paragraph." % (slug, CITE, line))
+        elif slug in anywhere:
             owed.append("debt %s: its `%s:` line stands outside the last paragraph of the PR body, so it does not count. Move %s to the body's last paragraph." % (slug, CITE, line))
         else:
             owed.append("debt %s closes with a Retire that names no runnable check, and the PR body cites no run for it. Add %s to the body's last paragraph." % (slug, line))
