@@ -709,6 +709,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_lock.py", "python merge/test_cloud_allow.py"),
                      "checks-windows-merge-state": ("python merge/test_merge_queue.py", "python merge/test_merge_ready_pass.py",
                                                     "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py"),
+                     # copy-of: .github/workflows/checks.yml: test_each_suite_runs_exactly_once fails when a step of this job leaves
                      "checks-windows-merge-reads": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                                     "python merge/test_merge_role.py",
                                                     "python merge/test_merge_records.py", "python merge/test_merge_claim.py",

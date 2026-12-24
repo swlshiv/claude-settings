@@ -33,6 +33,7 @@ HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
 DAILY_ONLY_SHARDS = PUSH_OFF_SHARDS
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
 # The Windows hook suites that take four minutes or more. Each runs in a rest job of its own, apart from the others.
+# copy-of: .github/workflows/checks.yml: which suites are long is a choice the workflow does not state, and the check refuses a name that it lacks
 LONG_WINDOWS_SUITES = (
     "python lint/test_report_guard.py",
     "python hooks/test_wrappers.py",
