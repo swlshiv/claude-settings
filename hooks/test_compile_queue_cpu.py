@@ -517,6 +517,24 @@ class ProgNameCostTest(CompileCpuCase):
         self.assertEqual(got["fault"], "-", "with guard_core.split_segments failing, prog_name gave %r: a fault must give -" % got["fault"])
 
 
+class SimPhoneMemoryWaitTest(CompileCpuCase):
+    """A simulator test comes through bin/sim-test (COMPILE_QUEUE_FROM_SIM_TEST=1). When that run booted the phone itself it sets
+    COMPILE_QUEUE_SIM_BOOTED=1: the lease judged the pressure just before, so the run skips the memory wait, or two booted phones
+    could each wait for memory the other holds."""
+
+    def test_a_booted_phone_skips_the_memory_wait_and_a_reused_one_waits(self):
+        for booted, want_run in (("", False), ("1", True)):
+            with self.subTest(booted=booted or "reused"):
+                marker = os.path.join(self.config, "ran" + booted)
+                cmd = [sys.executable, "-c", "open(%r, 'w').close()" % marker]
+                proc = self.run_queue([], cmd, COMPILE_QUEUE_MEMORY_CRITICAL="1", COMPILE_QUEUE_FROM_SIM_TEST="1",
+                                      COMPILE_QUEUE_SIM_BOOTED=booted, COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                                      COMPILE_SLOTS="3")
+                self.assertEqual(os.path.exists(marker), want_run, "a %s phone at critical pressure: the command %s: %s"
+                                 % ("booted" if booted else "reused", "did not run" if want_run else "ran, it must wait",
+                                    proc.stderr.strip()))
+
+
 class CpuWaitTest(CompileCpuCase):
     """The compile queue waits while the CPU is over its row (owner B1 a, 18:02 CST Dec 3 2026: the brake's compile-queue
     action is "wait"). Two stand-ins are injected, so no case reads this host's load or platform: COMPILE_QUEUE_LOAD_PER_CPU
@@ -848,6 +866,13 @@ class BusyTestFileTest(CompileCpuCase):
                 self.assertNotIn("waiting:", proc.stderr, "%s: the queue waited before it refused" % form)
                 self.assertEqual(self.last_run(form).get("slot"), "-", "%s: a refused run took a slot" % form)
 
+    def test_a_whole_test_file_at_critical_pressure_alone_waits_and_is_not_sent_to_ci(self):
+        cmd = [sys.executable, DRAFT_PY]
+        proc, ran, _ = self.run_in(cmd, QUIET_LOAD, COMPILE_QUEUE_MEMORY_CRITICAL="1")
+        self.assertFalse(ran, "the test file ran at critical memory pressure: it must wait. %s" % proc.stderr.strip())
+        self.assertEqual(self.last_run("critical")["kind"], "timeout",
+                         "the run at critical pressure and a quiet CPU is not logged as a wait that ran out: %s" % proc.stderr.strip())
+
     def test_control_the_same_test_file_runs_under_the_limit_or_with_an_unread_load(self):
         for form, per_cpu in (("under the limit", QUIET_LOAD), ("an unread load", "unread")):
             with self.subTest(form=form):
@@ -1094,7 +1119,7 @@ SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
 NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
 OWNER_SOURCE = "user"
 SHARE_TOTAL = 10 ** 6  # the CPU ticks in one fake window: integer counts, so a share of 0.8 is exactly 0.8
-Run = collections.namedtuple("Run", "returned said sleeps reads end windows timed_out said_at")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the windows asked for (window_s, platform), whether CpuWaitTimeout ended it, the fake second each line was said
+Run = collections.namedtuple("Run", "returned said sleeps reads end windows timed_out said_at why")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the windows asked for (window_s, platform), whether CpuWaitTimeout ended it, the fake second each line was said, the words of that timeout
 WIN32 = "win32"  # the platform whose CPU reading is the Busy share from GetSystemTimes (hooks/guard_load_brake.py read_busy_fraction)
 WIN_BUSY_LIMIT = 0.8  # a fixture Busy row for win32: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
 
@@ -1133,7 +1158,7 @@ class CpuWaitHarness(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT,
-                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None):
+                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None, swap=None):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
         5-minute load per CPU at fake second s, or, on platform "win32", the Busy share of the CPU at fake second s. `after(n)` runs
         inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
@@ -1143,6 +1168,7 @@ class CpuWaitHarness(unittest.TestCase):
         ticks) and a fake window that moves the clock; each window asked for is recorded as (window_s, platform). `host` is the
         value patched into sys.platform (win32 on a win32 run), so a case runs on any host. `poll` and `limit_s` go to the wait.
         `memory(s)` is the brake's critical-pressure reading at fake second s (False when left out, so no case reads this Mac's).
+        `swap()` is the brake's swap-used read in GB (None, unread, when left out).
         `via_queue` runs the compile queue's own wait (hooks/compile_queue.py wait_for_cpu) with `limit_s` as its wait_s, and
         `stand_in` sets the queue's COMPILE_QUEUE_LOAD_PER_CPU. The limits give win32 the Busy row `win_row` (None: no win32 row).
         -> Run."""
@@ -1188,7 +1214,8 @@ class CpuWaitHarness(unittest.TestCase):
             return False if memory is None else memory(clock[0])
 
         patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0]),
-                   mock.patch.object(guard_load_brake, "_read_memory_critical", read_critical)]
+                   mock.patch.object(guard_load_brake, "_read_memory_critical", read_critical),
+                   mock.patch.object(guard_load_brake, "_read_swap_used_gb", swap or (lambda: None), create=True)]
         if pid is not None:
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
         if platform == WIN32:
@@ -1203,7 +1230,7 @@ class CpuWaitHarness(unittest.TestCase):
             kwargs["poll"] = poll
         if limit_s is not None and not via_queue:
             kwargs["limit_s"] = limit_s
-        returned, timed_out = True, False
+        returned, timed_out, why = True, False, ""
         with contextlib.ExitStack() as stack:
             for patch in patches:
                 stack.enter_context(patch)
@@ -1223,17 +1250,21 @@ class CpuWaitHarness(unittest.TestCase):
                         os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = stand_in
                     try:
                         queue.wait_for_cpu(limit_s)
-                    except queue.Timeout:
-                        returned, timed_out = False, True
+                    except queue.Timeout as late:
+                        returned, timed_out, why = False, True, late.text
                 elif platform == WIN32:
                     guard_load_brake.wait_for_cpu(caller, platform=platform, **kwargs)
                 else:
                     guard_load_brake.wait_for_cpu(caller, read=read, platform=platform, **kwargs)
             except Parked:
                 returned = False
-            except guard_load_brake.CpuWaitTimeout:
-                returned, timed_out = False, True
-        return Run(returned, said, sleeps, reads, clock[0], windows, timed_out, said_at)
+            except guard_load_brake.CpuWaitTimeout as late:
+                returned, timed_out, why = False, True, str(late)
+        return Run(returned, said, sleeps, reads, clock[0], windows, timed_out, said_at, why)
+
+    def config_files(self):
+        """Every file under this case's config folder, as a path relative to it."""
+        return {os.path.relpath(os.path.join(folder, name), self.config) for folder, _, names in os.walk(self.config) for name in names}
 
     def wait(self, load_at, platform="darwin", caller="lint"):
         """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
@@ -1277,10 +1308,6 @@ class SharedCpuWaitTest(CpuWaitHarness):
     def test_control_the_same_load_on_darwin_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
-
-    def config_files(self):
-        """Every file under this case's config folder, as a path relative to it."""
-        return {os.path.relpath(os.path.join(folder, name), self.config) for folder, _, names in os.walk(self.config) for name in names}
 
     def wait_cost(self, load_at, **kwargs):
         """One win32 wait, with a watch on the child processes it starts and the files it makes. -> (the Run, the commands started,
@@ -1374,6 +1401,99 @@ class SharedCpuWaitTest(CpuWaitHarness):
         bound = 3 + 0.5
         self.assertLessEqual(run.end, bound, "the wait raised CpuWaitTimeout at fake second %s, want no later than %s (limit_s 3 "
                              "plus one poll of 0.5 s): a window read ran past that bound" % (run.end, bound))
+
+
+class MemoryWaitTest(CpuWaitHarness):
+    """The one wait also holds while macOS reports critical memory pressure (owner, 16:46 CST Dec 24 2026, "approved"; decision
+    machine-load-brake). `memory` is that reading at each fake second, and the CPU is quiet unless a case says otherwise."""
+
+    def test_the_wait_holds_at_critical_pressure_with_an_idle_cpu_and_ends_when_it_clears(self):
+        import guard_load_brake
+        run = self.wait_run(lambda s: 0.5, memory=lambda s: s < 60)
+        self.assertTrue(run.sleeps, "the wait returned at once at critical memory pressure and 0.5 per CPU: it must hold")
+        self.assertGreaterEqual(run.end, 60, "the wait returned at fake second %s, while the pressure was still critical" % run.end)
+        self.assertLessEqual(run.end, 120, "the wait returned at fake second %s, two polls or more after the pressure cleared" % run.end)
+        self.assertEqual(len(run.said), 1, "the wait said %d lines at its start, want one: %s" % (len(run.said), run.said))
+        line = run.said[0]
+        self.assertTrue(line.startswith("waiting: memory pressure is critical"), "the line does not say why it waits: %s" % line)
+        self.assertIn("End a server, browser or simulator you started", line, "the line does not say what may free memory: %s" % line)
+        self.assertIn(guard_load_brake.CPU_PUSH_OFFER, line, "the line offers no push to CI: %s" % line)
+        self.assertIn("override load-brake", line, "the line names no override: %s" % line)
+        self.assertNotIn(guard_load_brake.CPU_TURBO_OFFER, line, "the line offers turbo, which never moves memory: %s" % line)
+
+    def test_the_cpu_falls_while_pressure_stays_critical_and_the_wait_goes_on(self):
+        run = self.wait_run(lambda s: 9.0 if s < 60 else 0.5, memory=lambda s: s < 300)
+        self.assertGreaterEqual(run.end, 300, "the wait returned at fake second %s: the CPU fell at 60 s, the pressure stayed "
+                                "critical to 300 s" % run.end)
+
+    def test_control_an_unread_pressure_never_waits(self):
+        run = self.wait_run(lambda s: 0.5, memory=lambda s: None)
+        self.assertEqual((run.sleeps, run.said), ([], []), "the wait held on an unread pressure reading")
+
+    def test_a_capped_wait_ends_at_critical_pressure_with_an_idle_cpu_and_names_the_memory(self):
+        run = self.wait_run(lambda s: 0.5, memory=lambda s: True, limit_s=120, cap=40)
+        self.assertTrue(run.timed_out, "the wait with a 120 s cap did not end with a timeout at critical pressure: returned %s at "
+                        "fake second %s" % (run.returned, run.end))
+        self.assertIn("memory pressure", run.why, "the timeout does not name the memory: %s" % run.why)
+        self.assertNotIn("CPU is over", run.why, "the timeout blames an idle CPU: %s" % run.why)
+
+    def test_a_held_wait_reads_the_pressure_once_per_poll_starts_no_child_and_writes_only_guard_log(self):
+        reads, started, before = [], [], self.config_files()
+        real_popen = subprocess.Popen
+
+        def counting_popen(*args, **more):
+            started.append(args[0] if args else more.get("args"))
+            return real_popen(*args, **more)
+
+        def memory(second):
+            reads.append(second)
+            return True
+
+        with mock.patch.object(subprocess, "Popen", counting_popen):
+            run = self.wait_run(lambda s: 0.5, memory=memory, cap=5)
+        self.assertEqual(len(run.sleeps), 5, "scope: the wait did not hold through 5 polls, so no cost is judged")
+        # The fake sleep parks the wait after its 5th poll, so the reads are the first one and one after each of 4 polls.
+        self.assertEqual(len(reads), 5, "%d pressure reads for 5 polls, want one before each: %s" % (len(reads), reads))
+        self.assertEqual(started, [], "the held wait started a child: %s" % started)
+        made = sorted(os.path.basename(path) for path in self.config_files() - before)
+        self.assertEqual(made, ["guard.log"], "the held wait wrote %s, want only guard.log" % made)
+
+
+    def guard_log(self):
+        """The guard.log lines under this case's config folder."""
+        lines = []
+        for path in self.config_files():
+            if os.path.basename(path) == "guard.log":
+                with open(os.path.join(self.config, path), encoding="utf-8") as handle:
+                    lines += handle.read().splitlines()
+        return lines
+
+    def test_a_memory_wait_row_names_the_swap_used_and_reads_it_only_when_a_row_is_written(self):
+        reads = []
+
+        def swap():
+            reads.append(1)
+            return 10.6
+
+        run = self.wait_run(lambda s: 0.5, memory=lambda s: True, swap=swap, cap=15)
+        self.assertEqual(len(run.said), 2, "scope: want the start row and the 5-minute row over %d polls: %s" % (len(run.sleeps), run.said))
+        rows = self.guard_log()
+        self.assertEqual(len(rows), 2, "guard.log holds %d rows for 2 said lines: swap adds no row" % len(rows))
+        for row in rows:
+            self.assertIn("swap 10.6 GB used", row, "the memory wait's row does not name the swap used: %s" % row)
+        self.assertEqual(len(reads), 2, "%d swap reads for 2 rows over %d polls: want one per row" % (len(reads), len(run.sleeps)))
+
+    def test_a_failed_swap_read_leaves_the_figure_out_and_never_stops_or_lengthens_the_wait(self):
+        def raises():
+            raise OSError("no sysctl")
+
+        for form, swap in (("an unread value", lambda: None), ("a read that raises", raises)):
+            with self.subTest(form=form):
+                run = self.wait_run(lambda s: 0.5, memory=lambda s: s < 60, swap=swap)
+                self.assertTrue(run.returned and run.sleeps, "%s: the wait did not hold and then end: %s" % (form, run))
+                self.assertLessEqual(run.end, 60, "%s: the wait ended at fake second %s, later than the 60 s the pressure took "
+                                     "to clear" % (form, run.end))
+                self.assertNotIn("swap", " ".join(self.guard_log()), "%s: the row names a swap figure that was never read" % form)
 
 
 class CompileQueueWin32WaitTest(CpuWaitHarness):
@@ -1546,6 +1666,13 @@ class OverrideLiftTest(CpuWaitHarness):
         result = override.grant(SESSION, notice, SYNTH_AT, defer=False)
         self.assertIsNone(result, "a notice-framed `override load-brake` wrote a grant: %r" % (result,))
         self.assertIsNone(self.grant_file(), "a notice-framed `override load-brake` left a grant file on disk")
+
+    def test_the_owners_override_lifts_a_memory_wait(self):
+        sink = []
+        run = self.wait_run(lambda s: 0.5, memory=lambda s: True, cap=40, after=self.typing_at(2, "override load-brake", sink))
+        self.assertGreaterEqual(len(run.sleeps), 2, "the wait did not hold at critical pressure, so no override was judged")
+        self.assert_scoped_once(sink, "override load-brake on a memory wait")
+        self.assertTrue(run.returned, "the owner's override load-brake did not lift a memory wait")
 
     def test_the_owners_typed_source_lifts_the_wait(self):
         """The owner's typed words carry OWNER_SOURCE and still lift the wait: the non-owner refusal must not catch them."""
