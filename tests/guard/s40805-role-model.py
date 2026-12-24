@@ -900,11 +900,11 @@ def role_model_rank_comment_check():
 # ---- F: the three role lists agree with the role table (decision agent-model-cap). role_list_drift(pointer_root)
 # in hooks/guard.py returns one line per disagreement, and [] when all agree. The lists are constants, and the table
 # is read from the pointer at run time. A real role is an agents/ file's `name`, or a built-in name. The junk rows
-# below are the ones the reader yields on the real record (fallbackModel, advisorModel, and haiku and opus from the
-# measured-cost rows). None of them is a real role, so none may cause drift.
+# below are the ones the reader yields on the real record (fallbackModel, and haiku and opus from the
+# measured-cost rows), plus otherSettingKey, a made-up non-role key on opus. None of them is a real role, so none may cause drift.
 ROLE_LIST_BUILTINS = ("general-purpose", "claude")
 ROLE_LIST_JUNK = ("| `fallbackModel` | sonnet | n/a |\n"
-                  "| `advisorModel` | opus | n/a |\n"
+                  "| `otherSettingKey` | opus | n/a |\n"
                   "| `haiku`, `opus` | sonnet | not a role |\n")
 DRIFT_ABSENT = "the guard has no role_list_drift(pointer_root) to check the three role lists"
 
@@ -970,10 +970,10 @@ def role_list_junk_check():
         return False, "the guard has no role_model_table(root) to read the decision file"
     pointer = role_list_pointer("listdrift-clean", role_list_table())
     table = reader(pointer) or {}
-    absent = [key for key in ("fallbackModel", "advisorModel") if key not in table]
+    absent = [key for key in ("fallbackModel", "otherSettingKey") if key not in table]
     if absent:
         return False, "the reader does not yield %s, so this case proves nothing" % ", ".join(absent)
-    return role_drift_clean_check(pointer, "the junk keys fallbackModel and advisorModel")
+    return role_drift_clean_check(pointer, "the junk keys fallbackModel and otherSettingKey")
 
 
 def role_list_haiku_check():

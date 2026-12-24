@@ -12,7 +12,7 @@ _m = globals()["_m"]  # set by merge.py's load_family before this file runs; rea
 # can tell such a PR from a lane PR (is_integration_pr). Nothing here builds or drops a batch.
 
 BATCH_BEGIN, BATCH_END = "<!-- batch-freeze:begin -->", "<!-- batch-freeze:end -->"
-BATCH_PREFIX = "batch-"  # CI reads a batch by the head ref `batch-*` (ci-scope.sh mutation_report), so the integration branch must start with it
+from shared_names import BATCH_PREFIX  # noqa: E402  hooks/shared_names.py, the one home; merge.py puts hooks on sys.path before it loads this file
 
 def integration_branch(name):
     """The one home of the integration branch form: batch NAME is on `batch-NAME`."""
