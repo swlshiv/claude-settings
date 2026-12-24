@@ -309,8 +309,7 @@ sh("roadmap-one-writer folder: a cloud lease holder's push through an unassigned
 sh("roadmap-one-writer folder: a cloud lease holder's push through a command-substitution folder is allowed",
    VCS + ' -C "$(pwd)" push origin HEAD:roadmap', "allow", silent=True,
    transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
-# RED. The same push from a coordinator, which holds no triage proof. A pure lane is not used here: on a machine with under
-# 5 GB free the load brake stops a pure lane's shell before the rule runs (guard_load_brake.py lane_session_hit). The record rule
+# RED. The same push from a coordinator, which holds no triage proof. The record rule
 # refuses every non-triage session, so the coordinator reaches it.
 sh("roadmap-one-writer folder: a cloud coordinator's push through an unassigned folder is refused, naming the folder",
    VCS + " -C $X push origin HEAD:roadmap", "deny", rule=RECORD_RULE, carries=(FOLDER_NAME,), lacks=FOLDER_LACKS,

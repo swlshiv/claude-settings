@@ -824,8 +824,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path.
         self.assertIn("~/.claude/bin/merge --role", merge_role_sentence(hook_role_line()))
 
-    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag names
-    # the session for finding it, and is no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
+    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag is
+    # no proof. Red on the old role line, which names the batch-runner flag and the tag as proof.
     def test_the_session_role_line_names_the_hat_lease_take_command_word_for_word(self):
         self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
 
@@ -983,10 +983,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(self.branch_before_lane_role(self.lane_role_sentence()),
                         "the lane role sentence does not name the branch `lane/<slug>` before merge --role lane --step")
 
-    def test_no_sentence_of_the_role_line_names_a_lane_tag(self):
-        for tag in ("cs-build:lane", "cs-step", "cs-repo"):
-            with self.subTest(tag):
-                self.assertNotIn(tag, hook_role_line(), "the tier line still names the tag %s, which proves nothing" % tag)
+    # ruling own-1163-tags-removed-everywhere (16:04 CST Dec 12, 2026): no session sets or reads a session tag
+    def test_the_role_line_tells_no_session_to_set_or_read_a_tag(self):
+        line = hook_role_line()
+        with self.subTest("tag token"):
+            self.assertNotRegex(line, r"\bcs-[\w<]", "the tier line still names a cs- session tag")
+        with self.subTest("tag tool"):
+            self.assertNotIn("set_session_tags", line, "the tier line still tells a session to set a tag")
 
     def test_the_role_line_says_that_no_tag_proves_a_role(self):
         told = [s for s in sentences(hook_role_line()) if "no tag proves a role" in s]

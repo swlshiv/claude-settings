@@ -358,7 +358,8 @@ After each build the roadmap build script prints the upkeep list for the triage 
   No merge prints this report: the automatic list is parked (decision `session-tiers`). The report runs by hand, with `merge --idle-lanes --live FILE`.
 
   An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
-  `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
+  `no cs-step tag`: the list reads a lane's steps from its tags only, so it cannot tell which step the lane holds. The archive guard
+  does not refuse it for that: it judges the lane by its work. A step id that is off the record branch with no
   `Step:` trailer on main. When the lane also carries another repo's `cs-repo:` tag, that reason ends `; also tagged <those tags>`.
   `step <ids> still doing under this lane`: each step whose `lane` is the session, with status doing or active, not landed on main.
   The last clears when the step's status is set to todo or done. A lane that waits (a step not done, an
