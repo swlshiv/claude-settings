@@ -2041,8 +2041,10 @@ class PrOwnerLease(tm.CloudSession):
                 take()
                 err = self.assert_refused_for_the_owner("computer", "confirm")
                 self.assertIn(want, err, "the refusal does not name the holder's id")
-                self.assertIn("lease lift pr-7", err, "the refusal does not print the command that lifts the lease")
-                self.assertNotRegex(err, r"(?i)\bowns\b|\bone owner\b", "the refusal calls the holder an owner, and the owner is the person")
+                with self.subTest("the command that lifts it"):
+                    self.assertIn("lease lift pr-7", err, "the refusal does not print the command that lifts the lease")
+                with self.subTest("holder, not owner"):
+                    self.assertNotRegex(err, r"(?i)\bowns\b|\bone owner\b", "the refusal calls the holder an owner, and the owner is the person")
         with self.subTest("a bare uuid and no local line"):
             self.new_repos()
             self.take_lease(PR_LEASE, holder=OTHER_UUID)
@@ -2129,6 +2131,19 @@ class PrOwnerLease(tm.CloudSession):
                     self.assertTrue(self.record().released, "the merge landed and this session's lease was not given back")
                 else:
                     self.assertEqual(self.record().sha, before, "the after-merge steps wrote another session's lease")
+        with self.subTest("a batch integration PR that the queue merged"):
+            self.new_repos()
+            self.land_queue_merge()
+            self.carry_lanes(8, 9)
+            for name, holder in (("pr-7", MY_UUID), ("pr-8", MY_UUID), ("pr-9", OTHER_CLOUD)):
+                self.take_lease(name, holder=holder)
+            before = self.record("pr-9").sha
+            rc, out, err = self.attempt("computer", "confirm")
+            self.assertEqual(rc, 0, out + err)
+            for name in ("pr-7", "pr-8"):
+                with self.subTest("given back", name=name):
+                    self.assertTrue(self.record(name).released, "the batch landed and this session's lease/%s was not given back" % name)
+            self.assertEqual(self.record("pr-9").sha, before, "the landing wrote another session's lease on a carried lane")
 
     def test_an_enqueue_has_not_landed_so_it_keeps_the_lease(self):
         self.host.queue = tm.QUEUE_RULE
