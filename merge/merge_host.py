@@ -312,6 +312,10 @@ class Host:
         """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
         return self.holds_head_gh(sha, base)
 
+    def has_failed_job(self, run_id):
+        """True when a job of the run failed (queue_runs.job_failed). Every page, never the memo. A failed read is a Stop."""
+        return any(map(_m.queue_runs_module().job_failed, self.pages(f"actions/runs/{run_id}/jobs", "jobs", memo=False)))
+
     def cancel_run(self, run_id):
         """Cancel one workflow run. -> (True, "") or (False, why)."""
         c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")

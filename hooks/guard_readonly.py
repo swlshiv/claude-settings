@@ -330,8 +330,9 @@ READONLY_GIT_REASON = (
     "verb that changes the files or the branch of one, in a folder that is not your own worktree, your own red-run "
     "folder, the temp folder or your session's scratchpad. A switch under another session's test run changes the "
     "code that run reads. "
-    "Remedy: read with `git show <rev>:<path>`, `git diff <a> <b>` or `git log`; for code at another revision, put "
-    "the request in your report, and the orchestrator assigns it to a reviewer, who works in its own worktree. "
+    "Remedy: no switch is needed. Read a file with `git show <rev>:<path>`, a change with "
+    "`git diff origin/<base>...origin/<head>`, and history with `git log`. A reviewer runs a check on another revision "
+    "with `~/.claude/bin/red-run <rev> -- <command>`; any other agent puts the need in its report. "
     "(decision readonly-agent-moves-no-checkout, a read-only agent moves no other session's checkout)"
 )
 

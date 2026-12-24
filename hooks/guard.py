@@ -186,8 +186,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
                        standing role is the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
-                       checkout, never by a tag: a cloud session whose call acts in a swlshiv/claude-settings checkout
-                       on the lane branch of its `--step`. Read inside wrappers
+                       checkout, never by a tag: a cloud session whose call acts in a checkout of claude-settings, or
+                       of another listed repo of the owner's, on the lane branch of its `--step`. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
                        MCP update_pull_request with draft false from one, except a lane's own:
                        `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
@@ -201,18 +201,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
                        and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
                        that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
-  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
+  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm or --ready whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
-                       the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
-                       session's own newest get_session record names (`repo_tag_names`), or when a
-                       set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here, and the
-                       merge tool reads no merge role for it. (merge-confirm-repo)
+                       the working directory) proves neither arm: its branch is a lane branch of the lane's step in
+                       a repo of the owner's (outside claude-settings, also the pull request's own head branch), or
+                       the session holds a live hat lease on its origin. No tag is read. An unreadable checkout or
+                       unparseable flags is a refusal. --lane-lint is not judged, nor is a local session.
+                       (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
-                       dry run, unless the session's own get_session record (read
-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
+                       dry run, unless the session holds the triage lease, or pushes its own lane's handoff file
+                       from that lane's branch. No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
@@ -306,11 +305,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unnamed spawn's id passes (decision agent-name-on-spawn). A missing or non-string `to`, an agent
                        name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
-  gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
-                       ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
-                       or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
-                       explicit GET, the merge tool and a `gh api` POST that opens a draft pull request, read whole, with a
-                       body that names the session, pass. A local session skips it. An override lifts it. (gh-write-cloud)
+  gh-write-cloud       deny. In a cloud session, a `gh api` POST that opens a pull request, unless the guard can read it
+                       whole as a draft with a non-blank body that names the session. Judged per segment from the command word.
+                       Every other gh write passes this rule and meets the same rules as on a computer. A local session skips
+                       it. An override lifts it. (gh-write-cloud)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -329,7 +327,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        A missing or unreadable transcript is not judged. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
-                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       by a cloud or desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
                        a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
                        the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
@@ -1502,7 +1500,7 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
 
 
 def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
-    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
+    """Rule gh-write-cloud, a new pull request by `gh api`. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
     as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
     found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
     cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
@@ -1957,9 +1955,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if refusal:
         refuse(tool, "deny", "env-file", refusal + ". " + ENV_ADVICE, logged)
 
-    # 5b. A gh write in a cloud session (rule gh-write-cloud): the GitHub MCP tools and the merge tool write there.
-    # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
-    # refused form.
+    # 5b. A pull request opened by `gh api` in a cloud session (rule gh-write-cloud).
     if is_cloud():
         _gh_write_refusal(tool, raw, stripped, cwd)
 

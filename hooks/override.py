@@ -651,8 +651,11 @@ def _tail_scan(transcript, titles=None):
                 last = at
             if _text_of(rec) is not None:
                 found.append((at, rec))
-            if titles is not None and rec.get("type") == "custom-title" and isinstance(rec.get("customTitle"), str):
-                titles.append(rec["customTitle"])
+            if titles is not None:
+                import title_status  # the one home of the records that set a title
+                title = title_status.title_in(rec)
+                if title is not None:
+                    titles.append(title)
         at += len(line)
     return found, last
 

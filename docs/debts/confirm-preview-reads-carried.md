@@ -1,6 +1,6 @@
-# The --confirm preview reads the carried head
+# The merge preview says the head's checks are green without a read
 
-- **What.** The `--confirm` preview's records line reads only the carried head. For a green live head it says "--confirm refuses it", but no gate reads that text, and confirm merges.
-- **Where.** `merge/merge.py` lines 5264-5270.
-- **Decision.** `merge-needs-current-base` (the carried proof of a stale records page, and the live head's own run).
-- **Retire.** The preview reads the live head as confirm does. Check: `merge/test_merge.py`.
+- **What.** `merge <pr>` with no `--confirm` prints a "head checks" line. In a repo whose `merge.requiredChecks` is "first-proof" or "none", that line says "green" and reads no check. claude-settings uses "first-proof", so its preview says "green" for a head whose checks are red or pending. `--confirm` reads the head's checks under "first-proof", so it still refuses that head.
+- **Where.** `merge/merge_confirm.py` `preview`, which calls `head_state` without `needs_proof`. `merge/merge_host.py` `head_state` then returns "green" at once.
+- **Decision.** `merge-needs-current-base` (the proof of the live head under "first-proof").
+- **Retire.** Under "first-proof" the preview reads the head as confirm does, and a red head reads red. Check: `merge/test_merge.py`.

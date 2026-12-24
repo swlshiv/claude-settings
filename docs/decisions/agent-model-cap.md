@@ -195,8 +195,9 @@ a tag that disagrees with the brief; a second step or repo tag (`hooks/own_sessi
 to a session the sender created, whatever its repo (`hooks/guard_merge.py` `target_roster_hit`).
 
 The guard refuses: a `Lane brief:` line that is not the first line after the Grant line, quoted or fenced lines
-too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, whatever the tags say
-(`BRIEF_START_TOPIC_REASON`). Both come from `brief_hit` in `hooks/guard_merge.py`.
+too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, or a Topic that is not one slug
+(letters, digits, `-`, `_`) then `.` or the line's end, whatever the tags say (`BRIEF_START_TOPIC_REASON`). Both
+come from `brief_hit` in `hooks/guard_merge.py`.
 
 A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
 (`_target_work` in `hooks/guard_merge.py`). With no live step lease:
@@ -217,7 +218,7 @@ Each fact has one reader: the brief line gives the step and Topic, and `source_u
 judged on the text its lane reads, so no copy can disagree with it.
 
 `bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
-lane-step-dup rule. The helper exits 2 on a `--repo` that gives no GitHub owner and name.
+lane-step-dup rule. The helper exits 2 on a `--repo` that is not exactly `owner/name`, with no `.git` ending.
 
 A start's tags stay in its transcript. No lane-start rule reads them.
 

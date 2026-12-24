@@ -20,6 +20,11 @@ use any module, so it runs for each named module. It prints each check it runs. 
 whole when a path names guard.py or guard_core.py, names no hook module, or names a module no check reaches, and when no
 path is given: a narrowed run never holds zero checks.
 
+`NEVER_RAISE_SHARD=<i>/<n>` runs every n-th input of each check in each pass, from index i-1 (testing/shards.py), so CI cuts the
+suite into jobs of like time. Each input of a shard is drawn exactly as the full run draws it: a shard builds every input and calls
+only its own, and each check and env shape has its own seeded stream. The proofs around the fuzz run whole in every shard.
+Unset runs every input.
+
 Standard library only. The checks are read from the dispatch in hooks/guard.py: each call that
 `judge_shell` and `judge` make, and each hook-module function that those callees call through an
 attribute (`question_form.page_item_hit`, for one). The dispatch also runs a function of each family module by
@@ -95,8 +100,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  the one home of the run folder (decision test-temp-standard)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testing"))
+from shards import cut_shard  # noqa: E402  the one split rule (testing/shards.py)
 
 SEED = "checks-never-raise"
+SHARD_VAR = "NEVER_RAISE_SHARD"   # <i>/<n>: this run calls every n-th input of each check, so two CI jobs share the fuzz
 COUNT = 1000   # random inputs per check and env shape, on top of the fixed edge inputs below
 GUARD = "guard"
 DISPATCH = ("judge_shell", "judge")      # the two entry points the guard's PreToolUse hook runs
@@ -328,12 +336,13 @@ def tokens_of(text):
 
 LANE_START_REPO_TAGS = ("cs-repo:swlshiv/claude-settings", "cs-repo:o/r")
 LANE_START_URL = "https://github.com/swlshiv/claude-settings"
+LANE_START_BRIEF = "Lane brief: fuzz-step. Topic: fuzz.\n"
 
 
 def lane_start_hits_for(rng, text, env):
     """The hits lane_start_hits returns for a drawn lane start: a list of (rule, reason, matched) strings, one per broken
-    rule, in judge order. Nine draws in ten are a create_session with the lane tag and drawn fields, so most lists hold
-    rules; the rest are a call with no lane tag and hold none, which refuse_lane_start must pass through."""
+    rule, in judge order. Nine draws in ten are a create_session with a Lane brief line and drawn fields, so most lists
+    hold rules; the rest are a call with no brief line and hold none, which refuse_lane_start must pass through."""
     if rng.random() < 0.1:
         return guard.lane_start_hits(guard.CREATE_SESSION_TOOL, {"tags": [text], "prompt": text}, env.cwd, env.transcript)
     tags = ["cs-build:lane", rng.choice(LANE_START_REPO_TAGS + (text,))]
@@ -342,7 +351,8 @@ def lane_start_hits_for(rng, text, env):
     tool_input = {
         "tags": tags,
         "effort": rng.choice((guard.LANE_EFFORT, "high", text)),
-        "prompt": rng.choice(("Grant: fuzz owner words, 13:19 CST Nov 10\n" + text, text, "/effort medium")),
+        "prompt": rng.choice(("Grant: fuzz owner words, 13:19 CST Nov 10\n" + LANE_START_BRIEF + text,
+                              "Lane brief: " + text, "/effort medium\n" + LANE_START_BRIEF)),
         "title": rng.choice(("Lane fuzz-step: do it", text)),
         "model": rng.choice(("sonnet", "haiku", text)),
         "source_url": rng.choice((LANE_START_URL, None, text)),
@@ -483,6 +493,11 @@ def tool_for(index, shells, others):
     return others[(index // 3) % len(others)]
 
 
+def shard_inputs(total, report_count=False):
+    """The input indexes this run calls, of `total`: all of them with SHARD_VAR unset."""
+    return cut_shard(range(total), os.environ.get(SHARD_VAR, ""), SHARD_VAR, unit="input", count=report_count)
+
+
 def run_checks(checks, count, tools, shape=""):
     """Feed each check its edge inputs and `count` seeded random inputs. Return one row per failing check.
 
@@ -497,6 +512,7 @@ def run_checks(checks, count, tools, shape=""):
     for label, fn, mode in checks:
         rng = random.Random("%s:%s:%s" % (SEED, shape, label))
         inputs = EDGE + [draw_text(rng) for _ in range(count)]
+        kept = set(shard_inputs(len(inputs)))
         bad = []
         for index, drawn in enumerate(inputs):
             text = drawn.replace(CONFIG_TOKEN, CONFIG)   # the run folder enters here only, so the draws match on every run
@@ -512,6 +528,8 @@ def run_checks(checks, count, tools, shape=""):
             except Exception as exc:  # a harness defect, reported as such: never a silent pass
                 bad.append((drawn, tool, "input builder raised " + describe(exc)))
                 continue
+            if index not in kept:   # built all the same, so the stream draws the next input as the full run does
+                continue
             out = io.StringIO()
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -522,7 +540,7 @@ def run_checks(checks, count, tools, shape=""):
             except Exception as exc:
                 bad.append((drawn, tool, describe(exc)))
         if bad:
-            failures.append((label, len(bad), len(inputs), sorted({row[1] for row in bad}), bad[0]))
+            failures.append((label, len(bad), len(kept), sorted({row[1] for row in bad}), bad[0]))
     return failures
 
 
@@ -1426,6 +1444,7 @@ def exit_proof():
 def main(modules=None):
     started = time.monotonic()
     try:
+        shard_inputs(COUNT + len(EDGE), report_count=True)   # a bad SHARD_VAR value stops here, before any proof
         with pinned_env(SHAPES[0][1]):
             if not self_test():
                 return 1   # a broken harness proves nothing, so the run stops here

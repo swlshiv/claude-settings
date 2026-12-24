@@ -15,7 +15,7 @@ A repo that adopts this engine meets each item below.
 3. Every pull request runs mode `check`. A record numbered on the branch fails it.
 4. Every push to the default branch runs mode `check` too. A pending record there fails it.
 5. The claim runs before the merge, through the merge tool ("The merge tool contract" below).
-6. The workflow pins this action by commit SHA.
+6. The workflow pins this action at `@stable`.
 
 ## Record shapes
 
@@ -208,10 +208,10 @@ Use `unclaimed` for a marker that your repo has no claim rule for yet. `--claim`
 ## The composite action
 
 ```yaml
-uses: swlshiv/claude-settings/actions/stamp@<sha>
+uses: swlshiv/claude-settings/actions/stamp@stable
 ```
 
-**Pin it by commit SHA. Never use `@main`.**
+**Pin it at `@stable`. Never use `@main`.**
 
 ### Inputs
 
@@ -241,7 +241,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0   # the base tree, the merge base, and the default-branch question
-      - uses: swlshiv/claude-settings/actions/stamp@<sha>
+      - uses: swlshiv/claude-settings/actions/stamp@stable
         with:
           mode: check
           config: .github/stamp.json
@@ -264,7 +264,7 @@ Do each step in your own repo, from your own tree.
    file that teaches the cite syntax.
 6. Retire each step that claims a number on a branch, such as a claim in a merge script.
    Mode `check` refuses each number that a branch writes.
-7. Add the check job to your workflow. Pin the SHA. Run it on every pull request and on every
+7. Add the check job to your workflow. Pin it at `@stable`. Run it on every pull request and on every
    push to the default branch. `--check` on the default branch refuses any pending record.
 
 ## The merge tool contract

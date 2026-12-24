@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
-    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
+    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
@@ -347,7 +347,8 @@ BARE_MERGE_REASON = (
 
 
 DRAFT_PR_REASON = ("draft-pr: open every PR as a draft. Add --draft (or -d) to gh pr create. "
-                   "Only the batch's integration PR goes ready; CI skips drafts.")
+                   "Only the batch's integration PR goes ready; CI skips drafts. A cloud session gets HTTP 403 from `gh pr`: "
+                   "there, open it with `gh api repos/<owner>/<repo>/pulls` and `-F draft=true`.")
 
 
 # `gh pr create` flags that take a value; the next token is data, never a flag.
@@ -386,34 +387,22 @@ def undrafted_pr_create(segment: str) -> bool:
     return not draft
 
 
-# ---- a gh write in a cloud session (rule gh-write-cloud)
+# ---- a pull request opened by `gh api` in a cloud session (rule gh-write-cloud)
 #
-# The GitHub MCP tools and the merge tool write there; a `gh` write is refused. Judged per segment from the
-# command word, so quoted text and heredoc bodies never fire. The caller applies it only when is_cloud().
-GH_WRITE_CLOUD_REASON = (
-    "Rule (GitHub): in a cloud session a pull request write, an issue write and an API write made with gh are "
-    "refused; the one exception is a REST call that opens a draft pull request. A GitHub write goes through the GitHub "
-    "MCP tools, and the merge tool merges. "
-    "Remedy: open a draft PR with mcp__github__create_pull_request, comment with mcp__github__add_issue_comment, "
-    "edit or close with mcp__github__update_pull_request or mcp__github__issue_write, review with "
-    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. A session without those tools "
-    "asks a session on the owner's computer. "
-    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
-)
+# A cloud session opens one by `gh api` only as a whole draft. Every other `gh` write meets the same rules as on a
+# computer. Judged per segment from the command word, so quoted text and heredoc bodies never fire. The caller
+# applies it only when is_cloud().
 GH_CREATE_CLOUD_REASON = (
-    "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
-    "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
+    "Rule (GitHub): in a cloud session a `gh api` call that opens a pull request opens a draft, in a form the guard "
+    "can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
     "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
     "draft is true. The body file or JSON file exists before the call runs. The route, method, field names, draft, "
     "body and input file are written out: no stdin, substitution or variable, even one the same call sets. Another "
     "value may hold one, inside double quotes. After a directory change that may not run, a file takes its absolute "
     "path. "
     "mcp__github__create_pull_request with draft true does the same. "
-    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
+    "(rule gh-write-cloud, a cloud session opens a pull request with `gh api` only as a draft)"
 )
-GH_WRITE_VERBS = {"pr": ("create", "merge", "comment", "edit", "close", "review", "ready"),
-                  "issue": ("create", "comment", "edit", "close")}
-GH_API_WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
 # `gh api` flags whose next token is data, never a flag.
 GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview",
                       "--hostname", "-R", "--repo"}
@@ -478,22 +467,12 @@ def _gh_field_kind(flag: str) -> str:
     return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
-def _gh_api_write(args) -> str:
-    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
-    explicit method alone decides, and with none a field or input flag makes it a POST."""
-    parts = gh_api_parts(args)
-    if parts is None:
-        return ""
-    method, fields = parts[0], parts[1]
-    if method:
-        unread = any(mark in method for mark in ("$", "`", _GH_UNREAD))
-        return "api " + method.replace(_GH_UNREAD, "$") if unread or method in GH_API_WRITE_METHODS else ""
-    return "api with fields" if fields else ""
-
-
-# The one write allowed: a POST that opens a draft pull request. `GH_PULLS_ROUTE` finds a create, `GH_PULLS_PLAIN`
-# holds the route names the allowed form takes.
-GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
+# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, also when a part after
+# `repos/` is unread, and `GH_PULLS_PLAIN` holds the route names the allowed form takes.
+GH_PULLS_ROUTE = re.compile(r"(?:https?://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|.*[$`\x01].*)/pulls/?(?:[?#].*)?")
+# A route that is one variable names no path, so only the fields of a create tell that it is one. The `\x02` of a
+# substitution's place keeps a substitution out.
+GH_VARIABLE_ROUTE = re.compile(r"[$\x01](?:[A-Za-z_]\w*|\d|\{[^\x02}]*\})")
 GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
 # What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
 _GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
@@ -621,11 +600,30 @@ def _gh_draft_create(values, folder, call) -> str:
     return ""
 
 
+def _gh_pulls_call(args):
+    """gh_api_parts of the tokens after `api` when the route is, or may be, a pulls route, else None."""
+    values = []
+    parts = gh_api_parts(args, values)
+    if not parts:
+        return None
+    route = parts[2] or ""
+    names = {value.partition("=")[0] for kind, value in values if kind in ("raw", "typed")}
+    if GH_PULLS_ROUTE.fullmatch(route) or GH_VARIABLE_ROUTE.fullmatch(route) and {"head", "base"} <= names:
+        return parts
+    return None
+
+
 def _gh_is_create(args) -> bool:
     """True when the `gh api` tokens after `api` read as a POST to a pulls route."""
-    parts = gh_api_parts(args)
-    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST"
-                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+    parts = _gh_pulls_call(args)
+    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST")
+
+
+def _gh_method_unread(args) -> bool:
+    """True when the `gh api` tokens after `api` name a pulls route with a method whose value is unknown, which may
+    be a POST."""
+    parts = _gh_pulls_call(args)
+    return bool(parts and any(mark in parts[0] for mark in ("$", "`", _GH_UNREAD)))
 
 
 def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
@@ -635,7 +633,7 @@ def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
     route = gh_api_parts(args, values)[2]
     run = _gh_run_write(segment, call)
     if run:
-        return run   # the write a substitution runs is refused as that write, wherever it stands
+        return run   # a create that a substitution runs is judged as its own command, wherever it stands
     if loose:
         why = "a variable or a substitution outside double quotes may add words"
     elif not GH_PULLS_PLAIN.fullmatch(route):
@@ -650,7 +648,7 @@ def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
 
 
 def _gh_run_write(segment: str, call) -> str:
-    """The label of a gh write that a substitution of the create's segment runs, read as its own command, else "".
+    """The label of a refused create that a substitution of the create's segment runs, read as its own command, else "".
     A `sh -c` script's substitutions reach no other reader."""
     from guard_env import _substitutions  # a later family, read at call time: the one cut of substitutions
     texts, too_deep = _substitutions(segment)
@@ -691,12 +689,10 @@ def gh_folders(segments, base, ends):
 
 def gh_cloud_reason(label: str) -> str:
     """The refusal text for a label of gh_write_of."""
-    if label.startswith(("pr create", "api create")):
-        cause = label.partition(", ")[2]
-        line = own_session.own_session_line()
-        body = " The body holds the line `%s` on its own line." % line if line else ""
-        return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
-    return GH_WRITE_CLOUD_REASON
+    cause = label.partition(", ")[2]
+    line = own_session.own_session_line()
+    body = " The body holds the line `%s` on its own line." % line if line else ""
+    return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
 
 
 def _gh_unclosed(segment: str) -> str:
@@ -717,13 +713,12 @@ def _gh_read(segment: str):
 
 
 def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=(), written=None) -> str:
-    """The label of a refused gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
-    merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
-    a write method, or with a field or input flag and no method. A draft create by the pulls route passes
-    (`_gh_draft_create`). `segment` has its variables read, and `written` is the same segment as the command holds
-    it (None: the same text; "": the command holds no such text). A write is refused from either reading, and a create
-    passes only on `written`. `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this
-    segment runs in (None when unknown) and `earlier` the texts that run ahead of it."""
+    """The label of a refused pull request create in the segment (or in a `sh -c` script it holds), else "": a
+    `gh api` POST to a pulls route that is no whole draft (`_gh_draft_create`). No other gh write is judged here.
+    `segment` has its variables read, and `written` is the same segment as the command holds it (None: the same text;
+    "": the command holds no such text). A create is refused from either reading, and passes only on `written`.
+    `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this segment runs in (None when
+    unknown) and `earlier` the texts that run ahead of it."""
     if written is None:
         written = segment
     scripts = []
@@ -751,14 +746,8 @@ def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier
     if rest and rest[0] == "api" and _gh_is_create(rest[1:]):
         return "api create, the gh words, the route and the method are not written out in the command"
     for read in (rest, own):
-        if not read:
-            continue
-        if read[0] == "api":
-            label = _gh_api_write(read[1:])
-            if label:
-                return label
-        elif len(read) > 1 and read[1] in GH_WRITE_VERBS.get(read[0], ()):
-            return read[0] + " " + read[1]
+        if read and read[0] == "api" and _gh_method_unread(read[1:]):
+            return "api create, the method is not written out in the command"
     return ""
 
 
@@ -2663,12 +2652,12 @@ STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session merges
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
-LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
+LANE_MERGE_REPO = SETTINGS_REPO  # the settings repo, where a lane's branch is its whole proof; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "Only a lane records a role. The merge tool reads any other right to merge by itself. "
-    "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
+    "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a checkout of claude-settings or of another listed repo of the owner's, "
     "name that step with --step, then retry; or post the review log on the PR for your branch. Once the review passes: " + LEAVE_THE_MERGE + " "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
@@ -2824,7 +2813,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
     is _nested_segments."""
     try:
         from guard_env import _substitutions  # the one cut of `$(...)`, backtick and process substitutions outside single quotes
-        found, deep = _substitutions(text)
+        found, deep = _substitutions(drop_data_scripts(text))
         texts = [part for part, _in_message in found]
     except Exception:
         texts, deep = [text], True   # an unreadable cut is read whole and judged as a refusal where it holds the flag
@@ -2847,7 +2836,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
 
 
 def _tags_name_lane_merge_repo(tags) -> bool:
-    """True when a cs-repo tag of the own record names LANE_MERGE_REPO: the only repo whose lanes hold the lane merge role. Own tags only, no REST read."""
+    """True when a cs-repo tag of the own record names LANE_MERGE_REPO, the settings repo. Own tags only, no REST read."""
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
@@ -2860,14 +2849,56 @@ def _lane_branch_of(root):
     return (done.stdout.strip() or None) if done is not None and done.returncode == 0 else None
 
 
+def _lane_merge_repos():
+    """The repos a lane merges in (lint/children.py merge_repos), casefolded. The child list is read from a clone of claude-settings
+    (settings_roots), never from the call's checkout: an installed guard has no list beside it. Any failure leaves LANE_MERGE_REPO alone."""
+    before = list(sys.path)
+    try:
+        sys.path.insert(0, guard_core.lint_dir())
+        import children
+        for root in settings_roots():
+            path = os.path.join(root, "docs", "children.txt")
+            if os.path.isfile(path):
+                return children.merge_repos(path)
+    except Exception:
+        pass
+    finally:
+        sys.path[:] = before  # the import adds its own hooks folder, which must not redirect a later import
+    return frozenset({LANE_MERGE_REPO.casefold()})
+
+
+def _origin_repo(root):
+    """The `owner/name` of the origin of the checkout at `root`, casefolded, or "". The layout extras are not read: a file in a checkout
+    must not name the repo it may merge in."""
+    return (github_repo(root, extras=None) or "").casefold()
+
+
 def _lane_branch_proves(step, root):
-    """True when the checkout at `root` is a lane's (ruling own-998-b-lane-branch-proof): its origin is LANE_MERGE_REPO, compared without case, and its branch is one of
+    """True when the checkout at `root` is a lane's (ruling own-998-b-lane-branch-proof): its origin is one of _lane_merge_repos, and its branch is one of
     lane_head_refs of `step`. A record's tags prove nothing (ruling 992a). No step, no folder, a detached HEAD, another repo and a failed read are each False.
-    Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`."""
+    Cost: one origin read, one `symbolic-ref` and one read of the child list."""
     if not step or not root or not os.path.isdir(root):
         return False
-    repo = github_repo(root)
-    return bool(repo) and repo.lower() == LANE_MERGE_REPO.lower() and _lane_branch_of(root) in lane_head_refs(step)
+    return _origin_repo(root) in _lane_merge_repos() and _lane_branch_of(root) in lane_head_refs(step)
+
+
+def _lane_pr_is_checkout(number, step, root) -> bool:
+    """True when pull request `number` may be merged by the lane of `step` from the checkout at `root`, which _lane_branch_proves passed.
+    Outside LANE_MERGE_REPO its head branch is the branch the checkout is on and one of lane_head_refs of `step`, and its head and base sit
+    in the origin's repo: a lane's step is its own word, so the branch alone would prove `main`. One pull request read, by the merge tool's
+    own Host; any failure is False. In LANE_MERGE_REPO nothing is read (owner: "any PR, correct.")."""
+    try:
+        repo = _origin_repo(root)
+        if repo == LANE_MERGE_REPO.casefold():
+            return True
+        module = merge_module()
+        if not repo or module is None or not str(number or "").isdigit():
+            return False
+        info = module.Host(repo=repo).pr(int(number))
+        return (info["branch"] == _lane_branch_of(root) and info["branch"] in lane_head_refs(step)
+                and (info.get("head_repo") or "").casefold() == repo == (info.get("base_repo") or "").casefold())
+    except Exception:
+        return False
 
 
 def _lease_names_for(role: str):
@@ -2881,11 +2912,11 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
     Only the lane role is recorded now (ruling 992a): a standing session's role is the hat lease it holds, which merge/merge.py
     reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its checkout (ruling
-    own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in LANE_MERGE_REPO
-    (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
+    own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in a repo of
+    _lane_merge_repos (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
     (_nested_segments_in; a script a wrapper hands on runs where its own segment does) and the -C or --repo-dir value. `transcript` is kept for the callers' signature,
     and no tag of the own record is read.
-    Cost: none for a call with no role flag; else, for a lane call, one parse of the call, one origin read and one `symbolic-ref`; no transcript read and no lease read.
+    Cost: none for a call with no role flag; else, for a lane call, one parse of the call, one origin read, one `symbolic-ref` and one read of the child list; no transcript read and no lease read.
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments_in) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2912,7 +2943,8 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
 # ---- merge --confirm: the checkout it acts in must be a repo the own record names (rule merge-confirm-repo)
 REPO_REASON = (
     "merge-confirm-repo: this session does not prove it may merge in the checkout this command acts in. "
-    "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a claude-settings checkout, "
+    "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a checkout of claude-settings, "
+    "or of another listed repo of the owner's where that branch is also the pull request's own head branch, "
     "or a checkout whose origin holds a live hat lease of this session (the lease tool takes it by hand). A tag of the session's record proves nothing. "
     "If this session is a lane: be on its lane branch `lane/<slug>` in the checkout the merge acts in (create it when it does not exist, else switch to it), then retry. "
     "Otherwise: " + LEAVE_THE_MERGE + " "
@@ -2975,10 +3007,11 @@ def _call_checkout(segment: str, where: str):
 
 def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "") -> str:
     """Return a short label when a cloud session's `merge --confirm` or `merge --ready` acts in a checkout that proves neither a lane (the lane arm: its branch is
-    one of its step's lane branches, in LANE_MERGE_REPO) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
+    one of its step's lane branches, in a repo of _lane_merge_repos; outside LANE_MERGE_REPO it is also the pull request's own head branch) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
     like role_proof_hit: an unparseable command and an unreadable checkout are each a refusal, because the guard-wide crash path fails open.
     --lane-lint merges no pull request and is not judged. Cost: none for a call that is no merge confirm;
-    else one parse; the lane arm adds one origin read and one `symbolic-ref` (and one small read of the lane role file when the call names no --role), and the lease arm one lease read.
+    else one parse; the lane arm adds the reads of _lane_branch_proves (and one small read of the lane role file when the call names no --role), outside LANE_MERGE_REPO
+    one pull request read (_lane_pr_is_checkout), and the lease arm one lease read.
     `transcript` is kept for the callers' signature.
 
     A local session is not judged here, and the merge tool reads no merge role for it
@@ -3032,13 +3065,13 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             target = _merge_target_dir(segments, number, cwd, ends, flags.repo_dir)
             from override import remote_session_id
             own_id = remote_session_id()
-            # The lane arm (ruling own-998-b-lane-branch-proof): the target checkout is on one of the lane branches of the lane's step, in LANE_MERGE_REPO. The step is
+            # The lane arm (ruling own-998-b-lane-branch-proof): the target checkout is on one of the lane branches of the lane's step, in a repo of the owner's. The step is
             # the call's own --step when it names the lane role, else the step of this session's lane role file, which the merge tool reads (lane_role_record). A tag proves nothing.
             step = flags.step if flags.role == ROLE_WITH_STEP else ""
             if own_id and not step:
                 module = merge_module()
                 step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
-            if own_id and _lane_branch_proves(step, target):
+            if own_id and _lane_branch_proves(step, target) and _lane_pr_is_checkout(flags.pr, step, target):
                 continue
             # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the
             # confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
@@ -3051,7 +3084,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
 
 
 LANE_READY_REASON = (
-    "merge-role-proof: this session's own record is a claude-settings lane's. A lane marks only its own pull request ready, once, "
+    "merge-role-proof: this session is a claude-settings lane's, by its own record or its checkout. A lane marks only its own pull request ready, once, "
     "through the merge tool: the tool's role flag with its own step, then the pull request number and the ready flag, on a pull request whose head is that step's branch. "
     "A lane makes no other ready mark. " + LEAVE_THE_MERGE + " "
     "(decision session-tiers, a session's role decides which merge acts it may run)"  # glossary-ok: session-tiers is the decision's file name
@@ -3068,7 +3101,7 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     and one pull request read when the call names the lane role."""
     if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no transcript
         return ""
-    for segment, too_deep in _nested_segments(stripped):
+    for segment, too_deep, where in _nested_segments_in(stripped, folder):
         if too_deep:
             called = "--ready" in segment
         else:
@@ -3079,14 +3112,15 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
                 called = True   # an unreadable merge-tool segment fails closed, as the other clauses do
         if not called:
             continue
-        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
+        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment, where)):
             return "merge --ready from a lane"
     return ""
 
 
-def _lane_ready_own_pr(segment: str) -> bool:
+def _lane_ready_own_pr(segment: str, where: str) -> bool:
     """True when the merge-tool call in `segment` is a lane's ready mark of its own pull request: the lane role with a step (role_proof_hit proves it by the checkout),
-    the ready flag without --confirm, a pull request number, and a head on that number in LANE_MERGE_REPO that is one of lane_head_refs of the step.
+    the ready flag without --confirm, a pull request number, and a head on that number that is one of lane_head_refs of the step. The number is read in the origin's repo of the
+    checkout the call acts in (`where` is the shell's directory there), which must be one of _lane_merge_repos.
     The read is the merge tool's own Host, so the guard and the tool read a head alike. Any failure is False: an unread pull request is refused."""
     try:
         bare = merge_tool_args(strip_redirections(segment))
@@ -3098,7 +3132,11 @@ def _lane_ready_own_pr(segment: str) -> bool:
         module = merge_module()
         if module is None:
             return False
-        info = module.Host(repo=LANE_MERGE_REPO).pr(int(flags.pr))
+        root = _call_checkout(segment, where)
+        repo = _origin_repo(root) if root and os.path.isdir(root) else ""
+        if repo not in _lane_merge_repos():
+            return False
+        info = module.Host(repo=repo).pr(int(flags.pr))
         return info["branch"] in lane_head_refs(flags.step)
     except Exception:
         return False
@@ -3524,7 +3562,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 # ---- a pull request created with no line that names its session (rule pr-create-session-link, decision pr-create-session-link)
 # Every pull request names the session that opened it, in any repo and folder, and the agent that opens it is the one that can add the line, so the
 # refusal comes at creation. The line and its reader live in hooks/own_session.py, which merge.py shares. Judged: the MCP create tool from any
-# session with a known id, and a shell `gh pr create` from a desktop session (gh-write-cloud judges a cloud one). A session with no id
+# session with a known id, and a shell `gh pr create` from such a session too. A session with no id
 # passes. Cost: env reads, and for a shell create a parse of the call and a read of its body file. No gh call.
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
 PR_SESSION_LINK_REASON = (
@@ -3584,7 +3622,7 @@ def create_pr_link_hit(tool: str, tool_input, where: str):
             return None
         matched = "create_pull_request body without session line"
     else:
-        if not own_session.own_body_id().startswith("local_") or not _shell_create_hit(tool_input.get("command") or "", where):
+        if not _shell_create_hit(tool_input.get("command") or "", where):
             return None
         matched = "gh pr create body without session line"
     return PR_SESSION_LINK_REASON % {"line": line}, matched
@@ -4549,7 +4587,8 @@ BRIEF_LEASE_READ_REASON = (
 )
 BRIEF_START_TOPIC_REASON = (
     "this start's brief line names no step and Topic, so no reader knows what the lane holds. Make the first line after "  # glossary-ok: session-tiers is the decision's file name
-    "the Grant line `Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
+    "the Grant line `Lane brief: <step>. Topic: <topic>.` The Topic is one slug (letters, digits, `-`, `_`), then `.` or "
+    "the line's end. (decision session-tiers, a lane holds one topic)"
 )
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
@@ -4626,7 +4665,7 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
         found = _BRIEF_LINE.match(first)
-        if found and found.group("topic"):
+        if found and found.group("topic") and re.match(r"[*_`]*(?:\.(?![A-Za-z0-9_-])|$)", first[found.end("topic"):]):
             return None
         return "lane start whose brief line names no step and Topic", BRIEF_START_TOPIC_REASON
     target = tool_input.get("session_id")

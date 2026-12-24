@@ -13,6 +13,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `POST /undo` (undo rules below).
 - `GET /chat` and `GET /threads`: the read-only chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
+- `GET /design?addr=&item=&design=` (design rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Page rules
@@ -95,6 +96,17 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
 - Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not run under wrangler.
+
+## Design rules
+
+`GET /design?addr=<addr>&item=<item id>&design=<design id>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
+
+- The device key, then the address, are checked before any read, as on the other read routes. Cite: core.mjs `readRoute`; core.test.mjs "GET /design with no key makes no upstream call or read".
+- Both ids match `DOC_ID`. The design is the entry of the `designs` list of the view's `items[<item id>]` whose `slug` is the design id. The request holds no path. Cite: core.mjs `findDesign`.
+- The entry's `file` is a relative path that ends in `.html`, each segment of `[A-Za-z0-9._-]` and not `.` or `..`. Its `commit` is 40 lowercase hex. Anything else gets 404 with a reason, and no file is read. Cite: core.mjs `isMockupPath`; core.test.mjs "GET /design on <entry> gets 404 and reads no file".
+- The file is read at `commit`, from the repo that `STORE_REPOS` maps the address to, through the Contents API with the raw media type. At most 3 subrequests: the token, the view and the file. Cite: core.mjs `designRoute` and `readRaw`; core.test.mjs "GET /design makes three subrequests: the token, the view and the file".
+- A 200 is `text/plain; charset=utf-8` with `nosniff` and `Cache-Control: private, no-cache`, so a mockup never opens as a page on this origin. The ETag hashes the commit and file. A match gets 304 after the view read, with no file read. Cite: core.mjs `designRoute` and `bytesReply`.
+- A failed or unreadable view or file read, a file missing at its commit included, gets 502. Cite: core.test.mjs "GET /design on <failure> gets 502 with a reason".
 
 ## Chat view rules
 
