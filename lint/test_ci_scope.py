@@ -5172,14 +5172,19 @@ class DebtCloseGuardShards(unittest.TestCase):
                 cond = step_key(st, "if")
                 self.assertTrue(cond is None or split.eval_with(cond, event, got), f"{name} skips its suite step: {cond}")
 
-    def test_deleting_a_debt_whose_retire_names_the_guard_suite_runs_the_guard_shards(self):
-        for event in ("merge_group", "pull_request"):
+    def test_deleting_a_debt_whose_retire_names_the_guard_suite_runs_the_guard_shards_where_the_debt_check_runs(self):
+        # moved: the flags the close changes. A push runs no Debt retire step, so there the close changes none.
+        for event, moved in (("merge_group", ["checks_guard"]), ("pull_request", ["checks_guard", "records_only_short_run"]),
+                             ("push", [])):
             with self.subTest(event=event):
-                got = self.closing(event=event)
-                self.assertShardsRun(got, event)
-                plain = self.closing(event=event, retire=self.ELSEWHERE)
-                self.assertEqual(differing(got, plain), ["checks_guard", "records_only_short_run"] if event == "pull_request"
-                                 else ["checks_guard"], f"the close moves a flag beside the guard shards': {got} against {plain}")
+                kw = {"proven": True} if event == "push" else {}  # a push scopes only from a proven base
+                got = self.closing(event=event, **kw)
+                if moved:
+                    self.assertShardsRun(got, event)
+                else:
+                    self.assertEqual(got.get("checks_guard"), "false", f"a {event} run reads no proof, yet checks_guard is on: {got}")
+                plain = self.closing(event=event, retire=self.ELSEWHERE, **kw)
+                self.assertEqual(differing(got, plain), moved, f"the close moves the wrong flags on a {event} run: {got} against {plain}")
 
     def test_each_other_way_to_close_such_a_debt_runs_the_guard_shards(self):
         base = {self.DEBT: debt_text(self.NAMES)}
