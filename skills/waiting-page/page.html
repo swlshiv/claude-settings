@@ -1375,7 +1375,9 @@ body.sheet-open { overflow: hidden; }
 .frow .freply { grid-column: 2; grid-row: 2; min-width: 0; font-size: 14.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askc.folded.rline .frow .fgo { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 /* The home: a neutral pill, its word "Home:" in a .sr span. A line with no home says so on a dashed edge. */
-.hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+/* A folded row keeps its home on one line; an opened row shows it whole. */
+.frow .hometag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hometag.none { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--muted); }
 .frow .newmark { min-height: 22px; font-size: 13px; line-height: 19px; }
 /* Mark read keeps the box of its widest label (.fixw), so "Marking…" moves nothing. */
