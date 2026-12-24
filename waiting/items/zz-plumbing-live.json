@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T12:50:09-06:00",
+  "closed": "2026-12-24T00:10:42Z",
   "context": "Goal: every control on the waiting page saves and comes back right.\nProblem (goal): this is a test card for the check you asked for, so which colour do you send, with a comment?\nBased on (notes): the waiting-page lane reports its private run is done; no answer on this card is a ruling.\nDeparts from: main \u2014 adds one throwaway test card, removed after the check.\nWaiting on: your test press; the waiting-page lane acts next.",
   "earlier": [
     {
@@ -10,13 +11,23 @@
       },
       "replied": "2026-12-23T22:17:27Z",
       "reply": "Got it. This is the test reply. Press That answers it to finish."
+    },
+    {
+      "answer": {
+        "at": "2026-12-23T23:13:46.885Z",
+        "choice": "b",
+        "followup": true,
+        "note": "Testing!"
+      },
+      "replied": "2026-12-23T23:13:59Z",
+      "reply": "Got your comment. Press That answers it to finish."
     }
   ],
   "home": "step page-moves-off-artifacts",
   "id": "zz-plumbing-live",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-23T23:13:46.885Z",
+    "at": "2026-12-24T00:09:57.903Z",
     "choice": "b",
     "followup": true,
     "note": "Testing!"
@@ -45,8 +56,8 @@
   "rank": 900,
   "rankWhy": "A test card; it goes last.",
   "recommended": "a",
-  "replied": "2026-12-23T23:13:59Z",
-  "reply": "Got your comment. Press That answers it to finish.",
+  "replied": "2026-12-24T00:10:42Z",
+  "reply": "Closed. The plumbing test is finished.",
   "repo": "swlshiv/claude-settings",
   "short": "Plumbing test",
   "shown": [
@@ -61,7 +72,7 @@
       "label": "Blue"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Plumbing test: which colour?",
   "why": "Either colour tests the same thing."
 }
