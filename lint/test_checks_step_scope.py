@@ -389,6 +389,7 @@ def runs_on(expr, flags):
 # copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
+    'Pending red run check',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
@@ -565,6 +566,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Pending red run check',
     'Kept growth suite',
     'Plan refuter line',
     'Map check',
