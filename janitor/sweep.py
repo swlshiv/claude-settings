@@ -3582,10 +3582,13 @@ def _dirty_reads(path: str, excludes):
     return [item for item in others.split("\0") if item], changed, gitlinks, staged
 
 
-def _leaks(path: str, untracked, changed, staged):
-    """`(code, why)` for the files the archive would hold. CODE is "unreadable" (a read failed), "keep" (WHY is
-    the reason), or "" (clean). Run by the judge and again by the archive just before it builds the commit."""
-    for name in untracked + [name for status, name, *_ in changed + staged if status == "A"]:
+def _leaks(path: str, head: str, untracked, changed, staged):
+    """`(code, why)` for what the archive push would send: the dirty files and their names, and every commit of
+    HEAD (the sha the caller read, and the only one it may build on) that origin's branches lack, merges included (`_unpushed_leaks`). CODE is "unreadable" (a read failed),
+    "keep" (WHY is the reason), or "" (clean). Run by the judge and again by the archive just before it builds the
+    commit."""
+    new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
+    for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", ""
@@ -3601,7 +3604,17 @@ def _leaks(path: str, untracked, changed, staged):
                         % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
     if kind:
         return "keep", "a %s shape in file %s" % (kind, found)
-    return "", ""
+    kind = _token_kind("\n".join(new_names))
+    if kind is None:
+        return "unreadable", ""
+    if kind:
+        return "keep", "a %s shape in a file name" % kind
+    if not head:
+        return "unreadable", ""
+    heads = git_reads.ls_remote_heads(path, "origin")
+    if heads is None:  # no push can be checked against a remote that does not answer
+        return "keep", "origin's branches could not be read"
+    return _unpushed_leaks(path, head, heads)
 
 
 def _archive_name(entry: dict):
@@ -3613,7 +3626,7 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     """DECISION, a reap that held for a dirty tree, becomes a keep (`dirty: <why>`) or carries its plan:
     `dirty_plan` "archive" (with `archive_branch`) or "none" (only build output is dirty), and `force_dirty`,
     which `remove_worktree` turns into one --force. Every read here is repeated by `archive_dirty_tree` just
-    before the act. The checks run cheapest first. No origin is read: every repository archives."""
+    before the act. The checks run cheapest first."""
     def keep(why):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
@@ -3637,7 +3650,7 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
         decision.update(dirty_plan="none", force_dirty=True,
                         reason="removable: dirty with build output only, nothing to archive")
         return decision
-    code, why = _leaks(path, untracked, changed, staged)
+    code, why = _leaks(path, _head_of(path), untracked, changed, staged)
     if code == "unreadable":
         return unreadable
     if code:
@@ -3703,23 +3716,46 @@ def _remote_ref(path: str, ref: str):
     return ""
 
 
+def _push(path: str, *args):
+    """One `git push` in PATH, stopped only on a hang (decision `hang-stop`). No annotated tag and no submodule goes
+    with it, since nothing scanned them. `(True, "")`, `(False, why)` when git refused, or None when git gave no
+    answer or was stopped."""
+    try:
+        code, out, stopped = _nowindow.run_until_hang(
+            ["git", "-C", path, "push", "--porcelain", "--no-verify", "--no-follow-tags", "--recurse-submodules=no",
+             *args], env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    except Exception:
+        return None
+    if stopped:
+        return None
+    lines = [line for line in out.strip().splitlines() if line != "Done"]
+    return code == 0, "" if code == 0 else (lines[-1] if lines else "git refused")
+
+
 def _push_archive(path: str, branch: str, sha: str):
-    """Push commit SHA to `archive/<BRANCH>` on PATH's origin, `-1`, `-2` and on when that name is taken, and read
-    the ref back. `(archive/<name>, None)` when origin holds SHA there, else `(None, why)`."""
+    """Push commit SHA to `archive/<BRANCH>` on PATH's origin and read the ref back. A ref of that name whose commit
+    SHA contains is moved forward, never forced. Any other commit keeps the name, so `-1`, `-2` and on are tried.
+    `(archive/<name>, None)` when origin holds SHA there, else `(None, why)`."""
     for attempt in range(ARCHIVE_NAME_TRIES):
         name = branch if attempt == 0 else "%s-%d" % (branch, attempt)
         ref = ARCHIVE_REF_PREFIX + name
         # A lease on no value only creates the ref: a plain push would fast-forward an older archive of that name.
-        pushed = _git_long(path, ["push", "--porcelain", "--no-verify", "--force-with-lease=%s:" % ref, "origin",
-                                  "%s:%s" % (sha, ref)])
+        spec = "%s:%s" % (sha, ref)
+        pushed = _push(path, "--force-with-lease=%s:" % ref, "origin", spec)
         if pushed is None:
             return None, "archive push failed: git gave no answer"
-        if pushed.returncode == 0:
+        if pushed[0]:
             break
         taken = _remote_ref(path, ref)
         if not taken:  # origin has no such name (or would not say): the push failed for another reason
-            lines = (pushed.stderr or pushed.stdout).strip().splitlines()
-            return None, "archive push failed: %s" % (lines[-1] if lines else "git refused")
+            return None, "archive push failed: %s" % pushed[1]
+        if _git_ok(path, ["--no-replace-objects", "merge-base", "--is-ancestor", taken, sha]) is not None:
+            pushed = _push(path, "origin", spec)  # a plain push: git refuses it unless it is a fast-forward
+            if pushed is None:
+                return None, "archive push failed: git gave no answer"
+            if pushed[0]:
+                break
     else:
         return None, "archive push failed: archive/%s to -%d are all taken" % (branch, ARCHIVE_NAME_TRIES - 1)
     shown = ref[len("refs/heads/"):]
@@ -3735,8 +3771,8 @@ def _push_archive(path: str, branch: str, sha: str):
 
 
 def _unpushed_leaks(path: str, head: str, remote_shas):
-    """`_leaks` for the commits HEAD holds and no sha of REMOTE_SHAS reaches: the file names they add or change,
-    their messages, and the lines each one adds, a merge's own lines (in no parent) included. Removed and context
+    """`_leaks` for the commits HEAD holds and no sha of REMOTE_SHAS reaches: the file names they add or change
+    (secret names and token shapes), their messages, and the lines each one adds, a merge's own lines (in no parent) included. Removed and context
     lines are not scanned."""
     def log(*args):
         try:
@@ -3764,7 +3800,7 @@ def _unpushed_leaks(path: str, head: str, remote_shas):
             return "keep", "secret-named file %s" % name
     if len(patch) > ARCHIVE_SCAN_TOTAL_BYTES:
         return "keep", "the diff was not scanned (over %d bytes)" % ARCHIVE_SCAN_TOTAL_BYTES
-    added, columns = [messages], 0  # columns: one per parent, inside a hunk
+    added, columns = [messages, names.replace("\0", "\n")], 0  # columns: one per parent, inside a hunk
     for line in patch.split("\n"):  # not splitlines: a `\r` inside an added line must not cut it from its `+`
         if line.startswith("@@"):
             columns = len(line) - len(line.lstrip("@")) - 1
@@ -3848,8 +3884,12 @@ def archive_own_tree(where: str, entry: dict):
     qualify. A tree whose HEAD is on a remote-tracking ref costs one local read and no network."""
     path = entry["path"]
     if (_remote_tracking_keep(path) is None or git_reads.porcelain(path) != []
-            or git_reads.worktree_live_session(path) is not False
-            or fully_pushed(path) is not False or _merged_read(where, path) is not False):
+            or git_reads.worktree_live_session(path, absent_is_out=True) is not False):
+        return {}
+    pushed = fully_pushed(path)
+    if pushed is None:
+        return {"notArchived": "unpushed: the remote's branches could not be read"}
+    if pushed or _merged_read(where, path) is not False:
         return {}
     locked = entry.get("locked_reason")
     if locked is not None and not AGENT_LOCK_RE.match(locked):
@@ -3883,7 +3923,8 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     untracked, changed, _gitlinks, staged = reads
     if decision["dirty_plan"] == "none":
         return True if not untracked and not changed and not staged else keep("the tree changed after it was judged")
-    code, why = _leaks(path, untracked, changed, staged)
+    scanned = _head_of(path)
+    code, why = _leaks(path, scanned, untracked, changed, staged)
     if code == "unreadable":
         decision.update(action="keep", reason="unreadable-subject")
         return False
@@ -3894,6 +3935,8 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     if tree is None or index_tree is None or head is None or len(head.split()) != 2:
         return keep("could not read the dirty state to archive")
     head_commit, head_tree = head.split()
+    if head_commit != scanned:
+        return keep("HEAD moved after the secret check")
     if tree == head_tree and index_tree == head_tree:
         decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
         decision["archive_state"] = "%s %s" % (tree, index_tree)
@@ -4689,8 +4732,13 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         if (confirm and gone and decision.get("unpushed_head") and branch in branches
                 and branch not in ("main", "master") and not branch.startswith(tuple(protected_prefixes))
                 and holder_sessions.get(entry["path"]) is False):
-            cut = {"name": branch, "action": "reap", "reason": "archived to " + decision["archive_ref"]}
-            reap_branch(root, branch, cut, restore_log_path)
+            tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)
+            if tip is not None and tip.returncode == 0 and tip.stdout.strip() == decision["unpushed_head"]:
+                cut = {"name": branch, "action": "reap", "reason": "archived to " + decision["archive_ref"]}
+                reap_branch(root, branch, cut, restore_log_path)
+            else:
+                cut = {"name": branch, "action": "keep",
+                       "reason": "unpushed: the branch is not at the archived commit"}
             result["branches"].append(cut)
             branches.remove(branch)
 

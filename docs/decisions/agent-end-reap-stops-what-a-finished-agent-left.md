@@ -49,7 +49,7 @@ only that tree (owner ruling, 2026-09-27).
 
 ### The ended agent's unpushed commits
 
-The reaper also pushes the ended agent's own unpushed commits to their archive ref, and leaves the tree (`sweep.archive_own_tree`; the conditions and the owner's words are in `when-a-worktree-may-be-removed`, "Unpushed commits"). It pushes no other tree's commits. Cost, per agent end whose own HEAD is on no remote-tracking ref: at most one push and its reads (`ls-remote` and `git log` runs). Every other agent end adds one local read. No new long-lived process, nothing on tool calls.
+The reaper also pushes the ended agent's own unpushed commits to their archive ref, and leaves the tree (`sweep.archive_own_tree`; the conditions and the owner's words are in `when-a-worktree-may-be-removed`, "Unpushed commits"). It pushes no other tree's commits. Cost, per agent end whose own HEAD is on no remote-tracking ref: the reads and pushes that record states, at most. Every other agent end adds at most one local read. No new long-lived process, nothing on tool calls.
 
 ### A finished agent's processes, by marker
 
