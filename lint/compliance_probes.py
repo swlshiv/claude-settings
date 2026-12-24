@@ -2879,8 +2879,8 @@ def ci_items(root, files, rel, flow):
 
 
 # The path expression a `shell:` hang-shell line must run (decision hang-stop). A child has no bin/hang-shell: GitHub downloads the repo
-# of every `uses:` of a job before its first step, so the file is read from that download (decision hang-stop says what is
-# unmeasured in that). claude-settings reads its own checkout.
+# of every `uses:` of a job before its first step, so the file is read from that download (decision hang-stop names the
+# measured run). claude-settings reads its own checkout.
 CI_CHILD_WRAPPER = "os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'"
 CI_OWN_WRAPPER = "os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'"
 CI_DOWNLOADS = re.compile(r"swlshiv/claude-settings(/[^@\s]+)?@stable")  # a `uses:` that downloads claude-settings at stable

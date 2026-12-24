@@ -157,7 +157,7 @@ defaults:
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
 - No job or step sets `timeout-minutes`.
 - GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
-  run: decision `hang-stop`). A job with a `run:` step and no
+  on an `if:` that came out false, not on a literal `false`: decision `hang-stop`). A job with a `run:` step and no
   claude-settings `uses:` at `@stable` adds this step:
 
 ```yaml

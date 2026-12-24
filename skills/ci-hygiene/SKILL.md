@@ -501,6 +501,6 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
     no clock. If a job's commands changed since those runs, say what the change adds. A longest job
     with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
-20. Does each of these keep item 7: a remote reusable workflow that a job calls, a remote composite action that
-    is not a claude-settings action, and a tracked action that no job uses? Read its jobs or steps. n/a with
-    none of them. <!-- hand:ci-hang-unread n/a -->
+20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
+    job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
+    finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
