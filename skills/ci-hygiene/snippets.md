@@ -267,7 +267,7 @@ jobs:
 
 ## 5b. Prove the head after `gh pr ready`
 
-Read the head's runs first:
+Read the head's runs first. The fields are those `merge/merge_host.py` maps from `gh run list`, and `merge/test_merge_head_runs.py` fakes the `--commit` form:
 
 ```sh
 gh run list --commit <head-sha> --json name,status,conclusion
@@ -334,8 +334,8 @@ bin/ste-changed origin/main
 
 Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
 tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if any,
-bumps them is set per repo.
+pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
+names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
