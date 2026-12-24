@@ -306,7 +306,7 @@ def batch_commit(top, branch, read_tip, writes, tip):
     return commit(top, tip, read_docs(top, tip), writes)
 
 
-def newest_stamp(answer):
+def newest_at(answer):
     """(epoch seconds, text) of the newest of an answer's `at` and messages[].at, or (None, "") when none is readable."""
     if not isinstance(answer, dict):
         return None, ""
@@ -318,7 +318,7 @@ def newest_stamp(answer):
 
 def newest_time(answer):
     """The newest of an answer's `at` and messages[].at as epoch seconds, or None when it holds no readable time."""
-    return newest_stamp(answer)[0]
+    return newest_at(answer)[0]
 
 
 def not_newer(record, held):
@@ -507,7 +507,7 @@ def uncapture(branch, mid, addrs, open_mail):
         if record == "withdraw":
             body = {"coll": coll, "act": "unwithdraw", "prior": captured, "of": None}
         else:
-            body = {"coll": coll, "prior": None if record == "ask" else parent, "of": newest_stamp(captured)[1]}
+            body = {"coll": coll, "prior": None if record == "ask" else parent, "of": newest_at(captured)[1]}
         docs = read_docs(top, tip)
         writes = undo_writes(docs, target, body)
         return commit(top, tip, docs, writes, undone) if writes else None
