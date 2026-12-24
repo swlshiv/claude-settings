@@ -898,6 +898,15 @@ class MailMode(SW.MailSide):
         self.assertRefused(r, "undo", codes=(1, 3))
         self.assertIn("words", r.stdout, "the refusal does not say that he confirms in words")
 
+    def test_mail_answer_last_written_by_a_commit_that_names_no_mail_not_counted(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check())  # control: the capture's commit wrote it last
+        self.git(self.seeder, "pull", "-q", "--ff-only", "origin", SW.STORE)
+        for choice in ("b", "a"):  # the second write puts back the text that mail ans-1 holds
+            self.elsewhere("answers/" + MAIL_ITEM, saved(choice), "write waiting")
+            self.git(self.seeder, "push", "-q", "origin", SW.STORE)
+        self.assertRefused(self.check(), "names no one mail")
+
     def test_mail_answer_with_an_open_mail_naming_the_item_not_counted(self):
         self.captured("ans-1", saved())
         other = MAIL_ITEM + "1"  # holds the item's id as a prefix
