@@ -1,0 +1,14 @@
+{
+ "id": "own-hang-never-red",
+ "at": "2026-12-24T13:42:15-06:00",
+ "title": "A hang reads hung and is never red",
+ "ruling": "Owner, saved on the waiting page at 13:42 CST Dec 24, card 1049, pick a: a hang reads hung, is never red and never refuses a merge. The Nov 10 rule stands and the Nov 12 pick for a second hang goes.",
+ "quote": "a",
+ "source": "Page answer on item hang-reads-hung-or-red.",
+ "relayed": false,
+ "status": "open",
+ "supersedes": [
+  "hung-job-twice"
+ ],
+ "step": "time-limits-end-hangs-only"
+}

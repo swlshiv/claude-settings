@@ -1,0 +1,14 @@
+{
+ "id": "own-remove-queued-test-run-grant",
+ "at": "2026-12-24T13:42:15-06:00",
+ "title": "The grant to send a waiting test run to CI goes",
+ "ruling": "Owner, saved on the waiting page at 13:42 CST Dec 24, card 1337, pick a: remove the grant to send a waiting test run to CI, now that the queue does it.",
+ "quote": "a",
+ "source": "Page answer on item grant-send-test-run-ended.",
+ "relayed": false,
+ "status": "open",
+ "supersedes": [
+  "own-queued-test-run-goes-to-ci-by-hand"
+ ],
+ "step": "compile-queue-wait-says-push"
+}
