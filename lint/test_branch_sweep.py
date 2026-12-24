@@ -533,7 +533,8 @@ class Sweep(unittest.TestCase):
 
     def test_a_change_after_the_survey_keeps_that_branch(self):
         """Each change lands after the survey listed the branch: before the first batch, or between the first and the second."""
-        for change in ("pull request head", "pull request base", "step lease", "archive deleted", "archive moved off", "default moved off"):
+        for change in ("pull request head", "pull request base", "step lease", "archive deleted", "archive moved off", "default moved off",
+                       "archive moved past the clone"):
             for when in ("first", "later"):
                 with self.subTest(change=change, batch=when):
                     fx = Fixture(self)
@@ -542,7 +543,11 @@ class Sweep(unittest.TestCase):
                     work = fx.commit("work held by an archive", fx.m1)
                     if change.startswith("archive"):
                         fx.branch("archive/old", work)
-                    tip = {"archive deleted": work, "archive moved off": work, "default moved off": fx.m2}.get(change, fx.m1)
+                    # made on origin alone, on top of `work`, so only a clone that fetched it would see that it holds `work`
+                    unseen = fx.git(fx.bare, "commit-tree", work + "^{tree}", "-p", work, "-m", "pushed after the fetch") \
+                        if change == "archive moved past the clone" else None
+                    tip = {"archive deleted": work, "archive moved off": work, "archive moved past the clone": work,
+                           "default moved off": fx.m2}.get(change, fx.m1)
                     fx.branch(victim, tip)
                     fx.many([control, *fill])
                     commands = {
@@ -552,8 +557,13 @@ class Sweep(unittest.TestCase):
                         "archive deleted": [[REAL_GIT, "-C", fx.bare, "update-ref", "-d", "refs/heads/archive/old"]],
                         "archive moved off": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/archive/old", fx.m2]],
                         "default moved off": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/main", fx.m1]],
+                        "archive moved past the clone": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/archive/old", unseen]],
                     }[change]
                     done = fx.hooked(when, commands)
+                    if unseen:
+                        self.assertEqual(fx.refs().get("archive/old"), unseen, "scope: the archive did not move:\n" + done.said)
+                        with self.assertRaises(RuntimeError, msg="scope: the clone holds the new tip"):
+                            fx.git(fx.clone, "cat-file", "-e", unseen)
                     self.assertIn(victim, done.deletes, "the survey did not list the branch:\n" + done.said)
                     if when == "later":
                         self.assertNotIn(victim, fx.pushes()[0], "scope: the branch was in the first batch:\n" + done.said)
@@ -677,6 +687,17 @@ class Callers(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             return [line.split(" #")[0].rstrip() for line in f if not line.lstrip().startswith("#")]
 
+    def under(self, lines, key, strip=True):
+        """The non-blank lines indented deeper than `key`, up to the next line at its depth or above."""
+        depth = len(key) - len(key.lstrip())
+        block = []
+        for line in lines[lines.index(key) + 1:]:
+            if line and len(line) - len(line.lstrip()) <= depth:
+                break
+            if line:
+                block.append(line.strip() if strip else line)
+        return block
+
     def test_action_deletes_only_on_request(self):
         lines = self.read(ACTION)
         at = lines.index("  delete:") if "  delete:" in lines else -1
@@ -699,14 +720,13 @@ class Callers(unittest.TestCase):
         used = next(i for i, line in enumerate(lines) if "uses: ./actions/branch-sweep" in line)
         step = [line.strip().replace('"', "'") for line in lines[used + 1:] if line]
         self.assertEqual(step[:2], ["with:", "delete: 'true'"], "the call does not turn deletes on")
-        at = lines.index("permissions:")
-        granted = []
-        for line in lines[at + 1:]:
-            if not line.startswith("  "):
-                break
-            granted.append(line.strip())
-        self.assertEqual(sorted(granted), ["contents: write", "pull-requests: read"], "wrong permissions")
-        self.assertEqual(text.count("permissions:"), 1, "a second permissions block overrides the first")
+        self.assertIn("permissions:", lines, "no top-level permissions block")
+        self.assertEqual(self.under(lines, "permissions:"), ["contents: read"], "wrong top-level permissions")
+        job = self.under(lines, "  sweep:", strip=False)
+        self.assertIn("    permissions:", job, "the sweep job has no permissions block")
+        self.assertEqual(sorted(self.under(job, "    permissions:")), ["contents: write", "pull-requests: read"],
+                         "wrong sweep job permissions")
+        self.assertEqual(text.count("permissions:"), 2, "a permissions block beside the top level's and the sweep job's")
         self.assertNotIn("SWEEP_DELETE", text, "this caller sets the sweep's switch itself")
 
 

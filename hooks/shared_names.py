@@ -70,6 +70,10 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
+# The calls that set a session's own check-in, each with the input field that holds the text its fire hands back
+# (hooks/override.py session_wrote; hooks/local_time.py capture).
+CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
+
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
 # guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
 # line and the agent self-model scan read this tuple, never a copy of it.
@@ -89,7 +93,7 @@ _HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 PEER_FRAME_NAME = "cross-session-message"
 _PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
 # lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
-# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
+# repeats none of them. It spells only local-command-caveat (override.py also names it).
 SYSTEM_REMINDER_TAG = "<system-reminder>"
 MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
@@ -141,9 +145,17 @@ NOTICE_FRAMES = tuple("<" + name + end
 # two heads. It is that session's words, not the owner's.
 SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
+# The event frames a cloud session is sent. No seen transcript holds them: the shapes come from a probe, so they mark a
+# prompt as not typed (BEHIND_BLOCK_HEADS) and are no notice frame that a grant or a relay check cuts.
+CHILD_SESSION_EVENT_NAME = "child-session-event"
+EVENT_NAME = "event"
+CLOUD_EVENT_HEADS = tuple("<" + name + end
+                          for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
+                          for end in "> \t\n\r") + ("<" + EVENT_NAME + " source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
-# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
-BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
+# started session's seed, and a cloud event frame. The inbox skip reads it only behind an app block, so a prompt with no
+# block is saved unless MACHINE_TAGS marks it. The `typed` result of local_time.capture reads it for every prompt.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS + CLOUD_EVENT_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
@@ -213,8 +225,7 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
-# the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
+# The tags a session carries. The roadmap build reads them from live sessions.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
 # A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
@@ -225,8 +236,7 @@ LANE_TAG = BUILD_TAG + "lane"
 # A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
 # roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
 ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
+# The consultant's tag. No hook reads this constant.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
@@ -256,20 +266,6 @@ _SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#]
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
-
-
-def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
-    """The `tags` of a call as a list: one string is a list of one; anything else that is not a list is empty."""
-    tags = tool_input.get("tags")
-    if isinstance(tags, str):
-        return [tags]
-    return tags if isinstance(tags, list) else []
-
-
-def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
-    reading of the lane tag; the lane checks and the floor's remedy choice share it."""
-    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
 def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
@@ -302,11 +298,13 @@ def lane_source_repo(tool_input: dict[str, Any]) -> str:
 
 
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that is a lane start: it tags a lane (is_lane_tagged), or its prompt's first
-    non-blank line after the Grant line is the Lane brief line (lane_brief_first_line)."""
-    if tool == CREATE_SESSION_TOOL and lane_brief_first_line(tool_input):
-        return True
-    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
+    """True for a create_session call that is a lane start: any line of its prompt opens the Lane brief marker
+    (LANE_BRIEF_MARKER_LINE). Tags are not read. A marker below the first line counts, so the guard can refuse its
+    place (lane_brief_first_line reads the one line that names the step)."""
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if tool != CREATE_SESSION_TOOL or not isinstance(prompt, str):
+        return False
+    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
 
 
 def grant_line_holds_words(line: str) -> bool:

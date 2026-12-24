@@ -1,0 +1,1 @@
+- page-read-walk-repeated: skills/waiting-page/session_lists.py walks the transcript backwards twice with the same steps, once for the lists and once for the page reads and publishes. Source: review of #5735, round 1, F3. Seen: 2026-12-24 x1

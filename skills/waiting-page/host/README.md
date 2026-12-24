@@ -1,4 +1,4 @@
-# Waiting-page Worker: send, undo and read routes
+# Waiting-page Worker: send, undo, read and chat routes
 
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
@@ -11,7 +11,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
   page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
-- `GET /chat` and `GET /threads`: the read-only chat view (chat view rules below). `chat.html` is its page.
+- `GET /chat`, `GET /threads` and `POST /chat/send`: the chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `GET /design?addr=&item=&design=&commit=` and `GET /frame` (design rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
@@ -109,17 +109,25 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - A failed or unreadable view or file read, a file missing at its commit included, gets 502. Cite: core.test.mjs "GET /design on <failure> gets 502 with a reason".
 - A `commit` that the view's entry does not have gets 404 with `"moved": true` and no file read: the view lags the page. The page treats every reply but 200 as a failed read and asks again after its next good `/state` read. Cite: core.mjs `designRoute`; core.test.mjs "GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too".
 - `GET /frame` is the window "Open full size" opens: one fixed page, no key, no data, no upstream call, on this origin. It takes the mockup's HTML by `postMessage` from its opener only, on this origin only, once, drops the opener and shows the mockup in a sandboxed frame from a `data:` URL. Never `srcdoc` or `blob:` there: either would get the origin that holds the device key. Cite: core.mjs `FRAME_PAGE` and `framePage`; core.test.mjs "GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere".
-- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB.
+- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB. Cite: measured by hand for pull request #5665; no test pins it. The largest file is `docs/design/page-device-key.html`.
 
 ## Chat view rules
 
-The chat view shows the git mailbox as threads by address. It reads all mail and writes nothing. Design: decision `page-moves-off-claude-artifacts`, "Chat view".
+The chat view shows the git mailbox as threads by address, and sends a message to a session. It reads all mail. A send is a message, never a grant. Design: decision `page-moves-off-claude-artifacts`, "Chat view".
 
-- Its key is its own. `GET /threads` takes a key listed in `CHAT_KEY_HASHES` and no other; no other route takes that key. An unset list gets 401. Cite: core.mjs `threadsRoute`; core.test.mjs "GET /threads with the page key gets 401 and makes no upstream call".
+- It has two keys of its own: one reads and one sends. `GET /threads` takes a key listed in `CHAT_KEY_HASHES`, `POST /chat/send` takes a key listed in `CHAT_SEND_KEY_HASHES`, and no other route takes either. An unset list gets 401. Cite: core.mjs `threadsRoute` and `chatSend`; core.test.mjs "GET /threads with the page key gets 401 and makes no upstream call", "POST /chat/send with the chat read key gets 401 and makes no upstream call" and "the send key sends on /chat/send and gets 401 on GET /threads, with no upstream call".
+- One hash in both lists defeats the split: that one key then reads and sends. The Worker does not check this, and no test covers it.
 - `GET /chat` serves `chat.html` from `stable` as `GET /` serves the page: no key, no data, a nonce on each script that runs.
 - `GET /threads[?before=<commit>]` reads one page of up to 100 commits of the `mail` branch and lists the sends in it, newest first, open (`mail/`) and taken (`done/`). `older` names the commit for the next page, or is `null`. Cite: core.mjs `readThreads`.
 - A message's time is the commit date of its `mail <id>` or `page send <id>` commit. A file with no such commit is not listed.
 - At most 4 subrequests: the token, the history, the file list and the file texts. A failed or partial read gets 502, never a short list.
+- `POST /chat/send` takes JSON `{to, id, body, kind, re}` and writes `mail/<to>/<id>.md`. A success gets 200 `{id}`, or `{id, already: true}`.
+- `to` is a session address: `cloud/<id>`, `pc/<host>/<owner>-<repo>` or `pc/<host>/<owner>-<repo>/<session id>`. A `repo/` address is page mail and is refused. Cite: core.mjs `isSessionAddr`; core.test.mjs "POST /chat/send with a repo address, which is page mail gets 400 \"address not allowed\" and makes no upstream call".
+- `kind` is `request` (the default) or `reply`. `re` is `null` or one file name. `body` is not blank, and at most 64 KB (413). Each bad field gets 400 before any call to GitHub. Cite: core.mjs `CHAT_SEND_KINDS` and `chatSend`; core.test.mjs "POST /chat/send with <what> gets <status> \"<error>\" and makes no upstream call".
+- The sender is `chat/<label>` of the send key, so capture, `POST /undo` and `page_grant.py` never read it as page mail. A session answers with `mail send --to chat/<label>`, which shows as a thread. Cite: core.mjs `chatSend`; core.test.mjs "POST /chat/send to <what> writes one request from chat/<label> on branch mail".
+- Before its write it reads `done/<to>/<id>.md`, so a retry after a `mail take` does not deliver twice. The sent text with a `Taken-by:` line gets `already: true`. Other text gets 502 "the id is taken". Any other status but 404, or a thrown read, gets 502 "may have gone through", and nothing is written. Cite: core.mjs `takenReply`; core.test.mjs "POST /chat/send of a message already taken answers already:true and writes nothing".
+- The write and its replies are those of `POST /send` (send rules above). Cite: core.mjs `writeMail`.
+- The page keeps the send key apart from the chat key, and asks for it at the first send. It keeps each unsent message with its id in the browser's storage until a 200, so a retry reuses the id. Changed text gets a new id, and so does an id the Worker says is taken. "Forget both keys" deletes the keys and the unsent messages. Cite: chat.html `keep`, `post` and `forget`; no test covers the page's script.
 
 ## Environment names
 
@@ -130,13 +138,14 @@ The chat view shows the git mailbox as threads by address. It reads all mail and
 | `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
 | `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view only; unset refuses every read |
+| `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
+| `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
 `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
 
 ## Test
 

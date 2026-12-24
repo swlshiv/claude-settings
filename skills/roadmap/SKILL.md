@@ -53,6 +53,10 @@ Two step fields serve the guard, not the page:
 - `grants`: a list of step grants, written by triage only. Each is `{"words": "<the owner's exact
   words>", "at": "<ISO-8601 with offset>", "role": null | "<role>", "by": "triage"}`. A null `role`
   covers every Opus spawn of the lane, else one role from `OPUS_ROLES` in `hooks/override.py`.
+- `relayed_yes`: a list of the owner's relayed yeses, written by triage only. Each is `{"words": "<the owner's
+  whole typed message>", "by": "triage"}`. A relayed override or held model counts only while the step and its `pr`
+  are open (decision `owner-override`, ruling `own-relayed-yes-lasts-until-step-closes`). Triage sets the step's
+  `pr` (a number, with `repo` as `owner/name`) as soon as a PR opens: a step with no `pr` ends only by status.
 
 The guard reads them from the lane's local `origin/roadmap`, so a lane fetches it after triage writes a
 grant (decision `agent-model-cap`).

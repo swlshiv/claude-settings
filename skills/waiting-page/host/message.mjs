@@ -36,6 +36,11 @@ const HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 // The line `mail take` appends (bin/mail take).
 const TAKEN_LINE = /\nTaken-by: \S+ \S+ [0-9a-f]{8}\n*$/;
 
+/* The text of a taken file as it was before the take, or null when it carries no Taken-by line. */
+export function beforeTake(text) {
+  return TAKEN_LINE.test(text) ? text.replace(TAKEN_LINE, "\n") : null;
+}
+
 /* One mail file's text as {id, from, to, kind, re, attempt, body}, or null when its first line is no header. The body
    is what follows the header block (header, Reply-to, blank line), without the Taken-by line. */
 export function parseMessage(text) {
