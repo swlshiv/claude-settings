@@ -18,6 +18,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -154,7 +155,11 @@ def survey(repo, default):
 def delete(repo, name, sha):
     """Delete one branch only while it still holds `sha`. -> True when it is gone."""
     ref = "refs/heads/" + name
-    done = run(["git", "-C", repo, "push", "--porcelain", "--force-with-lease=%s:%s" % (ref, sha), "origin", ":" + ref])
+    try:
+        done = run(["git", "-C", repo, "push", "--porcelain", "--force-with-lease=%s:%s" % (ref, sha), "origin", ":" + ref])
+    except (OSError, subprocess.TimeoutExpired) as err:  # a hung or unstarted push costs this branch, never the rest
+        print("::warning::could not delete %s: %s" % (name, " ".join(str(err).split())), flush=True)
+        return False
     if not done.returncode:
         return True
     said = done.stdout + done.stderr

@@ -30,5 +30,5 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # The local form on purpose: the sweep comes from the checkout above. `$/` would take it from the run's own commit.
+      # The local form on purpose: lint/test_branch_sweep.py pins this literal. The audit would have the `$/` form.
       - uses: ./actions/branch-sweep # zizmor: ignore[self-repository]
