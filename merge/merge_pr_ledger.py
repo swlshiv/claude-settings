@@ -31,7 +31,7 @@ def pr_waits_item(notes):
     return None
 
 def pr_next_round(rec, earlier=()):
-    """-> the round an open record owes next (review_next_round: also after a failed fix verifier), or None when no round is left, which pr_next_act reads as a new pull request.
+    """-> the round an open record owes next (review_next_round: also after a failed fix verifier), or None when no round is left or the fix verifier failed after a pass past the first round, which pr_next_act reads as a new pull request.
     `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds."""
     return _m.review_next_round(rec, earlier, _m.review_policy()[1])
 
@@ -48,7 +48,7 @@ def pr_event_label(row):
 def pr_next_act(row, now):
     """-> (act, owner, age_hours, red): the one next act of an open pull request, and whether it has waited past its limit (PR_STATE_AGE_HOURS). Pure; `now` is epoch seconds.
     `row` holds: state (the newest record's review state at the live head, or None for no record), record_at (epoch the record was posted), next_round
-    (of an open record; None when no round is left, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
+    (of an open record; None when it owes no further round, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
     None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
     this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
     The first match wins, in decision pr-ledger's order: a done record (act batch, owner lane; `in #N` when an open integration PR #N carries the lane, so no

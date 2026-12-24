@@ -167,9 +167,30 @@ def last_design_line(recs):
             return line
     return None
 
+def failed_after_pass(recs):
+    """-> whether a fix verifier failed after review had passed past its first round, over the parsed records `recs` (oldest first, None skipped). A pass is
+    a highest round past the first that is all PASS, or a PASS fix verifier once such a round is held, with no design reviewer FAIL or PARTIAL standing. Such a pull request
+    owes no further round: the change goes into a new pull request, whose review starts over (decision hold-unsafe-after-round-3). The one home of that test."""
+    held, passed = [], False
+    for r in (r for r in recs if r):
+        held.append(r)
+        own = max((i for i, *_ in r["rounds"]), default=0)
+        design = last_design_line(held)
+        if (not design or design[1] == "PASS") and top_round(held) >= 2:
+            by_round = own >= 2 and all(v == "PASS" for i, _, _, v in r["rounds"] if i == own)
+            passed = passed or by_round or bool(r["fix"] and r["fix"][3] == "PASS")
+        if passed and r["fix"] and r["fix"][3] == "FAIL":
+            return True
+    return False
+
+def top_round(recs):
+    """-> the highest round any of the parsed records `recs` holds (None skipped), or 0."""
+    return max([0, *(i for r in recs if r for i, *_ in r["rounds"])])
+
 def review_next_round(rec, earlier, last):
     """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
-    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round.
+    parsed records, None entries skipped), or None when no round is left (`last` is the review row's last round) or a fix verifier failed after review had
+    passed past its first round (failed_after_pass).
     The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a Fix check line stands on the rounds of the earlier ones."""
-    seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
-    return seen + 1 if seen < last else None
+    seen = top_round((rec, *earlier))
+    return seen + 1 if seen < last and not failed_after_pass((*earlier, rec)) else None
