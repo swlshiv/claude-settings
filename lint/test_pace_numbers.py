@@ -15,6 +15,9 @@ Form under test: `python3 lint/pace_numbers.py --transcript FILE --between START
   A send while the span is open changes nothing. A send whose result failed (is_error, or toolUseResult
   success false) reopens nothing. A distinct end notice with no send since the span closed extends the span to
   that notice's first copy.
+- An agent a Workflow call started has no launch record. Its transcript is
+  <session>/subagents/workflows/<run id>/agent-<id>.jsonl beside <session>.jsonl, and its span runs from that file's
+  first timestamp to its last. One that cannot be read gives one `unknown:` line, as the session's transcript does.
 - A span is clipped to the window. An agent with no end notice in the file runs to END. An end notice
   after END clips the span to END and does not make the agent still running.
 - A window time with no UTC offset exits 2 with an argument error that names the window time, and prints
@@ -261,7 +264,41 @@ def run_reader_bounds(transcript, start_text, end_text):
         capture_output=True, text=True, timeout=HANG_CAP, env=env)
 
 
-class PaceNumbersTests(unittest.TestCase):
+def workflow_call(ts, use_id, run):
+    """A Workflow call and its launch result. The result names the run, never the agents the run starts."""
+    call = {"type": "assistant", "timestamp": ts, "isSidechain": False,
+            "message": {"role": "assistant", "content": [{
+                "type": "tool_use", "id": use_id, "name": "Workflow", "input": {"script": "synthetic script"}}]}}
+    result = quoted_in_result(ts, use_id, "Workflow launched in background.")
+    result["toolUseResult"] = {"status": "async_launched", "taskType": "local_workflow", "runId": run}
+    return [call, result]
+
+
+def agent_folder(folder, run=None):
+    """Where the harness keeps the agents of write_transcript's file: <session>/subagents/, or for the agents of a
+    Workflow run, <session>/subagents/workflows/<run id>."""
+    parts = [folder, "transcript", "subagents"] + (["workflows", run] if run else [])
+    path = os.path.join(*parts)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def agent_file(folder, aid, start_hm, end_hm, run=None):
+    """One agent's transcript, first stamped start_hm and last end_hm. In a Workflow run, its meta file and the run's
+    journal lines (which carry no time) sit beside it, as the harness writes them."""
+    where = agent_folder(folder, run)
+    records = [dict(plain(at(hm)), isSidechain=True, agentId=aid) for hm in (start_hm, start_hm, end_hm)]
+    with open(os.path.join(where, "agent-%s.jsonl" % aid), "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(rec) + "\n" for rec in records))
+    if run:
+        with open(os.path.join(where, "agent-%s.meta.json" % aid), "w", encoding="utf-8") as f:
+            json.dump({"agentType": "builder", "inWorkflowRun": True}, f)
+        with open(os.path.join(where, "journal.jsonl"), "a", encoding="utf-8") as f:
+            for kind in ("started", "result"):
+                f.write(json.dumps({"type": kind, "key": "v2:synthetic", "agentId": aid}) + "\n")
+
+
+class PaceNumbersBase(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(dir=RUN_FOLDER)
 
@@ -280,6 +317,8 @@ class PaceNumbersTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, "an unknown read prints more than one line")
         self.assertTrue(lines[0].startswith("unknown: "), "the line does not start with 'unknown: '")
 
+
+class PaceNumbersTests(PaceNumbersBase):
     def test_overlapping_agents_give_most_at_once_two_and_trailing_idle(self):
         path = write_transcript(self.folder, flat(
             spawn(at("10:00"), "t1"), launched(at("10:00"), "t1", agent_id(1)),
@@ -613,6 +652,45 @@ class PaceNumbersTests(unittest.TestCase):
         self.expect(path, "10:00", "10:10",
                     expected_lines(agents=1, most=1, idle=6, note=after_note("10:08:59", 1)),
                     cause="a 61 s overhang does not print its one-minute note")
+
+
+class PaceNumbersWorkflowTests(PaceNumbersBase):
+    def test_agents_of_two_workflow_runs_count_and_overlap(self):
+        path = write_transcript(self.folder, flat(
+            plain(at("09:40")),
+            workflow_call(at("09:45"), "w1", "wf_one"), workflow_call(at("10:11"), "w2", "wf_two"),
+        ), runs_to="11:00")
+        agent_file(self.folder, agent_id(1), "09:50", "10:02", run="wf_one")  # opens before the window
+        agent_file(self.folder, agent_id(2), "10:05", "10:20", run="wf_one")
+        agent_file(self.folder, agent_id(3), "10:10", "10:30", run="wf_one")
+        agent_file(self.folder, agent_id(4), "10:12", "10:25", run="wf_two")
+        agent_file(self.folder, agent_id(5), "10:40", "10:50", run="wf_two")
+        agent_file(self.folder, agent_id(6), "09:46", "09:55", run="wf_two")  # wholly before the window
+        self.expect(path, "10:00", "11:00", expected_lines(agents=5, most=3, idle=23),
+                    cause="the agents of the Workflow runs are not counted by their transcripts' first and last times")
+
+    def test_workflow_agent_counts_beside_an_agent_tool_agent_counted_once(self):
+        path = write_transcript(self.folder, flat(
+            spawn(at("10:00"), "t1"), launched(at("10:00"), "t1", agent_id(1)),
+            workflow_call(at("10:04"), "w1", "wf_one"),
+            end("10:10", "10:11", agent_id(1), "t1"),
+        ), runs_to="11:00")
+        agent_file(self.folder, agent_id(1), "10:00", "10:10")  # the Agent tool agent's own file: no second agent
+        agent_file(self.folder, agent_id(2), "10:05", "10:20", run="wf_one")
+        self.expect(path, "10:00", "11:00", expected_lines(agents=2, most=2, idle=40),
+                    cause="an Agent tool agent and a Workflow agent do not count as two agents")
+
+    def test_workflow_call_with_no_workflows_folder_counts_no_agent(self):
+        path = write_transcript(self.folder, flat(
+            plain(at("10:00")), workflow_call(at("10:05"), "w1", "wf_one")), runs_to="11:00")
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "transcript")), "scope: no session folder")
+        self.expect(path, "10:00", "11:00", expected_lines(agents=0, most=0, idle=60))
+
+    def test_unreadable_workflow_agent_file_prints_one_unknown_line(self):
+        path = write_transcript(self.folder, flat(
+            plain(at("10:00")), workflow_call(at("10:05"), "w1", "wf_one")), runs_to="11:00")
+        os.mkdir(os.path.join(agent_folder(self.folder, "wf_one"), "agent-%s.jsonl" % agent_id(1)))  # no file to open
+        self.expect_unknown(path, "10:00", "11:00")
 
 
 class PaceNumbersFixtureControlTests(unittest.TestCase):
