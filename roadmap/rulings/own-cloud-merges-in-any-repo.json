@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-merges-in-any-repo",
+ "at": "2026-12-23T23:29:00-06:00",
+ "title": "A cloud session merges its own work in the owner's other repos",
+ "ruling": "Owner, 23:29 CST Dec 23, typed in the cloud parity lane's chat (relayed): \"Approved, just like claude-settings\", to option a of the lane's question whether a cloud session may merge its own work in his other repos: \"Yes, lift it (recommended). Gain: cloud work in banchi finishes without your computer. Lose: some protection against merging in the wrong repo, which happened once, on Nov 3.\" Home: decision merge-confirm-repo, rewritten by the cloud session of step cloud-parity.",
+ "quote": "Approved, just like claude-settings",
+ "source": "Message from local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5 to triage, 23:29 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-parity"
+}
