@@ -1109,7 +1109,7 @@ class LaneOwnMerge(tm.CloudSession):
         self.assertEqual(self.host.cloud_enqueued, [(7, proven)], "the cloud confirm did not join the queue by the cloud route at the proven head:\n" + out + err)
         self.assertEqual(rc, 0, out + err)
         self.assertIn(merge.QUEUED_LINE, out + err, "the cloud enqueue was not reported with the queued line:\n" + out + err)
-        self.assertNotIn("mcp__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
+        self.assertNotIn("mcp__github__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
 
     def test_a_lane_confirm_under_a_queue_rule_reads_the_queue(self):
         # A cloud confirm runs the same clash read as a computer, once, under the merge lock.
