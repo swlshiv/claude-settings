@@ -621,6 +621,30 @@ mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort |
 printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 ```
 
+When one file holds most of the cases, a split by file cannot cut it. Node's own `--test-shard` splits files, not the
+cases of one file. Take every n-th case inside the file. For `node:test`, wrap `test` at the top of the file. This
+form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
+would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
+for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
+of the workflow file (`lint/test_windows_split.py`) checks each job's value instead.
+
+```js
+import { test as everyCase } from "node:test";
+const value = process.env.CASE_SHARD || (process.env.CI ? "" : "1/1");  // a laptop runs the whole file
+const [i, n] = value.split("/").map(Number);
+if (!/^[1-9][0-9]*\/[1-9][0-9]*$/.test(value) || i > n) throw new Error("CASE_SHARD: want <i>/<n>");
+let seen = 0, kept = 0;
+const test = (...args) => (seen++ % n === i - 1 ? (kept++, everyCase(...args)) : undefined);
+// ... every test(...) of the file ...
+if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last line of the file
+```
+
+Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
+
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check of
+`hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
+
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
 

@@ -2,7 +2,7 @@
 
 **What.** While it resolved a merge of main into a lane branch, a builder pushed a logic change to `lint/report_guard.py`. The change made the Stop path read the reply once instead of three times. No reviewer read it. Lane lint passed. The gap was found only because the batch runner asked. The harm: an unreviewed change to a guard verdict path could reach main. Claude is likely to repeat it, since conflict fixes during restacks are common.
 
-**Where.** `lint/report_guard.py` (the guard file changed), `merge/merge.py` (`lane_lint`), and `preview` and `confirm`, the plain merge path, which also read no review log.
+**Where.** `lint/report_guard.py` (the guard file changed), `merge/merge.py` (`lane_lint`), and `preview` and `confirm` in `merge/merge_confirm.py`, the plain merge path, which also read no review log.
 
 **Decision.** `none`. The rule that makes this a debt is `building-mistake-names-its-guard` (a mistake names the guard that would have stopped it).
 

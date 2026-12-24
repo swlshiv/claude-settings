@@ -96,7 +96,7 @@ except Exception as e:
 
 # The names this file takes from swlshiv_precompaction. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "SCRIPT_NAME")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "config_dir", "SCRIPT_NAME")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
     sys.stderr.write("reread_check: swlshiv_precompaction lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
@@ -494,9 +494,19 @@ def _esc(text):
 # (guard.COMPACTION_AUDIT_REASON), so the two cannot drift. It holds one `%s`: the handoff path.
 AUDIT_OWED = "context was compacted and the handoff audit is still owed. "
 # The audit helper's command, in the form the remedy prints. The guard's compaction-audit rule lets that exact text
-# through, and the spellings audit_helper_allows reads as the same call.
-AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), getattr(ph, "SCRIPT_NAME", ""))
+# through, and the calls audit_helper_allows reads as the same one.
+_AUDIT_NAME = getattr(ph, "SCRIPT_NAME", "")
+_AUDIT_CONFIG_DIR = os.path.abspath(ph.config_dir()) if ph is not None else ""
+_AUDIT_OWN_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), _AUDIT_NAME)
+# The top-level installed file keeps its path across a reinstall, while this file's own folder is numbered by install.
+# It is printed unresolved: its link target is numbered too.
+_AUDIT_TOP_SCRIPT = os.path.join(_AUDIT_CONFIG_DIR, "hooks", _AUDIT_NAME) if ph is not None else ""
+AUDIT_HELPER_SCRIPT = _AUDIT_TOP_SCRIPT if os.path.isfile(_AUDIT_TOP_SCRIPT) else _AUDIT_OWN_SCRIPT
 AUDIT_HELPER_HEAD = 'python3 "' + AUDIT_HELPER_SCRIPT + '" --audit-brief --handoff "'
+# The folders, under the config folder, where an install keeps its own copy of the helper. A refusal printed before a
+# reinstall names one of these. `#` stands for an install id, which is all digits.
+_AUDIT_INSTALL_FOLDERS = (("installs", "#", "hooks"), ("installs", "#", "hooks", "guard.d", "#"),
+                          ("hooks", "guard.d", "#"))
 # Any character a shell would act on outside plain words: chaining, pipes, redirects, substitution, subshells, a new line.
 _AUDIT_SHELL_ACTIVE = re.compile(r"[;&|<>$`()\r\n]")
 
@@ -506,11 +516,36 @@ def audit_helper_command(handoff):
     return AUDIT_HELPER_HEAD + handoff + '"'
 
 
+def _audit_script_allowed(script):
+    """True when `script` is an absolute path to the helper: this folder's copy, the installed top-level file, or an
+    existing copy in one of the config folder's own install folders. The install folders are matched on the real path,
+    so a link that leads out of them is not one."""
+    if not os.path.isabs(script):
+        return False
+    real = os.path.normcase(os.path.realpath(script))
+    if real == os.path.normcase(os.path.realpath(_AUDIT_OWN_SCRIPT)):
+        return True
+    if not os.path.isfile(script) or not _AUDIT_CONFIG_DIR:
+        return False
+    if os.path.isfile(_AUDIT_TOP_SCRIPT) and real == os.path.normcase(os.path.realpath(_AUDIT_TOP_SCRIPT)):
+        return True
+    root = os.path.join(os.path.normcase(os.path.realpath(_AUDIT_CONFIG_DIR)), "")
+    if not real.startswith(root):
+        return False
+    parts = real[len(root):].split(os.sep)
+    if parts[-1] != os.path.normcase(_AUDIT_NAME):
+        return False
+    return any(len(parts) == len(folder) + 1
+               and all(part.isdigit() if want == "#" else part == want for want, part in zip(folder, parts))
+               for folder in _AUDIT_INSTALL_FOLDERS)
+
+
 def audit_helper_allows(command, handoff):
     """True when `command` is the remedy's helper call: the printed text, or the same four words spelled with other
-    quotes or through a symlink to the helper. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, the
-    script's real path is this folder's SCRIPT_NAME, and the handoff is this session's. No shell operator or
-    substitution may appear anywhere in the text, so nothing else runs."""
+    quotes, through a symlink, or naming another copy of the helper that _audit_script_allowed takes, such as the one
+    an earlier install printed. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, and the handoff is
+    this session's. Beyond the printed text, no shell operator or substitution may appear anywhere, so nothing else
+    runs."""
     if not isinstance(command, str) or not isinstance(handoff, str) or not handoff:
         return False
     if command == audit_helper_command(handoff):
@@ -523,7 +558,7 @@ def audit_helper_allows(command, handoff):
         return False
     if len(words) != 5 or words[0] != "python3" or words[2:4] != ["--audit-brief", "--handoff"] or words[4] != handoff:
         return False
-    return os.path.isabs(words[1]) and os.path.realpath(words[1]) == os.path.realpath(AUDIT_HELPER_SCRIPT)
+    return _audit_script_allowed(words[1])
 
 
 AUDIT_REMEDY = (
