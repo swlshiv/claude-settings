@@ -1356,12 +1356,19 @@ def lookup_prefix(prefix):
     return False
 
 
+# The head of a redirect word: `>`, `2>`, `>>`, `>|`, `<`, or one with its target attached, `>/dev/null`.
+REDIRECT_WORD = re.compile(r"\d*[<>][<>|-]*")
+
+
 def flag_free(words, extra_flags=()):
-    """The words with each flag and the value it takes dropped. A flag in --name=value form is one word."""
+    """The words with each flag and the value it takes dropped, and each redirect with its target. A flag in --name=value
+    form is one word."""
     skip = False
     for w in words:
         if skip:
             skip = False
+        elif REDIRECT_WORD.match(w):
+            skip = bool(REDIRECT_WORD.fullmatch(w))  # a bare operator takes the next word as its target
         elif w.startswith("-"):
             skip = w in CI_VALUE_FLAGS or w in extra_flags
         else:
@@ -2614,7 +2621,7 @@ def cancel_line(cancels, now):
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The busy
 # check's lsof read stops only on a hang (decision hang-stop). The gh calls (at most two, the open wait's PR and a parked wait's)
 # keep PR_STATE_TIMEOUT each.
-PR_STATE_TIMEOUT = 2  # seconds each gh call may take; a Stop makes at most two
+PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
 
 
