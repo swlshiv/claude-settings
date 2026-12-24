@@ -36,7 +36,8 @@ READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here on
 READY_PASS_KEPT = READY_LITERAL_KEPT + ("merge: ",)  # every kept form's fixed prefix; "merge: " is the whole fixed prefix of the two field lines, so it keeps nothing by itself (READY_LINE reads READY_LITERAL_KEPT and READY_FIELD_LINES)
 # The merge tool's enqueue line (it opens with MERGE_ENQUEUED_LINE, hooks/shared_names.py) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
 # `verdict bin/merge N --confirm` call only enqueued its pull request (hooks/stall_watch.py scan_ci_wait). It stays out of READY_PASS_KEPT, which names the forms the merge guard reads.
-ENQUEUE_KEPT = (MERGE_ENQUEUED_LINE,)
+ENQUEUE_KEPT = (MERGE_ENQUEUED_LINE,
+                "merge: the head of #")  # READY_HEAD_FMT: the Stop check reads the PR's head and branch from it (hooks/stall_watch.py TOOL_READY_HEAD)
 READY_LINE = re.compile(rb"^(?:" + b"|".join([re.escape(k.encode()) for k in READY_LITERAL_KEPT + ENQUEUE_KEPT] + list(READY_FIELD_LINES)) + rb")[^\n]*", re.M)
 CHUNK, OVERLAP = 1 << 20, 256  # OVERLAP > longest marker
 KEPT_B = tuple(k.encode() for k in READY_PASS_KEPT + ENQUEUE_KEPT)

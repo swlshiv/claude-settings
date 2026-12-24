@@ -106,7 +106,7 @@ class Unknown(Exception):
 
 
 class ShallowUnknown(Unknown):
-    """The clone is shallow. The merge tool deepens it first, and no reason flag lifts one it could not deepen."""
+    """The clone is shallow. The merge tool deepens it first."""
 
 
 def git(cwd, *a, ok=(0,), input=None):

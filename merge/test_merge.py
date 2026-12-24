@@ -1734,28 +1734,17 @@ class ShallowMain(unittest.TestCase):
         self.assertEqual(sh(self.shallow, "git", "rev-parse", "refs/heads/main"), main_before, "main moved")
 
 
-class ClaudeMdFlag(Env):
-    """A CLAUDE.md change is flagged and only reported (decision claude-md-change-is-flagged).
-    After a merge, one line per changed rule file (CLAUDE.md, .claude/CLAUDE.md, each file under output-styles/). Never a hold.
+class PageRepublishLine(Env):
+    """The lines a merge prints after it lands. A change to a rule file prints none, because nobody acts on that line. A change to
+    the waiting page prints one republish line (exact path skills/waiting-page/page.html).
 
     The PR's own paths come from git, in the merge worktree and before host.merge: `git diff --name-only <base_ref>...<sha>`
-    (three dots: the PR's changes, not the base's). Not `gh pr view --json files`: FakeHost has no such read. Not the merge commit's first
-    parent: under the rebase method it sees one commit. Fixtures are real commits on feat, so most cases need no stub.
-    The cases pin the printed lines only. Paths are literal "/" strings: git prints "/" on Windows too.
+    (three dots: the PR's changes, not the base's). Fixtures are real commits on feat, so most cases need no stub.
+    Paths are literal "/" strings: git prints "/" on Windows too.
 
-    Edge cases:
-    - A rename is a change to both paths: the old path is flagged too, and git's default rename detection hides it.
-    - The timeout seam: `merge.sh` is patched for the one `git diff` call whose args hold a `...` range (the PR-paths
-      read). Any other call goes to the real `sh`. A case that never reaches that call fails, so a changed read cannot pass blind.
-    - The match is case-insensitive on the whole rule-file path; the line prints the path as git names it.
-    - The waiting-page line (exact path skills/waiting-page/page.html) reads the same PR paths and uses the same seams. Its cases
-      come after the rule-file cases, at the end of the class. A read that fails prints an UNKNOWN line that names page.html, never silence."""
-
-    def line(self, path):
-        return f"merge: #7 changes {path}, a rule file every session loads."
-
-    def flags(self, out):
-        return [l for l in out.splitlines() if "a rule file every session loads" in l]
+    The read-failure seam: `merge.sh` is patched for the one `git diff` call whose args hold a `...` range (the PR-paths read). Any
+    other call goes to the real `sh`. A case that never reaches that call fails, so a changed read cannot pass blind. A read that
+    fails prints an UNKNOWN line that names page.html, never silence."""
 
     def on_main(self, path, text):
         """Main gains a commit, pushed from the other clone, that the PR branch does not hold."""
@@ -1774,57 +1763,16 @@ class ClaudeMdFlag(Env):
             put(os.path.join(o, path), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "pr: rule files"); sh(o, "git", "push", "-q", "origin", "feat")
 
-    def assert_flagged(self, rc, out, *paths):
-        """The merge landed first, so a red here means only that a flag line is wrong or missing. Then: one line per path,
-        and every flag line comes after the merged-as line."""
+    def assert_merged(self, rc, out):
+        """The merge landed, so a red after this means only that a printed line is wrong or missing."""
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertCountEqual(self.flags(out), [self.line(p) for p in paths], out)
-        lines = out.splitlines()
-        merged_at = [i for i, l in enumerate(lines) if l.startswith("merge: #7 merged as ")]
-        self.assertEqual(len(merged_at), 1, out)
-        self.assertTrue(all(i > merged_at[0] for i, l in enumerate(lines) if "a rule file every session loads" in l), out)
 
-    def test_a_merged_pr_that_adds_claude_md_is_flagged_after_the_merged_as_line(self):
+    def test_a_merged_pr_that_changes_claude_md_prints_no_rule_file_line(self):
         self.pr_writes({"CLAUDE.md": "new rules\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
-    def test_a_merged_pr_that_edits_a_claude_md_already_on_main_is_flagged(self):
-        self.on_main("CLAUDE.md", "rules\n")  # the owner's fear: an edit to the file main already holds
-        # an added line, not a replaced one: the silent-undo scan reads a replaced line as an undo of the commit that wrote it
-        self.pr_writes({"CLAUDE.md": "rules\nand one more rule\n"}, sync_main=True)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
-    def test_each_changed_rule_file_gets_its_own_line(self):
-        self.pr_writes({".claude/CLAUDE.md": "project rules\n", "output-styles/a.md": "a\n", "output-styles/sub/b.md": "b\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".claude/CLAUDE.md", "output-styles/a.md", "output-styles/sub/b.md")
-
-    def test_a_pr_that_changes_none_of_them_prints_no_line(self):
-        rc, out = self.run_merge("7", "--confirm")  # the fixture PR adds docs/decisions/second.md only
-        self.assert_flagged(rc, out)
-
-    def test_a_near_miss_path_is_not_flagged(self):
-        self.pr_writes({"CLAUDE.md": "rules\n", "CLAUDE.md.bak": "x\n", "output-styles.md": "x\n", "notes/output-styles/x.md": "x\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # only the exact paths of the ruling
-
-    def test_a_rule_file_that_only_main_changed_is_not_flagged(self):
-        self.on_main("CLAUDE.md", "main's own change\n")  # the PR never touches it; it reaches the head only by the sync merge
-        self.pr_writes({".claude/CLAUDE.md": "pr rules\n"}, sync_main=True)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".claude/CLAUDE.md")
-
-    def test_the_flag_never_holds_the_merge(self):
-        self.pr_writes({"CLAUDE.md": "rules\n", ".claude/CLAUDE.md": "rules\n", "output-styles/a.md": "a\n"})
-        asked = unittest.mock.patch("builtins.input", side_effect=AssertionError("the merge asked for input"))
-        asked.start(); self.addCleanup(asked.stop)
-        rc, out = self.run_merge("7", "--confirm")  # no extra flag, no extra word
-        self.assertEqual(self.host.waits, [], out)  # no wait under the lock: the head is green, and its claim-only commit counts as green
-        self.assertFalse(self.lock_ref(), out)
-        self.assert_flagged(rc, out, "CLAUDE.md", ".claude/CLAUDE.md", "output-styles/a.md")
+        self.assert_merged(rc, out)
+        self.assertEqual([l for l in out.splitlines() if "a rule file every session loads" in l], [], "a CLAUDE.md change still prints the rule-file line\n" + out)
 
     def pr_renames(self, moves):
         """Main holds each old path first. The PR merges main, then renames each (old, new), or deletes old when new is None. Same text, so git sees a rename."""
@@ -1845,24 +1793,9 @@ class ClaudeMdFlag(Env):
             sh(o, "git", "commit", "-qm", "pr: move")
         sh(o, "git", "push", "-q", "origin", "feat")
 
-    def test_a_rename_out_of_output_styles_flags_the_old_path(self):  # F1: --name-only names the new path only
-        self.pr_renames([("output-styles/x.md", "docs/x.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "output-styles/x.md")  # docs/x.md is no rule file
-
-    def test_a_rename_into_claude_md_flags_the_new_path(self):
-        self.pr_renames([("docs/y.md", "CLAUDE.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # docs/y.md is no rule file
-
-    def test_a_rename_away_from_claude_md_flags_the_old_path(self):  # F1: a moved CLAUDE.md
-        self.pr_renames([("CLAUDE.md", "docs/c.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
     def unreadable(self, fail):
         """Patch merge.sh so the PR-paths read fails: `fail(args)` returns (rc, text) or raises. -> the list of args it saw.
-        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the rule-file check's read). The head-config read is
+        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the page line's read). The head-config read is
         `--name-status`, and the section read (section_clash, `-- tests/guard`) is scoped, so both run for real."""
         real_sh, seen = merge.sh, []
         def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: other sh calls of the run pass more keywords (boot_stamp passes timeout on macOS); the real sh takes them
@@ -1874,71 +1807,25 @@ class ClaudeMdFlag(Env):
         patch.start(); self.addCleanup(patch.stop)
         return seen
 
-    def assert_check_could_not_run(self, rc, out, seen):
-        """The merge landed (rc 0, merged, lock free) and one line after the merged-as line says the check could not run."""
-        self.assertTrue(seen, "the PR-paths read never ran, so the stub did nothing")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertFalse(self.lock_ref(), out)
-        self.assertEqual(self.flags(out), [], out)  # an unread diff names no file
-        lines = out.splitlines()
-        said = [i for i, l in enumerate(lines) if l.startswith("merge: #7 ") and "the rule-file check could not run" in l]
-        merged_at = [i for i, l in enumerate(lines) if l.startswith("merge: #7 merged as ")]
-        self.assertEqual((len(said), len(merged_at)), (1, 1), out)
-        self.assertGreater(said[0], merged_at[0], out)
-
-    def test_a_timeout_on_the_changed_paths_read_still_merges_and_says_the_check_could_not_run(self):  # F2
-        self.pr_writes({"CLAUDE.md": "rules\n"})
-        def slow(args):
-            raise subprocess.TimeoutExpired(args, 1)
-        seen = self.unreadable(slow)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)
-
-    def test_a_failed_changed_paths_read_still_merges_and_says_the_check_could_not_run(self):
-        self.pr_writes({"CLAUDE.md": "rules\n"})
-        seen = self.unreadable(lambda args: (128, "fatal: bad revision"))
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)
-
-    def test_a_non_ascii_name_under_output_styles_is_flagged_with_its_real_name(self):  # git quotes it: "output-styles/caf\303\251.md"
-        self.pr_writes({"output-styles/café.md": "a\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "output-styles/café.md")
-
     @windows_slice
-    def test_a_name_outside_cp1252_on_a_piped_stdout_still_flags_and_runs_every_step_after_the_merge(self):  # N1: say() raises after the merge landed
-        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt"]))
+    def test_a_name_outside_cp1252_on_a_piped_stdout_still_prints_and_runs_every_step_after_the_merge(self):  # N1: say() raises after the merge landed
+        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt # 日本"]))  # the afterMerge line echoes its command
         sh(self.other, "git", "checkout", "-q", "main"); put(os.path.join(self.other, ".github/stamp.json"), json.dumps(cfg))
         sh(self.other, "git", "commit", "-qam", "cfg"); sh(self.other, "git", "push", "-q", "origin", "main")
         sh(self.co, "git", "pull", "-q", "--ff-only")
         head_takes_base(self)
-        self.pr_writes({"output-styles/日本.md": "a\n"})  # not in cp1252, unlike café
         pipe = PipeOut()
         try:
             rc, out = self.run_merge("7", "--confirm", stdout=pipe)
         except UnicodeEncodeError as e:
             self.fail(f"the run died with a traceback after the merge landed: {e}")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        flags = self.flags(out)
-        self.assertEqual(len(flags), 1, out)  # one line, in any escaped form: only that it names the file
-        self.assertTrue("output-styles/" in flags[0] and ".md" in flags[0], out)
+        self.assert_merged(rc, out)
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("merge: afterMerge ")]), 1, out)
         self.assertIn("日本".encode("utf-8"), pipe.buffer.getvalue(), "the name reaches the pipe as real UTF-8, not a backslash escape (decision one-utf8-stream-function)")
         self.assertEqual(sh(self.co, "git", "rev-parse", "main"), sh(self.co, "git", "rev-parse", "origin/main"), out)  # ff_main ran
         self.assertTrue(os.path.exists(os.path.join(self.co, "after.txt")), out)  # afterMerge ran
         self.assertNotIn("refs/heads/feat", self.refs(), out)  # cut_branch ran
         self.assertFalse(self.lock_ref(), out)
-
-    def test_a_lower_case_root_claude_md_is_flagged(self):  # Windows loads claude.md as CLAUDE.md
-        self.pr_writes({"claude.md": "rules\n", "docs/claude.md": "x\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "claude.md")  # docs/claude.md is no rule file
-
-    def test_the_other_rule_file_paths_match_without_case_too(self):
-        self.pr_writes({".Claude/claude.md": "rules\n", "Output-Styles/A.md": "a\n", "notes/Output-Styles/b.md": "b\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
     # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
@@ -1959,7 +1846,7 @@ class ClaudeMdFlag(Env):
     def test_a_merged_pr_that_changes_the_page_prints_one_republish_line_after_the_merged_as_line(self):
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; page.html is no rule file, so no rule-file line
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "the republish line is missing, doubled or worded otherwise\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "the diff was readable, so no UNKNOWN line\n" + out)
         lines = out.splitlines()
@@ -1969,7 +1856,7 @@ class ClaudeMdFlag(Env):
     def test_a_pr_that_changes_only_other_files_of_the_page_skill_prints_no_line_for_the_page(self):
         self.pr_writes({"skills/waiting-page/SKILL.md": "# waiting page\n", "docs/notes.md": "x\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed first, so the absence below is a read that ran and found no page.html
+        self.assert_merged(rc, out)  # the merge landed first, so the absence below is a read that ran and found no page.html
         self.assertEqual(self.page_flags(out), [], "a diff without page.html printed a republish line\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "a diff that was read printed an UNKNOWN line for page.html\n" + out)
 
@@ -1977,7 +1864,9 @@ class ClaudeMdFlag(Env):
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         seen = self.unreadable(lambda args: (128, "fatal: bad revision"))
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)  # the merge landed; the rule-file line for the unread diff is the existing one
+        self.assertTrue(seen, "the PR-paths read never ran, so the stub did nothing")
+        self.assert_merged(rc, out)
+        self.assertFalse(self.lock_ref(), out)
         self.assertEqual(self.page_flags(out), [], "an unread diff printed a republish line for a file it never read\n" + out)
         unknown = self.page_unknowns(out)
         self.assertEqual(len(unknown), 1, "an unread diff must print one UNKNOWN line that names page.html\n" + out)
@@ -1987,33 +1876,27 @@ class ClaudeMdFlag(Env):
 
     def test_a_near_miss_of_the_page_path_prints_no_line_for_the_page(self):
         self.pr_writes({"other/page.html": "x\n", "skills/waiting-page/page.html.bak": "x\n",
-                        "skills/waiting-page/page.htm": "x\n", "CLAUDE.md": "rules\n"})
+                        "skills/waiting-page/page.htm": "x\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # the control: the same diff was read, and its rule file is flagged
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [], "a near-miss path printed a republish line\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "a near-miss path printed an UNKNOWN line for page.html\n" + out)
 
     def test_a_pr_that_renames_the_page_away_still_prints_the_republish_line(self):
         self.pr_renames([(self.PAGE_PATH, "docs/old-page.md")])  # --no-renames lists the old path as a removal, so the line still prints
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; neither path is a rule file
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "a rename away from page.html printed no republish line\n" + out)
 
     def test_a_pr_that_deletes_the_page_still_prints_the_republish_line(self):
         self.pr_renames([(self.PAGE_PATH, None)])
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; no rule file moved
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "a deletion of page.html printed no republish line\n" + out)
 
 SCOPE_SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")  # the real script: the one home of which jobs read which paths
 GUARD_INPUTS = os.path.join(HERE, "..", ".github", "guard-inputs.txt")  # the real list ci-scope.sh reads for windows_guard; an empty or missing list turns it on
 GUARD_SET = os.path.join(HERE, "..", "hooks", "guard-set.txt")  # the real list ci-scope.sh's guard arm reads; an empty or missing list turns every flag on
-def scope_line(name):
-    """The words of ci-scope.sh's `NAME="..."` line (JOBS, LINTS, ALL). A fixture that fakes the script's flags takes its names here, so it cannot drift from the script."""
-    with open(SCOPE_SCRIPT, encoding="utf-8") as f:
-        m = re.search(r'^%s="([^"]*)"' % name, f.read(), re.M)
-    return m.group(1) if m else ""
-
 CHECKS_YML = ("name: checks\non: pull_request\njobs:\n"  # `checks` comes last: a test that appends steps puts them in `checks`, the last job
              "  checks-merge-install:\n    runs-on: ubuntu-latest\n    steps:\n"
              "      - name: Merge install suite\n        run: python3 hooks/x.py\n"
@@ -2043,7 +1926,7 @@ sys.exit(1 if os.path.exists(path) and "BROKEN" in open(path, encoding="utf-8").
 
 class ScopedRepo:
     """The fixture for a repo whose CI is the real ci-scope.sh and a checks workflow. scoped() puts them on main, and feat then holds
-    main's tip. on() commits a file set to a branch. SmallBaseMove and ExpressPath both use these: neither copies them."""
+    main's tip. on() commits a file set to a branch. A class that needs that repo mixes this in and copies nothing."""
 
     def scoped(self, workflow=CHECKS_YML, scope=True, name="checks.yml"):
         """Main and feat both gain the CI files, the workflow under the file name `name`; feat then holds main's tip."""
@@ -2073,40 +1956,6 @@ class ScopedRepo:
         for path, text in files.items():
             (put_lf if path.endswith(".sh") else put)(os.path.join(o, path), text)  # bash reads a CRLF script as a bad option on Windows
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", f"{branch} moves"); sh(o, "git", "push", "-q", "origin", branch)
-
-    def scope_run(self, branch="feat", head_ref="", base=False):
-        """Run a ci-scope.sh against `branch` as the express check runs it: EVENT, BASE_SHA, HEAD_REF and GITHUB_OUTPUT set, in the other
-        checkout at branch. base=True runs origin/main's copy, the one the classifier reads; base=False runs the copy at branch.
-        -> (exit code, {flag: value}). This is the fixture's own proof, read before any case relies on it."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "--detach", f"origin/{branch}")
-        script = os.path.join(o, ".github/scripts/ci-scope.sh")
-        if base:
-            script = os.path.join(self.t, "base-ci-scope.sh")
-            put_lf(script, sh(o, "git", "show", "origin/main:.github/scripts/ci-scope.sh") + "\n")
-        out_file = os.path.join(self.t, "scope.out")
-        if os.path.exists(out_file):
-            os.remove(out_file)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
-        env.update(EVENT="pull_request", BASE_SHA=sh(o, "git", "rev-parse", "origin/main"), HEAD_REF=head_ref, GITHUB_OUTPUT=out_file)
-        r = subprocess.run([merge.resolve_program("bash", env), script], cwd=o, env=env, capture_output=True, text=True, timeout=120)
-        flags = {}
-        if os.path.exists(out_file):
-            with open(out_file, encoding="utf-8") as f:
-                flags = dict(l.strip().split("=", 1) for l in f if "=" in l)
-        return r.returncode, flags
-
-    @staticmethod
-    def turned_on(flags):
-        """The job and suite flags that are on, counted by merge.flags_on. mutation_report is set only for a batch branch, and pr_full
-        is inverse (true means a full run, so it reads on for every normal PR): both are skipped."""
-        return merge.flags_on(flags, "mutation_report", "pr_full")
-
-    @staticmethod
-    def lints_on(flags):
-        """The lint_* flags that are on."""
-        return sorted(k for k, v in flags.items() if k.startswith("lint_") and v != "false")
 
 class SmallBaseMove(ScopedRepo, Env):
     """The base-move cases under the per-lane merge (act 4, owner 09:48 CST Nov 12): a conflicting base is refused, a merge-tree read that
@@ -2753,24 +2602,18 @@ class CutLanes(Env):
             return self.go()
 
     def test_a_failed_dropped_lane_read_refuses_and_claims_nothing(self):
-        # c110: the check that guards the lane's files fails closed.
+        # c110: the check that guards the lane's files fails closed, and no flag lifts it, so a lane never loses files on an unread check.
         lane_batch(self, "lane1", "lane2")
         feat = self.head("feat")
         rc, out = self.unreadable_lane_log()
         self.assertEqual(rc, 1, out)
-        self.assertIn("--undo-check-unknown-ok", out)
+        self.assertIn("the dropped-lane check could not read", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
+        self.assertIn("No override lifts this refusal", out)
         self.assertNotIn("merged as", out)
         self.assertEqual(self.claims("feat"), 0)
         self.assertEqual(self.head("feat"), feat)
         self.assertFalse(self.lock_ref())
-
-    def test_a_failed_dropped_lane_read_names_its_flag_not_the_no_override_line(self):
-        # the reason flag lifts this stop, so the line that no override lifts is false here (plan row merge:dropped-lane-unread)
-        lane_batch(self, "lane1", "lane2")
-        rc, out = self.unreadable_lane_log()
-        self.assertEqual(rc, 1, out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
 
     def test_a_dropped_lane_refusal_no_flag_lifts_still_says_no_override(self):
         # a revert that drops a lane is lifted by no flag, so the stop keeps the line (plan row merge:dropped-lane-reverted)
@@ -2795,39 +2638,6 @@ class CutLanes(Env):
         self.assertEqual(rc, 1, out)
         self.assertIn("git merge-base failed", out)
         self.assertEqual(self.claims("feat"), 0)
-
-    @contextlib.contextmanager
-    def first_lane_log_fails(self):
-        """Only the first git log that reads the batch's merge commits fails: the dropped-lane check's read. Later reads answer."""
-        real, n = merge.sh, {}
-        def first_fails(args, *a, **k):
-            if "log" in args and any("%x01" in a for a in args):
-                run = len(self.run_texts)  # each run's first read fails, as a run of its own would see it
-                n[run] = n.get(run, 0) + 1
-                if n[run] == 1:
-                    return 128, "fatal: bad revision"
-            return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", first_fails):
-            yield
-
-    def test_the_reason_flag_lifts_a_failed_dropped_lane_read_and_logs_it(self):
-        lane_batch(self, "lane1", "lane2")
-        with self.first_lane_log_fails():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("dropped-lane check UNKNOWN", out)  # the scope: the check is the one unread
-        self.assertIn("--undo-check-unknown-ok, reason: octopus read it", out, "the lift is logged with its flag and reason")
-        self.assertNotIn("Owner override", out, "a reason flag Claude types is not an owner override")
-
-    def test_a_failed_dropped_lane_refusal_names_a_reason_flag_not_the_owner(self):
-        lane_batch(self, "lane1", "lane2")
-        rc, out = self.unreadable_lane_log()
-        self.assertEqual(rc, 1, out)
-        named = [l for l in out.splitlines() if "--undo-check-unknown-ok" in l]
-        self.assertTrue(named, "the refusal names the flag")
-        for line in named:
-            self.assertNotIn("owner", line, "the refusal does not name the owner as who types the flag")
-            self.assertIn("reason flag", line)
 
     # The local side of a lane: a local branch at a lane tip, and its worktree, go with the lane when the batch took it in.
     def local_branch(self, branch, sha, tree=None):
@@ -3042,9 +2852,9 @@ class BaseAware(Env):
             if "fetch" in a:
                 self.fetches.append((len(self.host.waits), a))
             return real_git(cwd, *a, **k)
-        def undo(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def undo(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             self.undo_bases.append(base_ref)
-            return real_undo(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real_undo(wt, base_ref, pr_body, run_state, retire_head)
         for name, fn in (("node_stamp", stamp), ("git", git), ("undo_check", undo)):
             p = unittest.mock.patch.object(merge, name, fn); p.start(); self.addCleanup(p.stop)
 
@@ -3907,7 +3717,7 @@ class CloseKeywordReason(Env):
     """A reason flag's reason lands in the merge commit (lift_message), and GitHub closes an issue that a commit names after a closing keyword.
     So a reason with a closing keyword before an issue ref is refused, after argparse and before the lock, any host read and any write.
     The refusal gives the reword example and never prints the closing form. A closing word before an issue URL is refused the same way. A keyword with no ref or URL right after it is allowed."""
-    FLAGS = ("--base-red-ok", "--undo-check-unknown-ok")
+    FLAGS = ("--base-red-ok",)
     NINE = ("close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved")
     REFUSED = ([f"{word} #2390" for word in NINE]
                + ["FiXeS #2390", "CLOSED #2390", "rEsOlVeS #2390", "fixes: #2390", "fixes:#2390", "fixes#2390", "Resolves:   #2390",
@@ -3950,26 +3760,14 @@ class CloseKeywordReason(Env):
     def test_close_keyword_base_red_ok_refuses_each_closing_form_before_the_host_read(self):
         self.refused_each("--base-red-ok", self.REFUSED)
 
-    def test_close_keyword_undo_check_unknown_ok_refuses_each_closing_form_before_the_host_read(self):
-        self.refused_each("--undo-check-unknown-ok", self.REFUSED)
-
     def test_close_keyword_base_red_ok_refuses_each_closing_issue_url_before_the_host_read(self):
         self.refused_each("--base-red-ok", self.REFUSED_URL)
-
-    def test_close_keyword_undo_check_unknown_ok_refuses_each_closing_issue_url_before_the_host_read(self):
-        self.refused_each("--undo-check-unknown-ok", self.REFUSED_URL)
 
     def test_close_keyword_base_red_ok_refused_reason_takes_no_lock_and_writes_nothing(self):
         self.refusal_writes_nothing("--base-red-ok")
 
-    def test_close_keyword_undo_check_unknown_ok_refused_reason_takes_no_lock_and_writes_nothing(self):
-        self.refusal_writes_nothing("--undo-check-unknown-ok")
-
     def test_close_keyword_base_red_ok_refused_issue_url_takes_no_lock_and_writes_nothing(self):
         self.refusal_writes_nothing("--base-red-ok", "fixes https://github.com/o/r/issues/2390")
-
-    def test_close_keyword_undo_check_unknown_ok_refused_issue_url_takes_no_lock_and_writes_nothing(self):
-        self.refusal_writes_nothing("--undo-check-unknown-ok", "fixes https://github.com/o/r/issues/2390")
 
     def reaches_host_read(self, *flag_reasons):
         """A run with these flag and reason pairs is not refused, so it reaches the PR's state read. The caller sets the PR CLOSED, so the run stops on the CLOSED line."""
@@ -3979,7 +3777,7 @@ class CloseKeywordReason(Env):
         self.assertIn("CLOSED", err, "the run did not reach the PR's state read")
         self.assertNotRegex(err, r"(?i)reword", "an allowed reason got the reword refusal")
 
-    def test_close_keyword_allowed_reasons_reach_the_host_read_for_both_flags(self):
+    def test_close_keyword_allowed_reasons_reach_the_host_read(self):
         # the controls: a reason with no closing form before a ref is not refused, so the run goes on to read the PR, which is CLOSED here
         self.host.pr_state = "CLOSED"
         for flag in self.FLAGS:
@@ -4072,13 +3870,14 @@ class GhHalf(Env):
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
-        """Main's latest run is red, the flags go on the --confirm, and the merge call is the fake gh's. -> (rc, out, fields of each merge call)."""
+        """Main's latest run is red, or its read is unknown when `unreadable`. The flags go on the --confirm, and the merge call is the fake
+        gh's. -> (rc, out, fields of each merge call)."""
         push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})
         self.proven_parent()  # the merge the tool makes on the head reads its proof on the lane's head, which the fake gh must know
         self.set(base_runs=[main_run(901, "failure")], base_jobs={"901": [main_job("scope", "success"), main_job("checks", "failure", 20)]})
         with contextlib.ExitStack() as stack:
             if unreadable:
-                stack.enter_context(UnknownOverride.unreadable(self))
+                stack.enter_context(unittest.mock.patch.object(merge.Host, "base_state", return_value=("unknown", "the read timed out")))
             rc, out = self.run_merge("7", "--confirm", *flags, host=self.gh_host())
         return rc, out, self.gh_state("merge_fields") or []
 
@@ -4089,18 +3888,16 @@ class GhHalf(Env):
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
         self.assertNotIn("Reason flag: --base-red-ok", fields[0].get("commit_message", ""), "a red main lift is written into the merge commit message (ruling Q5 v)")
 
-    def test_each_lift_writes_its_own_line_into_the_merge_commit_message(self):
-        # both flags are given on a red main, and an unreadable history. --base-red-ok lifts nothing there, because a PR merges onto a red main
-        # (ruling Q5 v), so only the undo flag lifts a check and writes its line
-        rc, out, fields = self.red_main_then_merge("--base-red-ok", "this batch carries the checks fix", "--undo-check-unknown-ok", "octopus read it", unreadable=True)
+    def test_a_lift_writes_its_line_into_the_merge_commit_message(self):
+        # an unknown base read is what --base-red-ok lifts, so its reason goes into the merge call that gh sends
+        rc, out, fields = self.red_main_then_merge("--base-red-ok", "this batch carries the checks fix", unreadable=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the undo lift is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {"Reason flag: --undo-check-unknown-ok: octopus read it"})
+        self.assertEqual(fields[0].get("commit_message", "").splitlines(), ["Reason flag: --base-red-ok: this batch carries the checks fix"])
 
-    def test_no_commit_message_when_the_flags_lift_no_check(self):
-        # the flags are given, but the base is green and the history readable: nothing is lifted, so GitHub's default message stays
-        rc, out = self.run_merge("7", "--confirm", "--base-red-ok", "not needed here", "--undo-check-unknown-ok", "not needed here", host=self.gh_host())
+    def test_no_commit_message_when_the_flag_lifts_no_check(self):
+        # the flag is given, but the base is green: nothing is lifted, so GitHub's default message stays
+        rc, out = self.run_merge("7", "--confirm", "--base-red-ok", "not needed here", host=self.gh_host())
         self.assertEqual(rc, 0, out)
         fields = self.gh_state("merge_fields") or []
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
@@ -4112,34 +3909,6 @@ class GhHalf(Env):
         fields = self.gh_state("merge_fields") or []
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
         self.assertNotIn("commit_message", fields[0], "no flag was given, so the merge carries no commit message")
-
-    def test_the_dropped_lane_lift_is_written_into_the_merge_commit_message(self):
-        # the dropped-lane check's read is lifted by the same flag, so its line goes into the merge call too
-        lane_batch(self, "lane1", "lane2")
-        with CutLanes.first_lane_log_fails(self):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it", host=self.gh_host())
-        self.assertEqual(rc, 0, out)
-        self.assertIn("dropped-lane check UNKNOWN", out)  # the scope: the lift happened
-        fields = self.gh_state("merge_fields") or []
-        self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the dropped-lane lift is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {"Reason flag: --undo-check-unknown-ok: octopus read it"})
-
-    def test_a_silent_undo_read_the_merge_run_lifts_by_the_reason_flag_is_written_into_the_merge_commit_message(self):
-        # The claim run reads the history and stops. The merge run's first read cannot read the history, and the flag lifts it. The
-        # merge run's read after the wait is the memo, not a second read, so this first read is the one that lifts: its line is the one the
-        # merge call must carry.
-        reason = "history read by hand after the wait"
-        with UnknownOverride.unreadable_read(self, run=1, read=1):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", reason, host=self.gh_host())
-        self.assertEqual(rc, 0, out)
-        self.assertIn("pushed to feat", out, "the claim run stopped at its claim")
-        # the merge run calls undo_check twice; the memo keeps the Unknown, so both calls say the lift. The commit message holds it once.
-        self.assertEqual(self.per_run_count(f"--undo-check-unknown-ok, reason: {reason}"), [0, 2], "the lift is logged by the merge run's two undo_check calls")
-        fields = self.gh_state("merge_fields") or []
-        self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the lift of the merge run's read is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {f"Reason flag: --undo-check-unknown-ok: {reason}"})
 
     def test_open_pulls_lists_the_open_pr_heads_past_ghs_default_of_30(self):
         # A list read stops at its first page (30 rows by default) unless it asks for 100 a page and every page. A head past row 30 would be missed.
@@ -5278,30 +5047,8 @@ class GhHalf(Env):
         self.assertIn("update_pull_request", text)
         self.assertIn("route pr-ready-mcp-cloud", text)
 
-    def test_the_stale_page_remedy_names_both_draft_routes_and_their_table(self):
-        # A cloud session returns a PR to draft by MCP update_pull_request (route pr-draft-mcp-cloud), so the remedy never hands it to the owner's computer.
-        for claim in ("", "c1"):
-            text = merge.stale_page_remedy(7, claim)
-            self.assertIn("update_pull_request", text)
-            self.assertIn("gh pr ready 7 --undo", text)
-            self.assertIn("route pr-draft-mcp-cloud", text)
-            self.assertNotIn("owner's computer", text)
 
-    def test_the_stale_page_remedy_names_merge_ready_for_the_ready_mark_not_a_bare_mark(self):  # red on the old code: the remedy marks ready by hand
-        # The ready mark is `merge <pr> --ready`, which runs the ready checks and then marks the pull request (the lane draft PR grant). A remedy that
-        # says only "mark it ready" sends the session to a bare mark that skips those checks.
-        for claim in ("", "c1"):
-            text = merge.stale_page_remedy(7, claim)
-            self.assertIn("merge 7 --ready", text, "the stale-page remedy does not name `merge 7 --ready` for the ready mark: " + text)
-            self.assertNotIn("mark it ready", text, "the stale-page remedy says `mark it ready`, a bare mark that skips the ready checks: " + text)
 
-    def test_the_stale_page_remedy_runs_ready_twice_and_names_the_stays_a_draft_line(self):
-        # The first `merge <pr> --ready` pushes the rebuilt page and leaves the pull request a draft. The second runs after the new head's draft run. In cloud,
-        # the second run marks the pull request itself (in cloud by REST, unmeasured). Its "stays a draft (" line says why it did not, so the remedy names that line.
-        for claim in ("", "c1"):
-            text = merge.stale_page_remedy(7, claim)
-            self.assertEqual(text.count("merge 7 --ready"), 2, "the stale-page remedy does not run `merge 7 --ready` twice: " + text)
-            self.assertIn("stays a draft (", text, "the stale-page remedy does not name the stays-a-draft line: " + text)
 
     def test_a_draft_head_with_all_jobs_passed_required_stops_at_once_with_the_remedy(self):
         # The wait path. Every check and run skipped: red stops the wait on the first read, not at the 45 minute deadline.
@@ -5569,6 +5316,8 @@ class GhHalf(Env):
         push_base(self, {".github/workflows/docs.yml": "name: docs\non: push\njobs: {docs: {runs-on: ubuntu-latest}}\n"})
         self.assert_pending_run_refused_at_once("docs")
 
+    # ---- no .github/stamp.json: the defaults
+
     def test_a_pending_check_that_is_not_required_does_not_clear_a_no_job_ran_refusal(self):
         # The required job was skipped, so no job ran. A pending check that is not required must not stop that refusal, nor make the head wait.
         before = self.head()
@@ -5600,8 +5349,6 @@ class GhHalf(Env):
         self.assertEqual(self.head(), before)
         rc, out = self.go(ignore={"ci": "known"})
         self.assertEqual(rc, 0, out)
-
-    # ---- no .github/stamp.json: the defaults
 
     def test_no_config_preview_uses_the_defaults_and_names_the_file_once(self):
         drop_config(self)
@@ -5712,13 +5459,16 @@ class GhHalf(Env):
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(sh(self.co, "git", "log", f"{before}..{self.head()}", "--format=%(trailers:key=Record-claim,valueonly)"), "")
 
+    # A pull request whose lane lint PASSED for its exact head merges while its own run is still in progress or queued. These cases
+    # also pin three refusals: a PASS on an older head, a finished red run on the head, and a main whose read is UNKNOWN.
+
     def test_a_draft_pr_previews_with_the_undo_check_and_claims_nothing_or_waits(self):
         self.set(draft=True)
         before = self.refs()
         real, seen = merge.undo_check, []
-        def spy(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             seen.append((base_ref, sh(wt, "git", "rev-parse", "HEAD")))  # the check runs on the PR head's worktree
-            return real(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base_ref, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(merge, "undo_check", spy):
             rc, out = self.run_merge("7", host=self.gh_host())
         self.assertEqual(rc, 0, out)
@@ -5743,9 +5493,6 @@ class GhHalf(Env):
         before = self.head()
         rc, out = self.run_merge("7", "--confirm", host=self.gh_host())
         self.assert_draft_stops(rc, out, before)
-
-    # A pull request whose lane lint PASSED for its exact head merges while its own run is still in progress or queued. These cases
-    # also pin three refusals: a PASS on an older head, a finished red run on the head, and a main whose read is UNKNOWN.
 
     def pending_head(self, checks, runs):
         """The live head of feat, with feat's one pending record removed, so the run claims nothing and merges in one step. The head's checks
@@ -5815,6 +5562,9 @@ class GhHalf(Env):
     def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_in_progress(self):
         self.lint_pass_under_a_queue_refuses("in_progress")
 
+    # A lane-lint result that is not a PASS lifts no pending run: a FAIL, an unreadable Result, or no comment for the live head. Each case
+    # names its scope first, and asserts the refusal names the pending run, so a refusal from another cause cannot pass.
+
     def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_queued(self):
         self.lint_pass_under_a_queue_refuses("queued")
 
@@ -5849,9 +5599,6 @@ class GhHalf(Env):
         self.assertIn("UNKNOWN", out, "the refusal does not name the UNKNOWN read of main:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent past an UNKNOWN read of main")
 
-    # A lane-lint result that is not a PASS lifts no pending run: a FAIL, an unreadable Result, or no comment for the live head. Each case
-    # names its scope first, and asserts the refusal names the pending run, so a refusal from another cause cannot pass.
-
     def lint_result_keeps_pending_run(self, verdict):
         """A pending head whose lane lint reads `verdict` for it (None: no comment names it) is refused on its pending run, and no merge call is sent."""
         head = self.pending_head(checks=[("checks", "pending", "")], runs=[("checks", "in_progress", "")])
@@ -5866,6 +5613,8 @@ class GhHalf(Env):
         self.assertIn("a check is pending: checks", out, "the refusal does not name the pending run:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent for a pending head whose lane lint reads %r" % (verdict,))
 
+    # A lifted head is sent its PUT past GitHub's BLOCKED read, which a pending required check causes. BEHIND still refuses.
+
     def test_a_fail_lane_lint_on_the_live_head_does_not_lift_a_pending_run(self):
         self.lint_result_keeps_pending_run("FAIL")
 
@@ -5875,7 +5624,7 @@ class GhHalf(Env):
     def test_an_absent_lane_lint_does_not_lift_a_pending_run(self):
         self.lint_result_keeps_pending_run(None)
 
-    # A lifted head is sent its PUT past GitHub's BLOCKED read, which a pending required check causes. BEHIND still refuses.
+    # The repo owner's own comments in an org repo read MEMBER, not OWNER, so the author is the login as well as the association.
 
     def lifted_head_reading(self, state):
         """A pending head with a lane-lint PASS for it, whose pull request reads `state` (GitHub's word). -> (rc, out) of the confirm."""
@@ -5898,8 +5647,6 @@ class GhHalf(Env):
         self.assertEqual(rc, 1, "a lifted head reading BEHIND merged:\n" + out)
         self.assertIn("reads BEHIND", out, "the refusal does not name BEHIND:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent for a lifted head reading BEHIND")
-
-    # The repo owner's own comments in an org repo read MEMBER, not OWNER, so the author is the login as well as the association.
 
     def lint_by_on_pending_head(self, by):
         """A pending head with a lane-lint PASS for it, written by `by`. -> (the head, the host, the lint bodies the read gives pull request 7)."""
@@ -5940,13 +5687,10 @@ class GhHalf(Env):
 
     def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
         self.assert_lint_by_counts(FALLBACK_MEMBER)
-
     def test_a_lint_pass_by_the_owner_login_as_a_collaborator_counts_as_proof(self):
         self.assert_lint_by_counts(SHIVINATE_COLLABORATOR)
-
     def test_a_lint_pass_by_the_fallback_login_as_a_collaborator_counts_as_proof(self):
         self.assert_lint_by_counts(FALLBACK_COLLABORATOR)
-
     def test_a_lint_pass_by_another_collaborator_does_not_count_as_proof(self):
         self.assert_lint_by_does_not_count(OTHER_COLLABORATOR)
 
@@ -6060,11 +5804,11 @@ class SilentUndo(Env):
     def test_the_check_runs_again_after_the_wait_and_a_red_reverts_the_claim(self):
         calls = []
         real = merge.undo_check
-        def second_is_red(wt, base, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def second_is_red(wt, base, pr_body="", run_state=None, retire_head=None):
             calls.append(base)
             if len(calls) == 2:
                 raise merge.Stop("the branch silently undoes earlier work: main moved during the wait")
-            return real(wt, base, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(merge, "undo_check", second_is_red):
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(len(calls), 2)
@@ -6511,9 +6255,9 @@ class DraftPreview(Env):
 
     def test_a_closed_or_merged_pr_is_refused_at_preview_and_the_check_never_runs(self):  # control
         real, calls = merge.undo_check, []
-        def spy(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             calls.append(base_ref)
-            return real(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base_ref, pr_body, run_state, retire_head)
         before = self.refs()
         with unittest.mock.patch.object(merge, "undo_check", spy):
             for state in ("CLOSED", "MERGED"):
@@ -6614,10 +6358,10 @@ class UndoMemo(Env):
             self.scan_runs.append(len(self.run_texts))
             return real_check(*a, **k)
 
-        def spy_undo(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy_undo(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             undos.append(base_ref)
             self.undo_runs.append(len(self.run_texts))
-            return real_undo(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real_undo(wt, base_ref, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(undo, "check", spy_check), unittest.mock.patch.object(merge, "undo_check", spy_undo):
             res = fn()
         return res, len(scans), len(undos)
@@ -6694,8 +6438,8 @@ class MemoKeyRead(Env):
         self.assertIn("could not read the history", str(cm.exception))
 
 
-class UnknownOverride(Env):
-    """Unknown has a way out that does not depend on the check: a reason flag with a reason, logged. Claude may type it; the owner is not named as who types it."""
+class UnreadHistory(Env):
+    """A silent-undo read that cannot run refuses, and no flag lifts it: an unread history could hide a dropped line."""
     FINDING = "stub.md: the finding a merge put back"
 
     def unreadable(self, problems=None):
@@ -6710,43 +6454,18 @@ class UnknownOverride(Env):
         self.addCleanup(merge.UNDO_MEMO.clear)  # the memo keeps the Unknown itself
         return unittest.mock.patch.object(undo, "check", boom)
 
-    def refusal_of(self, unknown_ok=""):
-        """undo_check on the test checkout, with an Unknown that carries FINDING. -> the Stop it raised, or None when it returned."""
-        with self.unreadable(problems=[self.FINDING]):
-            try:
-                merge.undo_check(self.co, "origin/main", unknown_ok=unknown_ok)
-            except merge.Stop as e:
-                return e
-        return None
-
-    def test_an_unknown_that_carries_findings_is_refused_as_dropped_and_the_reason_flag_does_not_lift_it(self):
-        e = self.refusal_of(unknown_ok="octopus read it")
-        self.assertIsNotNone(e, "the reason flag lifted an Unknown that carries findings: undo_check returned")
-        self.assertIsInstance(e, merge.Dropped, "an Unknown that carries findings was not refused as a Dropped: %s" % type(e).__name__)
-        self.assertNotIsInstance(e, merge.Unread, "an Unknown that carries findings was refused as Unread, which no refusal is")
-        self.assertIn(self.FINDING, str(e))
-        self.assertIn("git is older than 2.38", str(e), "the refusal does not carry the UNKNOWN's own message")
-
-    def test_the_reason_flag_does_not_lift_an_unknown_that_carries_findings_at_the_merge(self):
+    def test_an_unknown_that_carries_findings_is_refused_as_dropped(self):
         before = self.refs()
         with self.unreadable(problems=[self.FINDING]):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it")
+            with self.assertRaises(merge.Dropped) as cm, contextlib.redirect_stdout(io.StringIO()):
+                merge.undo_check(self.co, "origin/main")
+            rc, out = self.run_merge("7", "--confirm")
+        self.assertNotIsInstance(cm.exception, merge.Unread, "an Unknown that carries findings was refused as Unread, which no refusal is")
         self.assertEqual(rc, 1, out)
         self.assertIn(self.FINDING, out)
+        self.assertIn("git is older than 2.38", out, "the refusal does not carry the UNKNOWN's own message")
         self.assertEqual(self.refs(), before)
         self.assertFalse(self.lock_ref())
-
-    def test_a_refusal_for_an_unknown_that_carries_findings_names_the_findings_and_the_unknown(self):
-        with self.unreadable(problems=[self.FINDING]):
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertIn(self.FINDING, out)
-        self.assertIn("git is older than 2.38", out)
-
-    def test_an_unknown_with_no_findings_is_still_lifted_by_the_reason_flag(self):  # control
-        with self.unreadable(problems=[]):
-            got = merge.undo_check(self.co, "origin/main", unknown_ok="octopus read it")
-        self.assertEqual(got, "octopus read it")
 
     def unreadable_after_the_claim(self):
         """The claim run's second silent-undo read, which prove() runs after the claim push, cannot read the history. Every other read passes."""
@@ -6766,64 +6485,26 @@ class UnknownOverride(Env):
             return real(*a, **k)
         return unittest.mock.patch.object(undo, "check", first_then_boom)
 
-    def test_unknown_refuses_and_names_the_flag(self):
-        before = self.refs()
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertEqual(self.refs(), before)
-        self.assertFalse(self.lock_ref())
-
-    def test_the_reason_flag_with_a_reason_goes_on_and_logs_it(self):
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus merge; history read by hand")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("--undo-check-unknown-ok, reason: octopus merge; history read by hand", out, "the lift is logged with its flag and reason")
-        self.assertNotIn("Owner override", out, "a reason flag Claude types is not an owner override")
-
-    def test_the_silent_undo_refusal_names_a_reason_flag_not_the_owner(self):
-        # the refusal line that names the flag must say it is a reason flag, and must not say the owner accepts the unknown
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        named = [l for l in out.splitlines() if "--undo-check-unknown-ok" in l]
-        self.assertTrue(named, "the refusal names the flag")
-        for line in named:
-            self.assertNotIn("owner", line, "the refusal does not name the owner as who types the flag")
-            self.assertIn("reason flag", line)
-
-    def test_the_flag_with_no_reason_does_not_go_on(self):
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", " ")
-        self.assertEqual(rc, 1)
-
-    def test_the_flag_never_excuses_a_finding(self):
-        SilentUndo.stale_feat(self)
-        rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "just let it through")
-        self.assertEqual(rc, 1)
-        self.assertIn("silently undoes", out)
-
-    def test_the_pre_claim_unknown_stop_names_the_flag_not_the_no_override_line(self):
-        # the reason flag lifts this stop, so the line that no override lifts is false here (before any claim is pushed)
+    def test_an_unreadable_history_refuses_before_the_claim_and_no_flag_lifts_it(self):
         before = self.refs()
         with self.unreadable():
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("silent-undo check could not read the history", out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
+        self.assertIn("No override lifts this refusal", out)
         self.assertEqual(self.refs(), before)
+        self.assertFalse(self.lock_ref())
 
-    def test_the_post_claim_unknown_stop_names_the_flag_not_the_no_override_line(self):
-        # the read after the claim push runs through prove() and fail(); the same flag lifts it, so the no-override line is false
+    def test_an_unreadable_history_after_the_claim_is_unknown_and_names_no_flag(self):
+        # the read after the claim push runs through prove() and unproven(), so the result is unknown and the claim stays
         with self.unreadable_after_the_claim():
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("pushed to feat", out, "the claim was pushed first, so this stop is the one after the claim")
+        self.assertIn("the result is unknown", out)
         self.assertIn("silent-undo check could not read the history", out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
         self.assertFalse(self.lock_ref())
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -7449,7 +7130,7 @@ class SliceSelector(unittest.TestCase):
         got = {f"{t.__class__.__name__}.{t._testMethodName}" for t in iter_tests(select_tests(self.all_tests(), "windows-slice"))
                if t.__class__.__name__ != "SliceSelector"}
         self.assertEqual(got, {
-            "ClaudeMdFlag.test_a_name_outside_cp1252_on_a_piped_stdout_still_flags_and_runs_every_step_after_the_merge",
+            "PageRepublishLine.test_a_name_outside_cp1252_on_a_piped_stdout_still_prints_and_runs_every_step_after_the_merge",
             "Flow.test_afterMerge_runs_in_git_bash_not_the_wsl_stub",
             "Flow.test_full_merge_claims_pushes_merges_syncs_cleans",
             "GhHalf.test_an_empty_required_list_is_refused",
@@ -7864,6 +7545,9 @@ def concept_store(env, text):
     sh(env.co, "git", "fetch", "-q", "origin")
     return sh(env.co, "git", "rev-parse", "origin/roadmap")
 
+PAGE_SUBJECT = "Rebuild the records page"  # the subject of a hand or old page commit; the merge tool writes none
+
+
 class RecordsEnv(Env):
     """Helpers for the records-page cases. Holds no test."""
     def use_fake_records(self, catalog="catalog", concept=None):
@@ -7893,7 +7577,7 @@ class RecordsEnv(Env):
             return sum(1 for _ in f)
 
     def tool_page(self, parent, changes=None, hand="", rebuild=True):
-        """-> the sha of the commit the merge tool writes for a records-page rebuild on `parent`. The tool's own rebuild and commit run in a worktree
+        """-> the sha of a records-page commit on `parent`, as the merge tool once wrote it: the generator's page under PAGE_SUBJECT, made in a worktree
         of this run's folder. `changes` are written before the rebuild, so they join the commit. `hand` is text added to the page after the rebuild.
         `rebuild=False` makes a page the tool did not write: the page is `hand` alone, or removed when `hand` is None."""
         wt = os.path.join(self.t, "page-wt")
@@ -7903,7 +7587,7 @@ class RecordsEnv(Env):
             for path, text in (changes or {}).items():
                 put_lf(os.path.join(wt, *path.split("/")), text)
             if rebuild:
-                merge.rebuild_records(wt)
+                sh(wt, sys.executable, merge.RECORDS, "--root", wt, "--records-only")
                 if hand:
                     with open(page_path, "a", newline="\n") as f:
                         f.write(hand)
@@ -7911,11 +7595,13 @@ class RecordsEnv(Env):
                 os.remove(page_path)
             else:
                 put_lf(page_path, hand)
-            return merge.commit_claim(wt, None)
+            sh(wt, "git", "add", "-A")
+            sh(wt, "git", "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit", "-q", "--allow-empty", "-m", PAGE_SUBJECT)
+            return sh(wt, "git", "rev-parse", "HEAD")
         finally:
             sh(self.co, "git", "worktree", "remove", "--force", wt)
 
-    def concept_commit(self, parent, page=None, message=merge.PAGE_SUBJECT):
+    def concept_commit(self, parent, page=None, message=PAGE_SUBJECT):
         """-> the sha of a commit over `parent` that carries a concept page filled from the store's tip. A tracked page keeps its block empty
         on main (decision records-index-at-merge), so `--concepts` writes none: the filled page comes from `--concepts --out`, the run the
         pages workflow makes, into a folder of this run, and one commit copies it into the tree. `page`, when given, is the file the tree
@@ -7940,7 +7626,7 @@ class RecordsEnv(Env):
         files it changes are `files` (the records page by default)."""
         self.assertEqual(sh(self.co, "git", "rev-list", f"{parent}..{sha}").split(), [sha], "fixture: the walk from the parent to the page commit is not that commit alone")
         self.assertEqual(sh(self.co, "git", "rev-list", "--parents", "-n", "1", sha).split()[1:], [parent], "fixture: the page commit does not have one parent")
-        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", sha), merge.PAGE_SUBJECT, "fixture: the page commit's subject is not PAGE_SUBJECT")
+        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", sha), PAGE_SUBJECT, "fixture: the page commit's subject is not PAGE_SUBJECT")
         changed = sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
         self.assertEqual(sorted(changed), sorted(files or [merge.RECORDS_PAGE]), "fixture: the page commit changes other files than it should")
 
@@ -8007,16 +7693,6 @@ class RecordsEnv(Env):
         """The remedy in order: back to draft, `merge 7 --confirm` on the draft, then ready."""
         self.assertRegex(text, r"draft[\s\S]*merge 7 --confirm[\s\S]*ready", text)
 
-    def assert_revert_remedy(self, text):
-        """The remedy for a head that holds a Record-claim on a base that stamps nothing for it: revert that claim commit,
-        then the records step on the draft. The draft step refuses a claim head, so `merge 7 --confirm` is never named before the revert."""
-        self.assertRegex(text, r"holds a Record-claim", text)
-        self.assertRegex(text, r"[Rr]evert[^.]*claim", text)
-        revert = re.search(r"[Rr]evert", text)
-        before, after = text[:revert.start()], text[revert.start():]
-        self.assertNotIn("merge 7 --confirm", before, text)
-        self.assertIn("records step", after, text)
-        self.assertIn("draft", after, text)
 
     def assert_refused_on_ready(self, rc, out, refs_before):
         """A ready pull request with a stale page and nothing to claim or resume: refused before any check wait, with nothing
@@ -8041,7 +7717,6 @@ class RecordsEnv(Env):
             return None, "spy: a draft confirm must not merge"
         self.host.merge = merge_call
         return asked
-
     def reject_pushes(self, branch):
         """A pre-receive hook on origin that refuses any push to branch, as a branch rule would."""
         put_lf(os.path.join(self.bare, "hooks", "pre-receive"),
@@ -8118,6 +7793,34 @@ class HoldsBaseCause(unittest.TestCase):
         self.side = sh(self.source, "git", "rev-parse", "HEAD")
         sh(self.source, "git", "checkout", "-q", "main")
 
+    def test_a_conflict_on_a_page_the_base_drops_names_the_git_rm_that_settles_it(self):
+        """main keeps a generated page off itself (its .gitignore lists the page and its tip holds none), and the branch edits the page. The
+        conflict text names the `git rm`. With no such .gitignore line the same conflict names none."""
+        page = merge.RECORDS_PAGE
+        for listed in (True, False):
+            with self.subTest(listed=listed):
+                base, branch = "drop-%d" % listed, "edit-%d" % listed
+                sh(self.source, "git", "checkout", "-q", "-b", base, "main")
+                put(os.path.join(self.source, *page.split("/")), "one\n")
+                sh(self.source, "git", "add", "-A")
+                sh(self.source, "git", "commit", "-q", "-m", "the page")
+                sh(self.source, "git", "checkout", "-q", "-b", branch)
+                put(os.path.join(self.source, *page.split("/")), "two\n")
+                sh(self.source, "git", "commit", "-q", "-a", "-m", "edit the page")
+                sh(self.source, "git", "checkout", "-q", base)
+                sh(self.source, "git", "rm", "-q", page)
+                if listed:
+                    put(os.path.join(self.source, ".gitignore"), page + "\n")
+                    sh(self.source, "git", "add", "-A")
+                sh(self.source, "git", "commit", "-q", "-m", "drop the page")
+                why, _ = merge.holds_base(self.source, base, sh(self.source, "git", "rev-parse", branch))
+                self.assertIn("conflicts in " + page, why or "", "scope: the two do not conflict on the page: %s" % why)
+                advice = "`git rm %s`" % page
+                if listed:
+                    self.assertIn(advice, why, "a conflict on a page the base keeps off main does not name the git rm: " + why)
+                else:
+                    self.assertNotIn("git rm", why, "a conflict on a page the base does not list names a git rm: " + why)
+                sh(self.source, "git", "checkout", "-q", "main")
     def test_an_unknown_revision_in_a_full_clone_names_git_exit_and_stderr_not_a_shallow_clone(self):
         missing = "f" * 40
         self.assertEqual(sh(self.source, "git", "rev-parse", "--is-shallow-repository"), "false", "scope: the clone is shallow, so the cause is not a full clone's")
@@ -8152,14 +7855,14 @@ class HoldsBaseCause(unittest.TestCase):
         with unittest.mock.patch.object(subprocess, "Popen", Stand), unittest.mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "1"}):
             yield
 
-    IDLE = "import time; time.sleep(20)"  # silent, no CPU, and exit 0 (an ancestor) if it is left to end
-    BUSY = "import time\nt = time.monotonic()\nwhile time.monotonic() - t < 5: pass"  # silent but working, past the window
-
     def test_a_hung_ancestry_read_is_stopped_and_named_a_hang(self):
         with self.merge_base_is(self.IDLE):
             why, _ = merge.holds_base(self.source, "main", self.first)
         self.assertIsNotNone(why, "a read that hung was left to end and read as holding the base")
         self.assertIn(merge._nowindow.HANG_WORDS, why, "the UNKNOWN text does not name the hang: " + why)
+
+    IDLE = "import time; time.sleep(20)"  # silent, no CPU, and exit 0 (an ancestor) if it is left to end
+    BUSY = "import time\nt = time.monotonic()\nwhile time.monotonic() - t < 5: pass"  # silent but working, past the window
 
     def test_the_bare_ancestor_read_stops_a_hung_git_too(self):
         with self.merge_base_is(self.IDLE):
@@ -8179,6 +7882,7 @@ class HoldsBaseCause(unittest.TestCase):
         why, _ = merge.holds_base(where, self.first, self.second)
         self.assertIsNotNone(why, "a shallow clone that cut the path was read as holding the base")
         self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone: " + why)
+
 
     def test_a_shallow_clone_read_that_exits_128_names_the_shallow_clone(self):
         where = os.path.join(self.t, "shallow-128")
@@ -8264,7 +7968,7 @@ class ParserOptions(unittest.TestCase):
     must be a parser option, and each store_true option must be sorted: a check mode, or a merge act or modifier named here."""
     # The store_true options that merge a pull request, or only modify a merge or a check mode (read from the parser help).
     # copy-of: hooks/merge_options.py: MERGE_OPTIONS holds no split of its store_true options; test_each_named_merge_option_is_a_parser_option keeps each name a parser option
-    MERGE_OR_MODIFIER_OPTIONS = ("--confirm", "--express", "--touched-tests", "--json", "--labels", "--post", "--status", "--write")
+    MERGE_OR_MODIFIER_OPTIONS = ("--confirm", "--touched-tests", "--json", "--labels", "--post", "--status", "--write")
 
     def test_the_parser_long_options_are_the_merge_options(self):
         self.assertEqual(parser_long_options(merge.build_parser()), set(merge_options.MERGE_OPTIONS))
@@ -9269,482 +8973,6 @@ class LoneLaneConfirm(Env):
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False))
 
-class ExpressPath(ScopedRepo, Env):
-    """confirm with a bare --express: a prose-only pull request whose body names a ruling in the store (origin/roadmap's rulings) goes on
-    to the merge. Every other case refuses before anything is pushed."""
-
-    RULINGS = ("r55", "timer-allowed-when-cheaper")  # the real ids; the second has the hyphens the id pattern allows
-    FLAG_ARGV = ("7", "--confirm", "--express")
-    FAIL_PRELUDE = 'for n in code mods; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 3\n'  # for stub_scope: prints two flags off, then fails
-    SILENT_PRELUDE = "exit 0\n"  # for stub_scope: exits 0 and writes no flag
-    JOB_FLAGS_OFF = ('checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep checks_macos shell_macos '
-                     'pointer_windows checks_guard code mods guard sweep shoot')  # the script's JOBS and suite names, minus the lint flags
-    ALL_OFF_PRELUDE = ('for n in %s %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 0\n'
-                       % (JOB_FLAGS_OFF, scope_line("LINTS"), scope_line("DOCS")))  # for stub_scope: every flag off, the lint and doc flags too, exits 0
-    NO_LINT_PRELUDE = ('for n in %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 0\n'
-                       % (JOB_FLAGS_OFF, scope_line("DOCS")))  # for stub_scope: every job, suite and doc flag off, no lint flag written, exits 0
-
-    def setUp(self):
-        super().setUp()
-        self.scoped()  # the real ci-scope.sh and landed-dirs.txt on main; feat holds main's tip, plus its own pending record only
-
-    def store(self, ids):
-        """origin/roadmap holds rulings/<id>.json for each id. The branch is made after co's clone, so a read that does not fetch it sees no entry."""
-        self.on("roadmap", {f"roadmap/rulings/{i}.json": json.dumps({"id": i}) + "\n" for i in ids}, start="main")
-
-    def stub_scope(self, prelude, branch="feat", drop=None):
-        """ci-scope.sh is main's, with `prelude` put in after its shebang line, committed to `branch`. Without `drop` it only inserts: the
-        silent-undo check reads no removed line. `drop` names one `NAME="..."` line of the script to remove as well (asserted: exactly one).
-        On main, feat then merges it: the classifier runs origin/main's copy, and a head that touches the
-        script turns every flag on through main's own arm, so the head must not diff the script against main."""
-        with open(SCOPE_SCRIPT, encoding="utf-8") as f:
-            first, rest = f.read().split("\n", 1)
-        if drop:
-            lines = rest.split("\n")
-            kept = [ln for ln in lines if not ln.startswith(f'{drop}="')]
-            self.assertEqual(len(lines) - len(kept), 1, f"ci-scope.sh has no single {drop}= line to drop")
-            rest = "\n".join(kept)
-        self.on(branch, {".github/scripts/ci-scope.sh": first + "\n" + prelude + rest})
-        if branch == "main":
-            o = self.other
-            sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat"); sh(o, "git", "merge", "-q", "--no-edit", "main"); sh(o, "git", "push", "-q", "origin", "feat")
-
-    def stub_flags_prelude(self, on=(), doc_on=()):
-        """A stub ci-scope.sh body for stub_scope: every job, suite, lint and doc flag the script names, off (the names come from the
-        script's own lines, so they cannot drift), then `true` for each name in `on` and `doc_on`, written last so it wins. A name the
-        script does not yet name is written too, so the stub stands in for the script the express reader reads."""
-        off = " ".join([self.JOB_FLAGS_OFF, scope_line("LINTS"), scope_line("DOCS")])
-        lines = ['for n in %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done' % off]
-        if on or doc_on:
-            lines.append('for n in %s; do echo "$n=true" >> "$GITHUB_OUTPUT"; done' % " ".join(list(on) + list(doc_on)))
-        return "\n".join(lines) + "\nexit 0\n"
-
-    def assert_doc_flags_on(self, *names):
-        """The scope assert, before a doc case relies on it (P7): the real ci-scope.sh writes each named doc flag as true, and turns on
-        no job and no suite for the fixture's feat."""
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        for n in names:
-            self.assertIn(n, flags, "the real ci-scope.sh writes no %s line for the fixture: %r" % (n, flags))
-            self.assertEqual(flags[n], "true", "the real ci-scope.sh sets %s off for the fixture: %r" % (n, flags))
-        self.assertEqual(self.turned_on(flags), [], "the fixture is not prose-only: the real ci-scope.sh turns on %r" % self.turned_on(flags))
-
-    def test_scope_run_finds_bash_through_resolve_program(self):
-        """A bare `bash` on a Windows runner is the WSL stub in System32, which exits 1 on any script (decision
-        bare-bash-on-windows-can-resolve-to-the-wsl-stub): scope_run runs the program merge.resolve_program returns for bash, as the merge tool does."""
-        argvs = []
-        def fake_run(argv, *a, **k):
-            argvs.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        with unittest.mock.patch.object(merge, "resolve_program", lambda name, env=None: "/resolved/" + name), \
-             unittest.mock.patch.object(subprocess, "run", fake_run):
-            self.scope_run()
-        self.assertEqual(argvs[-1][0], "/resolved/bash", "scope_run did not run the program merge.resolve_program found for bash")
-        self.assertTrue(argvs[-1][1].endswith("ci-scope.sh"), argvs[-1])
-
-    def assert_prose_only(self):
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertTrue(flags, "the real ci-scope.sh wrote no flags for the fixture")
-        self.assertEqual(self.turned_on(flags), [], "the fixture is not prose-only: the real ci-scope.sh turns on %r" % self.turned_on(flags))
-
-    def assert_turns_on(self):
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertTrue(self.turned_on(flags), "the real ci-scope.sh turns no job on for this fixture, so the case proves nothing: %r" % flags)
-
-    def require_express_flag(self):
-        """The scope assert, before any case relies on the flag (P7): merge's parser takes a bare --express. A parser that refuses it
-        fails here, with the last line of its own message, and the case stops before it runs."""
-        err = io.StringIO()
-        try:
-            with contextlib.redirect_stderr(err):
-                merge.build_parser().parse_args(list(self.FLAG_ARGV))
-        except SystemExit:
-            last = (err.getvalue().strip().splitlines() or ["(no message)"])[-1]
-            self.fail("merge's parser has no --express flag, so the express path cannot run: " + last)
-
-    def record_express(self):
-        """Wrap merge.express_refusal to keep each call's return. Patched only after require_express_flag, so the name it wraps is read on a parser that takes the flag."""
-        self.require_express_flag()
-        real = merge.express_refusal
-        calls = []
-        def recording(*a, **k):
-            result = real(*a, **k)
-            calls.append(result)
-            return result
-        patch = unittest.mock.patch.object(merge, "express_refusal", recording)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return calls
-
-    def run_express(self):
-        """-> (rc, out) of `merge 7 --confirm --express`, after the flag assert. Its temp files go to the run folder."""
-        self.require_express_flag()
-        with tempfiles_in_run_folder():
-            return self.run_merge(*self.FLAG_ARGV)
-
-    def assert_refused(self, rc, out, before, *markers):
-        """A refusal: rc 1, nothing pushed (the refs are as they were before the run), no merge, and each marker named in the output."""
-        self.assertEqual(rc, 1, "expected a refusal with rc 1:\n" + out)
-        self.assertEqual(self.refs(), before, "the refused run pushed to origin:\n" + out)
-        self.assertFalse(getattr(self.host, "merged", False), "the refused run merged:\n" + out)
-        for m in markers:
-            self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
-
-    def test_merge_keeps_no_store_path_constant(self):
-        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
-
-    def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
-        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
-        say a batch brake holds. The block is read on its own, up to the next usage line."""
-        doc = merge.__doc__ or ""
-        start = doc.find("merge <pr> --confirm --express")
-        self.assertNotEqual(start, -1, "the usage text has no --express block")
-        end = doc.find("  merge --unlock", start)
-        block = doc[start:end] if end != -1 else doc[start:]
-        self.assertNotIn("The batch brake still holds", block, "the --express usage text still says the batch brake holds: %s" % block)
-
-    def test_the_parser_takes_a_bare_express_flag(self):
-        self.require_express_flag()
-        args = merge.build_parser().parse_args(list(self.FLAG_ARGV))
-        self.assertIs(args.express, True, "--express is not a bare flag: it parsed as %r" % (args.express,))
-
-    def test_express_takes_no_value(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            merge.build_parser().parse_args(["7", "--confirm", "--express", "r55"])
-
-    def test_a_prose_only_pr_with_r55_merges(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.assert_prose_only()
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_prose_only_pr_with_a_hyphenated_ruling_merges(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: timer-allowed-when-cheaper\n"
-        self.assert_prose_only()
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def assert_lint_only_on(self, *lints):
-        """The scope assert, before a prose case relies on it (P7): the real ci-scope.sh turns on no job and no suite for the fixture's feat,
-        and exactly the lint flags `lints`."""
-        self.assert_prose_only()
-        rc, flags = self.scope_run()
-        self.assertEqual(self.lints_on(flags), sorted(lints), "the real ci-scope.sh's lint flags for the fixture: %r" % flags)
-
-    def test_a_claude_md_change_merges(self):
-        """CLAUDE.md sets lint_ruling_kind and no job. A ruled prose change with it still goes on to the merge."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"CLAUDE.md": "rules\n"})
-        self.assert_lint_only_on("lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_plan_record_change_merges(self):
-        """A file under docs/plans/ sets lint_plan_refuter and no job, beside the decision record's lint_ruling_kind."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"docs/plans/example.md": "# Plan\n"})
-        self.assert_lint_only_on("lint_plan_refuter", "lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_test_folder_note_merges(self):
-        """A .md under a test folder sets lint_red_run and no job: the red-run lint reads it, no suite does."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"skills/example/tests/notes.md": "# Notes\n"})
-        self.assert_lint_only_on("lint_red_run", "lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_job_flag_beside_a_lint_flag_still_turns_the_job_on(self):
-        """The control for the lint-only cases: a code path beside the decision record turns its job on, and the lint flag is on too.
-        A count that skips the lint flags must not skip a job."""
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertIn("lint_ruling_kind", self.lints_on(flags), "the decision record no longer sets its lint flag: %r" % flags)
-        self.assertIn("code", self.turned_on(flags), "the code path no longer turns the code job on beside a lint flag: %r" % flags)
-
-    def test_a_prose_pr_across_two_doc_groups_merges(self):
-        """A rules file and a docs file set two doc flags and no job flag: the express check reads the doc flags as prose and merges."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"CLAUDE.md": "# Rules\n", "docs/shared.md": "one\ntwo\nthree\nfour\nsix\n"})
-        self.assert_doc_flags_on("doc_rules", "doc_other")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_doc_flag_on_is_no_job_for_express(self):
-        """A script that turns only a doc flag on: express reads it as prose and merges. The doc flags pick which .md-reading steps of
-        the pull request's own run start, and express relies on those steps, so a doc flag never refuses a diff."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.stub_flags_prelude(doc_on=("doc_decisions",)), branch="main")
-        rc_scope, flags = self.scope_run(base=True)
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual(flags.get("doc_decisions"), "true", "the stub does not turn doc_decisions on, so the case proves nothing: %r" % flags)
-        self.on("feat", {"docs/decisions/x.md": record("pending", "x")})
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_job_flag_beside_a_doc_flag_refuses_and_names_only_the_job_flag(self):
-        """A script that turns checks_windows and doc_any on: the refusal names checks_windows, and does not name doc_any, a doc flag."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.stub_flags_prelude(on=("checks_windows",), doc_on=("doc_any",)), branch="main")
-        rc_scope, flags = self.scope_run(base=True)
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual((flags.get("checks_windows"), flags.get("doc_any")), ("true", "true"),
-                         "the stub does not turn both flags on, so the case proves nothing: %r" % flags)
-        self.on("feat", {"CLAUDE.md": "# Rules\n"})
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "checks_windows", "CLAUDE.md")
-        self.assertNotIn("doc_any", out, "the refusal names doc_any, a doc flag, as a job: %s" % out)
-
-    def test_a_script_that_writes_no_doc_flag_is_refused_as_unknown(self):
-        """Control: a script whose ALL names the doc flags, and that writes none of them, is refused as unknown. On main the reader
-        reports the name it cannot expand; once the doc flags are named, it reports each one missing. Either way the refusal holds."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope('ALL="$JOBS $LINTS $DOCS"\nfor n in %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done\nexit 0\n'
-                        % (self.JOB_FLAGS_OFF, scope_line("LINTS")), branch="main")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "wrote no flag for")
-
-    def test_a_code_file_in_the_pr_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/note.py")
-
-    def test_an_unmapped_file_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"notes.txt": "a note\n"})  # no arm of ci-scope.sh names it: the catch-all turns every job on
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "notes.txt")
-
-    def test_a_hooks_md_file_that_a_suite_reads_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"hooks/x.md": "# Note\n"})  # a .md file, but the hooks/* arm comes first and turns suites on
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/x.md")
-
-    def test_a_plain_english_map_md_file_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"skills/plain-english-map/x.md": "# Note\n"})  # a .md file the map suite reads: the mods arm
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "skills/plain-english-map/x.md")
-
-    def test_a_mods_file_beside_a_lint_flag_is_refused_naming_the_job(self):
-        """mods/* turns checks_windows, checks_macos and mods on. The decision record's lint flag rides along, and the refusal still names the job."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"mods/notes.md": "# Notes\n"})
-        rc_scope, flags = self.scope_run()
-        self.assertEqual(rc_scope, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc_scope)
-        self.assertIn("checks_windows", self.turned_on(flags), "mods/notes.md no longer turns checks_windows on: %r" % flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "mods/notes.md", "checks_windows")
-
-    def test_a_scope_script_with_no_lint_flag_is_refused_naming_each_lint(self):
-        """merge reads the lint flags from the script's LINTS line, as it reads the job flags. A script that writes every job flag and no lint
-        flag is refused as unknown, and the refusal names each lint flag the script lacks."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.NO_LINT_PRELUDE, branch="main")
-        rc_scope, flags = self.scope_run()
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual(self.lints_on(flags), [], "the stub scope script wrote a lint flag, so the case proves nothing: %r" % flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", *scope_line("LINTS").split())
-
-    def assert_main_script_lacks(self, name):
-        """The scope assert, before a case relies on it (P7): origin/main's ci-scope.sh has no `NAME="` line, and its ALL line still names
-        $NAME, so the reader meets the name with no line behind it."""
-        script = sh(self.other, "git", "show", "origin/main:.github/scripts/ci-scope.sh")
-        self.assertIsNone(re.search(r'^%s="' % name, script, re.M), f"origin/main's ci-scope.sh still has a {name}= line")
-        every = re.search(r'^ALL="([^"]*)"', script, re.M)
-        self.assertIsNotNone(every, "origin/main's ci-scope.sh has no ALL line")
-        self.assertIn("$" + name, every.group(1).split(), f"origin/main's ALL line does not name ${name}")
-
-    # The real DOCS= line is removed on main, not a prelude added: ALL still names $DOCS, so the reader cannot tell which doc flags the
-    # script names, and it refuses as unknown. Named failure: a script with a missing DOCS= line is read as naming no doc flag, and passes.
-    def test_a_scope_script_with_no_docs_line_is_refused_naming_docs(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope("", branch="main", drop="DOCS")
-        self.assert_main_script_lacks("DOCS")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "$DOCS", "the script has no DOCS= line")
-
-    # The same for the LINTS= line: ALL names $LINTS and the script has no LINTS= line, so the refusal names LINTS.
-    def test_a_scope_script_with_no_lints_line_is_refused_naming_lints(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope("", branch="main", drop="LINTS")
-        self.assert_main_script_lacks("LINTS")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "$LINTS", "the script has no LINTS= line")
-
-    def test_a_missing_store_entry_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r56\n"  # the store holds r55 and the hyphenated id, not r56
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "r56")
-
-    def test_no_roadmap_branch_is_refused(self):
-        self.host.body = "Ruling: r55\n"  # origin has no roadmap branch at all
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "roadmap")
-
-    def test_a_store_with_no_rulings_is_refused(self):
-        self.on("roadmap", {"roadmap/README.md": "# Roadmap\n"}, start="main")  # the branch exists, and holds no ruling
-        self.host.body = "Ruling: r55\n"
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "r55")
-
-    def test_an_invalid_ruling_line_is_refused(self):
-        self.store(self.RULINGS)
-        self.assert_prose_only()
-        bodies = {  # each body, and the express refusal's own text for it (merge.express_refusal)
-            "no Ruling line": ("", "it has none"),
-            "a Ruling line with no id": ("Ruling:\n", "reads ''"),
-            "an uppercase id": ("Ruling: R55\n", "reads 'R55'"),
-            "a path, not an id": ("Ruling: ../r55\n", "reads '../r55'"),
-            "an invalid first line, then a valid one": ("Ruling: R55\nRuling: r55\n", "reads 'R55'"),
-        }
-        for name, (body, text) in bodies.items():
-            with self.subTest(body=name):
-                self.host.body = body
-                before = self.refs()
-                rc, out = self.run_express()
-                self.assert_refused(rc, out, before, "--express needs a `Ruling: <id>` line", text)
-
-    def test_a_scope_script_that_fails_is_refused_as_unknown(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.FAIL_PRELUDE, branch="main")
-        rc_scope, _ = self.scope_run()
-        self.assertEqual(rc_scope, 3, "the stub scope script does not fail with exit 3: exit %d" % rc_scope)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown")
-        # A scope script that goes silent is stopped on a hang: its exit is the stop's own, and reads as unknown.
-        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
-        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
-        picks = lambda argv: any("merge-express-" in str(a) and str(a).endswith(".sh") for a in argv[1:])
-        with stand_in.silent_child(merge._nowindow, picks) as reached:
-            rc, out = self.run_express()
-        self.assertTrue(reached, "scope: the scope script's start was not picked")
-        self.assert_refused(rc, out, before, "unknown", "exit %d" % merge._nowindow.HANG_EXIT)
-
-    def test_a_scope_script_that_writes_nothing_is_refused_as_unknown(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.SILENT_PRELUDE, branch="main")
-        self.assertEqual(self.scope_run(), (0, {}), "the stub scope script does not exit 0 with no flag")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown")
-
-    def test_without_express_a_non_prose_pr_merges_as_before(self):
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-
-    def test_without_express_a_failing_scope_script_changes_nothing(self):
-        self.stub_scope(self.FAIL_PRELUDE)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-
-    def test_the_head_scope_script_is_not_the_one_read(self):
-        """The classifier reads origin/main's ci-scope.sh. This head edits that script to write every flag off and exit 0: a HEAD: read
-        would run that copy and accept it. Main's copy refuses it for two reasons: a diff that touches ci-scope.sh turns every flag on
-        through main's own arm, and hooks/note.py turns code on. The refusal names hooks/note.py because the diff lists it."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.ALL_OFF_PRELUDE)  # feat's own copy: every flag off, exit 0
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        head_rc, head_flags = self.scope_run()
-        self.assertEqual(head_rc, 0, "the head's own script does not exit 0: %d" % head_rc)
-        self.assertEqual(self.turned_on(head_flags), [], "the head's own script should say prose-only, or the case proves nothing: %r" % head_flags)
-        base_rc, base_flags = self.scope_run(base=True)
-        self.assertEqual(base_rc, 0, "main's script does not exit 0 on feat: %d" % base_rc)
-        self.assertIn("code", self.turned_on(base_flags), "main's script should turn code on for hooks/note.py: %r" % base_flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/note.py")
-
-    def test_a_prose_pr_on_a_batch_head_ref_still_merges(self):
-        """A batch- head ref sets mutation_report, which is not a job: the express check ignores it, so a prose-only PR on batch-x merges."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/feat:refs/heads/batch-x")
-        self.host.branch = "batch-x"
-        rc_scope, flags = self.scope_run(branch="batch-x", head_ref="batch-x")
-        self.assertEqual(rc_scope, 0, "the real ci-scope.sh does not exit 0 on batch-x: %d" % rc_scope)
-        self.assertEqual(flags.get("mutation_report"), "true", "the batch- head ref did not set mutation_report, so the case proves nothing: %r" % flags)
-        self.assertEqual(self.turned_on(flags), [], "the batch- head ref turns a job on: %r" % flags)
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
 ROLE_SESSION = "cse_role_check_test"
 OLD_PARSER_ERRORS = ("unrecognized arguments", "invalid int value")  # what merge.py's parser says to `--role` before the writer exists
 
@@ -10137,7 +9365,6 @@ class ReadyBatchReadsLint(Env):
         self.assertIn(want, text, "the hint's reason is not the verdict on two lane lints: want %r in %r" % (want, text))
 
 
-
 DAY_SECONDS = 86400
 
 def iso_at(epoch):
@@ -10410,11 +9637,6 @@ class RouteCostSplit(unittest.TestCase):
 OWN_SESSION_LINK ="https://claude.ai/code/session_" + ROLE_SESSION[len("cse_"):]  # the link a session's pull request ends with: session_<x> for cse_<x> (hooks/override.py remote_session_id)
 OWN_PR_BODY = "Small edit.\n\n" + OWN_SESSION_LINK + "\n"
 OTHER_PR_BODY = "Small edit.\n\nhttps://claude.ai/code/session_another_session\n"
-
-
-
-
-
 
 
 REMEDY_FORBIDDEN = ("git checkout", "git switch", "git stash", "git reset", "--force", "--admin", "--no-verify", "gh pr merge")  # acts a refusal never names (rule git-remedy-never-names-target)
@@ -10750,8 +9972,6 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertNotIn(MERGE_CALL, self.calls())
 
 
-
-
 class LaneConfirmHead(CloudSession):
     """A lane's `merge <pr> --confirm` names the head its CI ran on (decision auto-mode-owner-acts). With no
     --head the confirm is refused before the lock, any claim or any write. The refusal names the --head flag, the way
@@ -10847,15 +10067,6 @@ def review_fn(test, name):
     fn = getattr(merge, name, None)
     if fn is None:
         test.fail(f"merge.{name} is not defined")
-    return fn
-
-def pr_files_of(test, host):
-    """`host.pr_files(n, changed)`, or a failed case that says merge.Host has none, or that its second parameter is not the count. The fakes
-    have one; the real Host is the one under test."""
-    fn = getattr(host, "pr_files", None)
-    if fn is None:
-        test.fail("merge.Host.pr_files is not defined")
-    test.assertIn("changed", inspect.signature(fn).parameters, "merge.Host.pr_files must take changed, the pull request's changed_files count")
     return fn
 
 def parse_text(test, text):
@@ -11212,2362 +10423,13 @@ class ReviewEnv(Env):
         parents = [arg for p in (parent, *more_parents) for arg in ("-p", p)]
         return sh(self.co, "git", "commit-tree", tree, *parents, "-m", message)
 
-    def page_over(self, parent, changes=None, message=merge.PAGE_SUBJECT):
+    def page_over(self, parent, changes=None, message=PAGE_SUBJECT):
         """-> the sha of a records-page commit over `parent`: one parent, and the records page alone changed unless `changes` names more. Its
-        subject is PAGE_SUBJECT, the subject page_only reads; `message` replaces it for a case that needs another."""
+        subject is PAGE_SUBJECT, the subject the merge tool once gave such a commit; `message` replaces it for a case that needs another."""
         return self.claim_over(parent, changes or {merge.RECORDS_PAGE: "records page, rebuilt\n"}, message=message)
 
 
 ACCEPT_AT = "2026-11-15 01:50 CST"  # the time an old record's Owner accepted line carried; no record reads it now
-
-
-class ReviewArgs(ReviewEnv):
-    """The flags, as argparse reads them. --reviewed and --role each stand alone. --review-record needs a PR number and a --head, and takes no
-    --confirm or --unlock. Each refusal has a control: the same flag with good values exits 0, so a parser that never learned the flag fails here too."""
-
-    def test_reviewed_stands_alone(self):
-        for argv in (("--reviewed", "--confirm"), ("--reviewed", "7"), ("--role", "coordinator", "--reviewed")):
-            with self.subTest(argv=argv):
-                self.assert_usage_error(*argv)
-        rc, out, err = self.run_args("--reviewed", host=PullsHost([], {}))
-        self.assertEqual(rc, 0, out + err)
-
-    def test_review_record_needs_a_pr_number(self):
-        self.assert_usage_error("--review-record", *self.flags())
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-
-    def test_review_record_takes_no_confirm_or_unlock(self):
-        for extra in (("--confirm",), ("--unlock",)):
-            with self.subTest(extra=extra):
-                self.assert_usage_error("7", "--review-record", *self.flags(), *extra)
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-
-    def test_review_record_needs_a_head(self):
-        _out, err = self.assert_usage_error("7", "--review-record", *REVIEW_FLAGS)
-        self.assertIn("needs --head", err)
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-
-    def test_head_must_be_a_full_lowercase_sha(self):
-        for head in (REVIEW_HEAD[:39], REVIEW_HEAD.upper(), REVIEW_HEAD + "0"):
-            with self.subTest(head=head):
-                _out, err = self.assert_usage_error("7", "--review-record", *REVIEW_FLAGS, "--head", head)
-                self.assertIn("40-hex", err)
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-
-    def test_head_needs_review_record(self):
-        _out, err = self.assert_usage_error("7", "--head", REVIEW_HEAD)
-        self.assertIn("go with --review-record", err)
-        messages = [line.split(": error: ", 1)[1] for line in err.splitlines() if ": error: " in line]
-        self.assertTrue(any("go with --review-record" in m and "--head" in m for m in messages), "the usage line does not name --head with --review-record:\n" + err)
-        self.assertFalse(any("--guard" in m for m in messages), "the usage line still names --guard, which --review-record no longer takes:\n" + err)
-        _out, err = self.assert_usage_error("7", "--post")
-        self.assertIn("--review-record", err, "--post alone is refused, but the refusal does not name --review-record")
-        rc, out, err = self.run_args("7")
-        self.assertEqual(rc, 0, out + err)
-
-    def test_guard_is_an_unknown_argument(self):
-        # The one review path has no guard field, so --guard is refused as an unknown argument, with either value. The refusal comes first:
-        # the sibling, the same record without --guard, is the control that exits 0.
-        for value in ("no", "yes"):
-            with self.subTest(value=value):
-                rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--guard", value)
-                self.assertEqual(rc, 2, f"--guard {value} exited {rc}, not 2: {out + err}")
-                self.assertIn("unrecognized arguments", err, f"--guard {value} was not refused as an unknown argument: {err}")
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, "the sibling record without --guard did not print:\n" + out + err)
-
-    def test_preview_and_confirm_take_no_review_record(self):
-        # Q1 a, pinned: the review flags add no refusal to the preview or the confirm, so a pull request with no record runs as before.
-        # This case guards against a refusal added later.
-        rc, out, err = self.run_args("7")
-        self.assertEqual(rc, 0, out + err)
-        rc, out, err = self.run_args("7", "--confirm")
-        self.assertEqual(rc, 0, out + err)
-        self.assertTrue(getattr(self.host, "merged", False), out + err)
-
-    def test_run_goes_with_touches_and_nothing_else(self):
-        """--run is refused unless it goes with --touches. The refusal names its pairing, by id or by URL. The batch blame pairing is gone
-        with the batch flags, so --blame is an unknown argument."""
-        url = f"https://github.com/swlshiv/claude-settings/actions/runs/{TOUCH_RUN}"
-        # Setup first: the allowed pairing reads the run, so a refusal below cannot come from a fixture that reads nothing.
-        rc, out, err = self.run_args("--touches", "--run", TOUCH_RUN, host=incident_host(logs={TOUCH_RUN: [failed_case(TOUCH_CASE_A)]}))
-        self.assertEqual(rc, 0, "setup: --touches --run ID did not run:\n" + out + err)
-        for argv, cause in (
-            (("--run", TOUCH_RUN), "--run goes with --touches"),
-            (("--run", url), "--run goes with --touches"),
-            (("--case", TOUCH_CASE_A), "--case and --file go with --touches"),
-            (("--file", TOUCH_GUARD), "--case and --file go with --touches"),
-        ):
-            with self.subTest(argv=argv):
-                rc, out, err = self.run_args(*argv, host=incident_host())
-                self.assertIn(cause, err, "the refusal does not name its pairing %r: %s" % (cause, out + err))
-                self.assertEqual(rc, 2, "%s exited %s, not 2: %s" % (" ".join(argv), rc, out + err))
-                self.assertNotIn("Traceback", err, out + err)
-
-    def test_the_usage_text_no_longer_says_every_record_must_be_sonnet(self):
-        """The module docstring's --review-record usage no longer says MODEL must be sonnet on every record. The first round takes its row's model, so
-        only the fix verifier is held to sonnet on every record (decision agent-model-cap, the round rows)."""
-        text = " ".join((merge.__doc__ or "").split())
-        self.assertNotIn("must be sonnet on every record", text, "the usage text still says MODEL must be sonnet on every record")
-
-    def test_the_usage_text_names_the_fix_verifier_as_the_one_record_line_that_must_be_sonnet(self):
-        text = " ".join((merge.__doc__ or "").split())
-        self.assertRegex(text, re.compile(r"fix verifier[^.;]*must be sonnet|must be sonnet[^.;]*fix verifier", re.IGNORECASE),
-                         "the usage text does not name the fix verifier as the one record line that must be sonnet")
-
-    def test_the_usage_text_says_round_one_takes_its_rows_model_or_unknown(self):
-        sentences = re.split(r"(?<=\.)\s", " ".join((merge.__doc__ or "").split()))
-        self.assertTrue(any("first round" in s and "row" in s and "unknown" in s for s in sentences),
-                        "the usage text does not say round 1 takes its row's model or unknown")
-
-def flow_row(test, out, n=7):
-    """-> (branch, sha9, state) of pull request n's `merge --reviewed` line. The state is the words before the first colon of the line's rest."""
-    _, branch, sha9, rest = list_line(test, out, n).split(" ", 3)
-    return branch, sha9, rest.split(":", 1)[0]
-
-class MergeFlow(CloudSession):
-    """The merge flow end to end on the gh shim: the tool posts a lane's review record with --post, the lane marks its draft ready,
-    the batch reads the record with --reviewed, and --confirm merges the pull request at the head the record names. The fixture is GhHalf's,
-    but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: the REST route of merge.Host.ready
-    (route pr-ready-gh-api-cloud) is unmeasured, so the host's mark is answered here and kept in self.marked."""
-
-    def setUp(self):
-        super().setUp()
-        gh_case_setup(self)
-        self.marked = []
-        head = self.head()
-        self.set(draft=True, echo_posts=True, full_name=merge.LANE_MERGE_REPO, open_prs=[["feat", head, "main", 7]], pull_files=self.feat_files(head),
-                 issue_comments=[lint_comment(501, head)])  # the lane-lint PASS at the live head, seeded: --lane-lint is not run here
-
-    def feat_files(self, head):
-        """The files `head` changes against main, from the fixture's own diff, in the files route's shape."""
-        sh(self.co, "git", "fetch", "-q", "origin")
-        status = {"A": "added", "M": "modified", "D": "removed"}
-        counts = {}
-        for line in sh(self.co, "git", "diff", "--numstat", "origin/main", head).splitlines():
-            add, dele, path = line.split("\t")
-            counts[path] = (int(add), int(dele))
-        files = []
-        for line in sh(self.co, "git", "diff", "--name-status", "origin/main", head).splitlines():
-            code, path = line.split("\t", 1)
-            files.append({"filename": path, "status": status[code], "additions": counts[path][0], "deletions": counts[path][1]})
-        return files
-
-    def set(self, **kw):
-        return GhHalf.set(self, **kw)
-
-    def gh_state(self, key):
-        return GhHalf.gh_state(self, key)
-
-    def calls(self):
-        return GhHalf.calls(self)
-
-    def gh_host(self):
-        host = GhHalf.gh_host(self)
-        host.ready = self.mark_ready  # the stand-in named in the class docstring
-        return host
-
-    def mark_ready(self, n):
-        self.marked.append(n)
-        self.set(draft=False)
-        return True, ""
-
-    def call(self, *argv):
-        """-> (rc, stdout, stderr) of merge on the gh host, as a cloud session: the --role call needs the cloud env, and the role file stays in this case's config dir."""
-        out, err = io.StringIO(), io.StringIO()
-        with self.cloud():
-            try:
-                rc = self.run_merge(*argv, host=self.gh_host(), stdout=out, stderr=err)[0]
-            except SystemExit as e:  # a usage error exits from argparse: read as its code, as run_args reads it
-                rc = e.code
-        return rc, out.getvalue(), err.getvalue()
-
-    def posts(self):
-        """The bodies of the comments the gh shim took on pull request 7, oldest first: each REST POST issues/7/comments."""
-        return [p["body"] for p in self.gh_state("posted") or [] if p["n"] == 7]
-
-    def lane_posts(self, body):
-        """A post by hand, with the footer GitHub adds. Only the older-head case posts this way: a lane's record goes through --post."""
-        self.gh_host().post_comment(7, body + REVIEW_FOOTER)
-
-    def test_a_lane_merges_at_the_head_its_logged_record_names(self):
-        head = self.head()
-        pathlib.Path(self.state, "calls.log").unlink(missing_ok=True)
-        rc, plain, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head)
-        self.assertEqual(rc, 0, "--review-record was refused: " + plain + err)
-        plain_reads = self.calls().count("GET issues/comments")
-        pathlib.Path(self.state, "calls.log").unlink(missing_ok=True)
-
-        rc, record, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
-        posts = self.posts()
-        self.assertEqual(len(posts), 1, f"--review-record --post posted {len(posts)} comments on #7, want 1 (rc {rc}):\n{record}{err}")
-        self.assertEqual(posts[0].rstrip("\n"), posted_body(self, record).rstrip("\n"), "the posted comment is not the printed record:\n" + record)
-        self.assertEqual(rc, 0, "--review-record --post was refused: " + record + err)
-        self.assertLessEqual(self.calls().count("GET issues/comments") - plain_reads, 1, "--post reads the comments more than one time more than a plain run")
-
-        rc, out, err = self.call("--role", "lane", "--step", "feat", "7", "--ready")
-        self.assertEqual(rc, 0, "the lane's --ready was refused: " + out + err)
-        self.assertEqual(self.marked, [7], "the lane's --ready did not mark #7 ready: " + out + err)
-
-        rc, out, err = self.call("--reviewed")
-        self.assertEqual(rc, 0, "--reviewed was refused: " + out + err)
-        branch, sha9, state = flow_row(self, out)
-        self.assertEqual((branch, sha9), ("feat", head[:9]), "the #7 row names another branch or head:\n" + out)
-        self.assertEqual(state, "done", "the logged record did not read as done:\n" + out)
-
-        rc, out, err = self.call("7", "--confirm", "--head", head)
-        self.assertEqual(rc, 0, "--confirm was refused after a done record: " + out + err)
-        merged = [f.get("sha") for f in self.gh_state("merge_fields") or []]
-        self.assertEqual(len(merged), 1, "--confirm did not merge #7 once: " + out + err)
-        self.assertIn(head, (merged[0], self.rev(merged[0] + "^")), "the merge carried neither the logged head nor a claim commit on it: " + out + err)
-        self.assertEqual(self.claims("main"), 1, "the merge did not claim exactly one record number: " + out + err)
-
-    def test_a_second_post_of_the_same_record_skips_the_post(self):
-        head = self.head()
-        rc, record, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
-        self.assertEqual(len(self.posts()), 1, f"precondition: the first --post did not post the record once (rc {rc}):\n{record}{err}")
-        rc, out, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
-        self.assertEqual(rc, 0, "the second --review-record --post was refused, not skipped:\n" + out + err)
-        self.assertEqual(len(self.posts()), 1, "the second --review-record --post posted the identical record again")
-
-    def test_a_different_record_at_the_same_head_is_posted(self):
-        head = self.head()
-        earlier = record_text(head=head, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        self.set(issue_comments=[lint_comment(501, head), review_comment(502, 7, earlier)])
-        rc, out, err = self.call("7", "--review-record", "--head", head,
-                                 "--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:PASS", "--post")
-        self.assertEqual(rc, 0, "--review-record --post exited nonzero for a record that adds a round:\n" + out + err)
-        posts = self.posts()
-        self.assertEqual(len(posts), 1, f"--review-record --post posted {len(posts)} comments for a record that differs from the one at the head, want 1:\n{out}{err}")
-        self.assertEqual(posts[0].rstrip("\n"), posted_body(self, out).rstrip("\n"), "the posted comment is not the printed record:\n" + out)
-
-    def test_a_refused_post_stops_and_prints_the_record(self):
-        head = self.head()
-        self.set(post_fail=rest_err(403, "Resource not accessible by integration"))
-        rc, out, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
-        self.assertEqual(rc, 1, "a refused post did not stop the run with exit 1:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["head"], head, "the refused post did not print the record:\n" + out)
-        self.assertIn("failed", err, "the refused post named no failure:\n" + err)
-        self.assertEqual(self.posts(), [], "a refused post kept a comment")
-
-    def test_a_pull_request_with_no_record_is_not_done(self):
-        head = self.head()
-        rc, out, err = self.call("--reviewed")
-        self.assertEqual(rc, 0, "--reviewed was refused: " + out + err)
-        branch, sha9, state = flow_row(self, out)
-        self.assertEqual((branch, sha9), ("feat", head[:9]), "the #7 row names another branch or head:\n" + out)
-        self.assertEqual(state, "no record", "a pull request with no record did not read as no record:\n" + out)
-
-    def test_a_record_for_an_older_head_is_not_done(self):
-        head = self.head()
-        self.lane_posts(record_text(head=REVIEW_OLD_HEAD))
-        rc, out, err = self.call("--reviewed")
-        self.assertEqual(rc, 0, "--reviewed was refused: " + out + err)
-        branch, sha9, state = flow_row(self, out)
-        self.assertEqual((branch, sha9), ("feat", head[:9]), "the #7 row names another branch or head:\n" + out)
-        self.assertEqual(state, "stale", "a record for an older head did not read as stale:\n" + out)
-
-class ReviewRecordWrite(ReviewEnv):
-    """`merge <pr> --review-record` prints the record for the pull request's live head. Without --post it posts nothing and pushes nothing:
-    the lane posts it by hand, or --post posts it."""
-
-    def test_the_record_is_printed_and_nothing_is_pushed(self):
-        before, locked = self.refs(), self.lock_ref()
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-        body = posted_body(self, out)
-        rec = parse_text(self, body)
-        self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, self.head(), "normal", "not owed"))
-        self.assertEqual(reprint(self, rec).splitlines(), body.splitlines())
-        self.assertEqual(self.refs(), before, "the write pushed")
-        self.assertEqual(self.lock_ref(), locked, "the write took the lock")
-        self.assertEqual(self.host.posted, [], "a run without --post posted a comment")
-
-    def test_the_printed_head_is_the_reviewed_head_when_the_live_head_matches(self):
-        self.host.head_override = "f" * 40
-        rc, out, err = self.run_args("7", "--review-record", *REVIEW_FLAGS, "--head", "f" * 40)
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["head"], "f" * 40)
-
-    def test_a_push_after_the_review_stops_with_exit_one(self):
-        # The rounds were read on the old head. A push moves the live head, so the old rounds never print as the current record.
-        old = self.head()
-        self.host.head_override = "f" * 40
-        rc, out, err = self.run_args("7", "--review-record", *REVIEW_FLAGS, "--head", old)
-        self.assertEqual(rc, 1, out + err)
-        self.assertNotIn(REVIEW_MARKER, out)
-        self.assertIn("f" * 9, err)
-        self.assertIn(old[:9], err)
-
-    def test_the_net_value_is_the_one_given(self):
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--net-value", "negative")
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["net"], "negative")
-
-    def test_a_bad_round_exits_two_and_prints_no_record(self):
-        for rnd in ("1:reviewer:sonnet:MAYBE", "4:reviewer:sonnet:PASS", "1:reviewer:PASS", "x:reviewer:sonnet:PASS", "1:qa:sonnet:PASS"):
-            with self.subTest(round=rnd):
-                out, _err = self.assert_usage_error("7", "--review-record", "--head", self.head(), "--round", rnd)
-                self.assertNotIn(REVIEW_MARKER, out)
-
-class ReviewFixFlag(ReviewEnv):
-    """`--fix-check REVIEWED_HEAD:reviewer:MODEL:VERDICT` goes with --review-record and prints the fix check line after the rounds. A usage
-    error prints no record. Each refusal sits beside the good value, which must exit 0, so a parser that never learned the flag fails here too."""
-
-    def fix_value(self, head=REVIEW_OLD_HEAD, role="reviewer", model=merge.REVIEW_FIX_GUARD_MODEL, verdict="PASS"):
-        return f"{head}:{role}:{model}:{verdict}"
-
-    def earlier_host(self):
-        """The pull request at the live head, with one earlier record that reviewed the fix base and has no fix line: the base the good values name."""
-        return self.record_host(review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)), head=self.head())
-
-    def test_the_printed_record_carries_the_fix_line_after_the_rounds(self):
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
-        self.assertEqual(rc, 0, "merge refused --fix-check:\n" + out + err)
-        # the header is the marker, PR and Head lines; this record has no Kind or Grant line, so the rounds start at line 3
-        self.assertEqual(posted_body(self, out).splitlines()[3:], ["Round 1: reviewer, sonnet, PASS", fix_verifier_line(), "Net value: not owed", REVIEW_CI_LINE])
-
-    def test_the_printed_fix_line_parses_back_to_the_flag_value(self):
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
-        self.assertEqual(rc, 0, "merge refused --fix-check:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), REVIEW_FIX_PASS)
-
-    def test_without_the_flag_the_record_prints_no_fix_line(self):
-        # control: the same record without --fix-check prints no fix line
-        rc, out, err = self.run_args("7", "--review-record", *self.flags())
-        self.assertEqual(rc, 0, out + err)
-        self.assertFalse([l for l in posted_body(self, out).splitlines() if l.startswith("Fix check")])
-
-    def test_a_malformed_fix_value_exits_two_and_prints_no_record(self):
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
-        self.assertEqual(rc, 0, "the well-formed --fix-check is refused:\n" + out + err)
-        for bad in (self.fix_value(role="design-reviewer"), self.fix_value(verdict="PARTIAL"), self.fix_value(verdict="MAYBE"),
-                    self.fix_value(head=REVIEW_OLD_HEAD[:39]), f"{REVIEW_OLD_HEAD}:reviewer:PASS"):
-            with self.subTest(bad=bad):
-                out, _err = self.assert_usage_error("7", "--review-record", *self.flags(), "--fix-check", bad)
-                self.assertNotIn(REVIEW_MARKER, out)
-
-    def test_a_fix_whose_reviewed_head_is_the_live_head_exits_two(self):
-        # the fix diff would be empty, so parse_review refuses the record, and the flag refuses it the same way the rounds do
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
-        self.assertEqual(rc, 0, "the well-formed --fix-check is refused:\n" + out + err)
-        out, _err = self.assert_usage_error("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(head=self.head()))
-        self.assertNotIn(REVIEW_MARKER, out)
-
-    def test_fix_check_needs_review_record(self):
-        self.assert_usage_error("7", "--fix-check", self.fix_value())
-        rc, out, err = self.run_args("7")
-        self.assertEqual(rc, 0, out + err)
-
-    def test_a_fix_check_naming_a_model_other_than_sonnet_is_refused(self):
-        # A fix check runs sonnet (agent-model-cap, the reviewer row; owner item 444 a, the fix check on every pull request). The merge tool refuses the
-        # record that names another model: exit 2, no record, and an error that names the fix check and sonnet. Each refusal has the sonnet
-        # value beside it on the same earlier host, so a base refusal cannot pass for the model refusal.
-        rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(model="sonnet"), host=self.earlier_host())
-        self.assertEqual(rc, 0, "the sonnet fix verifier, the control beside the refusals, was refused:\n" + out + err)
-        for model in ("haiku", "claude-haiku-5-5", "opus", "claude-opus-5-5", "fable"):
-            with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(model=model),
-                                             host=self.earlier_host())
-                self.assertEqual(rc, 2, f"a fix verifier naming {model} was not refused:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, f"a fix verifier naming {model} was refused but still printed a record")
-                self.assertNotIn("Traceback", err)
-                self.assertIsNotNone(re.search(r"fix verifier", err, re.I), f"the refusal of {model} does not name the fix verifier:\n" + err)
-                self.assertIn("sonnet", err, f"the refusal of {model} does not name sonnet:\n" + err)
-
-    def test_a_fix_check_naming_sonnet_prints_the_record(self):
-        # control for the refusal above: sonnet prints the record with its fix line. Owner item 444 a (decision pr-review-record) refuses a longer
-        # id such as claude-sonnet-5-5, so it is not a control here.
-        for model in ("sonnet",):
-            with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(model=model),
-                                             host=self.earlier_host())
-                self.assertEqual(rc, 0, f"a fix check naming {model} was refused:\n" + out + err)
-                self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), (REVIEW_OLD_HEAD, "reviewer", model, "PASS"))
-
-class ReviewFixBase(ReviewEnv):
-    """`--fix-check BASE:...` with --review-record refuses unless BASE is the head of an earlier record on the pull request. That record must parse,
-    and have no fix check line or a passing one (owner, page item 741: a fix check after a passing one is accepted). The newest record must parse
-    too, since an unreadable one may hold a FAILed fix check. An older record's head starts the fix check only when the new record posts that
-    record's rounds as they are. The earlier records come from review_comments, which PullsHost serves from its comment list, oldest first. A
-    refusal exits 2 and prints no record."""
-
-    EARLIER_HEAD = "1e" * 20  # a head that an earlier record reviewed, and that is not the newest record's
-    OTHER_HEAD = "2e" * 20  # a head that no record reviewed
-    MID_HEAD = "3e" * 20  # a head that a middle record reviewed, between the oldest record and the newest
-    LATER_HEAD = "4e" * 20  # the head of a later review log, which FAILed a round or a fix verifier, and is not the base
-
-    def review_with_base(self, base, host, flags=REVIEW_FLAGS):
-        return self.run_args("7", "--review-record", "--head", REVIEW_HEAD, *flags, "--fix-check", f"{base}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS", host=host)
-
-    def assert_refused(self, rc, out, err):
-        self.assertEqual(rc, 2, "the fix check was not refused:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_a_base_equal_to_the_newest_earlier_record_head_prints_the_record(self):
-        # control: the fix diff starts from the head the newest earlier record reviewed, and that record has no fix line
-        host = self.record_host(review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, host)
-        self.assertEqual(rc, 0, "a base that is the newest record's head was refused:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), REVIEW_FIX_PASS)
-
-    def test_a_base_no_record_names_is_refused_beside_an_older_record_head(self):
-        # the start must be a head that a parseable record names, so a head no record reviewed is refused with an older record beside the newest one.
-        # The head that the older record names is taken in, by the case below.
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        newest = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        rc, out, err = self.review_with_base(self.OTHER_HEAD, self.record_host(older, newest))
-        self.assert_refused(rc, out, err)
-
-    def test_a_base_an_older_record_names_is_accepted_when_the_newest_record_names_another_head(self):
-        # The start may be any head that a parseable record on this pull request names, not only the newest record's (the --fix-check rule in the
-        # review-record decision). The control is the newest record's own head, which stays accepted beside it. A hand-written body and a tool-made one both count.
-        for label, body in (("hand-written", record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS)),
-                            ("tool-made, with its footer", record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS) + REVIEW_FOOTER)):
-            with self.subTest(body=label):
-                older = review_comment(1, 7, body)
-                newest = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-                self.assertEqual(parse_text(self, body)["head"], self.EARLIER_HEAD, "fixture: the older record does not name the earlier head")
-                rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(older, newest))
-                self.assertEqual(rc, 0, "control: a fix check from the newest record's own head was refused:\n" + out + err)
-                rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, newest))
-                self.assertEqual(rc, 0, f"a fix check from the head that an older {label} record names was refused:\n" + out + err)
-                self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), (self.EARLIER_HEAD, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS"),
-                                 "the printed record does not carry the fix check from the older head")
-
-    def test_a_base_an_older_record_names_is_accepted_among_three_earlier_records_and_an_unnamed_head_is_refused(self):
-        # Full size: three earlier records, each on its own head. The newest head is the control. The oldest and the middle head are accepted,
-        # and a head that no record names is refused.
-        comments = (review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS)),
-                    review_comment(2, 7, record_text(head=self.MID_HEAD, rounds=REVIEW_PASS)),
-                    review_comment(3, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(*comments))
-        self.assertEqual(rc, 0, "control: a fix check from the newest record's own head was refused:\n" + out + err)
-        for label, base in (("the oldest record's head", self.EARLIER_HEAD), ("the middle record's head", self.MID_HEAD)):
-            with self.subTest(base=label):
-                rc, out, err = self.review_with_base(base, self.record_host(*comments))
-                self.assertEqual(rc, 0, f"a fix check from {label}, which an earlier record names, was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.OTHER_HEAD, self.record_host(*comments))
-        self.assert_refused(rc, out, err)
-
-    def test_a_base_named_only_by_a_record_on_another_pull_request_is_refused(self):
-        # Scope: a record of pull request 8 is no earlier record of pull request 7, so the head it names is no start here. The control is this
-        # pull request's newest head, which stays accepted.
-        other = review_comment(1, 8, record_text(n=8, head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        mine = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(other, mine))
-        self.assertEqual(rc, 0, "control: a fix check from this pull request's newest head was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(other, mine))
-        self.assert_refused(rc, out, err)
-
-    def test_a_base_named_only_by_a_review_log_posted_on_another_pull_request_thread_is_refused(self):
-        # Scope: a log of pull request 8 posted on pull request 7's thread is listed under 7 and names the base. The filter that reads a log for another
-        # pull request as no earlier log here drops it, so the base starts nothing. The control is this pull request's newest head.
-        def comments():
-            return (review_comment(1, 7, record_text(n=8, head=self.EARLIER_HEAD, rounds=REVIEW_PASS)),
-                    review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)))
-        listed = self.record_host(*comments()).review_comments("1970-01-01T00:00:00Z").get(7, [])
-        self.assertIn(record_text(n=8, head=self.EARLIER_HEAD, rounds=REVIEW_PASS), listed,
-                      "fixture: the log of pull request 8 is not listed under 7, so the filter is not what the case tests")
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(*comments()))
-        self.assertEqual(rc, 0, "control: a fix verifier from this pull request's newest head was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments()))
-        self.assert_refused_for_start(rc, out, err)
-
-    def test_a_base_an_older_record_names_is_accepted_only_when_the_new_record_carries_its_rounds(self):
-        # The older record names the base and holds a FAIL entry, then a PASS entry. A new record that repeats both entries as the older record
-        # holds them starts a fix check from that head. One that turns the FAIL entry into a PASS rewrites an entry the older record carries, so it
-        # is refused. One that holds a single PASS entry is a restart, and the restart refusal stops it first.
-        two_rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS")
-        comments = (review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=two_rounds)),
-                    review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)))
-        carried = ("--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:PASS")
-        rewritten = ("--round", "1:reviewer:sonnet:PASS", "--round", "2:reviewer:sonnet:PASS")
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(*comments), flags=carried)
-        self.assertEqual(rc, 0, "control: a record that carries the rounds, from the newest head, was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments), flags=carried)
-        self.assertEqual(rc, 0, "a record that carries the older record's rounds, from that record's head, was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments), flags=rewritten)
-        self.assert_refused(rc, out, err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments), flags=REVIEW_FLAGS)
-        self.assert_refused(rc, out, err)
-        self.assertIn("restarts the review", err, "the refusal of a record that posts round 1 alone is not the restart refusal:\n" + err)
-
-    def test_a_base_an_older_record_names_is_refused_when_a_newer_fix_verifier_failed_from_it(self):
-        # control: the newer record's fix check FAILed from the head the older record names, so that head starts no fix check. A fix check after a
-        # FAIL gets the fresh full review (the fix-verifier rule of the review-record decision), not a fix verifier from the same start
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        newest = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(verdict="FAIL", head=self.EARLIER_HEAD),)))
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, newest))
-        self.assert_refused(rc, out, err)
-
-    def assert_refused_for_start(self, rc, out, err):
-        """assert_refused, and the refusal names the start, so another refusal cannot pass for it."""
-        self.assert_refused(rc, out, err)
-        self.assertIn("the reviewed head must be the Head of", err, "the refusal is not the start refusal:\n" + err)
-
-    def test_a_base_no_review_log_names_says_to_post_that_log_first(self):
-        # a lane whose fix moved the head can still post the log of the head the reviewer read, and the refusal says how. The control is a base a
-        # log does name, refused for a FAILed fix verifier from it, which must not carry that line
-        remedy = "--review-record --head " + self.EARLIER_HEAD  # glossary-ok: the flag's name
-        named = review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        for label, comments in (("another head's log", (named,)), ("no log at all", ())):
-            with self.subTest(label=label):
-                rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments))
-                self.assert_refused_for_start(rc, out, err)
-                self.assertIn(remedy, err, "the refusal does not say how to post the missing log:\n" + err)
-                self.assertIn("above the top round of every log already there", err, "the refusal hides that a restarting log is refused:\n" + err)
-        failed = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(verdict="FAIL", head=self.EARLIER_HEAD),)))
-        first = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(first, failed))
-        self.assert_refused_for_start(rc, out, err)
-        self.assertNotIn(remedy, err, "a log names this head, yet the refusal says to post it:\n" + err)
-
-    def test_a_base_an_older_review_log_names_is_refused_when_a_later_review_log_fails_a_round_on_another_head(self):
-        # A later round that FAILed on another head starts no fix verifier from an older head, as a later FAILed fix verifier does. The control is the
-        # newest head itself, with the same FAILed round, which starts the fix verifier beside it.
-        failed = ("Round 1: reviewer, sonnet, FAIL",)
-        carried = ("--round", "1:reviewer:sonnet:FAIL")
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=failed))
-        newest = review_comment(2, 7, record_text(head=self.LATER_HEAD, rounds=failed))
-        rc, out, err = self.review_with_base(self.LATER_HEAD, self.record_host(older, newest), flags=carried)
-        self.assertEqual(rc, 0, "control: a fix verifier from the newest head, after its failed round, was refused:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, newest), flags=carried)
-        self.assert_refused_for_start(rc, out, err)
-
-    def test_a_base_an_older_review_log_names_is_refused_when_a_later_fix_verifier_failed_from_another_head(self):
-        # A FAILed fix verifier that started at another head blocks the older head too. The control is the same newest log with no fix line, which
-        # leaves the older head its start.
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        no_fix = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        failed = fix_verifier_line(verdict="FAIL", head=self.LATER_HEAD)
-        newest = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(failed,)))
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, no_fix))
-        self.assertEqual(rc, 0, "control: a fix verifier from the older head was refused with no later fix line:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, newest))
-        self.assert_refused_for_start(rc, out, err)
-
-    def test_a_base_an_older_review_log_names_is_refused_when_an_unreadable_review_log_lies_between_them(self):
-        # An unreadable log between the named log and the newest may hold a FAILed fix verifier from the base, so the base starts none. The control is
-        # the same pull request with a readable middle log that holds no fix line. Scope: the middle text does not parse, and the newest log parses
-        # and names the other head, so the refusal comes from the middle log alone.
-        middle_text = record_text(head=self.MID_HEAD, rounds=REVIEW_PASS, kind="bogus")
-        self.assertIsNone(review_fn(self, "parse_review")(middle_text), "fixture: the middle log parses, so the case tests nothing")
-        newest_text = record_text(head=self.LATER_HEAD, rounds=REVIEW_PASS)
-        self.assertEqual(parse_text(self, newest_text)["head"], self.LATER_HEAD, "fixture: the newest log does not name its head")
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        newest = review_comment(3, 7, newest_text)
-        readable = review_comment(2, 7, record_text(head=self.MID_HEAD, rounds=REVIEW_PASS))
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, readable, newest))
-        self.assertEqual(rc, 0, "control: a fix verifier from the older head was refused with a readable middle log:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(older, review_comment(2, 7, middle_text), newest))
-        self.assert_refused_for_start(rc, out, err)
-
-    def test_a_base_an_older_review_log_names_is_refused_when_another_earlier_log_naming_it_is_not_carried(self):
-        # Each earlier record that names the base must have its entries carried, not only the newest one that names it. The first names the base with a
-        # FAIL entry, the second with a PASS entry, and the newest names another head. The new record carries a PASS entry, which the second record
-        # holds. So the FAIL entry in the first record alone refuses the start. The control gives the first record a PASS entry too.
-        second = review_comment(2, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        newest = review_comment(3, 7, record_text(head=self.LATER_HEAD, rounds=REVIEW_PASS))
-        same_first = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
-        failed_first = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",)))
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(same_first, second, newest))
-        self.assertEqual(rc, 0, "control: a fix verifier from the older head was refused with both earlier logs at round 1 PASS:\n" + out + err)
-        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(failed_first, second, newest))
-        self.assert_refused_for_start(rc, out, err)
-
-    def test_a_newest_earlier_record_with_a_passing_fix_line_accepts_its_head_as_the_base(self):
-        # owner, page item 741: the newest record's fix check passed, so a further fix check from its head is accepted; the new head is a plain commit
-        fixed = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(head=self.EARLIER_HEAD),))
-        host = self.record_host(review_comment(1, 7, fixed), commits={REVIEW_HEAD: [REVIEW_OLD_HEAD]})
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, host)
-        self.assertEqual(rc, 0, "a further fix check after a passing fix check was refused:\n" + out + err)
-        self.assertEqual(record_state(self, posted_body(self, out)), "done", "the record printed after a passing fix check does not read done")
-        # control: after a FAILED fix check the same base is still refused
-        failed = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(verdict="FAIL", head=self.EARLIER_HEAD),))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(review_comment(1, 7, failed), commits={REVIEW_HEAD: [REVIEW_OLD_HEAD]}))
-        self.assert_refused(rc, out, err)
-
-    def test_no_earlier_record_on_the_pull_request_refuses_the_fix_check(self):
-        # with no record on this pull request there is no reviewed head to start the fix diff from
-        other_pr = review_comment(1, 8, record_text(n=8, head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        for label, comments in (("no record at all", []), ("a record on another pull request", [other_pr])):
-            with self.subTest(label=label):
-                rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(*comments))
-                self.assert_refused(rc, out, err)
-
-    def test_an_older_fix_line_does_not_block_a_base_on_a_newer_record_without_one(self):
-        # only the newest earlier record decides, so a fix line on an older record does not refuse a base the newest record names
-        older = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(head=self.OTHER_HEAD),)))
-        newest = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(older, newest))
-        self.assertEqual(rc, 0, "a base on the newest record, which has no fix line, was refused:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), REVIEW_FIX_PASS)
-
-    def test_a_failed_comments_read_refuses_the_fix_check_with_no_record(self):
-        # without the earlier records there is no base to check the fix check against, so the read failure stops the run before any record prints
-        host = PullsHost([batch_pull(7, REVIEW_HEAD)], {}, comments_error="reading issue comments from GitHub failed")
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, host)
-        self.assertEqual(rc, 1, "a failed comments read did not stop the run:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a failed comments read still printed a record")
-
-    def test_a_malformed_newest_earlier_record_refuses_the_base(self):
-        # the newest record does not parse, so the tool cannot read whether it holds a FAILed fix check on that head: the base is refused even when an older record names it
-        older = review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
-        malformed = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, kind="bogus"))
-        rc, out, err = self.review_with_base(REVIEW_OLD_HEAD, self.record_host(older, malformed))
-        self.assert_refused(rc, out, err)
-
-    def replacement_host(self, tree, body=REPLACES_BODY, source=()):
-        """Pull request 7 at REVIEW_HEAD, whose tree is `tree`, with its body given. `source` holds the comments of the source, #6, which are served
-        from #6's own list (per_issue), as GitHub serves them. Its source head SOURCE_HEAD holds SOURCE_TREE. Both heads are root commits."""
-        return self.record_host(bodies={7: body}, commits={REVIEW_HEAD: [], SOURCE_HEAD: []}, trees={REVIEW_HEAD: tree, SOURCE_HEAD: SOURCE_TREE},
-                                per_issue={REPLACES_SOURCE: list(source)})
-
-    def source_record(self):
-        """The record of the source pull request, #6, at SOURCE_HEAD and passing, on the source's own issue."""
-        return review_comment(1, REPLACES_SOURCE, record_text(n=REPLACES_SOURCE, head=SOURCE_HEAD, rounds=REVIEW_PASS))
-
-    def test_replacement_7a_a_same_tree_source_log_is_the_earlier_log_for_the_fix_verifier(self):
-        # The tree compared is the replacement's live head's (the record's Head). Its tree equals the source head's, so #6's newest log is the
-        # earlier log, and a fix check that starts from SOURCE_HEAD is accepted.
-        rc, out, err = self.review_with_base(SOURCE_HEAD, self.replacement_host(SOURCE_TREE, source=[self.source_record()]))
-        self.assertEqual(rc, 0, "a replacement whose tree matches its source's was refused the fix check from the source head:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out)).get("fix"), (SOURCE_HEAD, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS"))
-
-    def test_replacement_7b_a_different_tree_from_the_source_is_still_refused(self):
-        # the same record and fix check as 7a, with the replacement's tree changed: the source's log is not the earlier log, so the fix check is refused
-        rc, out, err = self.review_with_base(SOURCE_HEAD, self.replacement_host(OTHER_TREE, source=[self.source_record()]))
-        self.assert_refused(rc, out, err)
-
-    def test_replacement_7c_a_same_tree_without_a_replaces_line_is_still_refused(self):
-        # the same tree and record as 7a, with no line that names #6: a shared tree alone carries nothing
-        for label, body in (("no body", ""), ("a body that names #6 without Replaces", "Fixes #6\n")):
-            with self.subTest(label=label):
-                rc, out, err = self.review_with_base(SOURCE_HEAD, self.replacement_host(SOURCE_TREE, body=body, source=[self.source_record()]))
-                self.assert_refused(rc, out, err)
-
-    def test_round3_1c_a_fix_verifier_whose_source_tree_cannot_be_read_is_still_refused(self):
-        # The replacement has no log of its own, and the source's tree read fails (the source head is not in the commit reads). The carry is unknown,
-        # so the fix check is refused: a failed read never takes the source's log.
-        host = self.record_host(bodies={7: REPLACES_BODY}, commits={REVIEW_HEAD: []}, trees={REVIEW_HEAD: SOURCE_TREE},
-                                per_issue={REPLACES_SOURCE: [self.source_record()]})
-        rc, out, err = self.review_with_base(SOURCE_HEAD, host)
-        self.assert_refused(rc, out, err)
-        self.assertIn("is unknown", err, "the refusal does not name the unread carry:\n" + err)
-
-class ReviewRoundOneCompletes(ReviewEnv):
-    """--review-record accepts a record that ends at a passing first round, alone or with a fix verifier, on a change, and its printed body
-    parses. parse_review still reads a final round in a record posted before the rule."""
-
-    def round_one_argv(self, *rounds, fix=None):
-        """The argv of --review-record for a normal change at the live head, with the --round values given in order."""
-        argv = ["7", "--review-record", "--head", self.head()]
-        argv += [flag for r in rounds for flag in ("--round", r)]
-        if fix is not None:
-            argv += ["--fix-check", fix]
-        return argv
-
-    def test_a_change_whose_round_one_passes_is_accepted_alone_and_with_a_fix_verifier(self):
-        # control: the record ends at the first round, with and without a fix verifier, and the printed body parses back
-        earlier = self.record_host(review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)), head=self.head())
-        cases = ((self.round_one_argv("1:reviewer:sonnet:PASS"), None, "alone"),
-                 (self.round_one_argv("1:reviewer:sonnet:PASS", fix=f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"), earlier, "with a fix check"))
-        for argv, host, label in cases:
-            with self.subTest(label=label):
-                rc, out, err = self.run_args(*argv, host=host)
-                self.assertEqual(rc, 0, f"a change whose round 1 passes was refused {label}:\n" + out + err)
-                parse_text(self, posted_body(self, out))
-
-    def test_parse_review_still_accepts_a_posted_round_three_record(self):
-        # back-compat control: a record posted before the rule holds a final round; it still parses and reads its state
-        text = record_text(rounds=REVIEW_FAILED_THREE, net="zero")
-        self.assertEqual(parse_text(self, text)["rounds"][-1], (3, "reviewer", "opus", "FAIL"))
-        self.assertEqual(record_state(self, text), "done")
-
-class ReviewFixAfterMainMerge(ReviewEnv):
-    """A fix check after a merge of main (decision pr-review-record). The newest earlier record holds a fix check, so the rule of ReviewFixBase
-    refuses every fix check from its head. A lane that merges main into the fixed head has a new head: a merge commit whose second parent is on main,
-    and whose first parent is the fixed head or a commit after it, as git's ancestry reads it. A merge with a commit off main is refused, unless
-    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class), or it
-    descends from the reviewed head, as case p pins. A plain
-    commit on the head is accepted after a PASS fix check. The newest record's fix check must have passed: a fix check after a FAIL one
-    is refused, whatever the merge. The parents come from the commit read and the on-main test from the compare read, both scripted by PullsHost."""
-
-    PRE_FIX_HEAD = "1e" * 20  # the head the newest record's fix diff started from
-    MAIN_TIP = "3f" * 20  # a commit on main, the second parent of the merge
-    SIDE = "7c" * 20  # a commit that is not on main
-    ON_MAIN = {(MAIN_TIP, "main"): "ahead", ("main", MAIN_TIP): "behind"}  # the compares that say MAIN_TIP is on main
-    OFF_MAIN = {(SIDE, "main"): "diverged", ("main", SIDE): "diverged"}
-    FAIL_ROUND = ("Round 1: reviewer, sonnet, FAIL",)  # a first round that failed, as a record line
-    FAIL_ROUND_VALUE = "1:reviewer:sonnet:FAIL"  # the same round as a --round value
-
-    def newest_record(self, verdict="PASS", rounds=REVIEW_PASS, head=REVIEW_OLD_HEAD, pre=PRE_FIX_HEAD):
-        """The newest earlier record: its head is `head`, and its fix check line starts from `pre`. `verdict` and `rounds` set the fix check's
-        verdict and the round lines. The defaults are the passed fix of (b) to (e), on made-up shas."""
-        return review_comment(1, 7, record_text(head=head, rounds=rounds, fix=(fix_verifier_line(verdict=verdict, head=pre),)))
-
-    def fixed_host(self, parents, compares, verdict="PASS", rounds=REVIEW_PASS, live=REVIEW_HEAD, head=REVIEW_OLD_HEAD, pre=PRE_FIX_HEAD, trees=None):
-        """The pull request at `live`, whose commit has `parents`, with the newest record (head `head`, fix from `pre`) and the compares given."""
-        return self.record_host(self.newest_record(verdict, rounds, head, pre), head=live, commits={live: parents}, compares=compares, trees=trees)
-
-    def real_fixed_host(self, fx, live, verdict="PASS"):
-        """The pull request at `live`, a commit of real_commits, with the newest record (head fx.fixed, fix from fx.pre) and every commit, tree and
-        compare of fx. The walk over clean merges reads each commit it passes, so a host with one scripted commit cannot serve it."""
-        return self.record_host(self.newest_record(verdict, head=fx.fixed, pre=fx.pre), head=live, commits=fx.parents, trees=fx.trees, compares=fx.on_main)
-
-    def fix_from_fixed_head(self, host, round_value="1:reviewer:sonnet:PASS", fixed=REVIEW_OLD_HEAD, live=REVIEW_HEAD):
-        """--review-record of the live head, with a fix check from the newest record's head. `round_value` is the --round of the posted record."""
-        return self.run_args("7", "--review-record", "--head", live, *REVIEW_FLAGS[:-1], round_value,
-                             "--fix-check", f"{fixed}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS", host=host)
-
-    def assert_listed_done(self, earlier, body, why="", live=REVIEW_HEAD):
-        """`merge --reviewed` lists pull request 7 at `live` as done, with a why that starts with `why`, once the posted record `body`
-        follows the `earlier` record. A done record also needs a lane-lint PASS at `live`, so the comments hold one (lint_of)."""
-        listed = PullsHost([batch_pull(7, live)], {}, comments=[earlier, lint_of(7, live), review_comment(2, 7, body)])
-        rc, out, err = self.run_args("--reviewed", host=listed)
-        self.assertEqual(rc, 0, "merge --reviewed refused the listing:\n" + out + err)
-        self.assertRegex(list_line(self, out, 7), rf"^#7 feat7 {live[:9]} done: {re.escape(why)}",
-                         "merge --reviewed does not read the new fix record as done, with that why")
-
-    def test_a_fix_verifier_after_a_merge_of_main_is_accepted_and_reads_done(self):
-        # The merge is git's own conflict, resolved by hand: a conflicted merge of main, which the fix check accepts. Its parents and tree are git's.
-        fx = self.real_commits()
-        host = self.fixed_host(fx.parents[fx.conflicted], fx.on_main, live=fx.conflicted, head=fx.fixed, pre=fx.pre, trees=fx.trees)
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.conflicted)
-        self.assertEqual(rc, 0, "a fix check after a merge of main into the fixed head was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], fx.conflicted, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
-        self.assert_listed_done(self.newest_record(head=fx.fixed, pre=fx.pre), body, live=fx.conflicted)
-
-    def test_b_a_fix_verifier_after_a_plain_commit_on_a_passing_fix_is_accepted_and_reads_done(self):
-        # owner, page item 741: the newest record's fix verifier passed, so a fix verifier over a plain commit on its head is accepted
-        host = self.fixed_host([REVIEW_OLD_HEAD], {})
-        self.assertEqual(host.commits[REVIEW_HEAD], [REVIEW_OLD_HEAD], "the fixture's head is not one plain commit on the fixed head")
-        rc, out, err = self.fix_from_fixed_head(host)
-        self.assertEqual(rc, 0, "a fix check after a plain commit on a passing fix check was refused:\n" + out + err)
-        self.assertEqual(record_state(self, posted_body(self, out)), "done", "the record printed after a passing fix check does not read done")
-
-    def test_c_a_fix_verifier_after_a_merge_of_a_commit_off_main_is_refused(self):
-        # Control: a clean merge of main on the fixed head is accepted. The case differs in its second parent alone, feat, a branch that main does
-        # not hold. The scope checks: git's merge of the fixed head and feat is clean, so only the base check can refuse the case.
-        fx = self.real_commits()
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, fx.clean), fixed=fx.fixed, live=fx.clean)
-        self.assertEqual(rc, 0, "control: a fix verifier after a clean merge of main was refused:\n" + out + err)
-        self.assertFalse(self.is_ancestor(fx.feat, "origin/main"), "fixture: feat is on main, so the base check does not refuse the case")
-        r = subprocess.run(["git", "merge-tree", "--write-tree", fx.fixed, fx.feat], cwd=self.co, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout.split()[:1]), (0, [fx.trees[fx.stacked]]), "fixture: git's merge of the fixed head and feat is not clean")
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, fx.stacked), fixed=fx.fixed, live=fx.stacked)
-        self.assertEqual(rc, 2, "a fix verifier after a merge of a commit off main was not refused:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-        self.assertNotIn("is unknown", err, "the refusal is a failed read, not the base check")
-
-    def test_d_a_fix_verifier_after_a_merge_of_main_whose_first_parent_is_a_plain_commit_on_the_fixed_head_is_accepted(self):
-        # Control: a clean merge of main two merges past the fixed head is accepted, since the fixed head is an ancestor of it.
-        # The case differs in its first parent alone: a plain commit on the fixed head that changes a file. The fixed head is still an ancestor
-        # of the live head, so the fix check starts there and is accepted.
-        fx = self.real_commits()
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, fx.clean2), fixed=fx.fixed, live=fx.clean2)
-        self.assertEqual(rc, 0, "control: a fix verifier after two clean merges of main was refused:\n" + out + err)
-        self.assertEqual(fx.parents[fx.after_plain], [fx.plain, fx.main], "fixture: the merge is not a merge of the plain commit and main")
-        self.assertNotEqual(fx.trees[fx.plain], fx.trees[fx.fixed], "fixture: the plain commit changes no file, so the case tests nothing")
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, fx.after_plain), fixed=fx.fixed, live=fx.after_plain)
-        self.assertEqual(rc, 0, "a fix verifier after a merge of main whose first parent is a plain commit on the fixed head was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], fx.after_plain, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record does not name the fix check from fx.fixed")
-
-    def test_e_a_fix_verifier_after_a_merge_of_main_is_refused_when_the_newest_fix_verifier_failed(self):
-        # Control: the same conflicted merge after a PASS fix verifier is accepted. The case differs in the newest fix verifier's FAIL alone. That
-        # record reads open, so the prior-done gate refuses the fix verifier before the merge's parents are read.
-        fx = self.real_commits()
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, fx.conflicted), fixed=fx.fixed, live=fx.conflicted)
-        self.assertEqual(rc, 0, "control: a fix verifier on a conflicted merge of main after a PASS fix verifier was refused:\n" + out + err)
-        host = self.real_fixed_host(fx, fx.conflicted, verdict="FAIL")
-        self.assertEqual(record_state(self, host.comments[0]["body"], head=fx.fixed), "open", "fixture: the newest record with a FAIL fix verifier does not read open")
-        self.assertEqual(fx.parents[fx.conflicted], [fx.fixed, fx.main3], "fixture: the conflicted merge is not a merge of the fixed head and main3")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.conflicted)
-        self.assertEqual(rc, 2, "a fix verifier after a merge of main was accepted though the newest record's fix verifier is FAIL:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_f_a_merge_fix_verifier_posted_over_a_failed_round_reads_the_pr_as_done(self):
-        # the posted round failed, so only its fix check PASS makes the pull request done: no fresh full review is owed
-        # The merge is git's own conflict, resolved by hand, as in (a).
-        fx = self.real_commits()
-        earlier = self.newest_record(rounds=self.FAIL_ROUND, head=fx.fixed, pre=fx.pre)
-        host = self.fixed_host(fx.parents[fx.conflicted], fx.on_main, rounds=self.FAIL_ROUND, live=fx.conflicted, head=fx.fixed, pre=fx.pre,
-                               trees=fx.trees)
-        rc, out, err = self.fix_from_fixed_head(host, round_value=self.FAIL_ROUND_VALUE, fixed=fx.fixed, live=fx.conflicted)
-        self.assertEqual(rc, 0, "a fix check after a merge of main was refused over a failed round:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the passed fix check")
-        self.assert_listed_done(earlier, body, why="round 1 is FAIL, and the fix verifier passed", live=fx.conflicted)
-
-    def test_g_a_conflicted_merge_of_main_after_a_clean_merge_takes_a_fix_verifier_on_the_reviewed_head(self):
-        # A record survives a clean merge of main. A conflicted merge of main after the review takes one more fix check.
-        # The merges after the reviewed head F are M1, a clean merge of main, and M2, a merge of main on M1 that conflicts and is resolved
-        # by hand. The fix check names F, so the fix diff is F..M2.
-        fx = self.real_commits()
-        m2 = self.git_commit(fx.clean, {"a.txt": "resolved\n", "c.txt": "c\n"}, fx.main3)
-        self.facts(fx, [m2])
-        self.assertEqual(fx.parents[m2], [fx.clean, fx.main3], "the fixture's head is not a merge of the clean merge and main3")
-        r = subprocess.run(["git", "merge-tree", "--write-tree", fx.clean, fx.main3], cwd=self.co, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1, "fixture: the clean merge and main3 do not conflict in git:\n" + r.stdout + r.stderr)
-        host = self.record_host(self.newest_record(head=fx.fixed, pre=fx.pre), head=m2, commits=fx.parents, trees=fx.trees, compares=fx.on_main)
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=m2)
-        self.assertEqual(rc, 0, "a fix check on a conflicted merge of main after a clean merge of main was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], m2, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
-
-    def test_h_a_conflicted_merge_of_main_after_a_plain_commit_on_the_reviewed_head_is_accepted(self):
-        # The fix verifier starts at fx.fixed, the reviewed head. It is an ancestor of the live head through the plain commit. The hand resolution keeps every
-        # path git's merge keeps, so the conflict is the only edit: a.txt.
-        fx = self.real_commits()
-        m3 = self.git_commit(fx.plain, {"a.txt": "resolved\n", "b.txt": "b\n", "c.txt": "c\n"}, fx.main3)
-        self.facts(fx, [m3])
-        self.assertEqual(fx.parents[fx.plain], [fx.fixed], "fixture: the plain commit is not on the reviewed head")
-        r = subprocess.run(["git", "merge-tree", "--write-tree", fx.plain, fx.main3], cwd=self.co, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1, "fixture: the plain commit and main3 do not conflict in git:\n" + r.stdout + r.stderr)
-        edits = sh(self.co, "git", "diff-tree", "-r", "--name-only", r.stdout.split()[0], fx.trees[m3]).split()
-        self.assertEqual(sorted(set(edits) - {"a.txt"}), [], "fixture: the hand resolution edits a path outside git's conflict")
-        host = self.record_host(self.newest_record(head=fx.fixed, pre=fx.pre), head=m3, commits=fx.parents, trees=fx.trees, compares=fx.on_main)
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=m3)
-        self.assertEqual(rc, 0, "a fix check after a plain commit on the reviewed head and a conflicted merge of main was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], m3, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check from the reviewed head")
-
-    def lane_commits(self, fx):
-        """Add a lane branch and two merges of it into the fixed head to fx, shaped as a lane's merge into this branch is. `lane` adds a.txt and
-        b.txt off seed, so git's merge with fixed conflicts on a.txt alone and merges b.txt cleanly. `lane_merge` resolves a.txt by hand and edits
-        nothing else. `lane_edited` adds x.txt, which git's merge does not hold. The lane is pushed as feat8, as a pull request head is in origin.
-        -> fx, with lane, lane_merge and lane_edited added, and their parents and trees read from git."""
-        lane = self.git_commit(fx.seed, {"a.txt": "lane\n", "b.txt": "lane-b\n"})
-        sh(self.co, "git", "push", "-q", "origin", f"{lane}:refs/heads/feat8")
-        sh(self.co, "git", "fetch", "-q", "origin")
-        lane_merge = self.git_commit(fx.fixed, {"a.txt": "resolved\n", "b.txt": "lane-b\n"}, lane)
-        lane_edited = self.git_commit(fx.fixed, {"a.txt": "resolved\n", "b.txt": "lane-b\n", "x.txt": "x\n"}, lane)
-        self.facts(fx, [lane, lane_merge, lane_edited])
-        fx.lane, fx.lane_merge, fx.lane_edited = lane, lane_merge, lane_edited
-        return fx
-
-    def lane_host(self, fx, live, lane_pr=True, verdict="PASS", pr8_head=None, pulls_error=None):
-        """The pull request at `live`, with the newest record (head fx.fixed, fix from fx.pre) and the commits, trees and compares of fx. With
-        `lane_pr`, another open pull request, 8, has fx.lane as its head, or `pr8_head` when given, as a lane's draft pull request does (decision
-        draft-until-reviewed). `pulls_error` fails the open pull request list read."""
-        pulls = [batch_pull(7, live)]
-        if lane_pr:
-            pulls.append(batch_pull(8, pr8_head or fx.lane, draft=True, head_ref="feat8"))
-        return PullsHost(pulls, {}, comments=[self.newest_record(verdict, head=fx.fixed, pre=fx.pre)], commits=fx.parents, trees=fx.trees,
-                         compares=fx.on_main, pulls_error=pulls_error)
-
-    def test_i_a_fix_verifier_after_a_conflicted_merge_of_an_open_pr_head_is_accepted_and_reads_done(self):
-        # A lane's conflicting merge of another open pull request's head into this branch. The second parent is not on main, so the base check
-        # alone refuses it. The conflict is resolved by hand at a.txt, as a conflicting merge of main is, so the tree rule passes it.
-        fx = self.lane_commits(self.real_commits())
-        self.assertEqual(merge.conflicting_files(self.co, fx.fixed, fx.lane), ("conflict", ["a.txt"]), "fixture: fixed and the lane do not conflict on a.txt alone")
-        self.assertEqual(fx.parents[fx.lane_merge], [fx.fixed, fx.lane], "fixture: the lane merge is not a merge of the fixed head and the lane")
-        self.assertFalse(self.is_ancestor(fx.lane, "origin/main"), "fixture: the lane is on origin's main, so the base check accepts the case")
-        host = self.lane_host(fx, fx.lane_merge)
-        self.assertIn(fx.lane, [d["head"]["sha"] for d in host.pulls if d["number"] == 8], "fixture: pull request 8 does not have the lane as its head")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertEqual(rc, 0, "a fix verifier after a conflicted merge of an open pull request's head was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], fx.lane_merge, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
-        self.assertEqual(record_state(self, body, head=fx.lane_merge), "done", "the record printed after the lane merge's fix check does not read done")
-
-    def test_j_a_fix_verifier_on_a_lane_merge_with_an_edit_outside_its_conflict_is_refused(self):
-        # The lane merge of case i, with x.txt added, which git's merge does not hold. Pull request 8 is open in both cases, so only the tree rule
-        # can refuse this one, as it refuses a conflicting merge of main with an extra edit.
-        fx = self.lane_commits(self.real_commits())
-        r = subprocess.run(["git", "merge-tree", "--write-tree", fx.fixed, fx.lane], cwd=self.co, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1, "fixture: fixed and the lane do not conflict in git:\n" + r.stdout + r.stderr)
-        self.assertEqual(fx.parents[fx.lane_edited], [fx.fixed, fx.lane], "fixture: the edited lane merge is not a merge of the fixed head and the lane")
-        edits = sh(self.co, "git", "diff-tree", "-r", "--name-only", r.stdout.split()[0], fx.trees[fx.lane_edited]).split()
-        self.assertEqual(sorted(edits), ["a.txt", "x.txt"], "fixture: the edited lane merge does not add one file outside git's conflict")
-        host = self.lane_host(fx, fx.lane_edited)
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_edited)
-        self.assertIn(("pulls", {"state": "open"}), host.list_calls, "the open pull request list was not read, so the refusal may be the base check's")
-        self.assertEqual(rc, 2, "a fix verifier on a lane merge with an edit outside its conflict was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_k_a_fix_verifier_after_a_conflicted_merge_of_a_commit_no_open_pr_heads_is_refused(self):
-        # Control: the lane merge of case i, with no pull request at the lane's head. The only difference from case i is the open list, so the
-        # refusal is the one the base check made before the change.
-        fx = self.lane_commits(self.real_commits())
-        host = self.lane_host(fx, fx.lane_merge, lane_pr=False)
-        self.assertNotIn(fx.lane, [d["head"]["sha"] for d in host.pulls], "fixture: the lane is an open pull request's head, so the case tests nothing")
-        self.assertFalse(self.is_ancestor(fx.fixed, fx.lane), "fixture: the lane descends from the reviewed head, so the descent read accepts the case and it tests nothing")
-        self.assertFalse(self.is_ancestor(fx.lane, "origin/main"), "fixture: the lane is on origin's main, so the base check accepts the case")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertEqual(rc, 2, "a fix verifier after a conflicted merge of a commit that no open pull request heads was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_l_a_fix_verifier_after_a_lane_merge_is_refused_when_the_newest_fix_verifier_failed(self):
-        # The lane merge of case i after a newest record whose fix verifier FAILed. The open record refuses the fix verifier before the merge's
-        # parents are read, so an open pull request at the lane's head does not admit it.
-        fx = self.lane_commits(self.real_commits())
-        host = self.lane_host(fx, fx.lane_merge, verdict="FAIL")
-        self.assertIn(fx.lane, [d["head"]["sha"] for d in host.pulls if d["number"] == 8], "fixture: pull request 8 does not have the lane as its head")
-        self.assertEqual(record_state(self, host.comments[0]["body"], head=fx.fixed), "open", "fixture: the newest record with a FAIL fix verifier does not read open")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertEqual(rc, 2, "a fix verifier after a lane merge was accepted though the newest record's fix verifier is FAIL:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_m_a_fix_verifier_after_a_lane_merge_with_this_prs_own_number_at_the_second_parent_is_refused(self):
-        # The lane merge of case i, and the open list also holds this pull request, number 7, at the lane, which is the second parent. The head read
-        # names the merge, so only the own-number clause tells this row from another pull request's head. GitHub gives one row to a number, so the
-        # two reads must disagree for this state to come up. The base check refuses the merge too, so the open list read is asserted first.
-        fx = self.lane_commits(self.real_commits())
-        host = self.lane_host(fx, fx.lane_merge, lane_pr=False)
-        host.pulls.append(batch_pull(7, fx.lane))
-        self.assertEqual(fx.parents[fx.lane_merge], [fx.fixed, fx.lane], "fixture: the lane merge is not a merge of the fixed head and the lane")
-        self.assertEqual([d["head"]["sha"] for d in host.pulls if d["number"] == 7], [fx.lane_merge, fx.lane],
-                         "fixture: the open list does not hold pull request 7 at the merge and at its second parent")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertIn(("pulls", {"state": "open"}), host.list_calls, "the open pull request list was not read, so the refusal may be the base check's")
-        self.assertEqual(rc, 2, "a fix verifier whose second parent is this pull request's own head was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_n_a_fix_verifier_after_a_lane_merge_is_refused_when_the_lane_is_an_older_head_of_an_open_pull_request(self):
-        # The lane merge of case i, where pull request 8 has moved on: its current head is lane_edited, and the lane is its older head. Drafts count,
-        # an older head does not (owner, q3-a). The base check refuses the lane too, so the open list read is asserted first.
-        fx = self.lane_commits(self.real_commits())
-        host = self.lane_host(fx, fx.lane_merge, pr8_head=fx.lane_edited)
-        self.assertEqual(fx.parents[fx.lane_merge], [fx.fixed, fx.lane], "fixture: the lane merge is not a merge of the fixed head and the lane")
-        self.assertEqual([d["head"]["sha"] for d in host.pulls if d["number"] == 8], [fx.lane_edited],
-                         "fixture: pull request 8 is not open at lane_edited, so the lane is not an older head of it")
-        self.assertFalse(self.is_ancestor(fx.lane, "origin/main"), "fixture: the lane is on origin's main, so the base check accepts the case")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertIn(("pulls", {"state": "open"}), host.list_calls, "the open pull request list was not read, so the refusal may be the base check's")
-        self.assertEqual(rc, 2, "a fix verifier after a lane merge of an older head of an open pull request was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_o_a_fix_verifier_after_a_lane_merge_is_refused_when_the_open_pull_list_cannot_be_read(self):
-        # The lane merge of case i, where the open pull request list fails. The fix check cannot tell whether the second parent is another open pull
-        # request's head, so it refuses, and the failed read is what it names. A refusal by the base check would print no such text.
-        fx = self.lane_commits(self.real_commits())
-        host = self.lane_host(fx, fx.lane_merge, pulls_error="gh: the open pull requests could not be read (test)")
-        self.assertEqual(fx.parents[fx.lane_merge], [fx.fixed, fx.lane], "fixture: the lane merge is not a merge of the fixed head and the lane")
-        rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
-        self.assertIn(("pulls", {"state": "open"}), host.list_calls, "the open pull request list was not read for the lane merge")
-        self.assertEqual(rc, 1, "a fix verifier after a lane merge whose open pull request list cannot be read was not refused as a failed read:\n" + out + err)
-        self.assertIn("the open pull requests could not be read", err, "the refusal does not name the failed open pull request read:\n" + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def branch_cut_from_fixed(self, fx):
-        """-> the sha of a merge of the plain commit on the reviewed head and a test branch cut from the reviewed head, as a lane merges its test
-        author's branch back. The test branch is fx.test_branch. The merge is git's clean merge of its parents,
-        and no pull request heads it: its parents and trees go into fx."""
-        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
-        merged = self.git_commit(fx.plain, {"t.txt": "t\n"}, test_branch)
-        self.facts(fx, [test_branch, merged])
-        fx.test_branch = test_branch
-        self.assertEqual(fx.parents[merged], [fx.plain, test_branch], "fixture: the merge is not a merge of the plain commit and the test branch")
-        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
-        self.assertFalse(self.is_ancestor(test_branch, "origin/main"), "fixture: the test branch is on main, so the base check accepts the case")
-        self.assertEqual(self.git_merged(fx.plain, test_branch), (0, fx.trees[merged]), "fixture: git's merge of the plain commit and the test branch is not the merge's tree")
-        return merged
-
-    def test_p_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_accepted_and_reads_done(self):
-        # After a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
-        # control is the same merge with the test branch as another open pull request's head, which is accepted today. The case has no such pull
-        # request, so only the descent read can accept it. The first parent is a plain commit, not the reviewed head, so the descent is read.
-        fx = self.real_commits()
-        merged = self.branch_cut_from_fixed(fx)
-        self.assertNotEqual(fx.parents[merged][0], fx.fixed, "fixture: the first parent is the reviewed head, so the descent is not read")
-        rc, out, err = self.fix_from_fixed_head(self.lane_host(fx, merged, pr8_head=fx.test_branch), fixed=fx.fixed, live=merged)
-        self.assertEqual(rc, 0, "control: a fix check after the same merge, with the test branch as another open pull request's head, was refused:\n" + out + err)
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
-        self.assertEqual(rc, 0, "a fix check after a merge of a branch cut from the reviewed head was refused:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["head"], merged, "the printed record names the wrong head")
-        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
-        self.assertEqual(record_state(self, body, head=merged), "done", "the record printed after the fix check does not read done")
-
-    def test_r_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_a_test_branch_cut_from_the_reviewed_head_is_refused(self):
-        # The first parent is feat, a branch off the seed that does not descend from the reviewed head. The second parent is a test branch cut from
-        # the reviewed head, so the merge descends from the head through the second parent alone. The first parent must descend from it too.
-        fx = self.real_commits()
-        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
-        self.facts(fx, [test_branch])
-        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
-        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
-        rc, tree = self.git_merged(fx.feat, test_branch)
-        self.assertEqual(rc, 0, "fixture: git's merge of feat and the test branch is not clean")
-        merged = self.git_commit(fx.feat, {}, test_branch, tree=tree)
-        self.facts(fx, [merged])
-        self.assertEqual(fx.parents[merged], [fx.feat, test_branch], "fixture: the merge is not a merge of feat and the test branch")
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
-        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_s_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_the_reviewed_head_itself_is_refused(self):
-        # The first parent is feat, which does not descend from the reviewed head. The second parent is the reviewed head itself, so the merge
-        # descends from it through the second parent alone. The first parent must descend from it too.
-        fx = self.real_commits()
-        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
-        rc, tree = self.git_merged(fx.feat, fx.fixed)
-        self.assertEqual(rc, 0, "fixture: git's merge of feat and the reviewed head is not clean")
-        merged = self.git_commit(fx.feat, {}, fx.fixed, tree=tree)
-        self.facts(fx, [merged])
-        self.assertEqual(fx.parents[merged], [fx.feat, fx.fixed], "fixture: the merge is not a merge of feat and the reviewed head")
-        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
-        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_q_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_refused_when_git_cannot_read_the_descent(self):
-        # The merge of case p, with git's descent read unknown: merge.ancestor reads None for the reviewed head and the test branch, and every other
-        # read is git's own. An unknown descent is no descent, so the fix check is refused and prints no record.
-        fx = self.real_commits()
-        merged = self.branch_cut_from_fixed(fx)
-        real_ancestor = merge.ancestor
-        def ancestor_unknown(cwd, tip, base):
-            if {tip, base} == {fx.fixed, fx.test_branch}:  # git cannot tell whether the test branch descends from the reviewed head
-                return None
-            return real_ancestor(cwd, tip, base)
-        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
-            rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
-        self.assertEqual(rc, 2, "a fix check whose second parent's descent git cannot read was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-class ReviewFixAfterPriorRecord(ReviewEnv):
-    """A fix check on a conflicted merge of main, after an earlier fix check (decision pr-review-record). The
-    newest earlier record must read done on its own head: it holds a PASS fix check from sonnet, and its net value is not held. The fix check
-    starts at that record's head. The fix check takes a conflicted merge only: a merge with an extra edit is refused. An earlier record that reads open
-    or held refuses the fix check. Each refusal runs the same conflicted merge after a sonnet PASS record first, which must be admitted (exit 0)."""
-
-    def prior_text(self, fx, *, verdict="PASS", model=merge.REVIEW_FIX_GUARD_MODEL, net="not owed", rounds=REVIEW_PASS, head=None):
-        """The record text of the newest earlier record: its head is `head`, fx.fixed by default, and its fix check starts at fx.pre."""
-        return record_text(head=head or fx.fixed, rounds=rounds, net=net, fix=(fix_verifier_line(verdict=verdict, head=fx.pre, model=model),))
-
-    def prior_host(self, fx, prior, head, later=()):
-        """The pull request at `head`, whose earlier records are `prior`, then each of `later`, oldest first, with the commits, trees and compares of fx."""
-        comments = [review_comment(1, 7, prior), *(review_comment(i, 7, body) for i, body in enumerate(later, start=2))]
-        return PullsHost([batch_pull(7, head)], {}, comments=comments, commits=fx.parents, trees=fx.trees, compares=fx.on_main)
-
-    def run_fix_after_prior(self, fx, prior, head, base=None, model=merge.REVIEW_FIX_GUARD_MODEL, flags=REVIEW_FLAGS, later=()):
-        """-> (rc, out, err) of --review-record on `head`, with a fix check after the `prior` record and the records of `later` after it. The fix
-        check starts at `base`, which defaults to the fixed head. `flags` are the record's own flags (the guard and the round), REVIEW_FLAGS by default."""
-        return self.run_args("7", "--review-record", "--head", head, *flags, "--fix-check", f"{base or fx.fixed}:reviewer:{model}:PASS",
-                             host=self.prior_host(fx, prior, head, later))
-
-    def chained_head(self, fx, base, name):
-        """-> the sha of a commit with one parent, `base`, that adds the file `name`: a head a chain case reviews. facts() records its parents and tree."""
-        head = self.git_commit(base, {name: f"{name}\n"})
-        self.facts(fx, [head])
-        self.assertEqual(fx.parents[head], [base], "fixture: the head is not one commit on its base")
-        return head
-
-    def assert_refused_after(self, fx, prior, state):
-        """The control, then the scope check (the prior reads `state`), then the refusal (exit 2, no record printed)."""
-        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), fx.conflicted)
-        self.assertEqual(rc, 0, "control: a fix check on a conflicted merge after a sonnet PASS fix check was refused:\n" + out + err)
-        self.assertEqual(record_state(self, prior, head=fx.fixed), state, "the fixture's earlier record does not read " + state + ", so the refusal is not the one under test")
-        rc, out, err = self.run_fix_after_prior(fx, prior, fx.conflicted)
-        self.assertEqual(rc, 2, f"a fix check after an earlier record that reads {state} was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-
-    def test_an_opus_pass_prior_refuses_the_fix_verifier(self):
-        fx = self.real_commits()
-        self.assert_refused_after(fx, self.prior_text(fx, model="opus"), "open")
-
-    def test_a_net_negative_pass_prior_refuses_the_fix_verifier(self):
-        fx = self.real_commits()
-        self.assert_refused_after(fx, self.prior_text(fx, net="negative"), "open")
-
-    def test_an_owner_accepted_negative_prior_is_no_fix_base(self):
-        # the owner's line is no line of the form, so this prior parses to None and reads bad: no fix check starts from it
-        fx = self.real_commits()
-        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), fx.conflicted)  # control: a sonnet PASS prior takes the fix check
-        self.assertEqual(rc, 0, "control: a fix check after a sonnet PASS prior was refused:\n" + out + err)
-        accepted = record_text(head=fx.fixed, rounds=REVIEW_PASS, net="negative",
-                               fix=(fix_verifier_line(verdict="PASS", head=fx.pre), f"Owner accepted: own-7-a, {ACCEPT_AT}"))
-        self.assertIsNone(review_fn(self, "parse_review")(accepted), "the owner's line is read as a lift: parse_review reads the prior record")
-        rc, out, err = self.run_fix_after_prior(fx, accepted, fx.conflicted)
-        self.assertEqual(rc, 2, "a fix check after an earlier record that reads bad was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-
-    def test_a_design_reviewer_fail_on_the_prior_refuses_the_fix_verifier(self):
-        fx = self.real_commits()
-        self.assert_refused_after(fx, self.prior_text(fx, rounds=("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, FAIL")), "open")
-
-    def test_a_fix_verifier_on_a_merge_with_an_extra_edit_after_a_pass_prior_is_refused(self):
-        # the fix check takes a conflicted merge only (decision pr-review-record): a merge that is neither clean nor conflicted keeps today's rules
-        fx = self.real_commits()
-        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), fx.conflicted)
-        self.assertEqual(rc, 0, "control: a fix check on a conflicted merge after a sonnet PASS fix check was refused:\n" + out + err)
-        self.assertEqual(record_state(self, self.prior_text(fx), head=fx.fixed), "done", "the fixture's sonnet PASS record does not read done, so the refusal below is not the one under test")
-        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), fx.edited)
-        self.assertEqual(rc, 2, "a fix check on a merge with an extra edit, after a sonnet PASS fix check, was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-
-    def test_a_fix_verifier_on_a_conflicted_merge_with_an_edit_outside_its_conflict_is_refused(self):
-        # Control: the conflicted merge, which resolves a.txt by hand and edits nothing else, is accepted. The case also edits p.txt, a file that
-        # git merges without a conflict. The scope check: the conflicted files stay a.txt alone, so only the extra edit can refuse the case.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        rc, out, err = self.run_fix_after_prior(fx, prior, fx.conflicted)
-        self.assertEqual(rc, 0, "control: a fix verifier on a conflicted merge after a sonnet PASS fix verifier was refused:\n" + out + err)
-        edited = self.git_commit(fx.fixed, {"a.txt": "resolved\n", "b.txt": "b\n", "c.txt": "c\n", "p.txt": "edited\n"}, fx.main3)
-        self.facts(fx, [edited])
-        self.assertEqual(merge.conflicting_files(self.co, fx.fixed, fx.main3), ("conflict", ["a.txt"]), "fixture: fixed and main3 do not conflict on a.txt alone")
-        self.assertEqual(fx.parents[edited], [fx.fixed, fx.main3], "fixture: the edited merge is not a merge of the fixed head and main3")
-        rc, out, err = self.run_fix_after_prior(fx, prior, edited)
-        self.assertEqual(rc, 2, "a fix verifier on a conflicted merge with an edit outside its conflict, after a sonnet PASS fix verifier, was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_a_fix_verifier_chained_from_a_head_that_descends_from_the_reviewed_head_is_accepted(self):
-        # The newest earlier record reads done: a sonnet PASS fix check from `pre`, on `fixed`. The head is two plain commits on `fixed`, so it descends
-        # from the reviewed head (git merge-base --is-ancestor). The fix check starts at `fixed`, the record's own Head, and the record is accepted. It
-        # names the delta fixed..head: the fix check's start and the record's head.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertEqual(record_state(self, prior, head=fx.fixed), "done", "fixture: the newest earlier record does not read done, so the case tests nothing")
-        head = self.chained_head(fx, self.chained_head(fx, fx.fixed, "chain1.txt"), "chain2.txt")
-        self.assertTrue(self.is_ancestor(fx.fixed, head), "fixture: the head does not descend from the reviewed head, so the case tests nothing")
-        rc, out, err = self.run_fix_after_prior(fx, prior, head, base=fx.fixed)
-        self.assertEqual(rc, 0, "a fix check chained from a head that descends from the reviewed head, after a sonnet PASS fix check, was refused:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        rec = parse_text(self, posted_body(self, out))
-        self.assertEqual((rec["head"], rec["fix"]), (head, (fx.fixed, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS")),
-                         "the printed record does not name the delta fixed..head: its fix check start and its head")
-
-    def test_a_fix_verifier_started_at_a_plain_commit_above_the_reviewed_head_is_refused(self):
-        # The head is one plain commit on `plain`, so it descends from `plain` and from the reviewed head. Control: the fix check started at the
-        # reviewed head is accepted. `plain` is the Head of no record, so a start there is refused although the head descends from it, with the start refusal's text.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        head = self.chained_head(fx, fx.plain, "chain.txt")
-        self.assertTrue(self.is_ancestor(fx.plain, head), "fixture: the head does not descend from plain, so the case tests nothing")
-        rc, out, err = self.run_fix_after_prior(fx, prior, head, base=fx.fixed)
-        self.assertEqual(rc, 0, "control: a fix check started at the reviewed head was refused:\n" + out + err)
-        rc, out, err = self.run_fix_after_prior(fx, prior, head, base=fx.plain)
-        self.assertEqual(rc, 2, "a fix check started at plain, a commit above the reviewed head, was accepted:\n" + out + err)
-        self.assertIn("the reviewed head must be the Head of", err, "the refusal is not the start refusal:\n" + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_a_plain_head_off_main_with_a_fix_verifier_started_at_the_reviewed_head_is_refused(self):
-        # Control: a plain commit on the reviewed head, with the fix check started there, is accepted. The refused head is one commit on main, which
-        # holds no commit of `fixed`. The start is the record's own Head, so only the ancestry of the head refuses the case.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        rc, out, err = self.run_fix_after_prior(fx, prior, self.chained_head(fx, fx.fixed, "own.txt"), base=fx.fixed)
-        self.assertEqual(rc, 0, "control: a fix check from the newest record's own head was refused:\n" + out + err)
-        head = self.chained_head(fx, fx.main, "outside.txt")
-        self.assertFalse(self.is_ancestor(fx.fixed, head), "fixture: the head off main holds the reviewed head, so the case tests nothing")
-        rc, out, err = self.run_fix_after_prior(fx, prior, head, base=fx.fixed)
-        self.assertEqual(rc, 2, "a plain head off main, with the fix check started at the reviewed head, was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_a_fix_verifier_from_a_base_that_does_not_descend_from_the_reviewed_head_is_refused(self):
-        # Control: the same chain from the newest record's own head is accepted. The refused bases are `main`, which is no descendant of `fixed`, and
-        # `pre`, an ancestor of it: a check that read ancestry the wrong way round would take `pre`.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        own = self.chained_head(fx, fx.fixed, "own.txt")
-        rc, out, err = self.run_fix_after_prior(fx, prior, own, base=fx.fixed)
-        self.assertEqual(rc, 0, "control: a fix check from the newest record's own head was refused:\n" + out + err)
-        for label, base in (("a commit off main", fx.main), ("an ancestor of the reviewed head", fx.pre)):
-            with self.subTest(base=label):
-                self.assertFalse(self.is_ancestor(fx.fixed, base), f"fixture: {label} descends from the reviewed head, so the case tests nothing")
-                head = self.chained_head(fx, base, "outside.txt")
-                rc, out, err = self.run_fix_after_prior(fx, prior, head, base=base)
-                self.assertEqual(rc, 2, f"a fix check from {label} was accepted:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-                self.assertNotIn("Traceback", err)
-
-    def test_a_fix_verifier_after_a_failed_fix_verifier_is_refused_from_the_reviewed_head_and_from_a_descendant(self):
-        # Control: after a sonnet PASS fix check, a fix check from the record's own head is accepted. After a FAIL fix check it is refused from that
-        # head (the rule the earlier cases keep) and from `plain`, a descendant of it, which the chain rule must not admit.
-        fx = self.real_commits()
-        failed = self.prior_text(fx, verdict="FAIL")
-        self.assertEqual(record_state(self, failed, head=fx.fixed), "open", "fixture: the record with the FAIL fix check does not read open, so the case tests nothing")
-        own = self.chained_head(fx, fx.fixed, "own.txt")
-        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), own, base=fx.fixed)
-        self.assertEqual(rc, 0, "control: a fix check from the record's own head after a sonnet PASS fix check was refused:\n" + out + err)
-        for label, base in (("the reviewed head", fx.fixed), ("a descendant of the reviewed head", fx.plain)):
-            with self.subTest(base=label):
-                head = self.chained_head(fx, base, "after-fail.txt")
-                rc, out, err = self.run_fix_after_prior(fx, failed, head, base=base)
-                self.assertEqual(rc, 2, f"a fix check from {label}, after a FAILED fix check, was accepted:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
-                self.assertNotIn("Traceback", err)
-
-    def test_a_haiku_fix_verifier_is_refused_from_the_reviewed_head_and_from_a_descendant(self):
-        # Control: a sonnet fix check from the record's own head is accepted. A haiku fix check is refused at the flag, before any read, from that head
-        # and from `plain`, a descendant of it. The refusal names sonnet either way.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        own = self.chained_head(fx, fx.fixed, "own.txt")
-        rc, out, err = self.run_fix_after_prior(fx, prior, own, base=fx.fixed)
-        self.assertEqual(rc, 0, "control: a sonnet fix check from the record's own head was refused:\n" + out + err)
-        for label, base in (("the reviewed head", fx.fixed), ("a descendant of the reviewed head", fx.plain)):
-            with self.subTest(base=label):
-                head = self.chained_head(fx, base, "haiku.txt")
-                rc, out, err = self.run_fix_after_prior(fx, prior, head, base=base, model="haiku")
-                self.assertEqual(rc, 2, f"a haiku fix check from {label} was not refused:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, "a refused haiku fix check still printed a record")
-                self.assertIn("sonnet", err, "the refusal of a haiku fix check does not name sonnet:\n" + err)
-
-    def test_a_record_that_restarts_the_review_with_no_fix_verifier_is_refused_on_a_descendant_head(self):
-        # The restart refusal (same or fewer rounds than an earlier record, and no fix verifier) holds on a head that descends from the reviewed head, as
-        # on any other head. The refusal names the restart, so a refusal for another cause cannot pass for it.
-        fx = self.real_commits()
-        head = self.chained_head(fx, fx.plain, "restart.txt")
-        cases = (("the same top round", REVIEW_PASS), ("a lower top round", ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS")))
-        for label, rounds in cases:
-            with self.subTest(case=label):
-                prior = self.prior_text(fx, rounds=rounds)
-                rc, out, err = self.run_args("7", "--review-record", "--head", head, *REVIEW_FLAGS, host=self.prior_host(fx, prior, head))
-                self.assertEqual(rc, 2, f"a record with {label} and no fix check was accepted:\n" + out + err)
-                self.assertIn("restarts the review", err, "the refusal is not the restart refusal:\n" + err)
-                self.assertNotIn(REVIEW_MARKER, out, "a refused record still printed a record")
-
-    # Start-head cases. The fix verifier starts at the newest record's Head. A merge whose first parent is a lane commit, or a lane chain longer than
-    # the walk, is accepted when git reads that Head as an ancestor of the head. The other cases are controls: old and new code agree on them.
-    # The empty state (zero lane commits) is test (a) of ReviewFixAfterMainMerge.
-
-    INCIDENT_FLAGS = ("--round", "1:reviewer:sonnet:PASS")  # a guard change whose one round passes
-
-    def round_fix_after(self, fx, prior, head, start=None):
-        """--review-record of `head` as a guard change whose round passes, with the fix verifier from `start` (fx.fixed by default). -> (rc, out, err)."""
-        return self.run_fix_after_prior(fx, prior, head, base=start, flags=self.INCIDENT_FLAGS)
-
-    def assert_refused_start(self, rc, out, err, why):
-        """The refusal of a fix verifier: exit 2, no record printed, no traceback."""
-        self.assertEqual(rc, 2, f"{why}:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_a_fix_verifier_from_the_newest_head_over_a_lane_commit_on_a_merge_of_main_is_accepted(self):
-        # The newest record passes and holds a passing fix verifier. The live head is a merge of main whose first parent is a lane commit after that
-        # Head, so the fix verifier's diff covers the lane commit and the merge.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertEqual(record_state(self, prior, head=fx.fixed), "done", "fixture: the newest record does not read done, so the case tests nothing")
-        self.assertEqual(fx.parents[fx.plain], [fx.fixed], "fixture: the lane commit is not one commit on the reviewed head")
-        self.assertEqual(fx.parents[fx.after_plain], [fx.plain, fx.main], "fixture: the merge is not a merge of the lane commit and main")
-        self.assertTrue(self.is_ancestor(fx.fixed, fx.after_plain), "fixture: the reviewed head is not an ancestor of the merge")
-        rc, out, err = self.round_fix_after(fx, prior, fx.after_plain)
-        self.assertEqual(rc, 0, "a fix verifier from the newest reviewed head was refused on a merge of main whose first parent is a lane commit after it:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        body = parse_text(self, posted_body(self, out))
-        self.assertEqual(body["head"], fx.after_plain, "the printed record names the wrong head")
-        self.assertEqual(body["fix"], (fx.fixed, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS"), "the printed record lacks the fix verifier from the reviewed head")
-
-    def test_a_fix_verifier_over_a_lane_chain_longer_than_the_merge_walk_is_accepted(self):
-        # Full size: the lane chain holds one commit more than clean_merges_after walks. A read bounded by that walk cannot reach the reviewed head,
-        # and git's ancestry does, so the fix verifier is accepted.
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        tip = fx.fixed
-        for i in range(merge.REVIEW_MERGE_WALK + 1):
-            tip = self.chained_head(fx, tip, f"lane{i}.txt")
-        merged = self.git_commit(tip, {"b.txt": "b\n"}, fx.main)
-        self.facts(fx, [merged])
-        self.assertEqual(fx.parents[merged], [tip, fx.main], "fixture: the merge is not a merge of the lane chain and main")
-        r = subprocess.run(["git", "merge-tree", "--write-tree", tip, fx.main], cwd=self.co, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout.split()[:1]), (0, [fx.trees[merged]]), "fixture: the merge is not git's clean merge of the lane chain and main")
-        self.assertTrue(self.is_ancestor(fx.fixed, merged), "fixture: the reviewed head is not an ancestor of the merge")
-        rc, out, err = self.round_fix_after(fx, prior, merged)
-        self.assertEqual(rc, 0, f"a fix verifier from the newest reviewed head was refused over a lane chain of {merge.REVIEW_MERGE_WALK + 1} commits:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["head"], merged, "the printed record names the wrong head")
-
-    def test_a_fix_verifier_from_the_newest_head_on_a_plain_lane_commit_is_accepted(self):  # control: a plain commit on the reviewed head
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertEqual(fx.parents[fx.plain], [fx.fixed], "fixture: the lane commit is not one commit on the reviewed head")
-        rc, out, err = self.round_fix_after(fx, prior, fx.plain)
-        self.assertEqual(rc, 0, "control: a fix verifier from the newest reviewed head on a plain lane commit was refused:\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["fix"], (fx.fixed, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS"), "control: the printed record lacks the fix verifier")
-
-    def test_a_fix_verifier_from_a_real_ancestor_that_no_record_names_as_its_head_is_refused(self):  # control
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertNotEqual(parse_text(self, prior)["head"], fx.plain, "fixture: a record's Head is the lane commit, so the case tests nothing")
-        self.assertTrue(self.is_ancestor(fx.plain, fx.after_plain), "fixture: the lane commit is not an ancestor of the merge, so the case tests nothing")
-        rc, out, err = self.round_fix_after(fx, prior, fx.after_plain, start=fx.plain)
-        self.assert_refused_start(rc, out, err, "a fix verifier from a lane commit that no record names as its Head was not refused")
-
-    def test_a_fix_verifier_from_a_head_that_only_the_newest_fix_verifier_line_names_is_refused(self):  # control
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertIn(fx.pre, prior, "fixture: the newest record's Fix check line does not name the pre head, so the case tests nothing")
-        self.assertTrue(self.is_ancestor(fx.pre, fx.after_plain), "fixture: the pre head is not an ancestor of the merge, so the case tests nothing")
-        rc, out, err = self.round_fix_after(fx, prior, fx.after_plain, start=fx.pre)
-        self.assert_refused_start(rc, out, err, "a fix verifier from a head that only a Fix check line names was not refused")
-
-    def test_a_fix_verifier_from_a_newest_head_that_is_not_an_ancestor_of_the_merge_is_refused(self):  # control: a sibling of the pre head
-        fx = self.real_commits()
-        sibling = self.git_commit(fx.pre, {"s.txt": "s\n"})
-        self.facts(fx, [sibling])
-        prior = self.prior_text(fx, head=sibling)
-        self.assertEqual(record_state(self, prior, head=sibling), "done", "fixture: the sibling's newest record does not read done, so the refusal is not the one under test")
-        self.assertTrue(self.is_ancestor(fx.pre, sibling), "fixture: the sibling is not on the pre head")
-        self.assertFalse(self.is_ancestor(sibling, fx.after_plain), "fixture: the sibling is an ancestor of the merge, so the case tests nothing")
-        rc, out, err = self.round_fix_after(fx, prior, fx.after_plain, start=sibling)
-        self.assert_refused_start(rc, out, err, "a fix verifier from a newest head that is not an ancestor of the merge was not refused")
-
-    def test_a_fix_verifier_from_the_newest_head_on_a_head_that_does_not_descend_from_it_is_refused(self):  # control
-        fx = self.real_commits()
-        prior = self.prior_text(fx)
-        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: the reviewed head is an ancestor of feat, so the case tests nothing")
-        rc, out, err = self.round_fix_after(fx, prior, fx.feat)
-        self.assert_refused_start(rc, out, err, "a fix verifier on a head that does not descend from the newest reviewed head was not refused")
-
-    def test_a_fix_verifier_from_the_head_an_older_record_names_is_accepted_when_the_newest_record_names_another_head(self):
-        # The start is a head that an older record names with a sonnet PASS fix check, while the newest record names another head (the --fix-check rule
-        # for --fix-check). The head is a plain commit above that start, so git's ancestry holds. Two controls stay refused: a head no record names,
-        # and a head off main that does not descend from the named head.
-        fx = self.real_commits()
-        older = self.prior_text(fx)
-        newest = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)
-        self.assertEqual(record_state(self, older, head=fx.fixed), "done", "fixture: the older record does not read done, so the case tests nothing")
-        self.assertEqual(parse_text(self, newest)["head"], REVIEW_OLD_HEAD, "fixture: the newest record does not name the other head")
-        head = self.chained_head(fx, fx.fixed, "named.txt")
-        self.assertTrue(self.is_ancestor(fx.fixed, head), "fixture: the head does not descend from the older record's head, so the case tests nothing")
-        off_main = self.chained_head(fx, fx.main, "outside.txt")
-        self.assertFalse(self.is_ancestor(fx.fixed, off_main), "fixture: the head off main holds the named head, so the case tests nothing")
-        rc, out, err = self.run_fix_after_prior(fx, older, head, base=fx.plain, later=(newest,))
-        self.assert_refused_start(rc, out, err, "a fix verifier from plain, a head no record names, was not refused")
-        rc, out, err = self.run_fix_after_prior(fx, older, off_main, base=fx.fixed, later=(newest,))
-        self.assert_refused_start(rc, out, err, "a fix verifier from the older head, on a head off main that does not descend from it, was not refused")
-        rc, out, err = self.run_fix_after_prior(fx, older, head, base=fx.fixed, later=(newest,))
-        self.assertEqual(rc, 0, "a fix verifier from the head an older record names was refused, though the newest record names another head:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["fix"], (fx.fixed, "reviewer", merge.REVIEW_FIX_GUARD_MODEL, "PASS"),
-                         "the printed record does not carry the fix check from the older head")
-
-    def test_a_fix_verifier_from_an_older_record_head_is_refused_when_that_records_fix_verifier_failed(self):
-        # The control for the case above: an older record whose fix check FAILed names no start, even while the newest record names another head.
-        fx = self.real_commits()
-        older = self.prior_text(fx, verdict="FAIL")
-        newest = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)
-        self.assertEqual(record_state(self, older, head=fx.fixed), "open", "fixture: the older record with a FAIL fix check does not read open, so the case tests nothing")
-        head = self.chained_head(fx, fx.fixed, "failed.txt")
-        rc, out, err = self.run_fix_after_prior(fx, older, head, base=fx.fixed, later=(newest,))
-        self.assert_refused_start(rc, out, err, "a fix verifier from the head of an older record whose fix check FAILED was not refused")
-
-class ReviewRoundModel(ReviewEnv):
-    """The --round values against the reviewer row (agent-model-cap): a review after the first round, the last round included, names sonnet, the first
-    review names haiku or sonnet, and a design reviewer names opus. Each refusal sits beside its sonnet twin, which must print a record first, so a
-    missing flag cannot pass for the refusal."""
-
-    def round_flags(self, *rounds):
-        """The review flags for a record with the given --round values, in order, with --head set to the live head of the feature branch."""
-        return ("--head", self.head(), *(flag for r in rounds for flag in ("--round", r)))
-
-    def test_a_round_two_or_three_naming_a_model_other_than_sonnet_is_refused(self):
-        pairs = (
-            (("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"), ("1:reviewer:sonnet:FAIL", "2:reviewer:haiku:PASS"), "round 2 on haiku"),
-            (("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS"),
-             ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:haiku:PASS"), "round 3 on haiku"),
-            (("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS"),
-             ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:opus:PASS"), "round 3 on opus"),
-            (("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"), ("1:reviewer:sonnet:FAIL", "2:reviewer:opus:PASS"), "round 2 on opus"),
-        )
-        for good, bad, label in pairs:
-            with self.subTest(case=label):
-                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*good))
-                self.assertEqual(rc, 0, f"the sonnet control for {label} was refused:\n" + out + err)
-                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*bad))
-                self.assertEqual(rc, 2, f"{label} was not refused:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, f"{label} was refused but still printed a record")
-                self.assertNotIn("Traceback", err)
-
-    def test_the_rounds_the_row_allows_still_print(self):
-        # controls: the first review on haiku or sonnet, a design reviewer on opus in every review, and a later review on sonnet
-        cases = (
-            ("1:reviewer:haiku:PASS",),
-            ("1:reviewer:sonnet:PASS",),
-            ("1:reviewer:sonnet:FAIL", "1:design-reviewer:opus:PASS", "2:reviewer:sonnet:FAIL", "2:design-reviewer:opus:PASS",
-             "3:reviewer:sonnet:PASS", "3:design-reviewer:opus:PASS"),
-            ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS"),
-        )
-        for rounds in cases:
-            with self.subTest(rounds=rounds):
-                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*rounds))
-                self.assertEqual(rc, 0, "a record the row allows was refused:\n" + out + err)
-                parse_text(self, posted_body(self, out))
-
-    def test_a_posted_round_two_on_haiku_still_parses_and_judges_as_its_sonnet_twin(self):
-        # History is never re-judged: a later review on haiku, posted before the rule, parses and reads the same state as its sonnet twin.
-        haiku = record_text(rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, haiku, PASS"))
-        sonnet = record_text(rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        parse_text(self, haiku)
-        self.assertEqual(record_state(self, haiku), record_state(self, sonnet), "a posted round 2 on haiku reads a different state from its sonnet twin")
-
-    def test_round_two_on_opus_is_accepted_when_the_record_round_row_names_opus(self):
-        # One home (decision agent-model-cap): the --round check reads the round rows of the record the merge tool reads, so a changed row
-        # changes this verdict with no code edit. Without a second-round row, the --round check refuses an opus reviewer, so this case
-        # passes only because the record's row lifts that refusal.
-        config = self.round_row_config(("| reviewer | 2 | opus | high |",))
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags("1:reviewer:sonnet:FAIL", "2:reviewer:opus:PASS"))
-        self.assertEqual(rc, 0, "round 2 on opus was refused under a record whose round 2 row names opus:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-
-    def test_a_round_three_on_opus_is_refused_by_a_message_that_names_round_three_and_sonnet(self):
-        # Control: the sonnet record of the same rounds prints a record. The opus record is refused by the --round check, whose message names the
-        # round and the one model the row allows, so a refusal for another cause cannot pass (decision agent-model-cap, the round rows).
-        earlier = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL")
-        rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*earlier, "3:reviewer:sonnet:PASS"))
-        self.assertEqual(rc, 0, "the sonnet control for round 3 was refused:\n" + out + err)
-        rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*earlier, "3:reviewer:opus:PASS"))
-        self.assertEqual(rc, 2, "round 3 on opus was accepted, but the reviewer row runs round 3 on sonnet only:\n" + out + err)
-        self.assertIn("--round 3", err, "the refusal of round 3 on opus does not name round 3")
-        self.assertIn("sonnet", err, "the refusal of round 3 on opus does not name sonnet")
-        self.assertNotIn(REVIEW_MARKER, out, "a refused round 3 on opus still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    # The round rows of decision agent-model-cap, as its table writes them. One home: a case that needs other rows passes its own to round_row_config.
-    ROUND_ROWS = ("| reviewer | 1 | sonnet | xhigh |", "| reviewer | 2 | sonnet | high |",
-                  "| reviewer | 3 | sonnet | xhigh |", "| reviewer | fix verifier | sonnet | xhigh |")
-
-    def round_row_config(self, rows=ROUND_ROWS):
-        """-> the CLAUDE_CONFIG_DIR of a pointer checkout whose agent-model-cap record holds a round table of `rows`. The guard and the merge tool
-        read that table through this pointer, so a case sets the rows and the reader is the code under test. Temp files live in this test's folder."""
-        pointer = os.path.join(self.t, "round-pointer")
-        os.makedirs(os.path.join(pointer, "docs", "decisions"), exist_ok=True)
-        with open(os.path.join(pointer, "docs", "decisions", "agent-model-cap.md"), "w", encoding="utf-8") as handle:
-            handle.write("| Role | Round | Model | Effort |\n|---|---|---|---|\n" + "\n".join(rows) + "\n")
-        config = os.path.join(self.t, "round-config")
-        os.makedirs(config, exist_ok=True)
-        with open(os.path.join(config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
-            handle.write("@%s/CLAUDE.md\n" % pointer.replace(os.sep, "/"))
-        return config
-
-    def round_one_flags(self, model, verdict="FAIL"):
-        """The review flags for a record whose only round is the first round on `model`, at the live head. One first-round row, so no flag names a kind."""
-        return ("--head", self.head(), "--round", f"1:reviewer:{model}:{verdict}")
-
-    def round_one_flag_lines(self, err):
-        """The stderr lines that name the first round: the flag a first-round model earns against its row (decision agent-model-cap, the round rows)."""
-        return [line for line in err.splitlines() if "round 1" in line.lower()]
-
-    def test_a_round_one_on_haiku_is_printed_unchanged_and_flagged_not_refused(self):
-        # The one `1` row is sonnet, so haiku sits below its row: the record still prints, unchanged, and exits 0, with a stderr flag that names both.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("haiku"))
-        self.assertEqual(rc, 0, "round 1 on haiku was refused, but a first-round model below its row is a flag:\n" + out + err)
-        self.assertIn("Round 1: reviewer, haiku, FAIL", out.splitlines(), "round 1 on haiku is not printed unchanged:\n" + out)
-        flags = self.round_one_flag_lines(err)
-        self.assertTrue(flags, "round 1 on haiku is not flagged against the sonnet row:\n" + err)
-        self.assertTrue(any("haiku" in line and "sonnet" in line for line in flags),
-                        "the round 1 flag does not name the model given (haiku) and the row's model (sonnet):\n" + "\n".join(flags))
-
-    def test_a_round_one_on_sonnet_prints_with_no_flag(self):
-        # Control: sonnet is the one `1` row, so the same record with sonnet has no flag.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("sonnet", "PASS"))
-        self.assertEqual(rc, 0, "round 1 on sonnet was refused:\n" + out + err)
-        self.assertIn("Round 1: reviewer, sonnet, PASS", out.splitlines(), "round 1 on sonnet is not printed unchanged:\n" + out)
-        self.assertEqual(self.round_one_flag_lines(err), [], "round 1 on sonnet was flagged, though sonnet is the row")
-
-    def test_a_round_one_with_an_unknown_model_is_printed_as_unknown_and_never_filled_in(self):
-        # A model the lane does not know reads `unknown`: it is accepted for the first round, and no row model replaces it.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("unknown"))
-        self.assertEqual(rc, 0, "round 1 on unknown was refused:\n" + out + err)
-        self.assertIn("Round 1: reviewer, unknown, FAIL", out.splitlines(), "round 1 on unknown is not printed as unknown:\n" + out)
-        parse_text(self, posted_body(self, out))
-
-    def test_parse_review_reads_a_round_row_whose_model_is_unknown(self):
-        text = record_text(rounds=("Round 1: reviewer, unknown, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        self.assertEqual(parse_text(self, text)["rounds"], [(1, "reviewer", "unknown", "FAIL"), (2, "reviewer", "sonnet", "PASS")],
-                         "parse_review does not read a round row whose model is unknown back as written")
-
-    def test_a_round_two_on_unknown_is_refused_with_the_round_named(self):
-        # Control: the first round on unknown, then the second round on sonnet, prints a record. The second round on unknown is refused: rounds after the first equal their row.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags("1:reviewer:unknown:FAIL", "2:reviewer:sonnet:PASS"))
-            self.assertEqual(rc, 0, "the control (round 1 on unknown, round 2 on sonnet) was refused:\n" + out + err)
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags("1:reviewer:unknown:FAIL", "2:reviewer:unknown:PASS"))
-        self.assertEqual(rc, 2, "round 2 on unknown was accepted, but rounds 2 and up must equal their row:\n" + out + err)
-        self.assertIn("--round 2", err, "the refusal of round 2 on unknown does not name round 2")
-        self.assertNotIn(REVIEW_MARKER, out, "a refused round 2 on unknown still printed a record")
-        self.assertNotIn("Traceback", err)
-
-    def test_rounds_that_start_at_two_are_refused_and_the_remedy_gives_round_one_its_real_model_or_unknown(self):
-        # Control: the same rounds, starting at the first round on haiku, print a record. The second round alone is refused, and the refusal says what the first round needs.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags("1:reviewer:haiku:FAIL", "2:reviewer:sonnet:PASS"))
-            self.assertEqual(rc, 0, "the control (round 1 on haiku, then round 2) was refused:\n" + out + err)
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags("2:reviewer:sonnet:PASS"))
-        self.assertEqual(rc, 2, "a record that starts at round 2 was accepted:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out, "a refused record that starts at round 2 still printed a record")
-        self.assertIn("round 1", err, "the refusal of rounds that start at 2 does not name round 1:\n" + err)
-        self.assertIn("real model", err, "the refusal of rounds that start at 2 does not tell the lane to give round 1 its real model:\n" + err)
-        self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
-        self.assertNotIn("Traceback", err)
-
-    def test_a_round_four_is_refused_on_every_model_and_the_grant_flag_is_gone(self):
-        # There is no fourth round (decision hold-unsafe-after-round-3). Control: the three failed rounds alone print a record.
-        three = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
-        rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three))
-        self.assertEqual(rc, 0, "the three-round control was refused:\n" + out + err)
-        for model in ("haiku", "sonnet", "opus"):
-            with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three, f"4:reviewer:{model}:PASS"))
-                self.assertEqual(rc, 2, f"a round 4 on {model} was accepted:\n" + out + err)
-                self.assertIn("there is no round 4", err, f"the refusal of a round 4 on {model} does not say there is no round 4:\n" + err)
-                self.assertNotIn(REVIEW_MARKER, out, f"a refused round 4 on {model} still printed a record")
-                self.assertNotIn("Traceback", err)
-        with self.subTest("--grant"):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three), "--grant", REVIEW_GRANT_TEXT)
-            self.assertEqual(rc, 2, "the --grant flag was accepted:\n" + out + err)
-            self.assertIn("unrecognized arguments: --grant", err, "the refusal is not for the unknown flag:\n" + err)
-            self.assertNotIn(REVIEW_MARKER, out, "a run with --grant still printed a record")
-
-class ReviewNoRestart(ReviewEnv):
-    """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
-    rule roles-review-cap-three). The earlier records are the pull request's review comments, oldest first, as review_comments reads them. A
-    record is refused when an earlier record that parses holds rounds and the new record's top round is below the earlier top, or equals it
-    below REVIEW_LAST_ROUND without a --fix-check. A record with no round line and a --fix-check is no restart: its fix check passes, or fails and
-    goes on at its next round (owner, page item 741, 14:01 CST). A record may open at the last round only after a failed second round, and then
-    holds that last round alone. A failed fix check opens no last round, and it stands in for no failed second round.
-    A comment that does not parse, or that names another pull request, is skipped. A refusal exits 2 and prints
-    nothing on stdout. A record with no round line is refused after an earlier record whose last design reviewer line is FAIL or PARTIAL, or after
-    records with no design reviewer line that follow it, since it holds no design reviewer line to clear that hold. A FAIL fix verifier clears no hold,
-    so it is accepted beside one. Each accepted case is a control: it prints a record on main and after the change."""
-
-    EARLIER_FIX_FROM = "1e" * 20  # the head a fix check's fix diff started from: a fix check line never names its own record's Head
-    THREE_FAILED_ARGV = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")  # the --round values of rounds 1-3, all FAIL
-
-    def host_with(self, *bodies):
-        """A host whose pull request 7 is at the live head, with the review comments `bodies`, oldest first."""
-        return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=self.head())
-
-    def review_argv(self, *rounds, fix=None):
-        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check when given. No --kind: a normal change."""
-        argv = ["7", "--review-record", "--head", self.head()]
-        argv += [flag for r in rounds for flag in ("--round", r)]
-        if fix is not None:
-            argv += ["--fix-check", fix]
-        return argv
-
-    def assert_refused(self, rc, out, err):
-        self.assertEqual(rc, 2, "the record was not refused, so its rounds restart on a pull request that holds rounds:\n" + out + err)
-        self.assertEqual(out, "", "a refused record printed to stdout")
-        self.assertNotIn("Traceback", err)
-        self.assertIn(merge.REVIEW_CITE, err)
-        self.assertRegex(err, re.compile("round", re.I))
-        self.assertRegex(err, re.compile("new branch", re.I))
-        self.assertRegex(err, re.compile("new PR", re.I))
-
-    def assert_accepted(self, rc, out, err):
-        self.assertEqual(rc, 0, "a record the rule allows was refused:\n" + out + err)
-        parse_text(self, posted_body(self, out))
-
-    def test_a_fresh_round_one_after_an_earlier_fix_verifier_pass_is_refused(self):
-        # the #3060 incident: a record that restarts at the first pass, posted at the new head after a PASS fix verifier on an earlier record
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, haiku, PASS",), fix=(fix_verifier_line(head=self.EARLIER_FIX_FROM),))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:haiku:PASS"), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_fewer_rounds_than_the_earlier_top_round_are_refused(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_a_record_with_no_rounds_is_refused_after_an_earlier_record_with_rounds(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)
-        rc, out, err = self.run_args(*self.review_argv(), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_the_first_record_on_a_pull_request_is_accepted(self):
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with())
-        self.assert_accepted(rc, out, err)
-
-    def test_rounds_that_go_past_an_earlier_round_one_fail_are_accepted(self):
-        # The second round follows a failed first round, with or without a failed fix check between them. A failed fix check opens no last round,
-        # and the second round still follows it. The printed second-round PASS reads done.
-        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        failed_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
-        for label, between in (("no fix check between", ()), ("a failed fix check between", (failed_fix,))):
-            with self.subTest(between=label):
-                rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"),
-                                             host=self.chain_host(round_one, *between))
-                self.assert_accepted(rc, out, err)
-                self.assertEqual(record_state(self, posted_body(self, out), head=self.head()), "done",
-                                 f"the printed round 2 PASS does not read done ({label}):\n" + out)
-
-    def test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS"),
-                                     host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_a_fix_verifier_after_the_full_earlier_rounds_is_accepted(self):
-        # the earlier record has no Fix check line, so a record that repeats its three rounds and names its head as the fix base is allowed
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        fix = f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"
-        rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, fix=fix), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_an_unparseable_earlier_comment_is_ignored(self):
-        broken = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, kind="bogus")  # three rounds, but the Kind line does not parse
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(broken))
-        self.assert_accepted(rc, out, err)
-
-    def test_rounds_one_to_three_are_accepted_after_an_old_log_with_a_round_four(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=(*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, PASS"), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
-        parse_text(self, earlier)
-        rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_an_equal_top_below_round_three_with_no_fix_verifier_is_refused(self):
-        # Control: the same one-round record after the same earlier record is accepted with a fix verifier that starts at the earlier head,
-        # so the refusal below comes from the missing fix verifier alone (decision pr-review-record).
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        fix = f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS", fix=fix), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_a_record_for_another_pr_on_this_pr_is_not_an_earlier_record(self):
-        # Control: this pull request's own record with rounds 1 to 3 refuses a fresh round one. The record for pull request 9, posted as a
-        # comment here, must parse, so its acceptance below comes from the other-pull-request skip and from nothing else.
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(record_text(rounds=REVIEW_FAILED_THREE)))
-        self.assert_refused(rc, out, err)
-        other = record_text(n=9, rounds=REVIEW_FAILED_THREE)
-        parse_text(self, other)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(other))
-        self.assert_accepted(rc, out, err)
-
-    def test_a_fresh_full_review_at_an_equal_top_of_three_is_accepted(self):
-        # Control: a one-round record after the same earlier record is refused, so the acceptance below is the equal-top exception at the
-        # last allowed round. A head that moved after the last round owes a fresh full review, which repeats the earlier rounds (decision pr-review-record).
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-        rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
-
-    # the remedies' wording, each searched case-free. The refusal's cause already says "has no fix verifier", so remedy (b) is matched by its own
-    # words, a fix verifier on the delta; the old message does not carry them.
-    REMEDY_CARRY, REMEDY_FIX, REMEDY_RECUT = r"carr\w* by tree", r"fix verifier on the delta", r"new branch"
-
-    def host_with_trees(self, trees, *bodies):
-        """host_with, with the trees of the heads (`trees`: sha -> tree sha). Each head is a root commit, so the commit reads name no parent."""
-        return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=self.head(), trees=trees,
-                                commits={sha: [] for sha in trees})
-
-    def at(self, text, pattern):
-        """The offset of the first case-free match of `pattern` in `text`, or -1."""
-        m = re.search(pattern, text, re.I)
-        return m.start() if m else -1
-
-    def test_replacement_8a_the_restart_refusal_offers_carry_by_tree_before_the_recut_when_the_trees_match(self):
-        # the earlier record reviewed REVIEW_OLD_HEAD, and the live head holds the same tree: remedy (a) is carrying by tree, before any re-cut
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): SOURCE_TREE}, earlier)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assert_refused(rc, out, err)
-        carry, recut = self.at(err, self.REMEDY_CARRY), self.at(err, self.REMEDY_RECUT)
-        self.assertGreaterEqual(carry, 0, "the restart refusal does not offer carry by tree when the trees match:\n" + err)
-        self.assertLess(carry, recut, "the restart refusal names the new branch before carry by tree:\n" + err)
-        self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
-
-    def test_replacement_8b_the_restart_refusal_offers_a_fix_verifier_before_the_recut_when_the_trees_differ(self):
-        # the same earlier record, and a live head with another tree: carry by tree does not apply, and remedy (b) is a fix verifier on the delta
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assert_refused(rc, out, err)
-        self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
-        fix, recut = self.at(err, self.REMEDY_FIX), self.at(err, self.REMEDY_RECUT)
-        self.assertGreaterEqual(fix, 0, "the restart refusal does not offer a fix verifier on the delta when the trees differ:\n" + err)
-        self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
-        self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
-
-        # The newest earlier record holds the last round alone, so a fix form that reposts it is refused: the refusal prints the full form after a
-        # pass there, and that no round is left after a failure there.
-        head_b = "3c" * 20
-        two = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE[:2])
-        trees = {REVIEW_OLD_HEAD: SOURCE_TREE, head_b: SOURCE_TREE, self.head(): OTHER_TREE}
-        for verdict in ("PASS", "FAIL"):
-            with self.subTest(f"round 3 alone, {verdict}"):
-                alone = record_text(head=head_b, rounds=(f"Round 3: reviewer, sonnet, {verdict}",))
-                host = self.host_with_trees(trees, two, alone)
-                rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-                self.assertEqual((rc, out), (2, ""), "the restarting record was not refused:\n" + out + err)
-                self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal prints a fix form it would refuse:\n" + err)
-                if verdict == "FAIL":
-                    self.assertIn("no round is left", err, "the refusal after a failed round 3 does not say no round is left:\n" + err)
-                    continue
-                self.assertRegex(err, r"rounds 1-3 in one record with no Fix check line", "the refusal does not print the full form:\n" + err)
-                full = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS")
-                rc, out, err = self.run_args(*self.review_argv(*full), host=self.host_with_trees(trees, two, alone))
-                self.assert_accepted(rc, out, err)
-
-    def test_replacement_8c_after_a_failed_fix_verifier_the_restart_refusal_names_the_next_round_before_a_new_branch(self):
-        # the earlier record's fix verifier failed, so no fix verifier can start from it, and the trees differ: the next round comes before the new branch
-        failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",), fix=(failed_fix,))
-        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assert_refused(rc, out, err)
-        self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
-        self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix verifier:\n" + err)
-        self.assertGreaterEqual(self.at(err, "the next round"), 0, "the restart refusal after a failed fix verifier does not name the next round:\n" + err)
-        self.assertIn("as round 2", err, "the next round after a failed round 1 is not named as round 2:\n" + err)
-        self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
-        self.assertLess(self.at(err, "the next round"), self.at(err, "last resort"), "the new branch is named before the next round:\n" + err)
-
-    def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_verifier_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
-        # The earlier record holds rounds 1 to 3 and a failed fix verifier, and the trees differ: the last round is spent, so the refusal says no round is
-        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort.
-        failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, fix=(failed_fix,))
-        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
-        self.assertEqual(out, "", "a refused record printed to stdout")
-        self.assertNotIn("Traceback", err)
-        self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
-        self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
-                                "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
-        self.assertEqual(self.at(err, "the next round"), -1,
-                         "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
-        self.assertEqual(self.at(err, "last resort"), -1,
-                         "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
-
-    def test_replacement_8e_after_a_failed_fix_verifier_with_no_round_line_the_restart_refusal_names_the_round_the_earlier_records_give(self):
-        # The newest earlier record holds only a failed fix verifier and no round line, and the trees differ. The next round stands on the rounds the
-        # earlier records hold: the first record's round line sets it, so the refusal names the one after that line, not the one an empty record would give.
-        failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
-        first = record_text(head="2d" * 20, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        last = record_text(head=REVIEW_OLD_HEAD, rounds=(), fix=(failed_fix,))
-        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, first, last)
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assert_refused(rc, out, err)
-        self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
-        self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix verifier:\n" + err)
-        self.assertIn("as round 2", err, "the next round after a round 1 in the earlier records is not named as round 2:\n" + err)
-        self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
-
-    def test_round3_1e_a_restart_whose_tree_read_is_unknown_offers_no_carry(self):
-        # The earlier record reviewed REVIEW_OLD_HEAD, which has no commit read, so whether this head holds its tree is unknown. Carry by tree is not
-        # offered on an unknown tree: the remedy names the unknown, and the fix verifier and the new branch stay as the rule gives them.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        host = self.record_host(review_comment(1, 7, earlier), head=self.head(), commits={self.head(): []}, trees={self.head(): SOURCE_TREE})
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-        self.assert_refused(rc, out, err)
-        self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree on a tree it could not read:\n" + err)
-        self.assertIn("is unknown", err, "the restart refusal does not say the tree is unknown:\n" + err)
-
-    FIX_HEAD = "2e" * 20  # the reviewed head of a fix check record, which holds no round line
-    FIX_HEAD2 = "3d" * 20  # the head of a second fix check record, whose fix diff starts at FIX_HEAD
-
-    def chain_host(self, *bodies):
-        """host_with(*bodies), after each earlier record parses, so a refusal in a case below is the new record's and not a scope miss."""
-        for body in bodies:
-            parse_text(self, body)
-        return self.host_with(*bodies)
-
-    def assert_refused_with_no_record(self, rc, out, err):
-        """A refusal that prints no record: exit 2, nothing on stdout, and no traceback. The text of the refusal is the case's own."""
-        self.assertEqual(rc, 2, "the record was accepted, but it should be refused:\n" + out + err)
-        self.assertEqual(out, "", "a refused record printed to stdout")
-        self.assertNotIn("Traceback", err)
-
-    def assert_refused_naming_round_two(self, rc, out, err):
-        """A refusal of the last round that names the second round as the round it needs first: nothing printed, the second round named, and no
-        new lane, no failed fix verifier standing in for the second round, and no next step that names the last round."""
-        self.assert_refused_with_no_record(rc, out, err)
-        self.assertIn("round 2", err, "the refusal of round 3 does not name round 2, the round that must fail first:\n" + err)
-        self.assertNotIn("new lane", err, "the refusal of round 3 points at a new lane:\n" + err)
-        self.assertNotIn("or a failed fix verifier", err, "the refusal of round 3 still lets a failed fix verifier stand in for round 2:\n" + err)
-        self.assertNotRegex(err, r"\b(next step|run|write|post)\b[^.\n]*round 3", "the refusal of round 3 names round 3 as the next step:\n" + err)
-
-    def test_round_three_after_round_one_and_failed_fix_verifiers_is_refused(self):
-        # A failed first round and one failed fix verifier, or two, with no second round written, do not open the last round. Control: the same
-        # pull request with a failed second round opens it.
-        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        fix_one = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
-        fix_two = record_text(head=self.FIX_HEAD2, rounds=(), fix=(fix_verifier_line(head=self.FIX_HEAD, verdict="FAIL"),))
-        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two))
-        self.assert_accepted(rc, out, err)
-        for label, chain in (("one failed fix verifier", (round_one, fix_one)), ("two failed fix verifiers", (round_one, fix_one, fix_two))):
-            with self.subTest(chain=label):
-                rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(*chain))
-                self.assert_refused_naming_round_two(rc, out, err)
-
-    def test_a_fix_verifier_only_record_that_passes_after_round_one_is_accepted(self):
-        # A failed first round, then a record with no round line whose fix verifier PASSes at the first round's reviewed head. It is no restart:
-        # it holds no round line, and its fix verifier is the line that passes.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        fix = f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"
-        rc, out, err = self.run_args(*self.review_argv(fix=fix), host=self.chain_host(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_round_three_alone_after_a_failed_round_two_is_accepted(self):
-        # The control for the refusals below: a third round runs after a failed second round (owner, page item 741, 14:01 CST), and its record holds
-        # that round alone.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_round_three_alone_after_a_passed_round_two_is_refused(self):
-        # A passed second round is done, so no third round follows it (owner, page item 741, 14:01 CST).
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(earlier))
-        self.assert_refused_with_no_record(rc, out, err)
-
-    def test_round_three_repeating_a_passed_round_two_is_refused(self):
-        # The same refusal for a record that repeats the earlier rounds before its third round, as a full record does. The repeat form after a
-        # failed second round is accepted by test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS", "3:reviewer:sonnet:PASS"),
-                                     host=self.chain_host(earlier))
-        self.assert_refused_with_no_record(rc, out, err)
-
-    def test_round_three_alone_on_haiku_is_refused(self):
-        # The third round runs sonnet on the round row (decision agent-model-cap). The sonnet twin is test_round_three_alone_after_a_failed_round_two_is_accepted.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:haiku:PASS"), host=self.chain_host(earlier))
-        self.assert_refused_with_no_record(rc, out, err)
-
-    def test_a_first_record_that_skips_round_one_is_refused(self):
-        # The control is test_the_first_record_on_a_pull_request_is_accepted: the first round alone is accepted as a first record. The third round
-        # alone is not.
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.host_with())
-        self.assert_refused_with_no_record(rc, out, err)
-
-    def test_round_three_after_an_unparseable_earlier_comment_is_accepted_with_no_type_error(self):
-        # Control: the third round after the two FAIL records is accepted. The comment below starts with the record marker, so the repo's comment read
-        # keeps it, and its Kind line does not parse: the parser reads it as None. The new record must be accepted beside it with no TypeError.
-        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        unparseable = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 2: reviewer, sonnet, FAIL",), kind="bogus")
-        for body in (round_one, round_two):
-            parse_text(self, body)
-        self.assertIsNone(review_fn(self, "parse_review")(unparseable), "fixture: the broken comment parses, so it is no unparseable earlier comment")
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_one, round_two))
-        self.assert_accepted(rc, out, err)
-        try:
-            rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.host_with(round_one, unparseable, round_two))
-        except TypeError as exc:
-            self.fail(f"round 3 after an unparseable earlier comment raised TypeError: {exc}")
-        self.assert_accepted(rc, out, err)
-
-    def test_round_three_after_a_passed_fix_verifier_on_a_failed_second_round_is_refused(self):
-        # Control: the third round after the failed second round alone is accepted, so the refusal below comes from the passed fix verifier that
-        # follows it. The fix verifier holds no round line, and its fix diff starts at the second round's head.
-        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        fix_verifier = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="PASS"),))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two))
-        self.assert_accepted(rc, out, err)
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two, fix_verifier))
-        self.assert_refused_with_no_record(rc, out, err)
-
-    def test_round_three_alone_after_a_failed_round_one_and_a_passed_fix_verifier_is_refused(self):
-        # A passed fix verifier ends the review, so a third round after it is refused. The control is the same chain with a failed second round in
-        # place of the fix verifier, which opens the third round (test_round_three_alone_after_a_failed_round_two_is_accepted).
-        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        fix_verifier = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="PASS"),))
-        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two))
-        self.assert_accepted(rc, out, err)
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_one, fix_verifier))
-        self.assert_refused_with_no_record(rc, out, err)
-        self.assertRegex(err, r"passed|round 2", "the refusal says neither that the review passed nor that round 2 is the round it needs:\n" + err)
-        self.assertNotIn("new lane", err, "the refusal points at a new lane, though the fix verifier passed:\n" + err)
-        self.assertNotIn("or a failed fix verifier", err, "the refusal still lets a failed fix verifier stand in for round 2:\n" + err)
-
-    def test_a_third_round_after_an_earlier_third_round_is_refused_as_a_second_round_three(self):
-        # Control: a third round after an earlier chain of a failed first and second round is accepted, so the refusal below comes from the
-        # third round the pull request already holds.
-        earlier_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(earlier_two))
-        self.assert_accepted(rc, out, err)
-        earlier_three = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(earlier_three))
-        self.assert_refused_with_no_record(rc, out, err)
-        self.assertIn("already holds a round 3", err, "the refusal does not name the third round the pull request already holds")
-
-    def test_round_three_alone_after_a_passed_first_round_is_refused(self):
-        # Control: a third round after a failed first round and a failed second round is accepted, so the refusal below comes from the passed first
-        # round alone. A passed first round ends the review, so its refusal names that pass or the second round.
-        failed_one_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(failed_one_two))
-        self.assert_accepted(rc, out, err)
-        passed_one = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(passed_one))
-        self.assert_refused_with_no_record(rc, out, err)
-        self.assertRegex(err, r"passed|round 2", "the refusal says neither that round 1 passed nor that round 2 is the round it needs:\n" + err)
-        self.assertNotIn("new lane", err, "the refusal points at a new lane:\n" + err)
-        self.assertNotIn("or a failed fix verifier", err, "the refusal still lets a failed fix verifier stand in for a failed round:\n" + err)
-
-    def design_only_argv(self):
-        """The argv of a record with no round line and one fix verifier that PASSes at REVIEW_OLD_HEAD, the head of the earlier record."""
-        return self.review_argv(fix=f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS")
-
-    def design_line_values(self, text):
-        """-> the verdicts of the design reviewer lines of a parsed record, in position order, so a case checks its own fixture."""
-        return [v for _, role, _, v in parse_text(self, text)["rounds"] if role == "design-reviewer"]
-
-    def assert_refused_naming_design(self, rc, out, err):
-        """A refusal of a record that would clear an earlier design reviewer hold: exit 2, nothing on stdout, no traceback, and the design reviewer named."""
-        self.assertEqual(rc, 2, "a record with no round line cleared an earlier design reviewer hold, and was accepted:\n" + out + err)
-        self.assertEqual(out, "", "a refused record printed to stdout")
-        self.assertNotIn("Traceback", err)
-        self.assertIn(merge.REVIEW_CITE, err)
-        self.assertRegex(err, r"design[ -]reviewer", "the refusal does not name the design reviewer")
-
-    def test_a_fix_verifier_only_record_after_an_earlier_design_line_fail_is_refused(self):
-        # A record with no round line holds no design reviewer line, so it cannot answer the earlier record's design reviewer line. The earlier
-        # record reads open on its own (scope), so the refusal is the design line's. A FAIL and a PARTIAL both refuse.
-        for verdict in ("FAIL", "PARTIAL"):
-            with self.subTest(verdict=verdict):
-                earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, PASS", f"Round 1: design-reviewer, opus, {verdict}"))
-                state, why = record_verdict(self, earlier, head=REVIEW_OLD_HEAD)
-                self.assertEqual(state, "open", f"scope: an earlier record whose design reviewer line is {verdict} must read open: {why!r}")
-                rc, out, err = self.run_args(*self.design_only_argv(), host=self.chain_host(earlier))
-                self.assert_refused_naming_design(rc, out, err)
-
-    def test_a_fix_verifier_that_fails_after_an_earlier_design_line_fail_is_accepted(self):
-        # The design hold guards against a PASS that ends the review over a design reviewer FAIL. A FAIL fix verifier ends nothing, so the hold refuses only a PASS.
-        # Control: the same record with a PASS fix verifier is refused by the hold, so the acceptance below comes from the FAIL alone.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, FAIL"))
-        self.assertEqual(record_verdict(self, earlier, head=REVIEW_OLD_HEAD)[0], "open", "scope: the earlier record must read open on its own")
-        fix = f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}"
-        rc, out, err = self.run_args(*self.review_argv(fix=f"{fix}:PASS"), host=self.chain_host(earlier))
-        self.assert_refused_naming_design(rc, out, err)
-        rc, out, err = self.run_args(*self.review_argv(fix=f"{fix}:FAIL"), host=self.chain_host(earlier))
-        self.assert_accepted(rc, out, err)
-
-    def test_a_fix_verifier_only_record_after_an_earlier_design_line_pass_is_accepted(self):
-        # Control for the refusal above: the earlier record's last design reviewer line is PASS, or the record holds no design reviewer line, so the
-        # same record is accepted and prints the record.
-        cases = (("PASS", ("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, PASS"), ["PASS"]),
-                 ("absent", ("Round 1: reviewer, sonnet, PASS",), []))
-        for label, rounds, values in cases:
-            with self.subTest(design_line=label):
-                earlier = record_text(head=REVIEW_OLD_HEAD, rounds=rounds)
-                self.assertEqual(self.design_line_values(earlier), values, "scope: the earlier record's design reviewer lines")
-                rc, out, err = self.run_args(*self.design_only_argv(), host=self.chain_host(earlier))
-                self.assert_accepted(rc, out, err)
-
-    def test_the_last_design_line_by_position_decides_a_fix_verifier_only_record(self):
-        # The newest earlier record's last design reviewer line decides, by position across its rounds. A later PASS line clears an earlier FAIL,
-        # and a later FAIL keeps an earlier PASS from clearing the hold, so no earlier line alone decides.
-        cases = (
-            (("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, FAIL", "Round 2: reviewer, sonnet, PASS",
-              "Round 2: design-reviewer, opus, PASS"), "PASS"),
-            (("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, PASS", "Round 2: reviewer, sonnet, PASS",
-              "Round 2: design-reviewer, opus, FAIL"), "FAIL"),
-        )
-        for rounds, last in cases:
-            with self.subTest(last=last):
-                earlier = record_text(head=REVIEW_OLD_HEAD, rounds=rounds)
-                self.assertEqual(self.design_line_values(earlier)[-1], last, "scope: the last design reviewer line of the earlier record")
-                rc, out, err = self.run_args(*self.design_only_argv(), host=self.chain_host(earlier))
-                if last == "PASS":
-                    self.assert_accepted(rc, out, err)
-                else:
-                    self.assert_refused_naming_design(rc, out, err)
-
-    def run_after_a_design_line_chain(self, verdict):
-        """-> (rc, out, err) of a record with no round line after an earlier record whose last design reviewer line is `verdict`, through a
-        second record with no round line at FIX_HEAD, which holds no design reviewer line. The second's fix verifier PASSes at REVIEW_OLD_HEAD."""
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", f"Round 1: design-reviewer, opus, {verdict}"))
-        second = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="PASS"),))
-        self.assertEqual(record_verdict(self, earlier, head=REVIEW_OLD_HEAD)[0], "open", "scope: the earlier record must read open on its own")
-        self.assertEqual(self.design_line_values(second), [], "scope: the second record holds no design reviewer line, so only the walk reaches the earlier one")
-        argv = self.review_argv(fix=f"{self.FIX_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS")
-        for body in (earlier, second):
-            parse_text(self, body)
-        # the second record's fix verifier is the newest one, so the live head is read as a plain commit: listed with no parents
-        host = self.record_host(*(review_comment(i, 7, body) for i, body in enumerate((earlier, second), 1)), head=self.head(), commits={self.head(): []})
-        return self.run_args(*argv, host=host)
-
-    def test_a_fix_verifier_only_record_after_a_design_line_fail_through_another_is_refused(self):
-        # A record with no round line that follows another such record is refused too: the refusal walks back through records with no design
-        # reviewer line to the last one that has such a line, as the reader does. The control below changes only the earlier design line.
-        rc, out, err = self.run_after_a_design_line_chain("FAIL")
-        self.assert_refused_naming_design(rc, out, err)
-
-    def test_a_fix_verifier_only_record_after_a_design_line_pass_through_another_is_accepted(self):
-        # Control for the refusal above: the earlier record's last design reviewer line is PASS, so the walk stops there and the same record is accepted.
-        rc, out, err = self.run_after_a_design_line_chain("PASS")
-        self.assert_accepted(rc, out, err)
-
-class ReviewFixAfterRoundThree(ReviewEnv):
-    """The chain of one change: a failed first round (haiku), a failed second round (sonnet), a passing third round (sonnet, net value
-    zero), then a sonnet fix check that PASSes at a later head. A fix check after a passing last round is accepted, as a fix after a merge of main
-    is (owner, page item 741, 14:01 CST). Each record is built with record_text() and read back by review_state at its own head."""
-
-    R1, R2, R3 = "96" * 20, "64" * 20, "a9" * 20  # the heads of rounds 1 to 3: 40 hex, distinct from every other head here
-    FIX = "ba" * 20  # the live head after the fix diff; the fix check's reviewed head is R3
-    FIXED_MODEL = merge.REVIEW_FIX_GUARD_MODEL
-
-    ROUNDS_ONE_TO_THREE = ("Round 1: reviewer, haiku, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, sonnet, PASS")
-    ROUND_ARGV = ("--round", "1:reviewer:haiku:FAIL", "--round", "2:reviewer:sonnet:FAIL", "--round", "3:reviewer:sonnet:PASS", "--net-value", "zero")
-
-    def round_records(self):
-        """The records of the first three rounds, oldest first. The third round's record repeats the first two, as a fresh full review at a head
-        that moved after the second round did (decision pr-review-record)."""
-        return [record_text(head=self.R1, rounds=("Round 1: reviewer, haiku, FAIL",)),
-                record_text(head=self.R2, rounds=("Round 1: reviewer, haiku, FAIL", "Round 2: reviewer, sonnet, FAIL")),
-                record_text(head=self.R3, rounds=self.ROUNDS_ONE_TO_THREE, net="zero")]
-
-    def chain_pulls(self, *bodies, head=FIX, commits=None):
-        """Pull request 7 at `head`, with the review comments `bodies`, oldest first. The bodies are not parsed here: whether the merge tool reads
-        them is what each case measures, so a refusal names the tool's reading and never a fixture's."""
-        return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=head, commits=commits or {})
-
-    def record_argv(self, head, *extra):
-        """The argv of `--review-record` for this change: the head, then `extra`."""
-        return ["7", "--review-record", "--head", head, *extra]
-
-    def fix_argv(self, reviewed, verdict="PASS", head=FIX):
-        """The argv of a sonnet fix check whose fix diff starts at `reviewed`, written for the head `head`."""
-        return self.record_argv(head, "--fix-check", f"{reviewed}:reviewer:{self.FIXED_MODEL}:{verdict}")
-
-    def test_round_three_then_a_fix_verifier_pass_is_accepted_and_reads_done(self):
-        r1, r2, r3 = self.round_records()
-        rc, out, err = self.run_args(*self.record_argv(self.R3, *self.ROUND_ARGV), host=self.chain_pulls(r1, r2, head=self.R3))
-        self.assertEqual(rc, 0, "round 3 after a failed round 2 was refused:\n" + out + err)
-        self.assertEqual(record_state(self, posted_body(self, out), head=self.R3), "done", "the printed round 3 does not read done")
-        rc, out, err = self.run_args(*self.fix_argv(self.R3), host=self.chain_pulls(r1, r2, r3))
-        self.assertEqual(rc, 0, "a fix check PASS after a passing round 3 was refused:\n" + out + err)
-        body = posted_body(self, out)
-        self.assertEqual(parse_text(self, body)["fix"], (self.R3, "reviewer", self.FIXED_MODEL, "PASS"), "the printed fix check line is not the one given")
-        self.assertEqual(record_state(self, body, head=self.FIX), "done", "the printed fix check does not read done at the live head")
-
-    def test_a_fix_verifier_fail_after_a_passing_round_three_is_printed_and_leaves_the_pull_request_open(self):
-        rc, out, err = self.run_args(*self.fix_argv(self.R3, verdict="FAIL"), host=self.chain_pulls(*self.round_records()))
-        self.assertEqual(rc, 0, "a failed fix check after a passing round 3 was refused:\n" + out + err)
-        state, why = record_verdict(self, posted_body(self, out), head=self.FIX)
-        self.assertEqual(state, "open", "a failed fix check after a passing round 3 does not leave the pull request open")
-        self.assertIn("fix verifier failed", why)
-
-    def test_a_fix_verifier_whose_reviewed_head_is_not_the_newest_record_head_is_refused(self):
-        bodies = self.round_records()
-        for reviewed in (self.R2, self.R1, "2e" * 20):
-            with self.subTest(reviewed=reviewed):
-                rc, out, err = self.run_args(*self.fix_argv(reviewed), host=self.chain_pulls(*bodies))
-                self.assertEqual(rc, 2, f"a fix check starting at {reviewed[:9]}, not the newest record's head, was not refused:\n" + out + err)
-                self.assertEqual(out, "", "a refused fix check printed to stdout")
-                self.assertIn("--fix-check", err, "the refusal does not name --fix-check")
-                self.assertNotIn("Traceback", err)
-
-    def test_a_second_fix_verifier_chained_after_a_passing_fix_verifier_is_accepted(self):
-        first_live = "ca" * 20  # the head the first fix check was written for; the second fix check's fix diff starts here
-        first = record_text(head=first_live, rounds=(), fix=(fix_verifier_line(head=self.R3),))
-        host = self.chain_pulls(*self.round_records(), first, commits={self.FIX: [first_live]})
-        rc, out, err = self.run_args(*self.fix_argv(first_live), host=host)
-        self.assertEqual(rc, 0, "a second fix check after a passing fix check was refused:\n" + out + err)
-        self.assertEqual(record_state(self, posted_body(self, out), head=self.FIX), "done", "the printed second fix check does not read done")
-
-class ReviewKindMisfits(unittest.TestCase):
-    """merge.kind_misfits(kind, files): the sorted paths that break the kind, over the (path, status, additions) triples of the diff. docs-only:
-    each path that is not a doc, a .md under docs/ or the root README.md (merge.is_doc), and the model record, which is a doc the kind still
-    excludes. Any other root .md, CLAUDE.md included, is no doc. normal and no kind: none."""
-
-    def test_normal_owes_no_kind_check(self):
-        self.assertEqual(review_fn(self, "kind_misfits")("normal", [("hooks/a.py", "modified", 4), ("x.py", "removed", 0)]), [])
-
-    def test_docs_only_names_each_path_that_is_not_a_doc_sorted(self):
-        files = [("lint/x.py", "modified", 2), ("docs/a.md", "modified", 1), ("hooks/y.txt", "modified", 0), ("docs/b.md", "removed", 0),
-                 ("CLAUDE.md", "modified", 1), ("GLOSSARY.md", "modified", 2), ("README.md", "modified", 0)]
-        self.assertEqual(review_fn(self, "kind_misfits")("docs-only", files), ["CLAUDE.md", "GLOSSARY.md", "hooks/y.txt", "lint/x.py"])
-
-    def test_a_clean_diff_and_an_empty_one_name_nothing(self):
-        kind_misfits = review_fn(self, "kind_misfits")
-        self.assertEqual(kind_misfits("docs-only", [("docs/a.md", "modified", 1), ("docs/b.md", "added", 3)]), [])
-        self.assertEqual(kind_misfits("docs-only", []), [])
-
-    def test_the_model_record_is_a_misfit_for_docs_only(self):
-        # The model record is a .md under docs/, so is_doc reads it as a doc. Its round rows set each reviewer's model and its review row the done rule,
-        # so a docs-only change that edits it breaks the kind. Scope first: the file is at its path, and is_doc reads it as a doc, so only the record's own rule can name it.
-        record = "docs/decisions/agent-model-cap.md"
-        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(HERE), *record.split("/"))), f"{record} is not a file of this repo")
-        self.assertTrue(review_fn(self, "is_doc")(record), f"{record} is not a doc by is_doc, so the case proves nothing about the model record")
-        self.assertEqual(review_fn(self, "kind_misfits")("docs-only", [(record, "modified", 2), ("docs/a.md", "modified", 1)]), [record],
-                         f"{record} is the model record, which a docs-only change must not edit: it is a misfit for the kind")
-
-class ReviewKindEnv(ReviewEnv):
-    """The docs-only cases' one home: the record's argv at the feature branch's head (the fake host reports it as live), and the refusal's shape."""
-
-    def review_argv(self, kind=None):
-        """The argv with --kind only when a kind is given. A docs-only change owes no round; any other change owes the first round."""
-        kind_flags = ("--kind", kind) if kind is not None else ()
-        rounds = () if kind == "docs-only" else ("--round", "1:reviewer:sonnet:PASS")
-        return ("7", "--review-record", "--head", self.head(), *kind_flags, *rounds)
-
-    def assert_refused(self, rc, out, err, *paths, holds="Kind"):
-        """A refusal: rc 1, nothing printed on stdout, and stderr names each path and holds `holds`."""
-        self.assertEqual(rc, 1, f"a changed path was not refused ({holds}):\n" + out + err)
-        self.assertEqual(out, "", "a refused record was printed")
-        for path in paths:
-            self.assertIn(path, err)
-        self.assertIn(holds, err)
-
-class ReviewDocsOnlyDiff(ReviewKindEnv):
-    """`--kind docs-only` prints the record only when every changed path is a doc: a .md under docs/, or the root README.md, matched without
-    regard to letter case and never stripped (decision docs-only-prs-skip-review). Any other path, a rule, skill or agent file and any other root
-    .md included, refuses the record and is named, whatever folder it is in. The refusal is the one check: no guard path list is read."""
-
-    def run_docs(self, *paths):
-        """-> (rc, stdout, stderr) of a docs-only record for pull request 7 whose changed paths are `paths`, each modified with no added line."""
-        self.host.changed = [(p, "modified", 0) for p in paths]
-        return self.run_args(*self.review_argv("docs-only"))
-
-    def assert_docs_refused(self, rc, out, err, *paths):
-        """A docs-only record that names a path which is not a doc: rc 1, no record on stdout, the Kind reason on stderr, each path named."""
-        self.assertEqual(rc, 1, "docs-only record not refused: a path that is not a doc printed the record\n" + out + err)
-        self.assertEqual(out, "", "the refused docs-only record printed on stdout")
-        self.assertIn("Kind", err, "the refusal does not hold on Kind\n" + err)
-        for path in paths:
-            self.assertIn(path, err, f"the refusal does not name {path}")
-
-    def assert_docs_printed(self, rc, out, err):
-        """A docs-only record that prints: exit 0, and the record on stdout reads docs-only."""
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only", "the printed record is not docs-only")
-
-    def test_a_root_markdown_file_other_than_the_readme_refuses_the_docs_only_record(self):
-        # The one root .md that is a doc is README.md (merge.is_doc). CLAUDE.md, a rules file, and GLOSSARY.md are non-docs, so each is named.
-        for root in ("CLAUDE.md", "GLOSSARY.md"):
-            with self.subTest(path=root):
-                rc, out, err = self.run_docs("docs/a.md", root)
-                self.assert_docs_refused(rc, out, err, root)
-                self.assertNotIn("docs/a.md", err, "the refusal names a doc, which is no offending path")
-
-    def test_a_rule_file_under_a_folder_refuses_the_docs_only_record(self):
-        self.assert_docs_refused(*self.run_docs(".claude/CLAUDE.md"), ".claude/CLAUDE.md")
-
-    def test_an_output_style_file_refuses_the_docs_only_record(self):
-        self.assert_docs_refused(*self.run_docs("output-styles/x.md"), "output-styles/x.md")
-
-    def test_a_claude_rules_file_refuses_the_docs_only_record(self):
-        self.assert_docs_refused(*self.run_docs(".claude/rules/hooks.md"), ".claude/rules/hooks.md")
-
-    def test_a_skill_file_refuses_the_docs_only_record(self):
-        self.assert_docs_refused(*self.run_docs("skills/waiting-page/SKILL.md"), "skills/waiting-page/SKILL.md")
-
-    def test_an_agent_file_refuses_the_docs_only_record(self):
-        self.assert_docs_refused(*self.run_docs("agents/builder.md"), "agents/builder.md")
-
-    def test_a_readme_in_a_folder_refuses_the_docs_only_record(self):
-        # Only the root README.md is a doc. A README in a folder is not under docs/ either.
-        self.assert_docs_refused(*self.run_docs("skills/README.md"), "skills/README.md")
-
-    def test_a_leading_space_refuses_the_docs_only_record(self):
-        # A space is part of the name, so " docs/a.md" is not under docs/. The old check reads it as a doc, since it ends in .md.
-        self.assert_docs_refused(*self.run_docs(" docs/a.md"), " docs/a.md")
-
-    def test_a_trailing_space_refuses_the_docs_only_record(self):
-        # Green on the old code too, which refuses it for not ending in .md. It guards a future strip of the path.
-        self.assert_docs_refused(*self.run_docs("docs/a.md "), "docs/a.md ")
-
-    def test_a_rename_from_a_non_doc_refuses_the_docs_only_record(self):
-        # A rename's old path is a change to that file too, so the non-doc the rename left is named.
-        self.host.changed = [("docs/x.md", "renamed", 0), (".claude/CLAUDE.md", "removed", 0)]
-        rc, out, err = self.run_args(*self.review_argv("docs-only"))
-        self.assert_docs_refused(rc, out, err, ".claude/CLAUDE.md")
-
-    def test_a_markdown_file_under_hooks_is_no_doc(self):
-        # Unit level: the refusal names the path, so the kind's own rule is read from merge.kind_misfits. A hooks README is no doc.
-        kind_misfits = review_fn(self, "kind_misfits")
-        for path in ("hooks/README.md", "hooks/precompact_handoff_prompt.md"):
-            with self.subTest(path=path):
-                self.assertEqual(kind_misfits("docs-only", [(path, "modified", 0)]), [path], f"{path} is a doc under the docs-only rule")
-
-    def test_an_upper_case_docs_md_prints_the_record(self):
-        # Red on the old code, which tests endswith(".md") case-sensitively and refuses DOCS/Notes.MD. The rule ignores letter case.
-        rc, out, err = self.run_docs("DOCS/Notes.MD")
-        self.assertEqual(rc, 0, "an upper-case doc was refused: the docs-only rule must ignore letter case\n" + out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only", "the printed record is not docs-only")
-
-    def test_a_docs_md_prints_the_record(self):
-        self.assert_docs_printed(*self.run_docs("docs/a.md"))
-
-    def test_the_root_readme_alone_prints_the_record(self):
-        self.assert_docs_printed(*self.run_docs("README.md"))
-
-    def test_a_docs_md_beside_a_records_file_prints_the_record(self):
-        self.assert_docs_printed(*self.run_docs("docs/decisions/x.md", "docs/records.md"))
-
-    def test_an_empty_diff_prints_the_record(self):
-        # The empty state: no changed path, so no path that is not a doc.
-        self.assert_docs_printed(*self.run_docs())
-
-class ReviewFiles(ReviewKindEnv):
-    """The docs-only kind reads the files through the real Host.pr_files, so a rename counts by both its names and every page of the list is
-    read. These cases run merge over PullsHost in count mode: its gh answers the REST routes that the real Host reads."""
-
-    def run_record(self, files, kind="docs-only", files_error=None, changed=None):
-        """The record of pull request 7 with `kind` (docs-only by default: the one kind that reads the files list, so every case here reads it)."""
-        host = PullsHost([batch_pull(7, REVIEW_HEAD)], {}, count_gh=True, files=files, files_error=files_error, changed_files=changed)
-        kind_flags = ("--kind", kind) if kind is not None else ()
-        return self.run_args("7", "--review-record", "--head", REVIEW_HEAD, *kind_flags, "--round", "1:reviewer:sonnet:PASS", host=host)
-
-    def test_a_docs_only_rename_out_of_hooks_refuses_by_its_old_name(self):
-        self.assert_refused(*self.run_record([pr_file("docs/moved.md", previous="hooks/moved.md", status="renamed")], kind="docs-only"),
-                            "hooks/moved.md")
-
-    def test_a_docs_only_move_into_hooks_refuses(self):
-        self.assert_refused(*self.run_record([pr_file("hooks/new.py", previous="docs/old.py", status="renamed")], kind="docs-only"), "hooks/new.py")
-
-    def test_a_docs_only_rename_of_md_files_prints_the_record(self):
-        rc, out, err = self.run_record([pr_file("docs/new.md", previous="docs/old.md", status="renamed")], kind="docs-only")
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only")
-
-    def test_a_pr_with_no_files_prints_the_docs_only_record(self):
-        rc, out, err = self.run_record([])
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only")
-
-    def test_a_docs_only_hit_on_the_last_of_three_pages_refuses(self):
-        # 250 files: GitHub pages them 100 to a page, so the non-doc sits on the third page
-        files = [pr_file(f"docs/page-{i}.md") for i in range(249)] + [pr_file("hooks/last.py")]
-        self.assert_refused(*self.run_record(files, kind="docs-only"), "hooks/last.py")
-
-    def test_a_failed_files_read_exits_one_and_prints_no_record(self):
-        rc, out, err = self.run_record([], files_error="gh: Resource not accessible by integration (HTTP 403)")
-        self.assertEqual(rc, 1, "a failed files read did not stop the record:\n" + out + err)
-        self.assertNotIn(REVIEW_MARKER, out)
-        self.assertIn("pulls/7/files", err)
-
-    def test_a_files_list_shorter_than_the_changed_count_refuses_the_record(self):
-        # the pull request says two files changed and its list holds one: the record would miss the other, so no record is printed
-        rc, out, err = self.run_record([pr_file("README.md")], changed=2)
-        self.assertEqual(rc, 1, "a short files list did not stop the record:\n" + out + err)
-        self.assertEqual(out, "", "a short files list printed a record")
-        self.assertIn("changed files", err)
-
-    def test_a_files_list_with_the_changed_count_prints_the_record(self):
-        rc, out, err = self.run_record([pr_file("README.md"), pr_file("docs/a.md")], changed=2)
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only")
-
-class ReviewHostFiles(unittest.TestCase):
-    """merge.Host.pr_files(n, changed) and Host.pr(n) over the real Host and a scripted gh. pr_files reads pulls/<n>/files page by page, one call per page of 100, as
-    (path, status, additions) triples: each filename with its status and the lines it adds, and for a rename also its previous_filename as
-    removed with 0 additions. The list must hold `changed` file entries, the pull request's changed_files count, or it is a Stop. GitHub caps
-    the list at 3000 entries. A failed read is a Stop."""
-
-    def host(self, files=None, files_error=None, changed_files=None):
-        return PullsHost([batch_pull(7, REVIEW_HEAD)], {}, count_gh=True, files=files, files_error=files_error, changed_files=changed_files)
-
-    def test_lists_each_filename_with_its_status_and_additions(self):
-        fn = pr_files_of(self, self.host([pr_file("hooks/a.py", additions=3), pr_file("README.md", additions=0)]))
-        self.assertEqual(sorted(fn(7, 2)), [("README.md", "modified", 0), ("hooks/a.py", "modified", 3)])
-
-    def test_an_entry_with_no_additions_key_counts_zero(self):
-        # the API entry may leave additions out: the path then counts as adding nothing
-        fn = pr_files_of(self, self.host([{"filename": "a.py", "status": "modified"}]))
-        self.assertEqual(fn(7, 1), [("a.py", "modified", 0)], "a file entry with no additions key must count 0 additions")
-
-    def test_a_rename_lists_its_new_path_and_its_old_path_as_removed(self):
-        # one rename is one changed file: the count is 1, and the two tuples are not two entries. The old path adds nothing.
-        fn = pr_files_of(self, self.host([pr_file("docs/moved.md", previous="hooks/moved.md", status="renamed", additions=2)]))
-        self.assertEqual(sorted(fn(7, 1)), [("docs/moved.md", "renamed", 2), ("hooks/moved.md", "removed", 0)])
-
-    def test_no_files_is_an_empty_list(self):
-        self.assertEqual(pr_files_of(self, self.host([]))(7, 0), [])
-
-    def test_every_page_is_read(self):
-        # 250 files: GitHub pages them 100 to a page, so the list takes three reads, one per page. A file on the middle page adds 5 lines, and
-        # the rename on the last page adds 2, so additions are read from every page. The rename's old path adds nothing.
-        names = [f"docs/p{i}.md" for i in range(249)]
-        added = {"docs/p150.md": 5}
-        host = self.host([pr_file(n, additions=added.get(n, 0)) for n in names]
-                         + [pr_file("docs/moved.md", previous="hooks/moved.md", status="renamed", additions=2)])
-        want = sorted([(n, "modified", added.get(n, 0)) for n in names] + [("docs/moved.md", "renamed", 2), ("hooks/moved.md", "removed", 0)])
-        self.assertEqual(sorted(pr_files_of(self, host)(7, 250)), want, "every filename and every previous_filename, from every page")
-        self.assertEqual(host.gh_calls, ["pulls/7/files"] * 3, "one read per page of 100: 250 files are three pages")
-
-    def test_a_short_list_is_a_stop_that_names_the_changed_files(self):
-        fn = pr_files_of(self, self.host([pr_file("hooks/a.py")]))
-        with self.assertRaises(merge.Stop) as cm:
-            fn(7, 2)
-        self.assertIn("changed files", str(cm.exception))
-
-    def test_a_rename_is_one_entry_so_a_count_of_two_is_short(self):
-        # the rename gives two tuples but one file entry: a count of two names a file the list does not hold, however many tuples it gives
-        fn = pr_files_of(self, self.host([pr_file("docs/moved.md", previous="hooks/moved.md", status="renamed")]))
-        with self.assertRaises(merge.Stop) as cm:
-            fn(7, 2)
-        self.assertIn("changed files", str(cm.exception))
-
-    def test_a_list_capped_at_githubs_3000_entries_is_a_stop_under_a_larger_count(self):
-        # GitHub stops the list at 3000 entries. A pull request that changed 3001 files cannot be read in full, so the record stops
-        fn = pr_files_of(self, self.host([pr_file(f"docs/f{i}.md") for i in range(3000)]))
-        with self.assertRaises(merge.Stop) as cm:
-            fn(7, 3001)
-        self.assertIn("changed files", str(cm.exception))
-
-    def test_a_full_list_of_3000_passes_at_its_count(self):
-        fn = pr_files_of(self, self.host([pr_file(f"docs/f{i}.md") for i in range(3000)]))
-        self.assertEqual(len(fn(7, 3000)), 3000)
-
-    def test_the_pr_read_carries_its_changed_files_count(self):
-        # the count is the read's own field: 5 here, though the list holds 2 entries, so Host.pr does not count the list
-        info = self.host([pr_file("a.md"), pr_file("b.md")], changed_files=5).pr(7)
-        self.assertEqual(info.get("changed_files"), 5, "merge.Host.pr must return changed_files, the count the pull request read gives")
-
-    def test_a_failed_read_is_a_stop(self):
-        fn = pr_files_of(self, self.host(files_error="gh: Resource not accessible by integration (HTTP 403)"))
-        with self.assertRaises(merge.Stop):
-            fn(7, 1)
-
-class ReviewFileReads(ReviewEnv):
-    """`--review-record` makes two gh reads when it takes no --kind: the pull request, then its comments (issues/comments). It reads the files list
-    (pulls/7/files, one page up to 100 files) only for --kind docs-only, which checks every path. They are counted at the one seam every call goes
-    through (PullsHost in count mode), as ReviewedList (merge/test_merge_pr_ledger.py) counts its reads."""
-
-    def test_the_record_makes_two_gh_reads_without_a_kind_and_three_with_docs_only(self):
-        # a PR of 100 files is one page, so its whole list is still one read: three reads for any PR of up to 100 docs
-        hundred = [pr_file(f"docs/f{i}.md") for i in range(100)]
-        for kind, files, want in ((None, None, ["pulls/7", "issues/comments"]),
-                                  ("docs-only", [pr_file("docs/a.md")], ["pulls/7", "pulls/7/files", "issues/comments"]),
-                                  ("docs-only", hundred, ["pulls/7", "pulls/7/files", "issues/comments"])):
-            with self.subTest(kind=kind, files=len(files) if files else 0):
-                host = PullsHost([batch_pull(7, REVIEW_HEAD)], {}, count_gh=True, files=files)
-                kind_flags = ("--kind", kind) if kind is not None else ()
-                rc, out, err = self.run_args("7", "--review-record", "--head", REVIEW_HEAD, *kind_flags, "--round", "1:reviewer:sonnet:PASS",
-                                             host=host)
-                self.assertEqual(rc, 0, out + err)  # the record printed, so the reads ran to the end
-                self.assertEqual(parse_text(self, posted_body(self, out))["kind"], kind or "normal")
-                self.assertEqual(host.gh_calls, want, "the record's gh reads, in order")
 
 
 def hex_head(c):
@@ -13583,94 +10445,6 @@ def running():
 def record_of(n, head, rounds=REVIEW_PASS, net="not owed"):
     """The review record comment of pull request n at `head`, as the repo's comment list gives it."""
     return review_comment(n, n, record_text(n=n, head=head, rounds=rounds, net=net))
-
-class ReviewFixSonnet(ReviewEnv):
-    """Every fix check runs on Sonnet, on every change (owner item 444 a). A fix check on another model, such as Haiku, reads open
-    on every record, and `--review-record` refuses to write one (exit 2) with a remedy that names sonnet. A Sonnet fix check, whatever its
-    letter case, reads as it always has. Records are built with record_text() and read with record_verdict(); the write path runs through
-    merge.main, so each case reaches the rule in the real code."""
-
-    OTHER_MODEL = "haiku"  # a fix check model that is not merge.REVIEW_FIX_GUARD_MODEL, so it is refused on every record
-    LOOKALIKE_MODEL = "claude-sonnet-5-5"  # contains the sonnet name, so a substring match passes it and only the exact compare refuses it
-    REFUSED_MODELS = (OTHER_MODEL, LOOKALIKE_MODEL)  # each is refused on every record
-    MODEL_REFUSAL = f"the fix verifier must run on {merge.REVIEW_FIX_GUARD_MODEL}"  # the phrase review_state gives as the why of a model refusal
-    ROUND_SETS = (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"),
-                  REVIEW_PASS, REVIEW_FAILED_THREE)  # the record shapes a fix check can follow, each with net value not owed
-
-    def fix_verdict(self, rounds, fix_model, net="not owed"):
-        return record_verdict(self, record_text(rounds=rounds, net=net, fix=(fix_verifier_line(model=fix_model),)))
-
-    def review_flags(self, fix_model):
-        """The review flags for a normal change with a failed first review, and a fix check PASS on `fix_model` from the earlier head."""
-        return ("--round", "1:reviewer:sonnet:FAIL", "--head", self.head(),
-                "--fix-check", f"{REVIEW_OLD_HEAD}:reviewer:{fix_model}:PASS")
-
-    def earlier_host(self):
-        """ReviewFixFlag's shared step: the live head, with one earlier record that reviewed the fix base and has no fix line."""
-        return ReviewFixFlag.earlier_host(self)
-
-    def test_a_fix_pass_on_another_model_reads_open_not_done(self):
-        # The model refusal is asserted in the why, not only the open state. Without the model rule, this PASS reads done,
-        # so the state also catches the rule being deleted.
-        for model in self.REFUSED_MODELS:
-            for rounds in self.ROUND_SETS:
-                with self.subTest(model=model, rounds=rounds):
-                    state, why = self.fix_verdict(rounds, model)
-                    self.assertEqual(state, "open", f"a {model} fix check PASS must not read done: {why!r}")
-                    self.assertIn(self.MODEL_REFUSAL, why, f"a {model} fix check PASS is not refused on its model: {why!r}")
-
-    def test_a_sonnet_fix_pass_is_not_refused_by_the_model_rule(self):
-        # Pins the model part only, so the state is not asserted here. The haiku verdict is the control: it must carry the model refusal,
-        # or the sonnet check proves nothing.
-        for rounds in self.ROUND_SETS:
-            with self.subTest(rounds=rounds):
-                _, haiku_why = self.fix_verdict(rounds, self.OTHER_MODEL)
-                self.assertIn(self.MODEL_REFUSAL, haiku_why, "the haiku control lost the model refusal, so this case proves nothing:\n" + haiku_why)
-                _, why = self.fix_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)
-                self.assertNotIn(self.MODEL_REFUSAL, why, f"a sonnet fix check gets the model refusal: {why!r}")
-
-    def test_a_sonnet_fix_pass_reads_done(self):
-        # control: the same record on Sonnet reads done, so the open state above comes from the model and not the record
-        state, why = self.fix_verdict(("Round 1: reviewer, sonnet, FAIL",), merge.REVIEW_FIX_GUARD_MODEL)
-        self.assertEqual(state, "done", f"a Sonnet fix check PASS must read done: {why!r}")
-
-    def remedy_names_sonnet(self, model, text):
-        # The refused model's own name holds "sonnet", so it is taken out before the check: only the remedy can satisfy it.
-        return merge.REVIEW_FIX_GUARD_MODEL in text.replace(model, "")
-
-    def test_a_fix_verifier_on_another_model_is_refused_and_names_sonnet(self):
-        for model in self.REFUSED_MODELS:
-            with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.review_flags(model), host=self.earlier_host())
-                self.assertEqual(rc, 2, f"a {model} fix check was written, not refused:\n" + out + err)
-                self.assertNotIn("Traceback", err)
-                self.assertNotIn(REVIEW_MARKER, out, f"a refused {model} fix check still printed a record")
-                self.assertTrue(self.remedy_names_sonnet(model, out + err), "the refusal does not name sonnet as the model to use:\n" + out + err)
-
-    def test_a_sonnet_fix_verifier_prints_the_record(self):
-        # control: the same flags on Sonnet are written, with the fix line the record reads back
-        rc, out, err = self.run_args("7", "--review-record", *self.review_flags(merge.REVIEW_FIX_GUARD_MODEL), host=self.earlier_host())
-        self.assertEqual(rc, 0, "a Sonnet fix check was refused:\n" + out + err)
-        self.assertIn(fix_verifier_line(model=merge.REVIEW_FIX_GUARD_MODEL), posted_body(self, out).splitlines())
-
-    # The model in the spelling a person may type. Built from the constant, so the cases follow the model name when it changes.
-    MIXED_CASE_MODEL = merge.REVIEW_FIX_GUARD_MODEL.capitalize()
-
-    def test_a_mixed_case_sonnet_fix_pass_reads_like_lowercase(self):
-        # Pins letter case only. The state is not asserted: owner item 402 a owes a third review on a change.
-        rounds = ("Round 1: reviewer, sonnet, FAIL",)
-        lower = self.fix_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)  # control: the lowercase model is not refused
-        self.assertNotIn(self.MODEL_REFUSAL, lower[1], f"the lowercase control is refused on the model, so the case proves nothing: {lower[1]!r}")
-        mixed = self.fix_verdict(rounds, self.MIXED_CASE_MODEL)
-        self.assertEqual(mixed, lower, f"a {self.MIXED_CASE_MODEL} fix check PASS reads differently from lowercase")
-
-    def test_a_mixed_case_sonnet_fix_verifier_is_accepted_and_printed(self):
-        # control: the letter-case match reads done as the lowercase model does, and the record is printed
-        state, why = self.fix_verdict(("Round 1: reviewer, sonnet, FAIL",), self.MIXED_CASE_MODEL)
-        self.assertEqual(state, "done", f"a {self.MIXED_CASE_MODEL} fix check PASS must read done: {why!r}")
-        rc, out, err = self.run_args("7", "--review-record", *self.review_flags(self.MIXED_CASE_MODEL), host=self.earlier_host())
-        self.assertEqual(rc, 0, f"--review-record refused a {self.MIXED_CASE_MODEL} fix check:\n" + out + err)
-        self.assertIn(fix_verifier_line(model=self.MIXED_CASE_MODEL), posted_body(self, out).splitlines())
 
 
 REAL_INVOKE_MODEL = decision_watch.invoke_model  # captured at import, before the test base swaps in its stub
@@ -13900,14 +10674,13 @@ class DraftReady(CloudSession):
         self.host.draft_rows = {head: rows}
         return head
 
-    # The draft run is judged on the head the pull request keeps, but only this tool's own page commits sit above a head: a records page the
-    # generator writes under the page subject, and a clean merge of the base (proven_head, the one reader of which head a PR's checks prove).
-    # A green run on the lane commit stands under the tool's own page, so a retry that finds the page pushed asks for no second draft run.
+    # The draft run is judged on the head the pull request keeps. Only a clean merge of the base sits above a proven head (proven_head, the one
+    # reader of which head a PR's checks prove): a records-page commit is a commit like any other.
 
     def green_rows(self):
         return [draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)]
 
-    def page_over_lane(self, n, changes=None, generate=True, message=merge.PAGE_SUBJECT):
+    def page_over_lane(self, n, changes=None, generate=True, message=PAGE_SUBJECT):
         """Lane n's branch gets one commit more, pushed to origin. generate: the commit is the tool's own records page, the commit
         RecordsEnv.tool_page writes over the head (`changes` join it before the rebuild). Otherwise it is a commit by hand: `changes` as
         written, under `message`. -> the new head."""
@@ -13927,7 +10700,7 @@ class DraftReady(CloudSession):
         sh(self.co, "git", "fetch", "-q", "origin")
         return self.head(f"lane-{n}")
 
-    def draft_on_top(self, n, lane_rows=None, page_rows=None, changes=None, generate=True, message=merge.PAGE_SUBJECT, debt=True):
+    def draft_on_top(self, n, lane_rows=None, page_rows=None, changes=None, generate=True, message=PAGE_SUBJECT, debt=True):
         """Lane n: a draft with the draft workflow, its lane commit (with a debt, so the generator has a row to write), and one commit more on
         top (page_over_lane). The draft run rows are scripted per head; None leaves a head with no rows. -> (lane head, top head)."""
         lane = self.lane(n, workflow=True, debt=debt)
@@ -13965,29 +10738,6 @@ class DraftReady(CloudSession):
         DebtRetire.pr_on_debt(self, test_exit)
         DebtRetire.ci_closes_a_debt(self, "green")
 
-    def spy_rebuilds(self, events, runs=None):
-        """merge.rebuild_records appends ("rebuild",) to `events` at each rebuild of the records page, then runs the real rebuild. With `runs`, each
-        generator run (merge.run_records) appends its caller: "write" for the records write (rebuild_records, or rebuild_pages' own write), "proof" for
-        pages_generated, else the caller's name. Then it runs the real one."""
-        real = merge.rebuild_records
-        def rebuild(wt):
-            events.append(("rebuild",))
-            return real(wt)
-        patch = unittest.mock.patch.object(merge, "rebuild_records", rebuild)
-        patch.start()
-        self.addCleanup(patch.stop)
-        if runs is None:
-            return
-        real_run = merge.run_records
-        def run(*args, **kwargs):
-            caller = sys._getframe(1)  # the function that called run_records
-            name = caller.f_code.co_name
-            outer = caller.f_back.f_code.co_name if caller.f_back is not None else ""
-            runs.append("write" if name == "rebuild_records" or (name == "write" and outer == "rebuild_pages") else "proof" if name == "pages_generated" else name)
-            return real_run(*args, **kwargs)
-        patch_run = unittest.mock.patch.object(merge, "run_records", run)
-        patch_run.start()
-        self.addCleanup(patch_run.stop)
 
     def page_citing_close(self):
         """PR 7 is a draft that deletes retire-target, whose Retire test exits 1. The head's records page still cites that debt."""
@@ -13997,33 +10747,13 @@ class DraftReady(CloudSession):
         self.assertIn("retire-target", sh(self.co, "git", "show", "origin/feat:docs/records.md"), "fixture: the head's records page does not cite the debt the close deletes")
 
     def run_draft_on_close(self, route, events):
-        """`merge 7 <route>` on page_citing_close's draft, with each page rebuild, debt check and push logged in `events`. -> (rc, out, ran)."""
+        """`merge 7 <route>` on page_citing_close's draft, with each debt check and push logged in `events`. -> (rc, out, ran)."""
         DebtRetire.spy_checks(self, events)
         DebtRetire.spy_pushes(self, events)
-        self.spy_rebuilds(events)
         with self.ready_check_answers("pass", events=events) as ran:
             rc, out = self.run_merge("7", route)
         return rc, out, ran
 
-    def assert_page_pushed_before_the_debt_refusal(self, route):
-        """The page goes out before the debt-close lint, and every ready check that needs no pushed page runs before the page goes out
-        (run_ready_checks before the push, the debt row after it). Only the debt retire row needs the pushed page."""
-        self.page_citing_close()
-        events = []
-        rc, out, ran = self.run_draft_on_close(route, events)
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        self.assertIn("fail debt retire", out, "scope: the debt-close lint did not refuse the close: " + out)
-        self.assertEqual(rc, 1, "scope: the draft exited %s, not 1: %s" % (rc, out))
-        rebuilds = [i for i, e in enumerate(events) if e == ("rebuild",)]
-        checks = [i for i, e in enumerate(events) if e == ("check", "debt")]
-        self.assertTrue(rebuilds and checks, f"scope: the run did not both rebuild the page and run the debt check (run order: {events})")
-        self.assertLess(rebuilds[0], checks[0], f"the records page was rebuilt after the debt-close check refused (run order: {events})")
-        pushes = [i for i, e in enumerate(events) if e == ("push", "feat")]
-        self.assertTrue(pushes, f"the rebuilt records page was not pushed before the debt-close lint refused, so the head keeps its cite of the deleted debt (run order: {events})")
-        self.assertLess(pushes[0], checks[0], f"the rebuilt records page was pushed after the debt-close check refused (run order: {events})")
-        ready = [i for i, e in enumerate(events) if e == ("ready", "check invariants")]
-        self.assertTrue(ready, f"scope: the ready check of main did not run in the run (run order: {events})")
-        self.assertLess(ready[0], pushes[0], f"a ready check that needs no pushed page ran after the records page was pushed (run order: {events})")
 
     def wait_with_quick_checks(self, checks_state):
         """Lane 101, a draft whose draft run is not finished, and readyChecks on main. `merge 101 --ready` runs with the ready checks answering
@@ -14070,6 +10800,9 @@ class DraftReady(CloudSession):
         return self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True,
                                                  files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
 
+    # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
+    # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
+
     def waiting_run_keys(self, when, keys):
         """One `merge 101 --ready` while the draft run is not finished. The commit clock is the synthetic epoch second `when`, so two runs
         that differ only in `when` make commits that differ only in their dates. The ready checks' cache keys are appended to `keys`. -> the run's text."""
@@ -14094,9 +10827,6 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.lane_pushes(), [], "the waiting pass pushed to the lane: " + out)
         return rc, out
-
-    # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
-    # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
 
     def main_keeps_pages(self, rels, text="old page\n"):
         """origin/main tracks each page in `rels`, so a lane cut now tracks them too: one commit on main, pushed to origin. Each page holds `text`."""
@@ -14192,6 +10922,9 @@ class DraftReady(CloudSession):
         lines = [line for line in self.commit_message(sha).splitlines() if line.startswith("Verified: ") and line.endswith(end)]
         return lines[0][len("Verified: "):-len(end)].split("; ") if len(lines) == 1 else None
 
+    # --ready on a draft whose head lacks main's tip, where the two edits to shared.txt merge cleanly. The head is kept: no merge of main
+    # is made or pushed. The records page commit still goes on the head when the page is stale.
+
     # --ready by a standing cloud session. The standing check reads no session link of a ready pull request (owner, 13:01 CST Dec 17, 2026, "any PR, correct."; owner,
     # 18:15 CST Dec 19, 2026, "ya ok sg fix"), so --ready makes no claim that --confirm will refuse a body without the link.
     def ready_as(self, role, body, n=101):
@@ -14208,14 +10941,9 @@ class DraftReady(CloudSession):
         else:
             self.put_role(role)
         return self.run_main(str(n), "--ready")
-
     def session_note(self, text):
         """The lines of `text` that carry this session's own link. The note is the only ready output that names it."""
         return [line for line in text.splitlines() if OWN_SESSION_LINK in line]
-
-    # --ready on a draft whose head lacks main's tip, where the two edits to shared.txt merge cleanly. The head is kept: no merge of main
-    # is made or pushed. The records page commit still goes on the head when the page is stale.
-
     def other_base_lane(self, checks, main_files=None, workflow=False):
         """Lane 101 cut before main moves, and a release branch at main's new tip, which the lane lacks: the lane's draft names release.
         checks: main declares the ready check first, so release carries it too. main_files: what main's new commit sets (None: main_moves' own
@@ -14992,7 +11720,6 @@ class TouchesRead(Env):
 LOCAL_SID = "local-tier-check-session"  # what a local Bash call carries in CLAUDE_CODE_SESSION_ID
 
 
-
 class StaleBatchCites(unittest.TestCase):
     """The merge tool's refusal cites name live homes and no retired batch-CI rule (debt merge-stale-texts-and-cites). Red while RED_CITE,
     DROP_CITE, BATCH_CITE or READ_CITE holds a retired phrase, names no decision or rule that exists, or names a line number."""
@@ -15632,7 +12359,7 @@ class ReviewTallySinceForm(unittest.TestCase):
         self.assertEqual([rel for rel, _fields in host.list_calls], ["issues/comments"], "the tally did not read the comments once")
 
 class ReadyMarkHost(unittest.TestCase):
-    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL: it posts pulls/<n>/ccr/ready_for_review and reads the pull request back (GitHub's answer to that route is unmeasured, so these cases answer it)."""
+    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL: it posts pulls/<n>/ccr/ready_for_review and reads the pull request back (route pr-ready-gh-api-cloud; these cases answer it)."""
     PASSED, MOVED = "a" * 40, "b" * 40
 
     def host(self, sent, answer=(0, "")):
@@ -15755,8 +12482,6 @@ class ReadyMarkHost(unittest.TestCase):
         ok, why, sent = self.cloud_ready(moved=True, ready_before=True)
         self.assertEqual([args for args in sent if "POST" in args], [], "a ready mark was posted for a moved head: %r" % sent)
         self.assertIs(ok, merge.Stop, "a pull request already ready at an unchecked head did not stop the run: %r" % why)
-
-
 
 
 class QueueCiteWording(unittest.TestCase):

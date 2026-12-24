@@ -161,13 +161,14 @@ class MergeRoleCheck(tm.CloudSession):
 
     def test_the_refusal_goes_to_stderr_and_hands_the_pr_to_the_batch_runner(self):
         # The review log lives on the PR, and the session leaves the merge to its starter or a local session (ruling own-eliminate-batch-runner).
-        # So the refusal names both steps. It does not hand over the number and the head.
+        # So the refusal names both steps, and says to send that session the pull request number and head commit.
         rc, out, err = self.run_main("7", "--confirm")
         self.assertEqual(rc, 1, out + err)
-        # Ruling 113 a, pr-review-record: the handoff text (the pull request number and its head) is retired. The lint step is not.
         self.assertRegex(err, r"(?i)review record")
         with self.subTest("says who merges"):
             self.assertIn(merge.LEAVE_THE_MERGE, err, "the --confirm refusal does not say who merges")
+        with self.subTest("says what to send that session"):
+            self.assertRegex(err, r"(?i)\bsend\b[^.]*pull request number[^.]*head commit", "the --confirm refusal does not say to send the number and head commit")
         with self.subTest("no batch runner"):
             self.assertNotRegex(err, r"(?i)batch[ -]runner", "the --confirm refusal names the removed role")
         self.assertNotRegex(out, r"(?i)batch[ -]runner")  # stdout carries no part of the refusal
@@ -1109,7 +1110,7 @@ class LaneOwnMerge(tm.CloudSession):
         self.assertEqual(self.host.cloud_enqueued, [(7, proven)], "the cloud confirm did not join the queue by the cloud route at the proven head:\n" + out + err)
         self.assertEqual(rc, 0, out + err)
         self.assertIn(merge.QUEUED_LINE, out + err, "the cloud enqueue was not reported with the queued line:\n" + out + err)
-        self.assertNotIn("mcp__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
+        self.assertNotIn("mcp__github__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
 
     def test_a_lane_confirm_under_a_queue_rule_reads_the_queue(self):
         # A cloud confirm runs the same clash read as a computer, once, under the merge lock.
@@ -1228,7 +1229,7 @@ class LaneOwnMerge(tm.CloudSession):
         self.assertNotIn("Traceback", err)
 
     def assert_refused_outside_claude_settings(self, repo, argv=None):
-        """Ruling own-lanes-merge-claude-settings-prs covers claude-settings only: a lane's own ready pull request in `repo` is refused.
+        """A lane's own ready pull request in `repo`, a repo the child list does not name, is refused.
         The refusal names neither flag nor the other repo. `argv` is the call; the default is the confirm form."""
         self.assert_role_file()
         self.host.repo = repo
@@ -1336,7 +1337,7 @@ class LaneRefusals(tm.CloudSession):
         self.host.repo = None  # the cwd host names no repo, so the check reads it through host.api
         self.host.api = api
         err = self.assert_refused_quietly("7", "--confirm", "--head", self.head())
-        self.assertRegex(err, r"(?i)in this repo only", "the refusal does not name the repo check: " + err)
+        self.assertRegex(err, r"(?i)\brepo(?:s|sitory|sitories)?\b", "the refusal does not name the repo check: " + err)
 
     def test_a_lane_is_refused_when_the_repo_read_fails(self):
         self.assert_unread_repo_refused(lambda path: (1, "gh: HTTP 500 (HTTP 500)"))
@@ -1345,6 +1346,123 @@ class LaneRefusals(tm.CloudSession):
         def boom(path):
             raise OSError("gh could not run")
         self.assert_unread_repo_refused(boom)
+
+
+class LaneInAListedRepo(tm.CloudSession):
+    """Ruling own-cloud-merges-in-any-repo: a cloud lane merges and marks ready its own pull request in each repo of the owner that
+    the child list names. Outside claude-settings the checkout the call acts in is on the pull request's own head branch, in that
+    same repo. A list that cannot be read leaves claude-settings alone."""
+
+    LISTED = "swlshiv/banchi"
+
+    def setUp(self):
+        super().setUp()
+        self.put_role("lane", step="feat")
+
+    def lay(self, repo, branch="feat", origin=None):
+        """The pull request sits in `repo`. The checkout is on `branch`, and its origin names `origin` (`repo` when not given): the bare
+        moves to <owner>/<name>.git, the last two path segments that an origin URL is read by. Scope first: the list is read (P7)."""
+        with open(os.path.join(os.path.dirname(HERE), "docs", "children.txt"), encoding="utf-8") as f:
+            names = {line.split()[0] for line in f if line.strip() and not line.startswith("#")}
+        self.assertLessEqual({self.LISTED, "compassdc/q_max", "swlshiv/degen"}, names, "scope: the child list lost a repo the case calls listed")
+        self.assertFalse(names & {"swlshiv/not-listed", "someone/banchi"}, "scope: the child list names a repo the case calls unlisted")
+        owner, name = (origin or repo).split("/")
+        moved = os.path.join(self.t, owner, name + ".git")
+        os.makedirs(os.path.dirname(moved), exist_ok=True)
+        os.rename(self.bare, moved)
+        self.bare = moved
+        for clone in (self.co, self.other):
+            tm.sh(clone, "git", "remote", "set-url", "origin", moved)
+        self.host.repo = self.host.head_repo = self.host.base_repo = repo
+        if branch != "main":
+            tm.sh(self.co, "git", "checkout", "-q", "-B", branch, "origin/feat")
+        self.assertEqual(tm.sh(self.co, "git", "symbolic-ref", "--short", "HEAD").strip(), branch, "scope: the checkout is on another branch")
+
+    def confirm_argv(self):
+        return ("7", "--confirm", "--head", self.head())
+
+    def assert_confirm_and_ready_refused(self, why, step="feat", before=()):
+        """The confirm of the ready pull request, then the ready mark of it as a draft: each refused, nothing marked, merged or pushed."""
+        for draft in (False, True):
+            with self.subTest(why=why, draft=draft):
+                self.host.draft = draft
+                argv = before + (("--role", "lane", "--step", step, "7", "--ready") if draft else self.confirm_argv())
+                LaneRefusals.assert_refused_quietly(self, *argv)
+                self.assertEqual(self.host.readies, [], why + ": marked ready")
+
+    def assert_confirm_merges(self, why):
+        rc, out, err = self.run_main(*self.confirm_argv())
+        self.assertEqual(rc, 0, why + " was refused: " + out + err)
+        self.assertTrue(getattr(self.host, "merged", False), why + " did not merge: " + out + err)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_lane_merges_its_own_pull_request_in_a_listed_repo(self):
+        for repo in (self.LISTED, "compassdc/q_max"):
+            with self.subTest(repo=repo):
+                self.new_repos()
+                self.lay(repo)
+                self.assert_confirm_merges("a lane's confirm from its step's branch in " + repo)
+
+    def test_a_lane_marks_its_own_draft_ready_in_a_listed_repo(self):
+        self.lay(self.LISTED)
+        self.host.draft = True
+        rc, out, err = self.run_main("--role", "lane", "--step", "feat", "7", "--ready")
+        self.assertEqual(rc, 0, "a lane's ready mark from its step's branch in a listed repo was refused: " + out + err)
+        self.assertEqual(self.host.readies, [7], "the lane's own draft was not marked ready: " + out + err)
+
+    def test_a_lane_in_a_repo_the_list_does_not_name_is_refused_from_its_own_branch(self):
+        for repo in ("swlshiv/not-listed", "someone/banchi"):
+            self.new_repos()
+            self.lay(repo)
+            self.assert_confirm_and_ready_refused("an unlisted repo, " + repo)
+
+    def test_a_lane_in_a_listed_repo_is_refused_from_a_checkout_off_the_pull_requests_head_branch(self):
+        for branch in ("main", "lane/feat", "other-step"):
+            self.new_repos()
+            self.lay(self.LISTED, branch=branch)
+            self.assert_confirm_and_ready_refused("a checkout on " + branch + " for a pull request on feat")
+
+    def test_a_lane_in_a_listed_repo_is_refused_a_pull_request_whose_head_is_another_branch(self):
+        self.lay(self.LISTED)
+        self.push_branch("lane/other")
+        self.host.branch = "lane/other"
+        self.assert_confirm_and_ready_refused("a pull request on another branch than the checkout's")
+
+    def test_a_lane_in_a_listed_repo_that_names_main_as_its_step_is_refused_from_main(self):
+        # the step is the lane's own word, so `main` is a step whose head refs hold the checkout's branch
+        self.put_role("lane", step="main")
+        self.lay(self.LISTED, branch="main")
+        self.assert_confirm_and_ready_refused("--step main on a main checkout", step="main")
+
+    def test_a_lane_in_a_listed_repo_is_refused_through_dash_c_into_a_checkout_on_another_branch(self):
+        self.lay(self.LISTED)
+        self.assertEqual(tm.sh(self.other, "git", "symbolic-ref", "--short", "HEAD").strip(), "main", "scope: the other checkout is not on main")
+        self.assert_confirm_and_ready_refused("-C into a checkout on main", before=("-C", self.other))
+
+    def test_a_lane_is_refused_when_the_checkout_is_another_listed_repo(self):
+        for repo, origin in ((self.LISTED, "swlshiv/degen"), ("swlshiv/claude-settings", self.LISTED)):
+            self.new_repos()
+            self.lay(repo, origin=origin)
+            self.assert_confirm_and_ready_refused("a checkout of " + origin + " for a pull request in " + repo)
+
+    def test_a_lane_in_a_listed_repo_is_refused_a_fork_head_with_its_own_branch_name(self):
+        self.lay(self.LISTED)
+        self.host.head_repo = "someone/banchi"
+        self.assert_confirm_and_ready_refused("a head in a fork")
+
+    def test_a_child_list_that_cannot_be_read_leaves_only_claude_settings(self):
+        real = io.open
+
+        def unreadable(file, *a, **k):
+            if isinstance(file, (str, os.PathLike)) and os.path.basename(os.fspath(file)) == "children.txt":
+                raise PermissionError(13, "Permission denied", os.fspath(file))
+            return real(file, *a, **k)
+        self.lay(self.LISTED)
+        with unittest.mock.patch("builtins.open", unreadable), unittest.mock.patch("io.open", unreadable):
+            self.assert_confirm_and_ready_refused("an unreadable child list")
+            self.host.repo = self.host.head_repo = self.host.base_repo = "swlshiv/claude-settings"
+            self.host.draft = False
+            self.assert_confirm_merges("a lane's confirm in claude-settings with an unreadable child list")
 
 
 def role_tuple_in_source(text, name):

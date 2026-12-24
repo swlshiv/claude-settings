@@ -650,6 +650,7 @@ HOT_PATH_ROWS = (
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
     ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
     ("skills/waiting-page/export_page.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/session_lists.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it, so every reader of export_page.py reads it (the row above)
     ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
@@ -782,7 +783,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         for event in ("pull_request", "merge_group"):
             for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
                 with self.subTest(event=event, path=path):
-                    got = run([path], event=event)
+                    # A suite beside the path covers it, so no uncovered path turns the flags on: only the table's `*)` row does.
+                    beside = f"{os.path.dirname(path)}/test_{os.path.basename(path).rsplit('.', 1)[0]}.py"
+                    got = run([path], event=event, existing=[beside])
                     self.assertFlags(got, want_true=ALL)
                     self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
 
@@ -1190,11 +1193,20 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
                          {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos", "shoot"})
 
+    # testing/shards.py picks which cases of a sharded suite run. janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py
+    # import it. Named failure: an edit that drops cases sets `code` alone, so no Windows, macOS or sweep job that shards by it runs.
+    def test_a_shard_switch_edit_turns_on_every_job_that_shards_by_it(self):
+        got = run(["testing/shards.py"], existing=["testing/shards.py"])
+        for reader, flags in (("janitor/test_sweep.py", ["sweep", "checks_windows_sweep", "checks_macos"]),
+                              ("merge/test_merge.py", ["checks_windows_merge"]), ("lint/test_report_guard.py", ["code", "checks_windows_rest"])):
+            with self.subTest(reader=reader):
+                self.assertFlags(got, want_true=flags)
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.
     def test_shoot_edit_turns_on_only_the_shoot_suite(self):
-        for p in ("bin/shoot", "lint/test_shoot.mjs", "testing/skip-locally-fail-in-ci.mjs", "testing/page_session_role_sort.test.mjs", ".github/shoot/package-lock.json",
+        for p in ("bin/shoot", "lint/test_shoot.mjs", "testing/skip-locally-fail-in-ci.mjs", "testing/shards.mjs", "testing/page_session_role_sort.test.mjs", ".github/shoot/package-lock.json",
                   "actions/playwright-setup/action.yml"):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"code", "shoot"})
@@ -1628,8 +1640,7 @@ class GuardReadsReader(unittest.TestCase):
 
 
 # A records-only push after a fully green head. GREEN_HEAD names the
-# pull request's newest earlier head whose `checks` run was fully green. When the delta from it to HEAD is docs/records.md
-# alone, the 13 job and suite flags below are false, and so is mutation_report: the shortcut skips every job of the push.
+# pull request's newest earlier head whose `checks` run was fully green. When the delta from it to HEAD changes only comments, the 13 job and suite flags below are false, and so is mutation_report: the shortcut skips every job of the push.
 # The four lint flags keep their whole-PR values. Every other case runs as before: the flags follow the whole PR diff
 # against BASE_SHA.
 def differing(got, want, names=None):
@@ -1641,14 +1652,20 @@ def differing(got, want, names=None):
 @unittest.skipUnless(BASH, "bash not on PATH")
 class RecordsOnlyPush(unittest.TestCase):
     CODE = ["hooks/guard.py"]  # the whole PR diff holds a code file, so the whole-PR result turns the jobs on
-    RECORDS = "docs/records.md"
+    DELTA = "lib/delta.py"  # the delta after the green head: a comment change to a code file the earlier head holds
+    OLD, NEW = "X = 1  # old\n", "X = 1  # new\n"
     OFF = JOB_FLAGS + STEP_FLAGS + DERIVED_FLAGS  # the 13 flags a records-only push after a green head turns off
     ABSENT_SHA = "0123456789abcdef0123456789abcdef01234567"  # a sha no scratch repo holds
     BASE_CHANGE = "janitor/sweep.py"  # a base change the merge commit brings in, never in the pull request's own diff
 
+    def after_green(self, paths=None, green=None, **kw):
+        """A run whose earlier head holds the code and DELTA's old text, and whose head commit writes `paths` (DELTA's comment change by default)."""
+        return run(paths if paths is not None else [self.DELTA], green=(green if green is not None else self.CODE) + [self.DELTA],
+                   contents={self.DELTA: self.NEW}, green_contents={self.DELTA: self.OLD}, **kw)
+
     def whole_pr(self, paths, contents=None, landed=None):
         """The whole PR diff: `paths` in one head commit, with GREEN_HEAD empty. `landed` is run()'s landed-dirs list."""
-        return run(paths, contents=contents, landed=landed)
+        return run(paths, contents={self.DELTA: self.NEW, **(contents or {})}, landed=landed)
 
     def assertSkipFlag(self, got, skipped):
         """records_only_skip is 'true' when the shortcut forced the 13 flags off, and 'false' in every other case."""
@@ -1656,27 +1673,27 @@ class RecordsOnlyPush(unittest.TestCase):
         want = "true" if skipped else "false"
         self.assertEqual(got["records_only_skip"], want, f"records_only_skip is {got['records_only_skip']}, want {want}: {got}")
 
-    # A sibling GREEN_HEAD is not an earlier head of HEAD. Its tree differs from HEAD's by docs/records.md alone, so the
+    # A sibling GREEN_HEAD is not an earlier head of HEAD. Its tree differs from HEAD's by the comment change alone, so the
     # delta lists exactly that path, and only the ancestry check tells it apart from a real earlier head. The flags must
     # follow the whole PR diff, never the shortcut.
     def test_records_only_green_head_not_an_ancestor_of_head_runs_everything(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, green_sibling=True, facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS],
-                         f"scope: the delta from GREEN_HEAD to HEAD is not docs/records.md alone: {facts}")
+        got = self.after_green(green_sibling=True, facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA],
+                         f"scope: the delta from GREEN_HEAD to HEAD is not the comment change alone: {facts}")
         self.assertIs(facts.get("ancestor"), False, f"scope: GREEN_HEAD is an ancestor of HEAD: {facts}")
         self.assertEqual(differing(got, whole), [], f"a sibling GREEN_HEAD moved a flag off the whole PR diff: {got}")
         self.assertSkipFlag(got, False)
 
     def test_records_only_delta_after_green_head_sets_all_13_flags_off(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS],
-                         f"scope: the delta from GREEN_HEAD to HEAD is not docs/records.md alone: {facts}")
+        got = self.after_green(facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA],
+                         f"scope: the delta from GREEN_HEAD to HEAD is not the comment change alone: {facts}")
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
         for n in self.OFF:
             self.assertEqual(got.get(n), "false", f"{n} stays on after a records-only push past a green head: {got}")
@@ -1689,75 +1706,61 @@ class RecordsOnlyPush(unittest.TestCase):
         for merged in (None, [self.BASE_CHANGE]):
             with self.subTest(merged=merged):
                 facts = {}
-                got = run([self.RECORDS], green=self.CODE, merged=merged, facts=facts)
+                got = self.after_green(merged=merged, facts=facts)
                 self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-                self.assertEqual(facts.get("delta_pr_head"), [self.RECORDS],
-                                 f"scope: the delta to PR_HEAD is not docs/records.md alone: {facts}")
+                self.assertEqual(facts.get("delta_pr_head"), [self.DELTA],
+                                 f"scope: the delta to PR_HEAD is not the comment change alone: {facts}")
                 for n in self.OFF:
                     self.assertEqual(got.get(n), "false", f"{n} stays on after a records-only push past a green head: {got}")
                 self.assertSkipFlag(got, True)
 
     # GREEN_HEAD empty: the earlier head is unknown or its run was red. The whole PR diff decides, as before.
     def test_records_only_green_head_empty_runs_as_before(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, green_head="", facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        got = self.after_green(green_head="", facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertEqual(differing(got, whole), [], f"an empty GREEN_HEAD moved a flag off the whole PR diff: {got}")
         self.assertSkipFlag(got, False)
 
     # GREEN_HEAD names a sha the repo lacks: git cannot read the delta from it, so the whole PR diff decides. Never green.
     def test_records_only_green_head_absent_from_repo_runs_as_before(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, green_head=self.ABSENT_SHA, facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the real earlier head's delta is not records only: {facts}")
+        got = self.after_green(green_head=self.ABSENT_SHA, facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the real earlier head's delta is not records only: {facts}")
         self.assertEqual(differing(got, whole), [], f"an absent GREEN_HEAD moved a flag off the whole PR diff: {got}")
         self.assertSkipFlag(got, False)
 
     # An empty landed-dirs.txt is the fail-safe: every flag is on. The shortcut's inputs all hold here (GREEN_HEAD is an earlier
-    # head and the delta is docs/records.md alone), so only the fail-safe keeps the flags on. The whole PR diff is read with
+    # head and the delta is the comment change alone), so only the fail-safe keeps the flags on. The whole PR diff is read with
     # the same empty list.
     def test_records_only_empty_landed_dirs_list_runs_everything(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS], landed=[])
+        whole = self.whole_pr(self.CODE + [self.DELTA], landed=[])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, landed=[], facts=facts)
+        got = self.after_green(landed=[], facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS],
-                         f"scope: the delta from GREEN_HEAD to HEAD is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA],
+                         f"scope: the delta from GREEN_HEAD to HEAD is not the comment change alone: {facts}")
         self.assertSkipFlag(got, False)
         for n in self.OFF:
             self.assertEqual(got.get(n), "true", f"{n} is off with an empty landed-dirs list, so the fail-safe did not set it: {got}")
         self.assertEqual(differing(got, whole), [], f"an empty landed-dirs list moved a flag off the whole PR diff: {got}")
 
-    # Only docs/records.md skips. The delta must be exactly that path, so a second path, of any kind, runs the whole PR diff.
+    # Only a comment change skips. A second path, of any kind, , so a second path, of any kind, runs the whole PR diff.
     def test_records_only_delta_with_one_other_path_runs_as_before(self):
         for other in ("README.md", "hooks/extra.py"):
             with self.subTest(other=other):
-                whole = self.whole_pr(self.CODE + [self.RECORDS, other])
+                whole = self.whole_pr(self.CODE + [self.DELTA, other])
                 self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
                 facts = {}
-                got = run([self.RECORDS, other], green=self.CODE, facts=facts)
-                self.assertEqual(facts.get("delta"), sorted([self.RECORDS, other]), f"scope: the delta is not the two paths: {facts}")
+                got = self.after_green([self.DELTA, other], facts=facts)
+                self.assertEqual(facts.get("delta"), sorted([self.DELTA, other]), f"scope: the delta is not the two paths: {facts}")
                 self.assertEqual(differing(got, whole), [], f"a second delta path moved a flag off the whole PR diff: {got}")
                 self.assertSkipFlag(got, False)
-
-    # The script judges no page content: the `checks` job runs hook_catalog.py --check on the page. So a hand-edited records
-    # page skips the same jobs as a generated one, and the lint flags keep their whole-PR values.
-    def test_records_only_hand_edited_page_turns_the_jobs_off_and_keeps_lint_flags(self):
-        hand = {self.RECORDS: "# Records\n\nHand-edited, not a generated page.\n"}
-        whole = self.whole_pr(self.CODE + [self.RECORDS], contents=hand)
-        self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
-        facts = {}
-        got = run([self.RECORDS], green=self.CODE, contents=hand, facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
-        for n in self.OFF:
-            self.assertEqual(got.get(n), "false", f"{n} stays on for a hand-edited records page: {got}")
-        keep = list(LINT_FLAGS)
-        self.assertEqual(differing(got, whole, keep), [], f"a lint flag moved for a hand-edited page: {got}")
 
     # A push past a fully green head skips the same 13 flags as a pull request. Ruling 830 c (every job on a records-only
     # push after a green head), widened by item 857 pick b (19:48 CST Nov 15). Named failure: a records-only push keeps a job
@@ -1765,9 +1768,9 @@ class RecordsOnlyPush(unittest.TestCase):
     # The delta is asserted before the flags (P7).
     def test_records_only_push_after_green_head_turns_the_jobs_off(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, event="push", facts=facts)
+        got = self.after_green(event="push", facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         for n in self.OFF:
             self.assertEqual(got.get(n), "false", f"{n} stays on after a records-only push past a green head: {got}")
         self.assertSkipFlag(got, True)
@@ -1782,28 +1785,30 @@ class RecordsOnlyPush(unittest.TestCase):
         self.assertEqual(differing(got, whole), [], f"an empty delta moved a flag off the whole PR diff: {got}")
         self.assertSkipFlag(got, False)
 
-    # Another docs page alone after a green head is not docs/records.md, so it runs the whole PR diff, as before.
+    # A docs page alone after a green head is no comment change, so it runs the whole PR diff. docs/records.md is such a page: it
+    # skips nothing (the page is CI's, not tracked).
     def test_records_only_other_docs_page_alone_runs_as_before(self):
-        other = "docs/notes.md"
-        whole = self.whole_pr(self.CODE + [other])
-        self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
-        facts = {}
-        got = run([other], green=self.CODE, facts=facts)
-        self.assertEqual(facts.get("delta"), [other], f"scope: the delta is not the one docs page: {facts}")
-        self.assertEqual(differing(got, whole), [], f"a docs page other than records moved a flag: {got}")
-        self.assertSkipFlag(got, False)
+        for other in ("docs/notes.md", "docs/records.md"):
+            with self.subTest(other=other):
+                whole = self.whole_pr(self.CODE + [other])
+                self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
+                facts = {}
+                got = run([other], green=self.CODE, facts=facts)
+                self.assertEqual(facts.get("delta"), [other], f"scope: the delta is not the one docs page: {facts}")
+                self.assertEqual(differing(got, whole), [], f"a docs page delta moved a flag: {got}")
+                self.assertSkipFlag(got, False)
 
     # In CI HEAD is the merge commit, which also holds a base change the pull request did not make. The delta must run to
     # PR_HEAD, the pull request's own head, or that base change keeps the jobs on. The delta is asserted before the flags.
     def test_records_only_uses_pr_head_not_the_merge_commit_skips_the_jobs(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, merged=[self.BASE_CHANGE], facts=facts)
-        self.assertNotEqual(facts.get("delta_head"), [self.RECORDS],
+        got = self.after_green(merged=[self.BASE_CHANGE], facts=facts)
+        self.assertNotEqual(facts.get("delta_head"), [self.DELTA],
                             f"scope: the delta to the merge commit is records only, so the base change is not in it: {facts}")
-        self.assertEqual(facts.get("delta_pr_head"), [self.RECORDS],
-                         f"scope: the delta to PR_HEAD is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta_pr_head"), [self.DELTA],
+                         f"scope: the delta to PR_HEAD is not the comment change alone: {facts}")
         for n in self.OFF:
             self.assertEqual(got.get(n), "false", f"{n} stays on: the delta ran to the merge commit, not PR_HEAD: {got}")
         keep = list(LINT_FLAGS)
@@ -1812,11 +1817,11 @@ class RecordsOnlyPush(unittest.TestCase):
     # The control beside the case above: a second delta path runs the whole PR diff, with the base change in the merge commit too.
     def test_records_only_uses_pr_head_not_the_merge_commit_second_path_runs_as_before(self):
         other = "hooks/extra.py"
-        whole = self.whole_pr(self.CODE + [self.RECORDS, other])
+        whole = self.whole_pr(self.CODE + [self.DELTA, other])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         facts = {}
-        got = run([self.RECORDS, other], green=self.CODE, merged=[self.BASE_CHANGE], facts=facts)
-        self.assertEqual(facts.get("delta_pr_head"), sorted([self.RECORDS, other]), f"scope: the delta to PR_HEAD is not the two paths: {facts}")
+        got = self.after_green([self.DELTA, other], merged=[self.BASE_CHANGE], facts=facts)
+        self.assertEqual(facts.get("delta_pr_head"), sorted([self.DELTA, other]), f"scope: the delta to PR_HEAD is not the two paths: {facts}")
         self.assertEqual(differing(got, whole), [], f"a second delta path moved a flag off the whole PR diff: {got}")
         self.assertSkipFlag(got, False)
 
@@ -1824,18 +1829,18 @@ class RecordsOnlyPush(unittest.TestCase):
     # The scope is asserted before the flag (P7): the shortcut applies, then mutation_report is read.
     def test_records_only_mutation_report_skip_applies_integration_branch_is_false(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, head_ref="batch-x", facts=facts)
+        got = self.after_green(head_ref="batch-x", facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertSkipFlag(got, True)
         self.assertEqual(got.get("mutation_report"), "false", f"a records-only push on a batch pull request turns mutation_report on: {got}")
 
     # The same shortcut on a pull request from another branch: mutation_report is false, as it was before the shortcut.
     def test_records_only_mutation_report_skip_applies_lane_branch_is_false(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, head_ref="lane-x", facts=facts)
+        got = self.after_green(head_ref="lane-x", facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertSkipFlag(got, True)
         self.assertEqual(got.get("mutation_report"), "false", f"a records-only push on a lane pull request turns mutation_report on: {got}")
 
@@ -1843,8 +1848,8 @@ class RecordsOnlyPush(unittest.TestCase):
     # mutation_report on. The skip is asserted before the flag (P7).
     def test_records_only_mutation_report_skip_does_not_apply_integration_branch_is_true(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, green_head="", head_ref="batch-x", facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        got = self.after_green(green_head="", head_ref="batch-x", facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertSkipFlag(got, False)
         self.assertEqual(got.get("mutation_report"), "true", f"a batch pull request with no green head turns mutation_report off: {got}")
 
@@ -1853,9 +1858,9 @@ class RecordsOnlyPush(unittest.TestCase):
     # mutation-report job starts on a records-only push. The scope is asserted before the flag (P7).
     def test_records_only_push_after_green_head_turns_mutation_report_off(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, event="push", facts=facts)
+        got = self.after_green(event="push", facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertSkipFlag(got, True)
         self.assertEqual(got.get("mutation_report"), "false", f"a records-only push past a green head turns mutation_report on: {got}")
 
@@ -1863,8 +1868,8 @@ class RecordsOnlyPush(unittest.TestCase):
     # flag as before. Named failure: the skip reads a GREEN_HEAD or a delta it must not.
     def test_records_only_push_with_no_earlier_green_head_runs_everything(self):
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, green_head="", event="push", facts=facts)
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        got = self.after_green(green_head="", event="push", facts=facts)
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
         self.assertSkipFlag(got, False)
         for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
             self.assertEqual(got.get(n), "true", f"a push with no green head runs {n} as before: {got}")
@@ -1873,8 +1878,8 @@ class RecordsOnlyPush(unittest.TestCase):
     def test_records_only_push_with_a_second_path_runs_everything(self):
         other = "hooks/extra.py"
         facts = {}
-        got = run([self.RECORDS, other], green=self.CODE, event="push", facts=facts)
-        self.assertEqual(facts.get("delta"), sorted([self.RECORDS, other]), f"scope: the delta is not the two paths: {facts}")
+        got = self.after_green([self.DELTA, other], event="push", facts=facts)
+        self.assertEqual(facts.get("delta"), sorted([self.DELTA, other]), f"scope: the delta is not the two paths: {facts}")
         self.assertSkipFlag(got, False)
         for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
             self.assertEqual(got.get(n), "true", f"a push with a second delta path runs {n} as before: {got}")
@@ -1885,8 +1890,8 @@ class RecordsOnlyPush(unittest.TestCase):
         for event in ("schedule", "workflow_dispatch"):
             with self.subTest(event=event):
                 facts = {}
-                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
-                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+                got = self.after_green(event=event, facts=facts)
+                self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
                 self.assertSkipFlag(got, False)
                 for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
                     self.assertEqual(got.get(n), "true", f"a {event} run turns {n} off: {got}")
@@ -1894,13 +1899,13 @@ class RecordsOnlyPush(unittest.TestCase):
     # The records-only skip drops the 13 job and suite flags and keeps the doc_* flags: the Hook catalog, Glossary and Retired repo
     # steps read them on a records-only push. The facts and the skip are read before the doc flags (P7).
     def test_records_only_skip_keeps_the_doc_flags(self):
-        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        whole = self.whole_pr(self.CODE + [self.DELTA])
         self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
         self.assertEqual(whole.get("doc_any"), "true", f"scope: the whole PR diff must set doc_any: {whole}")
         facts = {}
-        got = run([self.RECORDS], green=self.CODE, facts=facts)
+        got = self.after_green(facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta from GREEN_HEAD to HEAD is not docs/records.md alone: {facts}")
+        self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta from GREEN_HEAD to HEAD is not the comment change alone: {facts}")
         self.assertSkipFlag(got, True)
         self.assertEqual(differing(got, whole, DOC_FLAGS), [], f"the records-only skip moved a doc flag off the whole PR diff: {got}")
 
@@ -2868,6 +2873,70 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                 self.assertEqual(sorted(self.suites_of(got).split()), sorted(STUB_WHOLE),
                                  f"RECORD_FREE_SUITES {label}: the list is what it was without one")
 
+    def test_the_queue_pick_on_this_repository_follows_bin_wait_until_to_its_suite(self):
+        # Named failure: a queue run on hooks/wait_common.py leaves out lint/test_wait_until.py, which runs bin/wait-until, and that
+        # tool imports the module. The file list is the walk, not git ls-files: a red run's copy has no .git.
+        module, tool, suite = "hooks/wait_common.py", "bin/wait-until", "lint/test_wait_until.py"
+        files = repo_files()
+        with open(os.path.join(REPO, tool), encoding="utf-8") as f:
+            self.assertIn("wait_common", mutate_guard._load_profile(f.read())[0], f"the scope: {tool} imports {module}")
+        with open(os.path.join(REPO, suite), encoding="utf-8") as f:
+            self.assertIn("wait-until", mutate_guard._load_profile(f.read())[2], f"the scope: {suite} names {tool}")
+        with mock.patch.object(mutate_guard, "_tracked_files", return_value=(files, None)):
+            picked = mutate_guard.queue_pick([("M", module)], REPO)
+        self.assertIn(suite, picked, f"the queue pick for {module} lacks {suite}")
+
+    def test_the_suite_of_a_tool_is_picked_on_push_and_merge_group_and_not_on_a_pull_request(self):
+        # Named failure: the queue leaves out the suite that runs a tool which imports the changed module, or a draft or ready run
+        # of the same diff picks more than it did.
+        module, tool, suite = "hooks/zz_leaf.py", "bin/zz-tool", "lint/test_zz_tool.py"
+        texts = {module: "V = 1\n", tool: "#!/usr/bin/env python3\nimport zz_leaf\n",
+                 suite: 'import os\n\nTOOL = os.path.join("..", "bin", "zz-tool")\nopen(TOOL)\n'}
+        got = {name: run([module], existing=list(texts), base_texts=texts, base="auto", **mode) for name, mode in (
+            ("push", {"event": "push", "proven": True}), ("merge_group", {"event": "merge_group"}),
+            ("draft", {"draft": True}), ("ready", {}))}
+        for name in ("push", "merge_group"):
+            with self.subTest(event=name):
+                self.assertNotEqual(self.suites_of(got[name]), "all", f"the scope: a {name} run of this diff picks its suites")
+                self.assertIn(f" {suite} ", self.suites_of(got[name]), f"a {name} run leaves out the suite that runs {tool}")
+        self.assertEqual(sorted(self.suites_of(got["draft"]).split()),
+                         sorted(set(self.suites_of(got["merge_group"]).split()) - {suite}), "a draft run keeps its pick")
+        self.assertSuitesAll(got["ready"])
+
+    def test_a_python_path_that_no_suite_covers_runs_every_suite_on_the_queue(self):
+        # Named failure: a queue run narrows although no suite covers one of its changed .py paths, so nothing tests that path there.
+        # The guard's own section files have no suite by name and are left out of the rule. The changed paths are edits, and the
+        # covered one beside them shows that one uncovered path is enough.
+        covered, suite = "hooks/limits.py", "hooks/test_limits.py"
+        orphan, section = "lint/zz_orphan.py", "tests/guard/s99999-zz-probe.py"
+        texts = {suite: "import limits\n"}
+
+        def picked(other, event="merge_group", **mode):
+            paths = [covered, other]
+            return self.suites_of(run(paths, event=event, base="auto", existing=paths + [suite], base_texts=texts, **mode))
+
+        # A suite that only globs a folder is picked for its files and covers none of them: it need not test each one.
+        lists, module, tool = "lint/test_zz_lists.py", "hooks/zz_new_module.py", "bin/zz-tool"
+        texts[lists] = ('import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef listing():\n'
+                        '    return [open(p) for folder in ("hooks", "bin") for p in glob.glob(os.path.join(HERE, "..", folder, "*"))]\n')
+        texts[tool] = "#!/usr/bin/env python3\nimport zz_behind_tool\n"
+
+        def listed(other, **mode):
+            return self.suites_of(run([other], event=mode.pop("event", "merge_group"), base="auto", base_texts=texts,
+                                      existing=[other, covered, suite, lists, tool], **mode))
+
+        self.assertIn(f" {lists} ", listed(covered), "the scope: the glob suite is picked for a module that another suite covers")
+        draft = listed(module, event="pull_request", draft=True)
+        self.assertNotEqual(draft, "all", "a draft run keeps its pick beside a glob suite")
+        self.assertIn(f" {lists} ", draft, "a draft run still picks the glob suite")
+        self.assertNotEqual(listed(lists), "all", "a changed suite covers itself")
+        for changed in (module, "hooks/zz_behind_tool.py"):
+            with self.subTest(glob_only=changed):
+                self.assertEqual(listed(changed), "all", f"only a glob reaches {changed}, so the queue run must run every suite")
+        self.assertNotEqual(picked(section), "all", "a guard section file is left out of the rule")
+        self.assertNotEqual(picked(orphan, event="pull_request", draft=True), "all", "a draft run keeps its pick")
+        self.assertEqual(picked(orphan), "all", f"{orphan} has no suite, so the queue run must run every suite")
+
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
         # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
         # The padding pin: the first and the last suite are each written with a space either side.
@@ -2880,7 +2949,8 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_the_same_change_with_no_test_reading_it_picks_no_suite_by_name(self):
         # Green control beside the case above: the change is the same, but no test imports it, so no suite of that name is picked.
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits_beside.py"])
+        self.assertIn(" hooks/test_limits_beside.py ", self.suites_of(got), "precondition: a suite beside the path covers it")
         self.assertNotIn(" hooks/test_limits.py ", self.suites_of(got), "a suite is named only when a test reads the changed path")
 
     def test_an_unreadable_selector_exit_gives_all(self):
@@ -2935,10 +3005,13 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
         for p in sorted(closure):
             with self.subTest(changed=p):
-                got = run([p], event="merge_group", base="auto", existing=[p])
+                # A suite beside the path covers it, so no uncovered path gives the `all`: only the closure arm does.
+                beside = f"{os.path.dirname(p)}/test_{os.path.basename(p)}"
+                got = run([p], event="merge_group", base="auto", existing=[p, beside])
                 self.assertSuitesAll(got)
         # Green control: hooks/limits.py is outside the closure, so its change does not force `all`.
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits.py"],
+                  base_texts={"hooks/test_limits.py": "import limits\n"})
         self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
 
     def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
@@ -2949,12 +3022,15 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
         paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md",
                  *UNMAPPED_RECORDS)
+        suite = "hooks/test_limits.py"
+        texts = {suite: "import limits\n"}
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
             for data in paths:
                 with self.subTest(event=event, data=data):
-                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
+                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data, suite],
+                              base_texts=texts, **mode)
                     self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
-            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
+            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py", suite], base_texts=texts, **mode)
             self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
 
     def test_a_picked_suite_whose_step_is_gated_on_code_turns_code_on(self):
@@ -3258,9 +3334,10 @@ def shoot_step():
             "        run: |\n          node --test lint/test_added.mjs\n\n")
 
 
-def workflow_run(base, head, event="merge_group", more=(), **kw):
-    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too."""
-    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more], base_texts={WORKFLOW_REL: base},
+def workflow_run(base, head, event="merge_group", more=(), beside=(), **kw):
+    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too. The paths of
+    `beside` are in the base and do not change."""
+    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more, *beside], base_texts={WORKFLOW_REL: base},
                contents={WORKFLOW_REL: head}, **kw)
 
 
@@ -3292,8 +3369,10 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
     def test_an_added_linux_suite_step_leaves_the_windows_flags_off(self):
         # The step has no if:, so it starts already and needs no flag. starting_flags alone would name one here (checks_guard).
         base = real_workflow()
-        head = swapped(base, ADD_BEFORE, plain_step() + ADD_BEFORE)
-        self.assertNarrow(workflow_run(base, head))
+        # A step that holds `background: true` is as plain: else a draft run picks more tests for it.
+        for name, extra in (("in the row", ""), ("in the background", "        background: true\n")):
+            with self.subTest(step=name):
+                self.assertNarrow(workflow_run(base, swapped(base, ADD_BEFORE, plain_step(extra) + ADD_BEFORE)))
 
     def test_an_edited_shoot_step_turns_on_shoot_and_no_guard(self):
         base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
@@ -3346,14 +3425,16 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         base = real_workflow()
         head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
         with self.subTest(case="the diff also changes lint/workflow_steps.py"):
-            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"]))
+            # A suite beside the reader covers it, so no uncovered path turns the flags on: only the reader's arm does.
+            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"], beside=["lint/test_workflow_steps.py"]))
         with self.subTest(case="the reader exits 1"):
             script = successor_tree("narrow_failed_reader", "print('')\n", "import sys\nsys.exit(1)\n")
             self.assertEveryFlag(workflow_run(base, head, script=script))
 
     def test_a_changed_selector_import_beside_the_scope_script_keeps_every_flag(self):
         paths = [SCOPE_REL, "lint/rule_audit.py"]
-        self.assertEveryFlag(run(paths, event="merge_group", existing=paths))
+        # A suite beside the import covers it, so no uncovered path turns the flags on: only the closure arm does.
+        self.assertEveryFlag(run(paths, event="merge_group", existing=paths + ["lint/test_rule_audit.py"]))
 
     def test_an_edit_the_reader_cannot_follow_keeps_every_flag(self):
         real = real_workflow()
@@ -3496,8 +3577,9 @@ class RecordsOnlyEveryJob(unittest.TestCase):
     """The wider skip, ruling 830 c widened by item 857 pick b (19:48 CST Nov 15): a records-only run starts no job
     except the decision jobs, which decide or read the skip, and the rollup on a pull request. A step-level skip still starts
     a runner, so each job's job-level if is read on the outputs ci-scope.sh wrote for a real records-only run."""
-    RECORDS = RecordsOnlyPush.RECORDS
+    DELTA, OLD, NEW = RecordsOnlyPush.DELTA, RecordsOnlyPush.OLD, RecordsOnlyPush.NEW
     CODE = RecordsOnlyPush.CODE
+    after_green = RecordsOnlyPush.after_green
     EARLIER = ["README.md"]  # an earlier head's change that no job reads: a markdown file, not records
     EVENTS = ("pull_request", "push")
     # Decide the skip (scope), or read it on every run (the two skip jobs). The rollup joins them on a pull request only.
@@ -3520,37 +3602,15 @@ class RecordsOnlyEveryJob(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             return f.read()
 
-    # Named failure: a job starts on a records-only run. One subtest per job and event, so each job reports its own if:.
-    # The delta is asserted before the jobs (P7).
-    def test_every_job_but_the_decision_jobs_is_off_on_a_records_only_run(self):
-        text = self.workflow()
-        self.assertIn("\njobs:\n", text, "checks.yml has no jobs: section")
-        jobs = job_names(text)
-        self.assertIn("checks", jobs, f"checks.yml names no checks job: {jobs}")
-        for event in self.EVENTS:
-            with self.subTest(event=event):
-                facts = {}
-                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
-                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
-                skip = {*self.DECISION_JOBS, "all-jobs-passed"}
-                for job in jobs:
-                    if job in skip:
-                        continue
-                    with self.subTest(job=job):
-                        expr = job_if(text, job)
-                        self.assertFalse(job_runs(expr, got, event),
-                                         f"{job} starts on a records-only {event} run; its job-level if is {expr or 'absent'}")
-
     # Control: the decision jobs and, on a pull request, the rollup start on a records-only run.
     def test_the_decision_jobs_and_the_rollup_start_on_a_records_only_run(self):
         text = self.workflow()
         for event in self.EVENTS:
             with self.subTest(event=event):
                 facts = {}
-                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
+                got = self.after_green(event=event, facts=facts)
                 self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+                self.assertEqual(facts.get("delta"), [self.DELTA], f"scope: the delta is not the comment change alone: {facts}")
                 jobs = list(self.DECISION_JOBS) + (["all-jobs-passed"] if event == "pull_request" else [])
                 for job in jobs:
                     with self.subTest(job=job):
@@ -3591,11 +3651,11 @@ class RecordsOnlyEveryJob(unittest.TestCase):
         for label, extra in self.CONTROL_EXTRAS:
             with self.subTest(extra=label):
                 facts = {}
-                got = run([self.RECORDS, extra], green=self.EARLIER, facts=facts)
-                self.assertEqual(facts.get("delta"), sorted([self.RECORDS, extra]),
+                got = self.after_green([self.DELTA, extra], green=self.EARLIER, facts=facts)
+                self.assertEqual(facts.get("delta"), sorted([self.DELTA, extra]),
                                  f"scope: the delta is not the records file and {extra}: {facts}")
                 self.assertEqual(got.get("records_only_skip"), "false", f"scope: a records change beside {extra} reads as records-only: {got}")
-                alone = running_jobs(text, run(self.EARLIER + [self.RECORDS, extra]), "pull_request")
+                alone = running_jobs(text, run(self.EARLIER + [self.DELTA, extra]), "pull_request")
                 together = running_jobs(text, got, "pull_request")
                 self.assertIn("checks", together, f"the lint job does not start for a records change beside {extra}: {together}")
                 self.assertEqual(together, alone, f"a records change beside {extra} starts other jobs than {extra} alone: {together}")
@@ -3666,9 +3726,9 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                         self.assertTrue(job_runs(expr, got, event),
                                         f"{job} does not start on a comment-only {event} run, so its lint steps do not run; its job-level if is {expr}")
 
-    # `checks`, `checks-9`, each hook job and `checks-rest`. A comment-only run starts `checks` (its lint steps read the text); the cases below
+    # `checks`, `checks-9`, each hook job, `checks-rest` and `checks-rest-3`. A comment-only run starts `checks` (its lint steps read the text); the cases below
     # check every suite step in each of these jobs.
-    SUITE_JOBS = ("checks", "checks-9", *workflow_steps.LINUX_HOOK_JOBS, "checks-rest")
+    SUITE_JOBS = ("checks", "checks-9", *workflow_steps.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-3")
 
     # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
     # leaves the workflow fails it, and the case holds no copy of those command lines.
@@ -4245,8 +4305,9 @@ GUARD_SHARDS = split.WINDOWS_GUARD_JOBS  # the family's count, one home: SHARD_C
 SNAPSHOT_DIFFS = [
     (["docs/x.md"], {}, ["doc_any", "doc_other"]),
     (["README.md"], {}, ["doc_any", "doc_glossary"]),
-    (["docs/records.md"], {"green": ["hooks/guard.py"]},
-     ["doc_any", "doc_other", "lint_comment_narration", "lint_plan_refuter", "lint_red_run", "records_only_skip"]),
+    (["lib/delta.py"], {"green": ["hooks/guard.py", "lib/delta.py"], "contents": {"lib/delta.py": "X = 1  # new\n"}, "green_contents": {"lib/delta.py": "X = 1  # old\n"}},
+     ["doc_agents", "doc_any", "doc_decisions", "doc_glossary", "doc_map", "doc_other", "doc_rules", "doc_skills",  # the whole PR diff holds a guard file
+      "lint_comment_narration", "lint_plan_refuter", "lint_red_run", "lint_ruling_kind", "records_only_skip", "skip_comment_delta"]),
     (["hooks/guard.py"], {}, ["checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
                               "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_plan_refuter",
                               "lint_red_run", "shell_macos", "shoot", "sweep"]),
@@ -4410,7 +4471,8 @@ class WindowsGuardShards(unittest.TestCase):
 
     # A records-only push after a green head turns every flag off, the shards with them.
     def test_a_records_only_push_turns_the_guard_shards_off(self):
-        got = run(["docs/records.md"], green=["hooks/guard.py"])
+        got = run([RecordsOnlyPush.DELTA], green=["hooks/guard.py", RecordsOnlyPush.DELTA], contents={RecordsOnlyPush.DELTA: RecordsOnlyPush.NEW},
+                  green_contents={RecordsOnlyPush.DELTA: RecordsOnlyPush.OLD})
         self.assertEqual(got.get("records_only_skip"), "true", f"the records-only shortcut did not apply: {got}")
         shards = guard_shards_run(got)
         self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
@@ -4517,6 +4579,8 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     DOCS = ["docs/notes/a-note.md"]  # a docs path: no job flag, no code, the doc_other and doc_any flags
     CODE = ["merge/merge.py"]  # a merge path: checks_windows, checks_windows_merge, checks_macos, code, guard, no other suite flag
     RECORDS = ["docs/records.md"]
+    # A suite that imports CODE's module covers it, so the queue pick stays narrow. With no suite, every flag is on.
+    COVERED = {"existing": ["merge/test_merge.py"], "base_texts": {"merge/test_merge.py": "import merge\n"}}
 
     def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
         for event in ("push", "merge_group"):
@@ -4529,7 +4593,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
         for event in ("push", "merge_group"):
             with self.subTest(event=event):
-                got = run(self.CODE, event=event, proven=True)
+                got = run(self.CODE, event=event, proven=True, **self.COVERED)
                 self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                                  want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
 
@@ -4569,7 +4633,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_merge_commit_whose_side_branch_changed_a_code_file_flags_that_files_suites_from_a_proven_base(self):
         # HEAD is a merge commit: the side branch changed merge/merge.py and the head changed docs only. The proven base is the commit
         # the side branch leaves from, so base..HEAD holds the side's code file. Without the side's change the same push is docs-only.
-        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push")
+        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push", **self.COVERED)
         self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                          want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
         twin = run(self.RECORDS, base="pre", event="push")

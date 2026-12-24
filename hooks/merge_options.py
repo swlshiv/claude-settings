@@ -1,6 +1,6 @@
 """The one home of the merge tool's long option names, in the order its parser adds them.
 
-build_parser() in merge/merge.py builds the parser, and a test compares its long options with MERGE_OPTIONS. The guard
+build_parser() in merge/merge_args.py builds the parser, and a test compares its long options with MERGE_OPTIONS. The guard
 (hooks/guard_stream.py) reads it to tell which option a prefix names, as `--lane` for
 `--lane-lint`, without importing the merge tool. The tool itself accepts no prefix. Standard library only, no side effect.
 The CI wait (hooks/stall_watch.py ci_events) reads MERGE_OPTIONS to see an unknown flag, which errors and merges
@@ -8,8 +8,8 @@ nothing, and MERGE_CHECK_MODES to see a call that reads or marks but merges no p
 """
 
 MERGE_OPTIONS = (
-    "--help", "--repo-dir", "--confirm", "--express", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
-    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock", "--undo-check-unknown-ok",
+    "--help", "--repo-dir", "--confirm", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
+    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
     "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--status", "--write", "--root", "--release-check",
     "--lint", "--review-record", "--post", "--head", "--kind", "--round", "--fix-check",

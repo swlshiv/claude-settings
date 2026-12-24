@@ -60,6 +60,8 @@ BETA = "session_beta"
 CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")  # the caller variables lease reads: stripped per case
 HOST_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a desktop session's bare uuid: the holder a local session takes a hat as
 HOST_LOCAL_ID = "local_" + HOST_UUID  # the same session's local id, as the host gives it in CLAUDE_CODE_HOST_SESSION_ID
+CLI_UUID = "c4e8a1f7-2b39-4d06-9f5a-7e1c3b8d6a20"  # a CLAUDE_CODE_SESSION_ID that differs from the host's uuid, as the two can
+OTHER_UUID = "9a2f7d41-5c8e-4b13-a6d0-2e4f8b1c7d95"  # another session's bare uuid
 GIT_OPTS = ["-c", "gc.auto=0", "-c", "user.name=lease-test", "-c", "user.email=lease-test@localhost"]
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -148,6 +150,39 @@ case " $* " in
     ;;
 esac
 exec "$REAL_GIT" "$@"
+'''
+
+# SYNTHETIC_RUN is one hook run: a process of its own, on a clock that only its git calls move, so no case waits on a real clock.
+# argv: the hooks folder, the clone, the seconds each silent git call takes (`hang`: it never ends), the number of reads. A call
+# that outlasts its stop (`hang=` or `timeout=` of _nowindow.run) ends at that time, as a real one does. It prints each read's
+# outcome and the run's seconds.
+SYNTHETIC_RUN = r'''
+import json, subprocess, sys, time
+start = time.monotonic()
+clock = [start]
+time.monotonic = lambda: clock[0]
+sys.path.insert(0, sys.argv[1])
+import _nowindow
+import lease
+real_run, per, calls = _nowindow.run, float("inf" if sys.argv[3] == "hang" else sys.argv[3]), []
+def run(cmd, **kwargs):
+    limit = kwargs.pop("hang", None) or kwargs.get("timeout")
+    calls.append(cmd[1])
+    if limit is not None and limit < per:
+        clock[0] += limit
+        raise subprocess.TimeoutExpired(cmd, limit)
+    if per == float("inf"):
+        sys.exit("git %s has no stop: a hung one would run until the app cuts the hook" % cmd[1])
+    clock[0] += per
+    return real_run(cmd, **dict(kwargs, timeout=60))
+_nowindow.run = run
+outcomes = []
+for _ in range(int(sys.argv[4])):
+    try:
+        outcomes.append("held" if lease.holds(sys.argv[2], "origin", "triage", "session_alpha") else "not held")
+    except lease.Unknown as err:
+        outcomes.append("unknown: %s" % err)
+print(json.dumps({"outcomes": outcomes, "seconds": clock[0] - start, "calls": calls}))
 '''
 
 
@@ -381,7 +416,16 @@ class LeaseTakeTest(LeaseCase):
 
 class LeaseLocalLineTest(LeaseCase):
     """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
-    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was."""
+    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was. A take in another
+    session's name writes none: the line would let the caller still match a lease it handed over."""
+
+    def command_take(self, name, *holder_args):
+        """`lease take NAME` as a command, with its record read back. -> the record's fields."""
+        done = self.command("take", name, *holder_args)
+        self.assertEqual(done.returncode, 0, "control: the take did not exit 0: " + done.stdout + done.stderr)
+        record = lease.read(self.repo, "origin", name)
+        self.assertIsNotNone(record, "control: the take left no record")
+        return record.fields
 
     def test_a_take_with_a_valid_host_id_writes_it_as_a_local_line_and_keeps_the_holder(self):
         self.need()
@@ -392,6 +436,23 @@ class LeaseLocalLineTest(LeaseCase):
         self.assertEqual(record.fields.get("holder"), HOST_UUID, "control: the holder line is not the bare uuid the take named")
         self.assertEqual(record.fields.get("local"), HOST_LOCAL_ID,
                          "the take wrote no local line with the host's valid local id")
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        for name, args, holder in (("own-no-flag", (), CLI_UUID), ("own-bare", ("--holder", CLI_UUID), CLI_UUID),
+                                   ("own-local", ("--holder", HOST_LOCAL_ID), HOST_LOCAL_ID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, *args)
+                self.assertEqual(fields.get("holder"), holder, "control: the holder line is not the id the take was made under")
+                self.assertEqual(fields.get("local"), HOST_LOCAL_ID, "the caller's own take lost its local line")
+
+    def test_a_take_in_another_sessions_name_writes_no_local_line(self):
+        self.need()
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        for name, other in (("other-bare", OTHER_UUID), ("other-local", "local_" + OTHER_UUID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, "--holder", other)
+                self.assertEqual(fields.get("holder"), other, "control: the holder line is not the session the take named")
+                self.assertIsNone(fields.get("local"), "a take in another session's name stamped the caller's local line")
 
     def test_a_take_with_no_host_id_writes_no_local_line(self):
         self.need()
@@ -658,6 +719,37 @@ class LeaseReadStopTest(LeaseCase):
                 unknown = err
         self.assertIsNone(unknown, "a read whose git calls all answered was cut on total time: %s" % unknown)
         self.assertEqual(record.fields.get("holder"), ALPHA, "the read did not return the record")
+
+
+class LeaseReadBudgetTest(LeaseCase):
+    """A read has no ordinary-speed limit (ruling own-remove-lease-read-limit). The one bound left stops a hung read before the app
+    cuts the guard hook (limits row command-hook-timeout), since a cut hook lets the call through."""
+
+    def hook_run(self, per_call, reads):
+        """`reads` holds reads of a taken lease in one SYNTHETIC_RUN, each git call taking `per_call` seconds. -> its report."""
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        done = subprocess.run([sys.executable, "-c", SYNTHETIC_RUN, HERE, self.repo, str(per_call), str(reads)],
+                              capture_output=True, text=True, timeout=HANG_S * 3)
+        self.assertEqual(done.returncode, 0, "scope: the synthetic run crashed: " + done.stderr)
+        report = json.loads(done.stdout)
+        self.assertTrue(report["calls"], "scope: no git call went through _nowindow.run, so the synthetic clock judged nothing")
+        return report
+
+    def test_a_read_slowed_by_load_is_not_unknown(self):
+        self.need()
+        report = self.hook_run(per_call=40, reads=1)
+        self.assertEqual(report["outcomes"], ["held"],
+                         "a read whose git calls each took 40 s was cut: an ordinary-speed limit is still on the read")
+
+    def test_hung_reads_of_one_run_end_unknown_before_the_hook_is_cut(self):
+        self.need()
+        import limits  # the one home of the hook's time limit
+        cut = limits.limit(limits.COMMAND_HOOK_ROW)
+        # A guard arm refuses on its first unknown read. 8 is room for several arms of one run to each meet the hung remote.
+        report = self.hook_run(per_call="hang", reads=8)
+        self.assertEqual([got.split(":")[0] for got in report["outcomes"]], ["unknown"] * 8, "a hung read did not end as UNKNOWN")
+        self.assertLess(report["seconds"], cut,
+                        "the hung reads of one run took %.0f s, past the %d s at which the app cuts the hook" % (report["seconds"], cut))
 
 
 class LeaseHolderIdTest(LeaseBase):

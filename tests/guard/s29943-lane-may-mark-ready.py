@@ -101,6 +101,124 @@ sh("merge-role-proof: a lane's --confirm run from another repo's checkout is ref
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
 
+# ---- a lane in another repo of the owner's (ruling own-cloud-merges-in-any-repo). Confirm and ready pass from the step's lane
+# branch in a repo the child list names. There the checkout's branch is the pull request's own head branch, in that repo.
+# A lane's two calls that name no role: the step is the lane role file's.
+LANE_IN_CONFIRM = MERGE_SHIM + " 12 --confirm --head " + LANE_READY_SHA
+LANE_IN_READY = MERGE_SHIM + " 12 --ready"
+LANE_IN_ROLE_ONLY = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG
+# {name: (the repo the pull request sits in, its head branch)}
+LANE_IN_PRS = {"own": ("swlshiv/banchi", ARCHIVE_SLUG), "other-head": ("swlshiv/banchi", "other-step"),
+               "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
+               "other-owner": ("someone/banchi", ARCHIVE_SLUG)}
+# The rows whose pull request is in banchi on the step's branch, with one side of it outside banchi.
+LANE_IN_SIDES = {"fork-head": {"head": "someone/banchi"}, "foreign-base": {"base": "someone/banchi"},
+                 "no-head-repo": {"head": None}}
+LANE_IN_PRS.update({name: ("swlshiv/banchi", ARCHIVE_SLUG) for name in LANE_IN_SIDES})
+LANE_IN_GH = {name: os.path.join(ROOT, "lane-in-gh-" + name) for name in LANE_IN_PRS}
+
+
+def _build_lane_in_gh():
+    '''One fake gh per LANE_IN_PRS row: a draft pull request 12 that answers only a call that names its repo.'''
+    for name, (repo, head) in LANE_IN_PRS.items():
+        make_fake_gh(LANE_IN_GH[name], "main", need=[repo], head_sha=LANE_READY_SHA, head_ref=head, draft=True, repo_name=repo,
+                     pr_repos=LANE_IN_SIDES.get(name))
+
+
+lazy_fixture(list(LANE_IN_GH.values()), _build_lane_in_gh)
+
+
+def lane_in_role_file(step):
+    return lt_config("lane-in-role-" + step, {"merge-role.json": json.dumps(
+        {"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"], "role": "lane", "step": step})}, sub="state")
+
+
+LANE_IN_STEP = lane_in_role_file(ARCHIVE_SLUG)
+LANE_IN_MAIN = lane_in_role_file("main")
+
+
+def lane_in(name, command, expected, checkout, pr="own", tags="lane-untagged", **kw):
+    '''One cloud lane call that runs in LANE_BR_OTHER_REPOS' `checkout`, or where `cwd` says, against the pull request `pr`. The
+    lane's record carries no tag unless `tags` names one; its role file names its own step unless `config` says otherwise.'''
+    kw.setdefault("cwd", LANE_BR_IN[checkout])
+    kw.setdefault("config", LANE_IN_STEP)
+    if expected == "deny":
+        kw.setdefault("rule", REPO_RULE)
+    sh("merge-role-proof: listed repo: " + name, command, expected, silent=expected == "allow", env=LANE_READY_ENV,
+       transcript=role_path(tags), env_path=lane_ready_path(LANE_IN_GH[pr]), **kw)
+
+
+lane_in("a lane records its role from its step's branch in banchi", LANE_IN_ROLE_ONLY, "allow", "banchi", config=LT_EMPTY)
+lane_in("a lane confirms its own pull request from its step's branch in banchi", LANE_IN_CONFIRM, "allow", "banchi")
+lane_in("a lane marks its own draft ready with no role flag from banchi", LANE_IN_READY, "allow", "banchi")
+lane_in("a lane confirms its own pull request in compassdc/q_max", LANE_IN_CONFIRM, "allow", "qmax", pr="qmax")
+# A record tagged for a claude-settings lane also passes the lane's ready-mark rule, which reads the pull request itself.
+lane_in("a tagged lane marks its own draft ready from its step's branch in banchi", LANE_READY_NOW, "allow", "banchi",
+        tags="lane-step", config=LT_EMPTY)
+lane_in("a cd from a claude-settings checkout into banchi marks that lane's draft ready",
+        "cd '%s' && %s" % (LANE_BR_IN["banchi"], LANE_READY_NOW), "allow", "banchi", tags="lane-step", config=LT_EMPTY,
+        cwd=LANE_BR_ON)
+lane_in("-C from a claude-settings checkout into banchi marks that lane's draft ready",
+        "%s -C '%s' --role lane --step %s 12 --ready" % (MERGE_SHIM, LANE_BR_IN["banchi"], ARCHIVE_SLUG), "allow", "banchi",
+        tags="lane-step", config=LT_EMPTY, cwd=LANE_BR_ON)
+for _in_word, _in_command in (("confirm", LANE_IN_CONFIRM), ("ready mark", LANE_IN_READY)):
+    for _in_name in ("unlisted", "other-owner"):
+        lane_in("a %s in the %s repo, which the list does not name, is refused" % (_in_word, _in_name), _in_command, "deny",
+                _in_name, pr=_in_name)
+    lane_in("a %s whose pull request has another head branch is refused" % _in_word, _in_command, "deny", "banchi",
+            pr="other-head")
+    for _in_name in LANE_IN_SIDES:
+        lane_in("a %s of a pull request with the %s case in banchi is refused" % (_in_word, _in_name), _in_command, "deny",
+                "banchi", pr=_in_name)
+    lane_in("a %s from main, with main as the lane's step, is refused" % _in_word, _in_command, "deny", "banchi-main",
+            config=LANE_IN_MAIN)
+lane_in("a confirm from another step's branch is refused", LANE_IN_CONFIRM, "deny", "banchi-icon")
+lane_in("a confirm from main is refused", LANE_IN_CONFIRM, "deny", "banchi-main")
+lane_in("a ready mark from lane/<step> for a pull request whose head is the bare step is refused", LANE_IN_READY, "deny",
+        "banchi-form")
+lane_in("a cd into a checkout on main is refused", "cd '%s' && %s" % (LANE_BR_IN["banchi-main"], LANE_IN_CONFIRM), "deny",
+        "banchi-main", cwd=LANE_BR_ON)
+lane_in("-C into a checkout on main is refused", "%s -C '%s' 12 --ready" % (MERGE_SHIM, LANE_BR_IN["banchi-main"]), "deny",
+        "banchi-main", cwd=LANE_BR_ON)
+lane_in("layout extras that name claude-settings do not stand for an unlisted origin", LANE_IN_CONFIRM, "deny", "extras-lie",
+        pr="unlisted")
+
+
+# The child list is read at call time. The probe makes each read of it fail, or not, and asks the role clause, in a child process.
+LANE_LIST_PROBE = r'''
+import io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+real = io.open
+def unreadable(file, *a, **k):
+    if isinstance(file, (str, os.PathLike)) and os.path.basename(os.fspath(file)) == "children.txt":
+        raise PermissionError(13, "Permission denied", os.fspath(file))
+    return real(file, *a, **k)
+if sys.argv[3] == "unreadable":
+    import builtins
+    builtins.open = io.open = unreadable
+import guard_merge
+print(json.dumps([bool(guard_merge.role_proof_hit(sys.argv[2], "", where)) for where in sys.argv[4:]]))
+'''
+
+
+def lane_unreadable_list_case():
+    '''With the list readable a lane is proved in banchi and in claude-settings; with it unreadable, in claude-settings only.'''
+    for how, want in (("readable", [False, False]), ("unreadable", [True, False])):
+        done = subprocess.run(
+            [sys.executable, "-c", LANE_LIST_PROBE, os.path.dirname(GUARD), LANE_IN_ROLE_ONLY, how, LANE_BR_IN["banchi"], LANE_BR_ON],
+            capture_output=True, text=True, timeout=60, env={**os.environ, **LANE_READY_ENV})
+        if done.returncode != 0:
+            return False, "the probe failed: exit %d, error %r" % (done.returncode, done.stderr.strip()[-300:])
+        got = json.loads(done.stdout)
+        if got != want:
+            return False, "with a %s child list the role is refused in [banchi, claude-settings] %s, want %s" % (how, got, want)
+    return True, "an unreadable child list refuses banchi and leaves claude-settings"
+
+
+LOG_CHECKS_EXTRA.append(("merge-role-proof: listed repo: a child list that cannot be read leaves only claude-settings",
+                         lane_unreadable_list_case))
+
+
 # ---- slice 4: a session judges itself a lane by its branch or its own step lease, with no tag (decision session-tiers).
 # The record below carries no tag at all (lane-untagged), so only the call's checkout can show a lane. The checkout is a lane's when it
 # is on lane/<step> in claude-settings, when the session holds its step lease (step-<slug>) on a claude-settings origin, or when its lane
@@ -170,3 +288,22 @@ sh("merge-role-proof: a standing session holding its coordinator lease in claude
 sh("merge-role-proof: a lane/<step> in claude-settings with only the old batch lease marks a PR ready is refused",
    SL_READY, "deny", rule="merge-confirm-repo", cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+
+# The ready mark reads a heredoc body as the role flag does (s13406, "quoted heredoc"): data to a python reader, run by a shell.
+QH_READY_PY = 'python3 - <<\'E\'\ns = "run `' + SL_READY + '` by hand"\nE'
+sh("merge-role-proof: quoted heredoc: a lane's python script text that quotes the ready mark in backticks is data",
+   QH_READY_PY, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+sh("merge-role-proof: quoted heredoc: a lane's bash body that holds a bare ready mark is refused",
+   "bash <<'E'\necho `" + SL_READY + "`\nE", "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+sh("merge-role-proof: quoted heredoc: a lane's python body hands the backticked ready mark to os.system, so it is refused",
+   'python3 - <<\'E\'\nimport os\nos.system("echo `' + SL_READY + '`")\nE', "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM,
+   env=LANE_READY_ENV, transcript=SL_TX, env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+for _ready_name, _ready_header, _ready_body in (
+    ("a node body", "python3 a.py && node -", 'const cp = require("child_process");\ncp.execSync("echo `' + SL_READY + '`");'),
+    ("a perl body", "python3 -V && perl -", 'system("echo `' + SL_READY + '`");'),
+):
+    sh("merge-role-proof: quoted heredoc: %s after a python command on the header line hands the ready mark to a shell, "
+       "so it is refused" % _ready_name, _ready_header + " <<'E'\n" + _ready_body + "\nE", "deny", rule=ROLE_RULE,
+       cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX, env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)

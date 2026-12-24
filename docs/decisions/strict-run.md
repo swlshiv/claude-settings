@@ -11,13 +11,14 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Lane 1, the command, and lane 3, the hand readings, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
 
 Limits of the command:
 
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
+- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script, and the probe reads only the shared `queue-scope` action.
 
 ## Picks
 
@@ -52,6 +53,7 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 
 - Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
+- The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
 - A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
 
 The tool cannot check:
@@ -113,8 +115,8 @@ Each lands alone.
 1. The command. Prints fail or unknown only.
 2. The exception list, with its first granted row.
 3. Hand-read rows and the 19 audit items are input. Strict can print pass from here.
-4. CI probe unknowns: debt `ci-probe-unknown-grades`.
-5. One UI row: debt `scorecard-ui-row-always-partial`.
+4. CI probe unknowns.
+5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open

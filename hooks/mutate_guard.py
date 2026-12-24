@@ -3805,75 +3805,6 @@ MUTATIONS = [
      '    for _ in (0, 1):',
      '    for _ in (0,):',
      "guard", "after the group word"),
-    # records-page: a commit of MERGE_HEAD's page is allowed on origin/<base>'s first-parent line, or for a stacked
-    # lane (some best merge base of HEAD and MERGE_HEAD is off origin/<base>).
-    ("records-page: MERGE_HEAD is not read against origin/<base>, so another branch's page is allowed",
-     '    return ids[1] if line is not None and line.returncode == 0 and ids[0] in line.stdout.split() else ""',
-     '    return ids[1]',
-     "guard", "a test-author commit of a non-base merge's page, the feature branch's, origin/main moved on"),
-    ("records-page: the line is not first-parent only, so a branch merged into the base is allowed",
-     '"rev-list", "--first-parent", origin)',
-     '"rev-list", origin)',
-     "guard", "off its first-parent line"),
-    ("records-page: the page is not compared with MERGE_HEAD's, so a rebuilt page is allowed",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if not page_id or not _merge_head_page(top, base):',
-     "guard", "a test-author commit of a page rebuilt after the merge, origin/main moved on"),
-    ("records-page: MERGE_HEAD's page is never read, so the merge's own page is refused",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if True:',
-     "guard", "a test-author commit of the merge's own page, after origin/main moved on"),
-    # An absent page (a deletion staged in the index) is refused unless no merge brings one. Without the check, a
-    # deleted page with no merge in progress compares '' with '' and is allowed.
-    ("records-page: the absent-page check is dropped, so a commit that deletes the page is allowed with no merge",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if page_id != _merge_head_page(top, base):',
-     "guard", "a commit that deletes the page, with no merge in progress"),
-    # The stacked clause of `_merge_head_page` (guard_merge.py): a lane stacked on an unmerged base passes for
-    # MERGE_HEAD's page. Each label starts "records-page: stacked clause", so that prefix selects these three.
-    ("records-page: stacked clause, an is-ancestor exit of 0 or an error passes, so a failed read is a pass",
-     "if seen is not None and seen.returncode == 1:",
-     "if seen is not None and seen.returncode != 0:",
-     "guard", "so the is-ancestor read fails"),
-    ("records-page: stacked clause, merge-base without --all reads one best base, so a criss-cross base is missed",
-     '    meet = _git(top, "merge-base", "--all", "HEAD", "MERGE_HEAD")',
-     '    meet = _git(top, "merge-base", "HEAD", "MERGE_HEAD")',
-     "guard", "a lane's merge of a criss-cross stacked base, with the base's page staged"),
-    ("records-page: stacked clause, the page passes with no is-ancestor read, so a branch cut from main passes",
-     '        seen = _git(top, "merge-base", "--is-ancestor", best, origin)\n'
-     '        if seen is not None and seen.returncode == 1:   # 1 is "not an ancestor"; 0 is one, other is a failure\n'
-     '            return ids[1]',
-     '        return ids[1]',
-     "guard", "an unrelated unmerged branch, whose merge bases are both on origin/main"),
-    # records-page, the .gitignore a commit holds (`_commit_lists_page`, guard_merge.py): HEAD's for a path commit, the
-    # working copy's for `-a` of a tracked .gitignore, the index's for any other commit. Each row flips one of those
-    # choices, or the failed-read refusal (F6), and names the case that goes red.
-    ("records-page: a path commit reads the index's .gitignore, not HEAD's, so a line only the index lists is allowed",
-     '.gitignore") else "HEAD"',
-     '.gitignore") else "index"',
-     "guard", "a path commit that deletes the page while HEAD's .gitignore does not list it"),
-    ("records-page: a commit -a reads the index's .gitignore, not the working copy's, so an unlisted working copy is allowed",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "index" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page while the working .gitignore no longer lists it"),
-    ("records-page: a commit -a reads HEAD's .gitignore, not the working copy's, so a line only the working copy lists is refused",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "HEAD" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page and lists it in its own .gitignore"),
-    ("records-page: a plain commit reads the working .gitignore, not the index's, so a line only the index lists is refused",
-     '        else:\n            source = "index"',
-     '        else:\n            source = "working"',
-     "guard", "a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not"),
-    # F6: a failed read of the working .gitignore under `-a` refuses. Falling through to the index's copy allows the delete.
-    ("records-page: a failed -a .gitignore read falls back to the index's copy, so a delete is allowed",
-     'if tracked is None or tracked.returncode != 0:',
-     'if tracked is None:',
-     "guard", "a commit -a whose .gitignore read fails, of a page deleted from disk"),
-    # F6, the other read: a failed read of the index's .gitignore refuses. Allowing it lets a delete through.
-    ("records-page: a failed read of the index's .gitignore is allowed, not refused",
-     '        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     '        return done is None or done.returncode != 0 or hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     "guard", "a commit that deletes the page, with no merge in progress"),
     # Rule brief-destructive-git: the check reads no brief, so an ordered discard passes.
     ("brief-destructive-git: the check finds no ordered discard, so a brief that orders a reset passes",
      "                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP",
@@ -4475,11 +4406,24 @@ if not passed:
     print(result.detail)
     sys.exit(1)
 """
-# banchi's per-file selector (scripts/tests-for.py), named by both parts. A commit that lacks the script has no
+# banchi's per-file selector (scripts/tests-for.py), named by the ts and py parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+# banchi's venv install, named by the py and selftest_py parts so both share one install folder.
+BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
+               ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"]]
+# banchi's parts selftest_py and selftest_sh let actions/touched-tests run an edited scripts/*-selftest.{py,sh}.
+# Their `code` is NO_PRODUCT, so no replay and no mutation-report mutates a file for them. The other parts keep
+# their product files. Modules such as scripts/docs_audit/ are no suite: they import by package and do not run
+# alone, so an edit to one is not run by this pick. Left out, since each is red in the action on a clean source:
+# map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
+# system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
+# banchi CI target runs it.
+
+# The `code` of a part that only lets an edited test file run, and mutates nothing.
+NO_PRODUCT = r"(?!)"
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
     # `--tests-for` (below) names the suites of a file. No install: the suites use the standard library.
@@ -4515,11 +4459,19 @@ REPLAY_PROFILES = {
             "tests": r"^harness/tests/(t\d+_[^/]*|t7/[^/]+)\.py$",
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
-            "install": [[sys.executable, "-m", "venv", "{deps}/venv"],
-                        ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
-                         "requirements.txt"]],
+            "install": BANCHI_VENV,
             "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
             "select": BANCHI_SELECT,
+        },
+        "selftest_py": {
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$",
+            "argv": ["{deps}/venv/bin/python", "{suite}"], "classify": "fail_line", "install": BANCHI_VENV,
+            "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
+        },
+        "selftest_sh": {
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
+            "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
+            "sparse_skip": ["demo-assets", "vendor"],
         },
     }},
     "mailaudit": {
@@ -5296,9 +5248,10 @@ def _loads_module(source: str, stem: str, extension: str = ".py") -> bool:
     return _profile_loads(_load_profile(source), stem, extension)
 
 
-def _tracked_files():
-    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the working folder's repository."""
-    done = _nowindow.run(["git", "ls-files", "-z"], capture_output=True, text=True,
+def _tracked_files(root=None):
+    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the repository of `root` (the working
+    folder when None)."""
+    done = _nowindow.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True,
                          encoding="utf-8", stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         return None, "git ls-files failed: %s" % done.stderr.strip()
@@ -5312,11 +5265,15 @@ def _is_glob(entry: str) -> bool:
 
 def _profile_of(item: str, root: str, cache: dict):
     """The profile (`_load_profile`) of the tracked file `item`, read from `root` once: `cache` keeps each path's profile. A file
-    that cannot be read has an empty profile."""
+    that cannot be read has an empty profile, as has a file with no extension whose first line is no Python `#!` line."""
     if item not in cache:
         try:
             with open(os.path.join(root, item), encoding="utf-8") as handle:
-                cache[item] = _load_profile(handle.read())
+                first = handle.readline(200)
+                if "." not in posixpath.basename(item) and not (first.startswith("#!") and "python" in first):
+                    cache[item] = _Profile(set(), set(), set())
+                else:
+                    cache[item] = _load_profile(first + handle.read())
         except (OSError, ValueError):
             cache[item] = _Profile(set(), set(), set())
     return cache[item]
@@ -5352,7 +5309,7 @@ WHOLE_TREE_SUITES = (
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
     "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
     "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
-    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/ci-hygiene/tests/test_test_pick_check.py", "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
 # The WHOLE_TREE_SUITES that no record under docs/ can turn red. testing/record_free.py keeps the list true, run daily by
@@ -5449,7 +5406,7 @@ def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
     return False
 
 
-def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
+def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, tools: bool = False, covered=None) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
     `.py` path when it imports or loads the path's module. It reads a path when a read basename is the path's basename, or
@@ -5464,7 +5421,10 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so its stem is matched against the stems
     those files import. A stem or basename with no tracked `.py` is outside the repository and ends the chain there. `root`
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
-    parsed once. A file that cannot be read has an empty profile."""
+    parsed once. A file that cannot be read has an empty profile. With `tools` True a suite also tests a `.py` path that a
+    Python tool with no extension imports itself (one import deep), when the suite reads or loads that tool's path. `covered`
+    (optional) is a set that gets each of `paths` that has a suite, its own or its loader's. A suite that only globs or lists
+    the folder of a path is picked for it and is not its suite."""
     import re
     by_stem = _by_stem(tracked)
 
@@ -5496,12 +5456,16 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
 
     read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
 
-    def reads_match(item, path: str) -> bool:
+    def reads_of_once(item):
         if item not in read_sets:
-            literal, globs = reads_of(item)
-            read_sets[item] = (literal, globs)
-        literal, globs = read_sets[item]
-        return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
+            read_sets[item] = reads_of(item)
+        return read_sets[item]
+
+    def names_file(item, path: str) -> bool:
+        return posixpath.basename(path) in reads_of_once(item)[0]
+
+    def globs_file(item, path: str) -> bool:
+        return any(_glob_hit(path, reader, record) for reader, record in reads_of_once(item)[1])
 
     suites = [item for item in tracked if os.path.basename(item).startswith("test_") and item.endswith(".py")]
     reached = {}  # a suite -> the tracked .py files its loads lead to
@@ -5524,24 +5488,37 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                 todo.extend(next_file for stem in file_stems for next_file in by_stem.get(stem, []))
             reached[suite] = seen
             reached_stems[suite] = followed
+    tool_stems = {}  # a tool with no extension -> the stems it imports itself (none for a file that is no Python text)
+    if tools:
+        tool_stems = {item: profile_of(item)[0] for item in tracked if "." not in posixpath.basename(item)}
     names = set()
     # A family file takes every suite its loader takes (merge.py loads merge_lane_lint.py, so a change to the family runs what a
     # change to merge.py runs), and its own suite on top (_family_suite). The loader's picks are worked out by this same function.
     loaders = set().union(*(_family_loaders(path, by_stem, profile_of) for path in paths))
     if loaders:
-        names |= reading_suites(sorted(loaders), tracked, chain, root, cache)
+        names |= reading_suites(sorted(loaders), tracked, chain, root, cache, tools, covered)
     for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
         wanted = re.compile(r"test_%s(_[^/]*)?\.py" % re.escape(stem))
+        linked = [tool for tool, stems in tool_stems.items() if extension == ".py" and stem in stems]
+        found = False
         for item in suites:
-            if (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
-                    or _profile_loads(profile_of(item), stem, extension) \
-                    or reads_match(item, path) \
-                    or path in reached.get(item, ()) \
-                    or (extension == ".py" and stem in reached_stems.get(item, ())) \
-                    or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)):
+            # A suite that tests the path by name: it covers it. A glob or a folder listing picks its suite and covers nothing,
+            # since a suite that lists a folder need not test each file of it.
+            by_name = (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
+                or _profile_loads(profile_of(item), stem, extension) \
+                or names_file(item, path) \
+                or path in reached.get(item, ()) \
+                or (extension == ".py" and stem in reached_stems.get(item, ())) \
+                or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)) \
+                or any(names_file(item, tool) or _profile_loads(profile_of(item), posixpath.basename(tool), "")
+                       for tool in linked)
+            if by_name or globs_file(item, path) or any(globs_file(item, tool) for tool in linked):
                 names.add(item)
+            found = found or bool(by_name)
+        if covered is not None and (found or _family_loaders(path, by_stem, profile_of) & covered):
+            covered.add(path)
     return names
 
 
@@ -5611,18 +5588,22 @@ def reached_test_classes(src: str, changed_lines: set) -> set:
             if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None, root: str = os.curdir,
+                     tools: bool = False, covered=None) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
-    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
-    (optional) is the profile cache a caller shares with `scope_readers`."""
+    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain`, `tools` and `covered` as that
+    function takes them; a listed file is covered. `cache` (optional) is the profile cache a caller shares with
+    `scope_readers`. `root` is the folder the tracked paths open from."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
     for path in paths:
         if path in listed:
             names.update(listed[path])
+            if covered is not None:
+                covered.add(path)
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
+        names |= reading_suites(scan, tracked, chain, root, {} if cache is None else cache, tools, covered)
     return names
 
 
@@ -5697,17 +5678,54 @@ def tests_for_main(argv) -> int:
     return 0
 
 
+def queue_pick(changes, root, tools: bool = True, uncovered=None):
+    """The set of suites a queue run picks for `changes`, (status letter, repository path) pairs as `git diff --name-status
+    --no-renames` gives them, in the checkout at `root`. It is the one home of that pick: `--lint-suites` prints it, and
+    skills/ci-hygiene/pick_check.py replays stored red runs through it. A listed file also gets the suites its scan finds,
+    and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff adds (status A) also picks
+    each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`, which is new and so is none
+    of the five records the script names. With `tools` True the pick follows a Python tool with no extension
+    (`reading_suites`). `uncovered` (optional) is a set that gets each changed `.py` path that no picked suite covers, the
+    guard's section files (KEY_ONLY_FOLDERS) left out; a scope reader covers no path. Raises ValueError when the file list
+    cannot be read. Cost: when `changes` holds a file, one `git ls-files` and one parse of each tracked `test_*.py` and of
+    each module they reach, once for all of it; with `tools`, also one read of each tracked file with no extension."""
+    status = {path: letter for letter, path in changes}
+    changed = sorted(status)
+    added = [path for path in changed if status[path] == "A"]
+    tracked = []
+    if changed:
+        tracked, reason = _tracked_files(root)
+        if tracked is None:
+            raise ValueError(reason)
+    cache = {}  # one profile of each tracked file for both selectors
+    covered = set()
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache, root=root, tools=tools, covered=covered)
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
+        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
+        names |= scope_readers(tracked, root, cache)
+    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
+    on_disk = set(tracked)
+    names.update(item for item in changed if item in on_disk
+                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+    if uncovered is not None:
+        sections = tuple(folder + "/" for folder in KEY_ONLY_FOLDERS)
+        uncovered.update(path for path in changed if path.endswith(".py") and path not in covered and path not in names
+                         and not path.startswith(sections))
+    return names
+
+
 def lint_suites_main(argv) -> int:
-    """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
-    one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
-    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
-    which is new and so is none of the five records the script names. Exit 2 with one
-    `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
-    `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
+    """`--lint-suites BASE [--queue]`: print the suites that test any file of `git diff BASE...HEAD` (`queue_pick`), a line
+    each, sorted. It is the one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. `--queue` is the pick
+    of a push or merge queue run: it follows a Python tool with no extension, and prints the one line `all` when a changed
+    `.py` path has no suite. Exit 2 with one `ERROR` line when the diff or the file list cannot be read. Cost: one
+    `git diff`, then the cost of `queue_pick`."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
+    parser.add_argument("--queue", action="store_true", help="the pick of a push or merge queue run")
     args = parser.parse_args(argv)
     done = _nowindow.run(["git", "diff", "--name-status", "--no-renames", "-z", args.lint_suites + "...HEAD"],
                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
@@ -5716,26 +5734,14 @@ def lint_suites_main(argv) -> int:
         return 2
     fields = done.stdout.split("\0")  # status, path, status, path, ... (-z, no renames)
     status = {fields[index + 1].replace(os.sep, "/"): fields[index] for index in range(0, len(fields) - 1, 2) if fields[index + 1]}
-    changed = sorted(status)
-    added = [path for path in changed if status[path] == "A"]
-    tracked = []
-    if changed:
-        tracked, reason = _tracked_files()
-        if tracked is None:
-            print("ERROR %s" % reason)
-            return 2
-    cache = {}  # one profile of each tracked file for both selectors
-    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
-        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
-        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
-        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
-        names |= scope_readers(tracked, os.curdir, cache)
-    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
-    on_disk = set(tracked)
-    names.update(item for item in changed if item in on_disk
-                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
-    for name in sorted(names):
+    uncovered = set()
+    try:
+        names = queue_pick([(letter, path) for path, letter in status.items()], os.curdir, tools=args.queue,
+                           uncovered=uncovered if args.queue else None)
+    except ValueError as error:
+        print("ERROR %s" % error)
+        return 2
+    for name in ["all"] if uncovered else sorted(names):
         print(name)
     return 0
 
@@ -5871,6 +5877,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_config.py"),
                     os.path.join("merge", "merge_freeze.py"),
                     os.path.join("merge", "merge_role.py"),
+                    os.path.join("merge", "merge_args.py"),
+                    os.path.join("merge", "merge_confirm.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
@@ -6131,7 +6139,7 @@ def verdict_digest(sources):
 USAGE = """usage: python hooks/mutate_guard.py
            the whole mutation campaign, which takes no argument (CI runs it)
        python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
-The docstring at the top of this file describes the modes; --lint-suites BASE lists the suites a change since BASE reaches."""
+The docstring at the top of this file describes the modes; --lint-suites BASE [--queue] lists the suites a change since BASE reaches."""
 
 
 def mode_of(args):

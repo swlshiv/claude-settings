@@ -294,6 +294,25 @@ class Job(CpuWaitRecord, unittest.TestCase):
                 "with open(os.environ['VERDICT_LOG'], 'a', encoding='utf-8') as log:\n" + writes +
                 "os.kill(os.getpid(), signal.SIGKILL)\n")
 
+    def lock_fetch_launch(self, script, *replies):
+        """The `launch` of a run whose `git fetch` starts take `replies` in order (testing/lock_fetch.py), with no retry pause."""
+        folder = tempfile.mkdtemp(prefix="cijob_fetches_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.fetch_record = os.path.join(folder, "fetches.txt")
+        hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(script))), "hooks")  # the copy the script imports
+        patch = ("import sys\n"
+                 "sys.path[:0] = [%r, %r]\n"
+                 "import lock_fetch\n"
+                 "lock_fetch.install(%r, %r)\n") % (hooks, TESTING_DIR, list(replies), self.fetch_record)
+        return ("-c", launcher(patch))
+
+    def fetch_count(self):
+        """How many `git fetch` starts the run of the last lock_fetch_launch made."""
+        if not os.path.exists(self.fetch_record):
+            return 0
+        with open(self.fetch_record, encoding="utf-8") as f:
+            return len(f.read().splitlines())
+
     def npm_calls(self):
         """What the npm stub recorded, or a note that it recorded nothing."""
         try:
@@ -409,6 +428,14 @@ class Unknowns(Job):
         self.assertEqual((rc, self.verdicts(lines)), (0, ["not run locally"]), out)
         self.assertIn("actions/checkout@abc", lines[0])
         self.assertNotIn("# v5", lines[0])
+
+    def test_a_wait_step_gives_no_line_and_a_step_with_nothing_to_run_is_unknown(self):
+        # Named failure: a wait step reads unknown, so every lane lint of a job that waits on background steps ends with exit 2.
+        wait = "      - name: Wait for every suite\n        wait-all:\n"
+        rc, lines, out = self.run_job(step("bg", "true", background="true"), wait)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out)
+        rc, lines, out = self.run_job(step("bare"))  # no run:, no uses:, no wait-all:
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
 
     def test_an_if_it_cannot_read_is_unknown(self):
         rc, lines, out = self.run_job(step("ref", "true", **{"if": "${{ github.ref == 'refs/heads/main' }}"}))
@@ -1414,9 +1441,10 @@ class RunBodiesOfWorkflows(unittest.TestCase):
 class RealChecks(unittest.TestCase):
     def test_every_checks_step_gets_one_line(self):
         sys.path.insert(0, HERE)
-        from workflow_steps import job_block, step_blocks
+        from workflow_steps import is_wait_step, job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+            # the job that holds the two steps read below; a wait step runs nothing here, so it owes no line
+            want = sum(not is_wait_step(st) for st in step_blocks(job_block(f.read(), "checks-9")))
         done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one
@@ -3069,6 +3097,37 @@ class Shallow(Job):
         rc, lines, out = self.run_job(self.STEPS[0], step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines)[0]), (2, "unknown"), out)
 
+    def unshallow_under(self, *replies):
+        """One run of the job on a shallow clone whose fetches take `replies`. -> (rc, verdict lines, output)."""
+        self.clone()
+        rc, lines, out = self.run_job(*self.STEPS, launch=self.lock_fetch_launch(CI_JOB, *replies))
+        self.assertGreaterEqual(self.fetch_count(), 1, "precondition: no fetch ran, so no reply was injected\n" + out)
+        return rc, lines, out
+
+    def test_an_unshallow_that_loses_the_ref_lock_once_is_retried_and_passes(self):
+        home = self.root
+        for first, state in (("landed", "complete"), ("lock", "still shallow")):
+            with self.subTest(clone_after_the_lost_lock=state):
+                self.root = os.path.join(home, first)
+                os.makedirs(self.root)
+                rc, lines, out = self.unshallow_under(first, "real")
+                self.assertEqual(self.verdicts(lines), ["fetched", "not run locally", "PASS"],
+                                 "one lost ref lock that left the clone %s failed the unshallow\n%s" % (state, out))
+                self.assertEqual((rc, self.shallow(), self.fetch_count()), (0, "false", 2), "want exit 0, a full clone and 2 fetches\n" + out)
+
+    def test_an_unshallow_that_loses_the_ref_lock_twice_stops_after_one_retry(self):
+        rc, lines, out = self.unshallow_under("landed", "landed")
+        self.assertEqual(self.fetch_count(), 2, "two lost ref locks must give exactly one retry\n" + out)
+        self.assertEqual(self.verdicts(lines)[0], "unknown", "a fetch that never passed does not read unknown\n" + out)
+        self.assertIn("cannot lock ref", lines[0], "the unknown line lost git's lock text\n" + out)
+        self.assertEqual(rc, 2, "the clone is complete, so only the unknown fetch sets the exit code\n" + out)
+
+    def test_an_unshallow_that_fails_for_another_cause_is_not_retried(self):
+        rc, lines, out = self.unshallow_under("other")
+        self.assertEqual(self.fetch_count(), 1, "a failure that is no lost ref lock was retried\n" + out)
+        self.assertIn("the remote hung up", lines[0], "the unknown line lost git's own text\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)[0]), (1, "unknown"), out)
+
     def test_no_full_history_checkout_means_no_fetch(self):
         self.clone()
         rc, lines, out = self.run_job(step("ok", "true"))
@@ -4194,7 +4253,8 @@ class PinnedHarness(Job):
         self.assertIn("actions/zizmor/run.sh", lines[0], "the unknown line does not name the file it could not find\n" + text)
         self.assertNotIn("fixture zizmor", text, "the local copy ran for a pin whose tree has no run.sh\n" + text)
 
-    def test_a_sha_the_clone_lacks_is_fetched_from_its_origin_and_its_harness_runs(self):
+    def origin_only_sha(self):
+        """A commit that only the source clone's origin holds, so --pinned must fetch it. -> its sha."""
         home = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, home, True)
         bare, work = os.path.join(home, "origin.git"), os.path.join(home, "work")
@@ -4209,6 +4269,36 @@ class PinnedHarness(Job):
         git_in(self.source, "remote", "add", "origin", bare)
         held = subprocess.run(["git", "-C", self.source, "cat-file", "-e", sha + "^{commit}"], env=ENV, capture_output=True)
         self.assertNotEqual(held.returncode, 0, "precondition: the clone already holds the sha, so no fetch is tested")
+        return sha
+
+    def pin_under(self, *replies):
+        """One --pinned run at a commit only origin holds, whose fetches take `replies`. -> (rc, verdict lines, output and log)."""
+        sha = self.origin_only_sha()
+        rc, lines, text = self.run_step(self.code_step(sha), *self.LINT, "--pinned",
+                                        launch=self.lock_fetch_launch(self.ci_job, *replies))
+        self.assertGreaterEqual(self.fetch_count(), 1, "precondition: no fetch ran, so no reply was injected\n" + text)
+        return rc, lines, text
+
+    def test_a_pin_fetch_that_loses_the_ref_lock_once_is_retried_and_its_harness_runs(self):
+        rc, lines, text = self.pin_under("lock", "real")
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "one lost ref lock failed the fetch of the pin\n" + text)
+        self.assertEqual(self.fetch_count(), 2, "want exactly one retry\n" + text)
+        self.assertIn("fixture harness: lenient", text, "the harness run was not the one at the fetched sha\n" + text)
+
+    def test_a_pin_fetch_that_loses_the_ref_lock_twice_stops_after_one_retry(self):
+        rc, lines, text = self.pin_under("lock", "lock")
+        self.assertEqual(self.fetch_count(), 2, "two lost ref locks must give exactly one retry\n" + text)
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), text)
+        self.assertIn("could not be fetched", lines[0], text)
+
+    def test_a_pin_fetch_that_fails_for_another_cause_is_not_retried(self):
+        rc, lines, text = self.pin_under("other")
+        self.assertEqual(self.fetch_count(), 1, "a failure that is no lost ref lock was retried\n" + text)
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), text)
+        self.assertIn("could not be fetched", lines[0], text)
+
+    def test_a_sha_the_clone_lacks_is_fetched_from_its_origin_and_its_harness_runs(self):
+        sha = self.origin_only_sha()
         rc, lines, text = self.run_pinned(sha, "--pinned")
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a sha the clone lacks was not fetched from its origin and run\n" + text)
         self.assertIn("fixture harness: lenient", text, "the harness run was not the one at the fetched sha\n" + text)
@@ -5194,7 +5284,7 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
-    the selector's pick for the commits since A: a carry case has an empty pick, and the records case has the step's suite as its pick.
+    the selector's pick for the commits since A: a carry case has an empty pick.
     A pass is never carried across a file the carry does not trust: an unmapped file, an edit to the selector, to bin/ci-job, to the workflow,
     to ci-scope.sh or to the stamp list; a delta that sets the step's own scope flag (its `if:` reads it: the guard flag here); a dirty tree;
     a moved base; a pass saved on another branch (A is not an ancestor of B); a step that did not pass at A; a pass saved under another step
@@ -5306,14 +5396,6 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
         self.assertEqual(self.picked_since(head), [], "precondition: the selector picks a suite for the commit, so the case probes no carry")
         self.assert_carried(*self.rerun())
 
-    def test_a_records_only_commit_carries_the_step_though_its_suite_reads_the_records_file(self):
-        self.suite_repo()
-        head = self.first_pass()
-        self.lane_commit({"docs/records.md": "records 2\n"}, "records B")
-        self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the records "
-                         "file, so the case probes nothing about records")
-        self.assert_carried(*self.rerun())
-
     def test_several_commits_carry_when_the_files_they_change_together_pick_no_suite(self):
         self.suite_repo()
         head = self.first_pass()
@@ -5323,13 +5405,16 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
         self.assert_carried(*self.rerun())
 
     def test_a_commit_to_a_file_the_suite_picks_runs_the_step_again(self):
-        self.suite_repo()
-        head = self.first_pass()
-        self.lane_commit({"hooks/s.py": "V = 2\n"}, "lane B")
-        self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the commit")
-        rc, lines, ran, out = self.rerun()
-        self.assertEqual(ran, ["check-s"], "check-s did not run after its own suite's file changed, so its saved pass was reused\n%s" % out)
-        self.assertEqual((rc, state_of(lines, "check-s")), (0, "PASS"), out)
+        # docs/records.md is a file like any other: the suite opens it, so the selector picks the suite and no special case carries the pass.
+        for changed, text in (("hooks/s.py", "V = 2\n"), ("docs/records.md", "records 2\n")):
+            with self.subTest(changed=changed):
+                self.suite_repo()
+                head = self.first_pass()
+                self.lane_commit({changed: text}, "lane B")
+                self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the commit")
+                rc, lines, ran, out = self.rerun()
+                self.assertEqual(ran, ["check-s"], "check-s did not run after a file its suite picks changed, so its saved pass was reused\n%s" % out)
+                self.assertEqual((rc, state_of(lines, "check-s")), (0, "PASS"), out)
 
     def fail_safe_runs_again(self, files, why):
         """Commit B changes only `files`, which the selector picks no suite for, so `why` is the one reason the step can run."""
@@ -5921,8 +6006,8 @@ class ScopeLint(Job):
     NODE_SUITE = ("lint/test_scanner_traps.mjs",  # a node suite with no *_UNDER_TEST default, so only a change to its own file reaches it
                   "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-scanner-traps.txt', '');\n")
     INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of ", job="checks-install-checkout", prefix=True)  # gated on code
-    STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
-    PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
+    STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest-3")  # gated on code and records_only_skip
+    PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest-3")  # gated on code, doc_skills or doc_other
     NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
                      **{"if": "${{ needs.scope.outputs.code == 'true' }}"})
     PICKED_SUITE = ("skills/waiting-page/test_picked.py",  # opens hooks/bridge.py by a path constant, so the selector picks it for that change

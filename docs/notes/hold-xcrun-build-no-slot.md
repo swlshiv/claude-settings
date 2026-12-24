@@ -1,0 +1,1 @@
+- hold-xcrun-build-no-slot: `compile-queue run -- sim-test --hold -- xcrun xcodebuild build` takes no slot, because the heavy-command readers do not know `xcrun` builds. Seen: 2026-12-23 x1

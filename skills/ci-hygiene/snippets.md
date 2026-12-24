@@ -267,7 +267,7 @@ jobs:
 
 ## 5b. Prove the head after `gh pr ready`
 
-Read the head's runs first:
+Read the head's runs first. The fields are those `merge/merge_host.py` maps from `gh run list`, and `merge/test_merge_head_runs.py` fakes the `--commit` form:
 
 ```sh
 gh run list --commit <head-sha> --json name,status,conclusion
@@ -325,17 +325,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
-names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -497,7 +499,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -569,6 +571,30 @@ mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort |
 [ -n "$mine" ] || { echo "shard $SHARD has no file"; exit 1; }
 printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 ```
+
+When one file holds most of the cases, a split by file cannot cut it. Node's own `--test-shard` splits files, not the
+cases of one file. Take every n-th case inside the file. For `node:test`, wrap `test` at the top of the file. This
+form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
+would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
+for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
+of the workflow file (`lint/test_windows_split.py`) checks each job's value instead.
+
+```js
+import { test as everyCase } from "node:test";
+const value = process.env.CASE_SHARD || (process.env.CI ? "" : "1/1");  // a laptop runs the whole file
+const [i, n] = value.split("/").map(Number);
+if (!/^[1-9][0-9]*\/[1-9][0-9]*$/.test(value) || i > n) throw new Error("CASE_SHARD: want <i>/<n>");
+let seen = 0, kept = 0;
+const test = (...args) => (seen++ % n === i - 1 ? (kept++, everyCase(...args)) : undefined);
+// ... every test(...) of the file ...
+if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last line of the file
+```
+
+Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
+
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check of
+`hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
 
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.

@@ -588,6 +588,9 @@ def _assign(table: dict, name: str, plus: str, parts, opens_group: bool) -> None
         table[name] = value
 
 
+_HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)")   # `<<` or `<<-`, never the here-string `<<<`
+
+
 def _heredoc_at(parts) -> int:
     """Offset in the word of an unquoted `<<` that opens a heredoc (not `<<<`), or -1."""
     offset = 0
@@ -595,7 +598,7 @@ def _heredoc_at(parts) -> int:
         if kind != "p":
             offset += len(text) + 2   # the quotes around the span
             continue
-        found = re.search(r"(?<!<)<<(?!<)", text)
+        found = _HEREDOC_MARK.search(text)
         if found:
             return offset + found.start()
         offset += len(text)
@@ -1143,6 +1146,20 @@ def _holds_frozen(path: str, cwd: str) -> bool:
                for target, root in readings)
 
 
+_CLOSERS = frozenset(("done", "fi", "esac"))
+
+
+def _output_may_be_taken(parsed, scans) -> bool:
+    """True when something outside a segment's own pipeline may take what it prints: a group or a compound,
+    whose pipe or redirect stands after it, a heredoc whose body a shell runs (the shell's pipe or redirect
+    stands on the header line), or an `exec` that redirects the shell. Read over the whole command,
+    since a function or a redirect can carry the output far from the segment."""
+    return (any(_GROUP_MARK.search(_FD_DUP.sub("", plain)) or _HEREDOC_MARK.search(plain)
+                for _unsafe, plain in scans)
+            or any(words[:1] and words[0] in _CLOSERS for words in parsed)
+            or any(_unquoted(word).replace("\\", "") == "exec" for words in parsed for word in words))
+
+
 def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                      command_position=False, predicate_command=False, script_data=False, protected=False) -> str:
     """Return the path a shell command writes to that `predicate(path, cwd)` accepts, else ''.
@@ -1167,11 +1184,13 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     kinds = ["" if closed else _kind(words, plain) for words, (_u, plain) in zip(parsed, scans)]
     quiet = all(kind in ("printer", "cd") or not words for kind, words in zip(kinds, parsed))
     inner = []
+    taken = _output_may_be_taken(parsed, scans)
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
             return linked
         data = set() if closed else _copy_reads(raw, predicate, cwd)
+        searches = False   # a plain grep whose output goes only to printers: its words are no program names
         found = None if closed or not script_data else _inline_script_at([_unquoted(word) for word in raw])
         if found:
             data.add(found[1])
@@ -1184,6 +1203,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             chain = range(number, last + 1)
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
+            searches = raw[0] == "grep" and not to_file and not taken and all(
+                kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
             if runs_nowhere and (quiet or not to_file):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
@@ -1213,6 +1234,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         text = " ".join(shown)
         at = (dir_before_segment(segments, number, cwd, ends) or cwd) if follow_cd else cwd
         verb = _segment_command(words)[0] if predicate_command else ""
+        position = ("grep", ()) if searches else _segment_command(script) if command_position else ()
         for nested in _powershell_scripts_of(segments[number]):
             # a script pwsh, `cmd /c` or iex runs is PowerShell text: judge it by PowerShell's rules too
             hit = _shell_write_hit(nested, at, predicate, holds, follow_cd, command_position, predicate_command,
@@ -1224,7 +1246,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 continue
             if not word or word in (">", ">>"):
                 continue
-            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *(_segment_command(script) if command_position else ()), protected=protected):
+            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 return word
     for text in inner:
         hit = _shell_write_hit(text, cwd, predicate, holds, follow_cd, command_position, protected=protected)
@@ -1760,6 +1782,7 @@ _PY_ACTING = ("os", "subprocess", "shutil", "pty", "asyncio", "posix", "nt", "sy
               "multiprocessing", "pathlib", "builtins", "runpy", "_posixsubprocess")
 _OS_SPOT = re.compile(r"system|popen|startfile|exec\w*|spawn\w*|posix_spawn\w*")
 _SUBPROCESS_SPOTS = ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput")
+_PY_FILE_ONLY = ("pathlib", "shutil")
 _PY_INERT = ("subprocess.PIPE", "subprocess.DEVNULL", "subprocess.STDOUT")
 _PY_DYNAMIC = ("eval", "exec", "compile", "__import__", "__builtins__", "import_module", "globals", "locals",
                "vars")
@@ -2133,14 +2156,16 @@ def _py_shell_lines(tree, length: int):
     return out
 
 
-def py_spots(script: str, lines: bool = False):
+def py_spots(script: str, lines: bool = False, files: bool = True):
     """The shell text of each call of a python script that hands a string to a shell, as `os.system('...')`,
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
     runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None, and
     [] for a script that does not parse: the reader of inline code (`inline_code_lines`) reads those as typed
-    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse"."""
+    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse". With `files` False the
+    caller asks only what reaches a shell, so a module that acts on files alone (`_PY_FILE_ONLY`) makes no script
+    untold."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
@@ -2155,6 +2180,8 @@ def py_spots(script: str, lines: bool = False):
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
+    if not files:
+        bound = {name: dotted for name, dotted in bound.items() if dotted.split(".")[0] not in _PY_FILE_ONLY}
     calls, callee_names, parents = [], set(), {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):

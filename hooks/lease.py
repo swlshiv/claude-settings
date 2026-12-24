@@ -9,7 +9,7 @@ Usage:
   lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, and a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
+`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, and a `local:` line when the holder is the caller's own id and the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
 the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
 both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
@@ -41,8 +41,8 @@ Holder: --holder, else holder_id() of the caller's environment (`session_X` for 
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
 Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, other-topic, not-holder),
 2 UNKNOWN (a read or push that failed or was stopped) or a bad argument. A read that fails is UNKNOWN, never free.
-Time: a read has no total time. Each of its git calls stops only on a hang: the silence window of hooks/git_reads.silence_window
-(decision hang-stop). A push keeps PUSH_TIMEOUT_S (30 s) for each of its git calls.
+Time: a read has no total time. Each of its git calls stops only on a hang, in a hook or outside one: the hook read's silence window
+(`_read_git`, decision `hang-stop`). A push keeps PUSH_TIMEOUT_S (30 s) for each of its git calls.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
 records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds.
@@ -127,19 +127,35 @@ def host_local_id():
     return value if re.fullmatch(own_session._LOCAL_ID, value) else None
 
 
-def _git(repo, args, timeout=None, input=None):
-    """One git child, through the no-window wrapper. -> (code, stdout, stderr). With `timeout` None, a read, it stops only on a hang
-    (git_reads.silence_window); else it may run `timeout` seconds. A start that fails or a stop is Unknown."""
-    if timeout is None:
-        import git_reads  # lazy: only a lease read needs the window
-        bound = {"hang": git_reads.silence_window()}
-    else:
-        bound = {"timeout": timeout}
+def _read_git(cmd, **kwargs):
+    """`cmd` with no time limit, stopped only on a hang: no output and no CPU for the hook read's silence window, so a hung read ends
+    before the app cuts the hook (a cut hook lets the call through). With no hang check (no bin/verdict) or no temp file for it (a full
+    disk) nothing else would end a hung git, so there the window caps the whole call. The window is read from its row, not through
+    git_reads.silence_window: a process under git_reads.reads_bounded would get its stop, which can be as long as the hook cut. A row
+    that cannot be read is Unknown, and git does not start."""
+    import git_reads  # lazy, as limits: only a lease read needs the window
+    import limits
     try:
-        done = _nowindow.run(["git", *args], cwd=repo, input=input, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", env=dict(os.environ, **GIT_ENV), **bound)
+        window = limits.limit(git_reads.READ_SILENCE_ROW)
+    except Exception as err:
+        raise Unknown("cannot read the lease read's silence window: %s" % err) from None
+    if os.path.isfile(_nowindow.VERDICT_PATH):
+        try:
+            return _nowindow.run(cmd, hang=window, **kwargs)
+        except _nowindow.NoTempFile:  # raised before git starts
+            pass
+    return _nowindow.run(cmd, timeout=window, **kwargs)
+
+
+def _git(repo, args, timeout=None, input=None):
+    """One git child, through the no-window wrapper. -> (code, stdout, stderr). With `timeout` None, a read, it is `_read_git`'s hang
+    stop; else it may run `timeout` seconds. A start that fails or a stop is Unknown."""
+    kwargs = dict(cwd=repo, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, **GIT_ENV))
+    try:
+        done = _read_git(["git", *args], **kwargs) if timeout is None else _nowindow.run(["git", *args], timeout=timeout, **kwargs)
     except subprocess.TimeoutExpired as err:  # _nowindow.ChildHung is one: its own text says it hung
-        raise Unknown("git %s: %s" % (args[0], err if timeout is None else "ran past %.0fs" % timeout)) from None
+        why = str(err) if isinstance(err, _nowindow.ChildHung) else "ran past %.0fs" % err.timeout
+        raise Unknown("git %s: %s" % (args[0], why)) from None
     except OSError as err:
         raise Unknown("git did not start: %s" % err) from None
     return done.returncode, done.stdout.strip(), done.stderr.strip()
@@ -412,7 +428,10 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, top
     if topic:
         lines.append("topic: " + _line(topic))
     host_id = host_local_id()
-    if host_id:  # the holder line stays the bare uuid; this line is the id a send names
+    own = (holder_id(os.environ), os.environ.get(LOCAL_ENV), host_id and host_id.removeprefix("local_"))
+    # The holder line stays the bare uuid; this line is the id a send names. A take in another session's name gets none,
+    # or the caller would still match the lease it handed over.
+    if host_id and holder.removeprefix("local_") in own:
         lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]

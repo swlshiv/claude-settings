@@ -2,7 +2,7 @@
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _q.name`.
 Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
-A name defined here is called here by its own name, so a test patches it as merge._q.<name>; merge.py's own callers (confirm, main) read the rebound merge.<name>.
+A name defined here is called here by its own name, so a test patches it as merge._q.<name>; the callers in other files (confirm, run_main) read the rebound merge.<name>.
 This file never imports merge: under the guard the merge module is named merge_tool, so that import would load a second copy.
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
@@ -15,11 +15,16 @@ def queue_hint(root, host, n, info):
     """Print one line, before the lock, on `merge N --confirm` for a ready pull request (not on `--ready` or `--review-record`: each run of this costs the queue reads below, the REST hour's biggest spend, decision gh-api-budget): how deep the CI queue is and whether N goes alone or a train
     is worth building. One read of the queued run count (Host.queued_runs). An empty queue says N goes alone and reads no ready list; any other depth goes through
     combine_hint with N as `exclude`: N stays in the ready set when it is in the batch set, a ready head with no lane lint yet (only the front PR is left out), and N is read against the others for a clash. A failed read prints one unknown line. A hint only: no verdict, no exit code. A batch integration PR gets none, and a host that
-    reads no queue (a scripted one) gets none. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read, whose comment read starts at most QUEUE_COMMENT_DAYS days back) and combine_hint's reads."""
+    reads no queue (a scripted one) gets none. A base with a merge_queue rule (Host.queue_rule) gets none and no read for one, because the merge queue batches by itself; a failed rule read does not stop the hint. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: under a merge_queue rule only the rules read, which Host keeps for confirm's own use. With no queue, one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read, whose comment read starts at most QUEUE_COMMENT_DAYS days back) and combine_hint's reads."""
     if _m.is_integration_pr(info) or not hasattr(host, "queued_runs"):
         return
     if getattr(host, "required", None) == "none":
         return  # no CI run is read under the stamp value none (decision private-repos-no-ci)
+    try:
+        if getattr(host, "queue_rule", lambda: None)():
+            return  # the merge queue batches by itself (decision gh-api-budget)
+    except Exception:  # merge.Stop included: an unread rule keeps the hint, and confirm's own read of the rule refuses if it fails again
+        pass
     try:
         depth = host.queued_runs()
     except Exception as e:
@@ -122,7 +127,7 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
 def queue_clash(host, wt, n, sha, base_ref):
     """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), or adds a guard test section number that
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
-    and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
+    and its files; a conflict only in pages the generator writes whole (GENERATED_PAGES) is said to be so, because either side will do. A concept page holds hand text, so it is never said of one. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
     A cloud session reads the entries by their queue branches and the repo's newest events (Host.cloud_queue_entries), and one line says so when they fill the build window.
     Cost: one GraphQL read (in a cloud session one branch list read, one event read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
@@ -149,9 +154,9 @@ def queue_clash(host, wt, n, sha, base_ref):
         raise _m.Stop(f"cannot test-merge the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash cannot be ruled out {_m.READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
     lines = []
     for m, head, files in clashes:
-        pages = bool(files) and all(_m.is_generated_page(f) for f in files)
+        pages = bool(files) and all(f in _m.GENERATED_PAGES for f in files)
         shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"  # cut-ok: the cut is marked by "and more", and a clash refusal names enough files to start on; the pull request holds the whole list
-        lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which are rebuilt, not merged by hand" if pages else ""))
+        lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which hold no hand text, so either side will do" if pages else ""))
     section = queue_section_clash(wt, base_ref, n, sha, entries)
     if not lines:
         return section

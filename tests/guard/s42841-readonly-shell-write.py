@@ -302,10 +302,12 @@ def build_e7_unrelated():
 lazy_fixture([E7_UNRELATED], build_e7_unrelated)
 
 
-def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT):
+def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT,
+              carries=(), lacks=()):
     """One case: an agent runs `command` in `cwd` (an Explore with no home, unless the caller names a role and an id),
-    and the call is refused under `rule`."""
-    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type)
+    and the call is refused under `rule`. `carries` and `lacks` pin the words of the printed reason (see add)."""
+    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type, carries=carries,
+       lacks=lacks)
 
 
 def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", agent_id=RO_AGENT):
@@ -316,7 +318,11 @@ def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", age
 # The verbs that change files or a branch, from an Explore with no home in a clean checkout it does not own.
 e7_refuse("readonly-shell-write: an Explore with no home runs git checkout --detach in a clean checkout, the E7 incident, is refused",
           "git checkout -q --detach")
-e7_refuse("readonly-shell-write: an Explore with no home runs git switch to a branch is refused", "git switch main")
+# Why the words: a reviewer has no worktree of its own to switch in, so the remedy names the reads that need no switch,
+# and sends the work to no agent's own worktree.
+e7_refuse("readonly-shell-write: an Explore with no home runs git switch to a branch is refused", "git switch main",
+          carries=("git show ", ":<path>", "git diff origin/", "...origin/", "red-run "),
+          lacks=("who works in", "its own worktree", "assigns it to a reviewer"))
 e7_refuse("readonly-shell-write: an Explore with no home runs git checkout of a path is refused", "git checkout -- f.txt")
 e7_refuse("readonly-shell-write: an Explore with no home runs git reset is refused", "git reset")
 e7_refuse("readonly-shell-write: an Explore with no home runs git reset with a soft mode and a revision is refused",

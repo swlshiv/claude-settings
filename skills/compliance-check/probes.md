@@ -11,7 +11,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
 | `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter |
-| `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history` | lost lines and reversals on main |
+| `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files
 added against the child's `origin/main`. A long slug already on main is one note line, not a gap. No `origin/main` is `unknown`.
@@ -40,10 +40,10 @@ session transcripts, not a repo.
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR <!-- hand:main-by-pr --> |
-| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
+| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"first-proof"` (CI is live on the base) and `"none"` (it runs no CI) are right on main (decision main-branch-protection): the merge tool reads no check name, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
 | Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters <!-- hand:record-files n/a --> |
 | Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below <!-- hand:records-page n/a --> |
-| Git | `check_silent_undo.py --history` | no lost lines <!-- hand:silent-undo --> |
+| Git | `check_silent_undo.py --history --window 0` | no unjudged hit. Run it with no range: a range `A..HEAD` hides hits, since `history()` reads only the commits in it. One decision record of the child, with its `Kind: process` and `Home:` lines, holds one verdict line per hit, named by its commit. One line may cover a whole commit only when that commit deleted those lines on purpose and each of its hits was read. The reading quotes it as `path:line`. A hit that lost wanted work is a gap until its verdict names the commit that restored it. A later reading judges every hit that has no verdict line, whatever its date. <!-- hand:silent-undo --> |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) <!-- probe:playwright --> |
@@ -119,10 +119,10 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 
 | Score | When |
 | --- | --- |
-| out | a `missing-test` or `no-rule` line |
+| out | a `missing-test`, `no-rule` or `pick-miss` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
 | in shape | none of those |
-| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
+| unknown | a `stale-case` line, or the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
 
 ## Records page
 
@@ -306,12 +306,24 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
 draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
-action or a detect step: its script makes an output that gates other work, and each command in it is `git`, `echo`,
-`printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, or `bash` or `python3` running a script under
+action, the `queue-scope` action at `@stable`, or a detect step: its script makes an output that gates other work, and
+each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
+`read`, or `bash` or `python3` running a script under
 `.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
 whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
-unknown, and so is an `if:` whose answer depends on an output's value. For the merge queue, each needed job runs on `merge_group` unless the
-rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
+unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
+in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
+action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+
+For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
+that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
+bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
+for after `failure()` or `cancelled()` is excused. A diff base
+that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
+the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
+`GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and
+`git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
+The module docstring holds the rest.
 
 | Exit | Group line |
 | --- | --- |

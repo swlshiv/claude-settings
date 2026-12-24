@@ -34,11 +34,11 @@
 # line starts with FAIL or unknown or moves the exit code: merge.py's lane lint reads those two words.
 # A picked CI step whose every run: line is a suite line, and whose exact pass is not saved (the head or the tree is new), prints PASS (carried) and runs
 # nothing when its pass saved at an earlier head still serves (run_step, carry_served): that head is an ancestor of HEAD, the base commit is the same, and the
-# delta between the two saved trees picks none of the step's suites (carry_delta). A delta of docs/records.md alone carries; a delta that touches the selector,
+# delta between the two saved trees picks none of the step's suites (carry_delta). An empty delta carries; a delta that touches the selector,
 # bin/ci-job or .github/stamp.json, or that sets every ci-scope.sh flag (an unmapped path), does not. Nor does a dirty tree, a pass saved from one, or a delta
 # that turns on a scope flag the step's `if:` reads. The carry key holds the exact key's environment. Any read that fails runs the step. A carried pass is saved
 # under the exact key marked carried, so a rerun at the head prints PASS (carried). Cost: per such step, one ancestor read and a git diff of the two saved trees;
-# per delta, when it holds more than the records file, also one ci-scope.sh run, one git diff of the added files of the range, and one selector run with its own
+# per delta, when it holds a file, also one ci-scope.sh run, one git diff of the added files of the range, and one selector run with its own
 # git diff of the range (three git diffs in all).
 # A repo may list suite steps in .github/stamp.json merge.lintSuites, in the form merge.readyChecks uses (`<job>:<step>`, a bare name is a step of
 # job `checks`; merge.ready_job_groups reads it, loaded from merge/merge.py beside bin/ only when a list is declared). Under --lint a listed step is run
@@ -150,8 +150,9 @@
 # --plan prints each step's verdict-to-be and runs nothing. Output of each run: $VERDICT_LOG, else one new
 # temp log per call, named on the last line. A run that makes its own log first removes ci-job-*.log files over 1 day old from the temp folder (one scandir). Exit: 1 if a step fails, else 2 if one is unknown, else 0.
 # CI checks out with fetch-depth: 0. When the job's checkout step says so and the clone is shallow, ci-job first
-# runs `git fetch --unshallow` once (--plan only says so); a failed fetch is one unknown line. Cost: one git fetch,
-# only when shallow.
+# runs `git fetch --unshallow` (--plan only says so); a failed fetch is one unknown line. A lost ref lock is retried
+# once (hooks/git_reads.py retry_lock_loss), without --unshallow if the first try completed the history. Cost, only
+# when shallow: one git fetch and one rev-parse; a lost lock adds one more of each and one pause.
 # A step's stdout is its one verdict line. verdict's "still running" heartbeat (every $VERDICT_HEARTBEAT s) goes to
 # stderr as it arrives, so a quiet step still feeds the stall watch (decision stall-watch: a quiet tool prints a
 # line at least every 120 s).
@@ -199,7 +200,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_wait_step, job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
@@ -279,14 +280,24 @@ def unshallow(block, top, dry, tally):
         print("%-15s the clone is shallow and CI checks out full history: git fetch --unshallow" % "would fetch")
         return
     remotes = (git("remote", cwd=top) or "").split()
-    done = _nowindow.run(["git", "fetch", "--unshallow", *(["origin"] if "origin" in remotes else remotes[:1])],
-                         cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if done.returncode == 0:
+    args = ("fetch", "--unshallow", *(["origin"] if "origin" in remotes else remotes[:1]))
+
+    def fetch():
+        # a fetch can complete the history and still lose a ref lock, and git refuses --unshallow on a complete clone
+        complete = git("rev-parse", "--is-shallow-repository", cwd=top) == "false"
+        args_now = tuple(a for a in args if not (complete and a == "--unshallow"))
+        done = _nowindow.run(["git", *args_now], cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return done.returncode, done.stderr
+
+    code, err = git_reads.retry_lock_loss(args, fetch)
+    if code == 0:
         print("%-15s the clone was shallow and CI checks out full history: ran git fetch --unshallow" % "fetched")
     else:
         tally["unknown"] += 1
-        print("unknown         the clone is shallow and git fetch --unshallow failed: %s" %
-              ((done.stderr.strip().splitlines() or ["no message"])[-1]))
+        said = err.strip().splitlines() or ["no message"]
+        # git prints its lock text above its last line, which alone does not name the cause
+        print("unknown         the clone was shallow and the fetch of its full history failed: %s" %
+              next((line for line in said if git_reads.FETCH_LOCK_LOSS in line), said[-1]))
 
 
 SCOPE_TERM = re.compile(r"needs\.scope\.outputs\.([\w-]+)\s*(==\s*'true'|!=\s*'false'|!=\s*'true')")  # the three forms CI writes to read a flag; any other form stays unreadable
@@ -541,11 +552,15 @@ def pin_tree(sha):
     if sha in PIN_TREES:
         return PIN_TREES[sha]
     src = pin_source()
+
+    def fetch():
+        done = _nowindow.run(["git", "fetch", "-q", "origin", sha], cwd=src, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))  # a credential prompt must fail, not hang the run
+        return done.returncode, done.stderr
+
     if not src:
         PIN_TREES[sha] = (None, "no claude-settings clone beside ci-job or at the pointer checkout")
-    elif git("cat-file", "-e", sha + "^{commit}", cwd=src) is None and _nowindow.run(
-            ["git", "fetch", "-q", "origin", sha], cwd=src, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=dict(os.environ, GIT_TERMINAL_PROMPT="0")).returncode != 0:  # a credential prompt must fail, not hang the run
+    elif git("cat-file", "-e", sha + "^{commit}", cwd=src) is None and git_reads.retry_lock_loss(("fetch",), fetch)[0] != 0:
         PIN_TREES[sha] = (None, "commit %s is not in %s and could not be fetched" % (sha[:7], src))
     else:
         tree = tempfile.mkdtemp(prefix="ci-job-pin-%d-%s-" % (os.getpid(), sha[:7]))  # the pid lets merge.py's sweep remove it after a run that died
@@ -914,7 +929,6 @@ def lint_workers():
 CACHE_MARK = "(cached) "  # the start of a cached step's line: its caller prints PASS (cached) and drops the mark
 CARRY_MARK, CARRY_STATE = "(carried) ", "PASS (carried)"  # a carried step's line starts with the mark; its state reads CARRY_STATE (merge.py CARRIED_STATE reads it)
 CARRY_BLOCKERS = ("hooks/mutate_guard.py", "bin/ci-job", ".github/stamp.json")  # a delta that touches one never carries: the selector, this runner, the ready-checks list; the workflow and ci-scope.sh set every scope flag, which carry_delta_read reads
-CARRY_RECORDS = "docs/records.md"  # a delta of this one file carries every suite step: its pass reads no other record (ci-scope.sh's records-only skip names it too)
 CARRY_MEMO = {}  # (top, saved head, saved tree, tree) -> {picked: the delta's picked suites, None when it forbids any carry; changed: its paths; flags: its scope flags once read}; one read per run
 SCOPE_APART = {"install_pr", "windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta", "draft_unqueued", "queued_ready", "draft_proven", "pr_full", "suites"}  # ci-scope.sh outputs that an unmapped path does not set to true (suites reads `all`, not true; pr_full is event state): carry_delta_read leaves them out of its read of every flag on
 CACHE_DAYS = 7
@@ -1189,9 +1203,9 @@ def run_step(name, step, install, detail, shell, env, cwd, ctx, log, suite=False
 def carry_delta(top, a_head, a_tree, b_tree):
     """The suites that a change from the saved tree `a_tree` (a pass at `a_head`) to `b_tree` picks, as a set; None when nothing may carry:
     `a_head` is no ancestor of HEAD, the trees cannot be diffed, the delta holds a CARRY_BLOCKERS file, ci-scope.sh sets every flag for it (an
-    unmapped file, a change to the workflow or to ci-scope.sh) or cannot be read, or the selector cannot run. A delta of CARRY_RECORDS alone
-    picks none, whatever the selector would say. Read once per run. Cost: one ancestor read and one git diff of the saved tree and this tree; when the delta
-    holds more than the records file, also one ci-scope.sh run, which starts one git diff of the added files of a_head...HEAD in SCOPE_FILES mode (the
+    unmapped file, a change to the workflow or to ci-scope.sh) or cannot be read, or the selector cannot run. An empty delta
+    picks none. Read once per run. Cost: one ancestor read and one git diff of the saved tree and this tree; when the delta
+    holds a file, also one ci-scope.sh run, which starts one git diff of the added files of a_head...HEAD in SCOPE_FILES mode (the
     landed-dir read), and one selector run, which starts one git diff of the saved head to HEAD; three git diffs in all. carry_scope reads the delta's flags for a step whose `if:` names one: a ci-scope.sh run, once per
     delta, and none when that run already happened here."""
     memo = (top, a_head, a_tree, b_tree)
@@ -1216,7 +1230,7 @@ def carry_delta_read(top, a_head, a_tree, b_tree):
     if changed.intersection(CARRY_BLOCKERS):
         return entry
     entry["changed"] = sorted(changed)
-    if changed <= {CARRY_RECORDS}:
+    if not changed:
         entry["picked"] = set()
         return entry
     flags = entry["flags"] = scope_flags(top, a_head, git("rev-parse", "--abbrev-ref", "HEAD", cwd=top) or "", git("rev-parse", "HEAD", cwd=top) or "",
@@ -1794,7 +1808,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     if re.search(r"^    (?:env|defaults):", block, re.M):
         print("unknown  job %r sets a job-level env: or defaults:, which this runner does not read" % job)
         return 2
-    steps = step_blocks(block)
+    steps = [st for st in step_blocks(block) if not is_wait_step(st)]  # this runner starts each background step in turn, so a wait has nothing to do
     names = [step_key(st, "name") or ("step %d" % n) for n, st in enumerate(steps, 1)]
     absent = [w for w in dict.fromkeys(wanted) if w not in names]
     if absent:  # a typo is told at once and costs no run

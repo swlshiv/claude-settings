@@ -273,6 +273,23 @@ class ConfigFile(tm.Env):
         self.assertEqual(len(fetches), 2, "the config's fetch of main did not run exactly twice after one lock loss")
 
 
+class FetchLockLoss(unittest.TestCase):
+    """stamp_git's fetch (the head-stamp read) loses a ref lock to another session's fetch: one retry, and no other."""
+
+    script_git = tm.Env.script_git  # the scripted git child, one home; it waits for no retry pause
+
+    def test_a_fetch_retries_one_lost_ref_lock_and_no_other_failure(self):
+        other = (128, "fatal: fixture: the remote hung up")
+        for name, replies, want, tries in (("lock then pass", [tm.LOCK_LOSS, (0, "")], 0, 2),
+                                           ("two lost locks", [tm.LOCK_LOSS, tm.LOCK_LOSS], tm.LOCK_LOSS[0], 2),
+                                           ("another failure", [other, (0, "")], other[0], 1)):
+            with self.subTest(name):
+                fetches = self.script_git(lambda words: words[0] == "fetch", replies)
+                code, _text = merge.stamp_git(HERE, "fetch", "-q", "origin")  # glossary-ok: the stamp tool in actions/stamp, the name merge.py carries
+                self.doCleanups()
+                self.assertEqual((code, len(fetches)), (want, tries), "%s: (exit code, fetches)" % name)
+
+
 UNKNOWN_REQUIRED_CHECKS = "second-proof"  # a requiredChecks value merge.PINNED_STRINGS does not hold: the running tool refuses a stamp that sets it
 
 
@@ -317,7 +334,7 @@ class HeadConfigOnConfirm(tm.Env):
         """Patch merge.sh so one head-config read fails. `is_read(args)` picks that git call; by default it is the `--name-status` diff whose path is
         the stamp (merge.head_config_refusal). `fail(args)` returns (rc, text) or raises. -> the list of args it saw. Every other git call runs for real."""
         real_sh, seen = merge.sh, []
-        def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: as in ClaudeMdFlag.unreadable
+        def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: as in PageRepublishLine.unreadable
             if is_read(args):
                 seen.append(args)
                 return fail(args)
