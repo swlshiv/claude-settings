@@ -290,7 +290,7 @@ jobs:
         run: python3 actions/test_ruling_kind_records_dir.py
 
       # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
-      # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
+      # Each of the four pull-request lint steps (this one, whose flag the Kept growth suite and the Pending red run check share, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
       # path and a .md path under a test folder, and Kept growth suite takes its flag. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
@@ -301,6 +301,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
+
+      # The proof of each `Red-run: ci-pending` line: the lane's test file runs at its own commit and must be red (decision
+      # red-run-trailer-on-test-commits). It runs test code, so it takes no token. The script is not under lint/: bin/ci-job reads
+      # `python3 lint/...` as a lint step and would run these tests on a Mac.
+      - name: Pending red run check
+        background: true
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/scripts/pending-red-runs.py --base "origin/$BASE_REF"
 
       # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
       # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
@@ -2368,10 +2378,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' janitor/test_prove_agent_end_reap.py ')) }}
         run: python3 janitor/test_prove_agent_end_reap.py
 
-      - name: Mutation verdict fixture suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_shared.py ')) }}
-        run: python3 hooks/test_mutate_shared.py
-
       - name: Mutant folder fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_mutants.py ')) }}
         run: python3 hooks/test_mutate_mutants.py
@@ -2386,12 +2392,6 @@ jobs:
         run: |
           [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
           python3 hooks/test_mutate_js.py
-
-      - name: Mutation replay fixture suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_replay.py ')) }}
-        run: |
-          [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
-          python3 hooks/test_mutate_replay.py
 
       - name: PowerShell syntax check, install.ps1
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -3058,7 +3058,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 2/2 of the merge tool git-half suite; see checks-merge-git.
+    # Shard 2/2 of the merge tool git-half suite; see checks-merge-git. The mutation verdict and mutation replay suites run here too.
     permissions:
       contents: read
       pull-requests: write
@@ -3089,6 +3089,16 @@ jobs:
         env:
           MERGE_SHARD: 2/2
         run: python3 merge/test_merge_main_run.py
+
+      - name: Mutation verdict fixture suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_shared.py ')) }}
+        run: python3 hooks/test_mutate_shared.py
+
+      - name: Mutation replay fixture suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_replay.py ')) }}
+        run: |
+          [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
+          python3 hooks/test_mutate_replay.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -3152,7 +3162,7 @@ jobs:
         with:
           job: checks-guard
 
-  # The guard fixture suite, shard 2 of 4, a copy of checks-guard (same steps, same scope flag, plus the protected-path suite).
+  # The guard fixture suite, shard 2 of 4, a copy of checks-guard (same steps, same scope flag, plus the waiting-raw-commit cost suite).
   checks-guard-2:
     name: "Linux: guard fixture suite (2 of 4)"
     runs-on: ubuntu-latest
@@ -3200,17 +3210,9 @@ jobs:
           GUARD_SHARD: 2/4
         run: python3 hooks/test_guard.py
 
-      - name: Protected-path suite
-        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
-        run: python3 hooks/test_guard_protected.py
-
       - name: Waiting-raw-commit cost suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         run: python3 hooks/test_guard_waiting_raw.py
-
-      - name: Zsh variable modifier suite
-        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
-        run: python3 hooks/test_guard_zsh_var.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -3372,7 +3374,8 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     #
-    # It measured 1036.1 s on the Mac, not on a runner.
+    # The family's members run over FRESH_WORKERS children (tests/guard/s39498-fixtureless-fresh.py). The protected-path and
+    # zsh suites run here too: they take the same checks_guard flag.
     permissions:
       contents: read
       pull-requests: write
@@ -3402,6 +3405,14 @@ jobs:
           GUARD_CHROMIUM: "1"
           GUARD_FAMILY: fixtureless
         run: python3 hooks/test_guard.py
+
+      - name: Protected-path suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        run: python3 hooks/test_guard_protected.py
+
+      - name: Zsh variable modifier suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        run: python3 hooks/test_guard_zsh_var.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -6008,6 +6019,11 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash actions/stamp/test_action.sh
+
+      # The merge queue runs the action's Windows-only cases here: the Linux step skips them.
+      - name: Touched-tests action suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python actions/touched-tests/test_action.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)

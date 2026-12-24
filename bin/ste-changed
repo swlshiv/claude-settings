@@ -9,9 +9,10 @@
 # TREE_CITES=true in the env runs tree mode, as an opted-in repo's CI does; the workflow's tree-cites setting is not read.
 # Pin check: when the repo's CI pins this repo's ste-lint or zizmor action at a commit whose files for that
 # action differ from this copy's, it says so on stderr and exits 3 even if the lint passed, so a session moves
-# the pin before CI spends a run (decision action-pins-follow-sessions). Each action is judged on its own files
-# (PINNED below). A pin this clone does not hold is reported as unknown and changes no exit code. A pin the
-# clone holds but whose history a shallow clone cut is unknown too, in its own line with the remedy
+# the pin to `@stable` before CI spends a run (decision action-pins-follow-sessions). The remedy names no commit;
+# it compares this copy with the clone's origin/stable and origin/main, with no fetch. Each action is judged on
+# its own files (PINNED below). A pin this clone does not hold is reported as unknown and changes no exit code. A
+# pin the clone holds but whose history a shallow clone cut is unknown too, in its own line with the remedy
 # `git fetch --unshallow`; unlike the line above, it still exits 3, because the files differ, and that is a fact.
 # Pin note: with STE_CHANGED_PIN_NOTE=1 (bin/ci-job sets it for its ste-lint step) every pin line still prints, but the
 # exit code is the lint's own, never 3, so a lane keeps its place. A drift line then starts `ste-changed: pin note: `
@@ -97,6 +98,25 @@ def pins():
     return found
 
 
+def stable_fix(action, files, what, grant):
+    """The remedy for a drifted pin older than this copy: pin `@stable`, plus what the clone read about stable. It adds
+    no claim only when origin/stable's `files` equal this copy's."""
+    def diff(span):  # 0 equal, 1 differs, else unread (no such ref)
+        return _nowindow.run(["git", "-C", ROOT, "diff", "--quiet", span, "--", *files],
+                             capture_output=True).returncode
+
+    fix = "Pin the %s action at @stable, in a lane of its own%s." % (action, grant)
+    stable = diff("refs/remotes/origin/stable..HEAD")
+    if stable == 0:
+        return fix
+    # the three-dot read is this copy's own change since it left main, so a copy that is only behind main claims none
+    if diff("refs/remotes/origin/main..HEAD") == 1 and diff("refs/remotes/origin/main...HEAD") == 1:
+        return fix + " This copy's %s change is not on @stable yet." % what
+    if stable == 1:
+        return fix + " claude-settings stable's %s files differ from this copy's." % what
+    return fix + " This clone could not compare origin/stable with this copy."
+
+
 def pin_report(note=False):
     """One stderr line per pinned action and commit. True when a pin's files for its action differ from this copy's.
     `note`: a drift line starts with NOTE instead of `ste-changed: `."""
@@ -121,11 +141,7 @@ def pin_report(note=False):
                       "relates to this copy is unknown (shallow clone): the history between them is cut. Run "
                       "`git fetch --unshallow` and run again." % (drifted, day, where, what), file=sys.stderr)
             elif older:
-                main = here("rev-parse", "origin/main")
-                same = main and _nowindow.run(["git", "-C", ROOT, "diff", "--quiet", main, "HEAD", "--",
-                                               *files()]).returncode == 0
-                fix = ("Move the pin to %s, claude-settings main, in a lane of its own%s." % (main, grant) if same else
-                       "This copy's %s is not on claude-settings main yet: pin main's newest commit." % what)
+                fix = stable_fix(action, files(), what, grant)
                 print("%s (%s, %s), older than this copy's %s. A line can pass "
                       "here and fail CI. %s" % (drifted, day, where, what, fix), file=sys.stderr)
             else:

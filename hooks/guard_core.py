@@ -1749,7 +1749,7 @@ def _read_cd_variable(known, segment: str, move: str, ran: bool) -> str:
 
 
 def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset(),
-                       uncertain=None):
+                       uncertain=None, by_name: bool = False):
     """The directory the shell is in when `segments[number]` runs, or None when it cannot be told.
 
     Walks the segments ahead of it in order, the way `_run_dir` reads them, but keeps the state a
@@ -1769,13 +1769,16 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
     ends the shell: every later segment gets None. A `return` does not: outside a function bash reports an error and
     the next command runs. A brace group after the `||` is not read. Off by
     default, so a rule that fails closed on an untrusted `cd` keeps doing so.
+    `by_name` reads a variable assigned earlier even when the `cd` follows an `&&`, and trusts a `cd` into a folder
+    of `made` only when `&&` or `|` alone joins it to `segments[number]`: after `;`, a newline or `||` the segment
+    can run though the `cd` failed.
     `made` holds normalized folders an earlier segment of the same call makes (a mkdir, a clone): a `cd`
     into one is read as one that works, though the folder is missing at check time. Empty by default.
     `uncertain`, a list, gets one bool when the walk reaches `segments[number]`: True when a `cd` ahead of it
     may not have run (after `||`, after an `&&` whose left side may fail, or inside a `then`, `else`, `elif` or
     `do` body, however many lines it spans, up to its `fi` or `done`), so the folder it returns is one of two
     the shell may be in. A `cd` in a pipe is not counted: it moves nothing."""
-    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made)
+    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made, by_name)
     at = 0
     while True:
         try:
@@ -1812,7 +1815,7 @@ def dirs_before_segments(segments, shell_cwd: str, ends=(), failed_cd_stays=Fals
     return list(walk)
 
 
-def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
+def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made, by_name=False):
     """The one walk behind `dir_before_segment` and `dirs_before_segments`. Yields `(folder, may_skip)` as the walk
     reaches each segment, before it reads that segment, and returns the folder the shell ends in."""
     where = shell_cwd if isinstance(shell_cwd, str) and shell_cwd and os.path.isabs(shell_cwd) else None
@@ -1879,7 +1882,7 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
         elif move is not None:
             old = where
             if move is not CD_UNKNOWN and "$" in move:
-                move = _read_cd_variable(known, segment, move, sure)
+                move = _read_cd_variable(known, segment, move, ran if by_name else sure)
             if move is CD_UNKNOWN:
                 where = None
             elif move == "-":
@@ -1888,7 +1891,9 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
                 where = None
             else:
                 target = shell_abs(move or "~", where)
-                if target and (os.path.isdir(target) or os.path.normpath(target) in made):
+                if target and (os.path.isdir(target) or (os.path.normpath(target) in made and (not by_name or all(
+                        (ends[i] if i < len(ends) else "") in ("&&", "|")
+                        for i in range(at, len(segments) - 1) if segments[i].strip())))):
                     where = target
                 elif target and failed_cd_stays:
                     skipping = end == "&&"   # the cd failed: the shell stays, and an `&&` chain stops

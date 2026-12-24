@@ -1,0 +1,1 @@
+- letter-key-picks-hidden-card: On the waiting page, an option letter still picks on the current card when that card is scrolled away or sits under the open Ask sheet, so he can change a pick he does not see. Main does the same as the Find box branch. Source: review of the small page faults, round 1, read not run. Seen: 2026-12-24 x1

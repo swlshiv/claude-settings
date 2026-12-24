@@ -19,7 +19,7 @@
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (each ci-job step has only the hang stop, no time limit from merge). The step pushes nothing and merges no base into the head. No new file but ci-job's own log.
-                          Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
+                          Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head. The preview's head checks line, --ready and the merge guard's read of the head (Host.head_read) read the head's checks too (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under clean merges of the base. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
                           A relayed yes binds across clean merges of the base.
                           A head whose own run is still pending merges when a lane-lint PASS names its exact sha (a PASS carried over claim commits counts); main's run after
@@ -373,7 +373,7 @@ def waits_on_no_check(value):
     return value in PINNED_STRINGS
 
 def needs_head_proof(value):
-    """True for the stamp value that makes a head need a proof (FIRST_PROOF): confirm and Host.head_read ask this, and nothing else. "none" reads no run."""
+    """True for the stamp value that makes a head need a proof (FIRST_PROOF): confirm, the preview's head checks line, the ready pass and Host.head_read ask this, and nothing else. "none" reads no run."""
     return value == FIRST_PROOF
 
 class UnreadJobs(Stop):
@@ -1665,11 +1665,13 @@ def landed_sweep():
 @outside_hook_reads
 def run_safe_sweep(root):
     """The one safe janitor sweep, run in this process on `root`: janitor/sweep.py sweep_repo in "fast" mode with confirm on and attended off. Fast
-    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree already in the default branch that no lock holds, so it asks
-    nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
+    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree that no lock holds: one already in the default branch, or an agent
+    tree idle 4 hours whose HEAD one live `ls-remote` proves pushed. It asks nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
     still reads it.
     Both triggers call it, so the sweep has one home: the lane lint's full disk floor (refuse_full_disk) and the confirm that just merged
-    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit. It starts
+    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit, and in
+    that sweep one idle read per unlocked, unmerged agent tree, one `git status` per such tree idle 4 hours, and one `ls-remote` per remote only when one of
+    those is clean. The time this adds after a merge is unmeasured. It starts
     no timer and no long-lived process. A sweep that cannot run or refuses never stops the caller: one line on stderr, and -> None.
     Otherwise -> the sweep_repo result."""
     try:

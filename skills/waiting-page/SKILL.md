@@ -119,7 +119,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     and an update that sets `steps` carries `links` again: the guard cannot see the stored fields.
   - `look: true` marks a question about how something looks. Every option card with no picture then
     shows a warning. Never set it on any other question.
-  - `designs` (a list of `{slug, label, file}`; the guard requires `file`) shows mockups (see "Add a design"). An option names its picture with `design` (a slug in `designs`),
+  - `designs` (a list of `{slug, label, file, commit}`; the guard requires `file`, and a store write also requires `commit`) shows mockups (see "Add a design"). An option names its picture with `design` (a slug in `designs`),
     and the picture sits at the top of that option's card.
   - A decision adds `options` (a list of `{key, label, how, gain, lose}`, plus `design` on a look question, plus an optional `differs` and `widens`), `recommended` (the key you
     recommend; `pick` is its old name, and a page reads `recommended` first, then `pick`, so an old item stays readable) and `why`, the one-line reason. An open decision always carries both: guard rule `question-form` refuses a set with no valid `recommended` (one key of `options`, or a distinct list of keys on a `multi` or `ranked` item) or a blank `why`. An update is judged for the fields it carries, and one that carries `why` never blanks it. A closed item and a task, note or ruling pass. `pick` is never the owner's answer: his answer is `choice` in `answers/<id>`. Each key is the letter the page shows for its position, in lowercase: `a`, `b`, `c` in order (guard rule `option-letter-keys`).
@@ -380,6 +380,9 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
    (a closed item is not on the page). Open no question box (`questions-go-to-owner`).
 4. Keep working on what does not depend on the answer.
 
+A store write (`store_write.py`) of a question waits for the question reviewer's model call. Give its shell call a
+timeout of 600000 ms: a shorter one stops the command before the review answers.
+
 ## Read the answers
 
 A save on the page sends a comment to Claude when the page allows it. The comment wakes the
@@ -391,6 +394,15 @@ writer adds the answer and its time to the item's `context`, and the writer clos
 written to `answers/`, so steps 2 to 4 of "Route and close" skip their delete.
 The writer also sets `lastAnswer` from the chat answer, with the time the owner gave it.
 
+- Page mail (from `page/`, kind `answer`, `ask`, `read` or `undo`): the writer takes one at a time,
+  in the order `mail read` lists it, and no sooner than 10 seconds after its `at`. The full command is
+  `mail take --addr repo/<owner>-<repo> <id> --store-branch <store branch>`: the take command that
+  `mail` prints omits `--store-branch`. It is done at `taken` or `no open message`. When it fails:
+  - `refused:` with `private`, `body`, `missing`, `sender` or `address`, on a mail `mail read` still
+    lists: leave it open, report it, and go on to the next mail.
+  - `refused:` with `lease`, `push`, `collision` or `unknown`, `mail unknown`, `not taken`, or any
+    refusal on a mail `mail read` no longer lists: rerun it with the same id before the next take.
+  - `taken by another`, or any other refusal: stop.
 - A session watches the page first (`ArtifactComments` action `watch` with the page URL) when it
   adds an item, takes the writer role, or inherits the writer role. A writer gets the URL from
   `meta/page`, or from the `Watch:` line of the project-ops role handoff

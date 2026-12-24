@@ -44,6 +44,29 @@ def select_shard(suite, value, var):
     return unittest.TestSuite(cut_shard(iter_tests(suite), value, var, unit="test", count=False))
 
 
+def split_over(items, parts, heavy, setup):
+    """One shard's items over `parts` processes, where each item `heavy` holds of needs a setup that costs one process the time of
+    `setup` other items. -> one list per part, each in the order of items; together they hold each item once. Part 0 takes every
+    heavy item. The first `parts` other items go one to each part in turn. Each later one goes to the part with the least load (the
+    first of equals), where part 0 starts with `setup` plus its heavy items. With no heavy item this is items[j::parts]."""
+    others = [x for x in items if not heavy(x)]
+    loads = [0] * parts
+    owner = {}
+    for n, x in enumerate(items):
+        if heavy(x):
+            owner[n] = 0
+    if owner:
+        loads[0] = setup + len(owner)
+    placed = 0
+    for n in range(len(items)):
+        if n not in owner:
+            j = placed if placed < min(parts, len(others)) else loads.index(min(loads))
+            owner[n] = j
+            loads[j] += 1
+            placed += 1
+    return [[x for n, x in enumerate(items) if owner[n] == j] for j in range(parts)]
+
+
 def _identity(suite):
     return suite
 

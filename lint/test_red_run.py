@@ -27,6 +27,7 @@ The contract these cases read:
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -285,6 +286,18 @@ class RedRunCopyCases(RedRunFixture):
         self.red_run(self.old, "--add", "tests/test_new.py", "--", *self.probe("add.json", "tests/test_new.py"))
         report = self.scoped_report("add.json")
         self.assertEqual(report["files"]["tests/test_new.py"], NEW_TEST, "--add did not put the caller's file in the copy")
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_a_node_test_run_is_classed_by_its_own_reporter(self):
+        """`node --test` prints no FAIL line, so a failed assertion read as `crash` and could be no red. A throw stays a crash."""
+        for name, body, want in (("assert", "assert.strictEqual(1, 2)", "assert"), ("throw", "{ throw new Error('boom') }", "crash")):
+            with self.subTest(name=name):
+                rel = "tests/%s.test.mjs" % name
+                write(os.path.join(self.repo, *rel.split("/")),
+                      "import test from 'node:test';\nimport assert from 'node:assert';\ntest('one', () => %s);\n" % body)
+                _rc, out = self.red_run(self.old, "--add", rel, "--", "node", "--test", rel)
+                self.assertIn("one", out, "scope: node did not run the test: " + out)
+                self.assertVerdict(out, want, "a node --test run that ends red on %s" % name)
 
     def test_the_copy_has_no_git_in_it_or_above(self):
         self.red_run(self.old, "--", *self.probe("git.json"))
