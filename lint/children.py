@@ -37,13 +37,11 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-from shared_names import PRE_MOVE_SETTINGS_REPOS, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the settings org
+from shared_names import OWN_OUTSIDE_ORG, PRE_MOVE_SETTINGS_REPOS, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the settings org and the owner's repos outside it
 
 DEFAULT_FILE = os.path.join(os.path.dirname(HERE), "docs", "children.txt")
 SELF = SETTINGS_REPO
 SELVES = (SETTINGS_REPO,) + PRE_MOVE_SETTINGS_REPOS  # GitHub redirects a pre-move name here, so it is no child either
-# The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a listed repo of any other owner is not the owner's.
-OWN_OUTSIDE_ORG = ("compassdc/q_max",)
 # A segment never starts with a dash and is never only dots: `..` would climb a path, a leading dash reads as an option.
 SEGMENT = r"(?!-)(?!\.+(?:/|\Z))[A-Za-z0-9_.-]+"
 NAME = re.compile(SEGMENT + "/" + SEGMENT)

@@ -90,6 +90,7 @@ try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
+from shared_names import GREEN_UNQUEUED_RULE  # noqa: E402  the Stop check's rule id
 
 # Stub for node:test: `test(n)` prints `LISTED <JSON name>` and runs nothing. A file that imports another export fails.
 NODE_TEST_STUB = ('data:text/javascript,import{registerHooks}from"node:module";registerHooks({load(u,c,n){'
@@ -814,8 +815,8 @@ def guard_rule_names(text: str, path: str = "<source>"):
 def emitted_rule_ids(root: str = ROOT) -> set:
     """Every rule id the guard can write to guard.log: the one home for that list.
     Guard ids come from hooks/guard*.py and hooks/config_watch.py (it logs `agent-model-cap`
-    reverts). No hook writes an STE code now."""
-    ids = set()
+    reverts). The Stop check's overridable rule comes from hooks/shared_names.py. No hook writes an STE code now."""
+    ids = {GREEN_UNQUEUED_RULE}
     config_watch = os.path.join(root, "hooks", "config_watch.py")
     for path in guard_paths(root) + ([config_watch] if os.path.exists(config_watch) else []):
         ids |= guard_rule_names(read(path), os.path.relpath(path, root))

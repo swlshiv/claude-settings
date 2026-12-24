@@ -1046,6 +1046,9 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             return NO_CI_LINE % ident   # no CI to wait for; the line closes the Stop's CI wait
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
         line = verdict(sha, runs)
+        if draft is None and line.startswith("CI green "):   # a ready PR's green: say the next step
+            from shared_names import NEXT_STEP_SUFFIX
+            line += NEXT_STEP_SUFFIX % pr["number"]
         if draft is not None and line.startswith("CI cancelled ") \
                 and not read_pr(str(pr["number"]), repo, cwd)["headRefOid"].startswith(sha):
             return None   # a newer push cancelled these runs: its own watch reports the new head
@@ -1062,12 +1065,9 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
 
 def watch_merge_ready(number, folder, deadline, lock_dir, background=False):
     """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
-    watch (`watch_pr`, background as it takes it), and a green line also says the next step."""
-    line = watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
+    watch (`watch_pr`, background as it takes it)."""
+    return watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
         else watch_pr(number, "", folder, deadline, lock_dir)
-    if line and line.startswith("CI green "):
-        line += "; run merge %s --confirm" % number
-    return line
 
 
 def merge_calls(command, tool_name, cwd):
