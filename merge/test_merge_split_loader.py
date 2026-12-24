@@ -742,7 +742,7 @@ LATER_MOVE_SETS = {
     "_ro": ("merge/merge_role.py", (
         "LANE_ROLE", "STANDING_ROLE", "MERGE_ROLES", "LANE_MERGE_REPO", "lane_merge_repos", "LOCAL_LEASE_REMOTE", "role_path", "read_merge_record",
         "lane_role_record", "read_merge_role", "own_lane_head", "lane_on_another_head", "checkout_of", "lane_own_pr_refusal", "write_merge_role",
-        "standing_draft_refusal", "draft_records_refusal", "standing_refusal",
+        "standing_draft_refusal", "draft_records_refusal", "standing_refusal", "pr_lease", "pr_owner_refusal", "give_back_pr_lease",
     )),
     "_ag": ("merge/merge_args.py", (
         "RELEASE_LINT_VERDICTS", "iso_time", "iso_arg", "since_arg", "pr_arg", "lint_arg", "main_run_arg", "head_arg", "round_arg",

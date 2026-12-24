@@ -208,6 +208,7 @@ class FakeHost:
         self.readies, self.ready_refuse = [], None  # readies: each n a draft confirm asked to mark ready; ready_refuse: the reason the host refuses
         self.batch_pulls, self.batch_pr_calls = {}, []  # batch_pulls: the pull requests add_pr holds, by number; batch_pr_calls: each branch batch_pr read
         self.posted = []  # (n, body) of each comment post_comment was asked to make: a lane-lint PASS
+        self.state_sets = []  # (n, state) of each set_pr_state call
         self.pulls, self.pull_list_reads = None, 0  # pulls: {number: REST row} of the other PRs a case scripts (None: the own PR only); pull_list_reads: each open_pulls call
         self.changed, self.files_error = [("README.md", "modified", 0)], None  # changed: the (path, status, additions) triples pr_files reports; files_error: raised by pr_files instead
         self.changed_files = None  # the changed_files count pr reports; None is the length of changed. The count check is the real Host's, so this fake does not check it
@@ -375,6 +376,11 @@ class FakeHost:
 
     def post_comment(self, n, body):  # the fake of Host.post_comment: a comment on pull request n, recorded for the case
         self.posted.append((n, body))
+
+    def set_pr_state(self, n, state, by=None, merged=False):  # the fake of Host.set_pr_state: each call recorded, and an add_pr entry takes the state
+        self.state_sets.append((n, state))
+        if n in self.batch_pulls:
+            self.batch_pulls[n]["state"] = state.upper()
 
     def draft_run_state(self, sha):  # the draft's touched-tests run at `sha` -> (state, lines), as Host.draft_run_state judges it
         """A case that scripts no rows (draft_rows None) reads a pass, so every other case keeps its lane. With `draft_rows`, the real judge
@@ -9059,6 +9065,18 @@ class CloudSession(Env):
         with unittest.mock.patch.object(lease, "read", read), unittest.mock.patch.object(lease, "_git", git):
             result = run()
         return len(reads), len(starts), result
+
+    def count_named_lease_reads(self, run):
+        """count_lease_reads, with the name of each lease that lease.read read. -> (names, git starts, run's result)."""
+        import lease
+        names, real_read = [], lease.read
+
+        def read(repo, remote, name):
+            names.append(name)
+            return real_read(repo, remote, name)
+        with unittest.mock.patch.object(lease, "read", read):
+            _, starts, result = self.count_lease_reads(run)
+        return names, starts, result
 
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
