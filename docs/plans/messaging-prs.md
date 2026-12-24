@@ -298,14 +298,15 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Partly on main. The receipt card is on main (skills/waiting-page/page.html, the Receipt comment). The rule that a comment is not a sent answer is not on main: missing. Quiet chip: not checked. |
 | #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Partly on main. The replies strip (#5316) and the floating Ask (page.html, the Ask button floats above the bar) are on main. The rule that a comment is not a sent answer is not on main: missing. |
 | #5227 | 2026-12-21 | One shared UTF-8 stream helper for every tool, with a check | On main: bin/mail imports utf8_streams, the one home (hooks/utf8_streams.py), from #5336. |
-| #5592 | 2026-12-24 | Note: chat view page review nits | Missing: docs/notes/chat-view-page-nits.md is not on main. Its slice, #5579, closed without merge at 2026-12-24 00:09 UTC (REST). |
+| #5592 | 2026-12-24 | Note: chat view page review nits | Closed without merge at 2026-12-24 00:15 UTC (REST). Missing: docs/notes/chat-view-page-nits.md is not on main. Its slice, #5579, merged to main (see Merged). |
 
 ## Merged
 
-Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out CI-wake, page-only and roster-only PRs, so this table may still miss some. Dates in this table are UTC.
+Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out CI-wake, page-only and roster-only PRs, so this table may still miss some. Dates in this table are UTC. Owner, 2026-12-23 16:05 CST: the read-only half of the chat view is granted. #5579 merged to main under that grant (merge commit 98244440cc4).
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
+| #5579 | 2026-12-24 | Read-only chat view of the git mailbox on the page Worker (slice a) | chat-view |
 | #5535 | 2026-12-23 | The hosted page stops showing a pick as sent once its mail is gone | receipt |
 | #5511 | 2026-12-23 | Phone Worker: GET /mail says whether a sent mail is open, taken or gone | receipt |
 | #5502 | 2026-12-23 | Let the phone page send picks, asks, read marks, Undo and Withdraw | waiting-page |
@@ -543,6 +544,5 @@ Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creat
 |---|---|---|---|
 | #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Hold. See Status. |
 | #5575 | 2026-12-23 | A session can answer the session that messaged it | No verdict yet. Its files are the roster and the merge guard. |
-| #5579 | 2026-12-23 | Read-only chat view of the git mailbox on the page Worker (slice a) | No verdict yet. The chat view plan, #5290, is marked "not granted". See Input Needed. |
 | #5580 | 2026-12-23 | Record the working cloud ready mark and the cloud CI wake | No verdict yet. Its files are the CI wait decision and a debt. |
 
