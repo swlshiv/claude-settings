@@ -54,7 +54,7 @@ SPAN = re.compile(r"`([^`\s]+)`")  # no space inside: a lone backtick in prose n
 CASE_NAME = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$")  # a named span's Name: `Class` or `Class.test_method`, nothing else
 CASE_SEP = "::"
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
-PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml sets it to a Retire span's path when the guard shards already ran that suite on this tree
+PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml sets it to a Retire span's path when the guard shards already ran that suite on the tree that counts: the PR head's on a pull request run, the merged tree on a queue run
 CHILD_SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")  # the CLI reads a cited run with them; a check child gets neither
 RUN_URL_ID = re.compile(r"/actions/runs/(\d+)")
 
@@ -341,6 +341,11 @@ def closes(wt, base_ref, head):
     return debt, closed, head, mb, tracked
 
 
+def same_retire_rename(wt, head, debt, old, new, text):
+    """True for a rename inside the debts folder whose Retire at `head` is still `text`, the base's: it is no close. Raises Unknown."""
+    return new != old and debt(new) and text == retire_text(records.show(wt, head, new))
+
+
 def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
     """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
     slug = os.path.basename(old)[:-3]
@@ -349,7 +354,7 @@ def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_stat
     except Unknown:
         lines = records.show(wt, mb, old)  # the base tip no longer holds the file: the fork point's
     text = retire_text(lines)
-    if new != old and debt(new) and text == retire_text(records.show(wt, head, new)):
+    if same_retire_rename(wt, head, debt, old, new, text):
         return SKIP
     todo = spans(text, tracked)
     if todo:

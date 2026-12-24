@@ -590,6 +590,27 @@ if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last
 
 Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
 
+A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
+compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:
+
+```yaml
+  shard-1:
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+  proof:
+    needs: [scope, shard-1]  # list every shard
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Run what the shards did not prove
+        # for each shard: its result and its tree. `tests` is the flag that says the shards ran.
+        if: ${{ !(needs.scope.outputs.tests == 'true' && needs.shard-1.result == 'success' && needs.shard-1.outputs.tree == steps.tree.outputs.tree) }}
+        run: npm test
+```
+
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
 
