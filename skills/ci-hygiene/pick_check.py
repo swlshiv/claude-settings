@@ -6,6 +6,9 @@
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`, several runs at once. The profile is a replay profile of hooks/mutate_guard.py.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
+A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`, when the checkout runs that
+check. A changed path that HEAD does not hold is no `no-rule`: `gone` counts them. A profile's lockfile, or
+the package.json beside a package-lock.json, that picks every test is `every-test`, not `shared`.
 Exit 0: a complete report. Exit 1: a select failed or a listed test is missing. Exit 2: the report could not
 be read. A non-zero exit is never a pass. A `missing-test` line is a real finding. Any other non-zero exit
 is unknown.
@@ -18,15 +21,32 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # the check writes no file
-# The skill folder is a link into the checkout, so the hooks sit beside its real path.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+# The skill folder is a link into the checkout, so the hooks and lint sit beside its real path.
+CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+sys.path[:0] = [os.path.join(CHECKOUT, "hooks"), os.path.join(CHECKOUT, "lint")]
 import _nowindow  # noqa: E402
+from all_jobs_passed_rules import steps_part, yaml_scalar  # noqa: E402
+from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
+from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
+
+
+# The config paths that a shared check reads: (path pattern, the check).
+CHECKED_BY = (
+    (r"\.github/workflows/[^/]+\.ya?ml", "zizmor"),
+    (r"\.github/dependabot\.yml", "zizmor"),
+    (r"\.code-check\.json", "code-check"),
+    (r"\.claude/layout-extras\.json", "layout probe"),
+    (r"\.github/stamp\.json", "ci probe and merge tool"),
+)
+# The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do.
+STEP_CHECKS = {"zizmor": r"(^|/)actions/zizmor(@|$)|^zizmorcore/zizmor-action@",
+               "code-check": r"(^|/)actions/code-check(@|$)"}
 
 
 class Unread(Exception):
@@ -89,6 +109,45 @@ def select(root, command, path):
     return [line.strip() for line in output.splitlines() if line.strip()], None
 
 
+def runs_zizmor(script):
+    """True when a command of the shell text `script` is zizmor, by name or through `pipx run` or `uvx`."""
+    for segment in split_segments(strip_heredoc_bodies(script)):
+        words = segment_tokens(strip_redirections(segment)) or []
+        start = resolve_command(words)
+        if start is None:
+            continue
+        command, rest = basename(words[start]), words[start + 1:]
+        if command == "pipx" and rest[:1] == ["run"]:
+            command, rest = "uvx", rest[1:]
+        if command == "uvx":
+            command = next((word for word in rest if not word.startswith("-")), "")
+        if re.split(r"[@=]", command)[0] == "zizmor":
+            return True
+    return False
+
+
+def step_checks(root, tracked):
+    """The checks of STEP_CHECKS that a step of a tracked workflow runs. A workflow that cannot be read runs none."""
+    found = set()
+    for path in tracked:
+        if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+            continue
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as handle:
+                text = handle.read()
+        except (OSError, UnicodeError):
+            continue
+        for job in job_names(text):
+            for step in step_blocks(steps_part(job_block(text, job))):
+                uses, run = yaml_scalar(step_key(step, "uses") or ""), run_body(step) or ""
+                found.update(check for check, pattern in STEP_CHECKS.items() if re.search(pattern, uses))
+                if run == step_key(step, "run"):  # a one-line value: drop its quotes and YAML comment
+                    run = yaml_scalar(run)
+                if runs_zizmor(run):
+                    found.add("zizmor")
+    return found
+
+
 def checkout_root(root):
     """The top folder of `root`'s checkout. A checkout that lacks commits of origin's default branch is unread:
     the changes come from that branch, and the files and `select` come from the checkout."""
@@ -121,6 +180,7 @@ def report(args):
     if not every:
         raise Unread("no tracked file matches the profile's `tests`")
     picks, failed, failed_paths, missing = {}, [], set(), set()  # picks: path -> its tests, or None when the path runs every test
+    missed = set()  # the paths that list a missing test
     runs = dict.fromkeys((tuple(part["select"]), path) for change in history for path in change for part in parts)
     pool = ThreadPoolExecutor(min(mutate_shared.job_count(), MOST_SELECTS))
     try:
@@ -149,6 +209,7 @@ def report(args):
                             continue
                         if not os.path.isfile(os.path.join(args.root, suite)):
                             missing.add("missing-test: %s: %s" % (path, line))
+                            missed.add(path)
                         elif is_test(part, suite):
                             chosen.add(suite)
                             covered = True
@@ -165,9 +226,27 @@ def report(args):
                     and len(set().union(*(picks[path] for path in change))) < len(every))
         out.append("skip-any: %d of %d" % (skips, len(history)))
     picks = dict(sorted(picks.items()))
-    out += ["no-rule: %s" % path for path, chosen in picks.items() if chosen is None and path not in failed_paths]
+    held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+    runs_checks = step_checks(args.root, tracked)
+    checked = {}  # path with no pick -> the shared check that reads it
+    for path, chosen in picks.items():
+        if chosen is None and path in held and path not in failed_paths | missed:
+            for pattern, check in CHECKED_BY:
+                if re.fullmatch(pattern, path) and (check not in STEP_CHECKS or check in runs_checks):
+                    checked[path] = check
+    locks = {part["lockfile"] for part in parts if part.get("lockfile")}
+    locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
+              if lock.rsplit("/", 1)[-1] == "package-lock.json"}
+    whole = [path for path, chosen in picks.items() if path in locks and chosen == every]
+    out += ["no-rule: %s" % path for path, chosen in picks.items()
+            if chosen is None and path in held and path not in failed_paths and path not in checked]
     out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen) > len(every)]
+            if chosen is not None and 2 * len(chosen) > len(every) and path not in whole]
+    out += ["checked-by: %s %s" % item for item in checked.items()]
+    gone = sum(1 for path in picks if path not in held)
+    if gone:
+        out.append("gone: %d" % gone)
+    out += ["every-test: %s" % path for path in whole]
     if name == OWN_PROFILE:
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:

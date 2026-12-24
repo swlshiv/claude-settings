@@ -311,6 +311,9 @@ any, bumps them is set per repo.
     | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
     | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
     | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
+    | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
+    | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` line | Nothing |
+    | `every-test: <path>` | the profile's lockfile, or its manifest, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
     | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a pattern of test paths) and `select` (an argument list that holds `{path}`), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
@@ -318,10 +321,13 @@ any, bumps them is set per repo.
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
 
-    Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
+    `no-rule` clears by a printed test, or as `checked-by` or `gone`. `CHECKED_BY` in `pick_check.py` lists the
+    configs of `checked-by`. A `zizmor` or `code-check` config needs a workflow step that runs the check. For any
+    other `no-rule` line, find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
-    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
+    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
+      `every-test` for the lockfile and manifest.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.
 

@@ -173,7 +173,8 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
   `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
   Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
-  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not graded. A
+  `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
@@ -2589,6 +2590,11 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+# The report line kinds of pick_check.py: the ones that are not graded and not shown, then all it prints.
+PICK_NOTES = ("checked-by", "gone", "every-test")
+PICK_KINDS = PICK_NOTES + ("changes", "skip-any", "missing-test", "select-failed", "no-rule", "shared", "whole-tree")
+
+
 def probe_test_pick(root):
     try:
         code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
@@ -2607,6 +2613,9 @@ def probe_test_pick(root):
     if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
+    unknown = sorted(found.keys() - set(PICK_KINDS))
+    if unknown:
+        raise CannotRun("pick_check.py printed an unknown line kind: %s" % cut_list.joined(unknown, 3))
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),

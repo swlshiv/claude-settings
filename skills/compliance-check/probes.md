@@ -121,8 +121,8 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 | --- | --- |
 | out | a `missing-test` or `no-rule` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
-| in shape | none of those |
-| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
+| in shape | none of those. `checked-by`, `gone` and `every-test` lines give no miss |
+| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang, an unknown line kind. Do not fetch to fix it |
 
 ## Records page
 
