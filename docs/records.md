@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit d77a6584af82cb6de34fff57f01324a5b5581a9b
+Built from commit 196b0bc311546e22b5c58c7b205e41b97996ef90
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -683,6 +683,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lint-hang-default-unmeasured` | Lane lint gives each suite the 600 s hang default through `bin/ci-job`, and no `--lint-unknown-ok` reason lifts a hang. | [`docs/debts/lint-hang-default-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lint-hang-default-unmeasured.md) |
 | `lint-past-bash-cap` | Cloud `./bin/verdict ./bin/ci-job checks --lint` took 630-649 s over 2 runs on 2026-11-07 (514-547 s over 4 runs on 2026-11-06). | [`docs/debts/lint-past-bash-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lint-past-bash-cap.md) |
 | `lint-skips-far-shell-suites` | A shell or Node suite that a change breaks is still passed over by lane lint when the change touches neither the suite nor a path it names. | [`docs/debts/lint-skips-far-shell-suites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lint-skips-far-shell-suites.md) |
+| `lint-unknown-no-merge-proof` | With `merge.requiredChecks` "none", a lane-lint PASS comment is the only proof a merge takes. | [`docs/debts/lint-unknown-no-merge-proof.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lint-unknown-no-merge-proof.md) |
 | `linux-leg-false-reds-setup` | A suite whose checks.yml job installs setup (npm ci, tsc on PATH, full git history), when a lane touches it, goes red falsely on the draft Linux leg. | [`docs/debts/linux-leg-false-reds-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/linux-leg-false-reds-setup.md) |
 | `list-lines-base-share-untested` | Dropping the half-share test in `base_items_of` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-base-share-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/list-lines-base-share-untested.md) |
 | `list-lines-boundary-untested` | Changing the `per_line` test from `crowded(n)` to `n >= LIMIT` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-boundary-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/list-lines-boundary-untested.md) |
@@ -795,6 +796,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ready-facts-read-has-no-token` | The ready step's local run of "Rules and records move together" reads GitHub for each `Facts:` claim with no token. | [`docs/debts/ready-facts-read-has-no-token.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-facts-read-has-no-token.md) |
 | `ready-merge-cite-refused` | A page-only commit (P) on top of a head (H) turns a `Retire-run:` cite of a green run on H red. | [`docs/debts/ready-merge-cite-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-merge-cite-refused.md) |
 | `ready-piped-to-tail-no-watch` | A bare `gh pr ready 2>&1 \| tail` starts no watch, so the Stop stays silent. | [`docs/debts/ready-piped-to-tail-no-watch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-piped-to-tail-no-watch.md) |
+| `ready-skips-aligned-check` | In a child repo, the step "Check that a record and the rules that cite it change together" reads the pull request's description for `Rules checked:` lines. | [`docs/debts/ready-skips-aligned-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-skips-aligned-check.md) |
 | `rebase-after-refused-push` | After its push was refused (14:38 CST Dec 18), the PR 5045 test agent rebased its own unpushed commits. | [`docs/debts/rebase-after-refused-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rebase-after-refused-push.md) |
 | `receiver-state-mjs-unused` | `receiver-state.mjs` was read only by the SendMessage busy judge, which is off. | [`docs/debts/receiver-state-mjs-unused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/receiver-state-mjs-unused.md) |
 | `record-code-spans-unindexed` | The restates check strips code spans from the record side too, so owner words that a record keeps in backticks are never indexed. | [`docs/debts/record-code-spans-unindexed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/record-code-spans-unindexed.md) |
