@@ -55,6 +55,8 @@ CASE_NAME = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$")  # a named span's N
 CASE_SEP = "::"
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
 PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml sets it to a Retire span's path when the guard shards already ran that suite on this tree
+GUARD_SUITE = "hooks/test_guard.py"  # the suite the four guard shards run; .github/scripts/ci-scope.sh starts them for a close that names it
+FAILING_LINE = re.compile(r"^(?:FAIL|ERROR)\b.*", re.M)  # a suite's own failing lines
 CHILD_SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")  # the CLI reads a cited run with them; a check child gets neither
 RUN_URL_ID = re.compile(r"/actions/runs/(\d+)")
 
@@ -218,8 +220,9 @@ def run_span(wt, span, hang=_nowindow.HANG_SECONDS_DEFAULT):
     if r.returncode == CANNOT_RUN:
         return "unknown", "%s could not run here, exit %d" % (span, CANNOT_RUN)
     if r.returncode:
-        tail = " | ".join(output.strip().splitlines()[-5:])
-        return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
+        failing = " | ".join(FAILING_LINE.findall(output))[:2000]
+        said = failing or " | ".join(output.strip().splitlines()[-5:])[:400]
+        return "red", "%s exited %d%s" % (span, r.returncode, ": " + said if said else "")
     if name is not None:
         ran, skipped = unittest_counts(output)
         if not ran:  # exit 0 proves nothing here: a file that never reaches unittest.main, or Python < 3.12 on a class with no tests, also exits 0
@@ -356,6 +359,19 @@ def close_retire(wt, base_ref, head, mb, debt, old, new):
     if new != old and debt(new) and text == retire_text(records.show(wt, head, new)):
         return SKIP
     return text
+
+
+def closes_guard_suite(wt, base_ref, head="HEAD"):
+    """True when a debt that `head` closes against `base_ref` names the whole guard suite in its Retire. Raises Unknown."""
+    got = closes(wt, base_ref, head)
+    if not got:
+        return False
+    debt, closed, head, mb, tracked = got
+    for old, new in closed:
+        text = close_retire(wt, base_ref, head, mb, debt, old, new)
+        if text is not SKIP and GUARD_SUITE in spans(text, tracked):
+            return True
+    return False
 
 
 def owed_cites(wt, base_ref, head, pr_body):

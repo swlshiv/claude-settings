@@ -52,7 +52,7 @@ UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
 PIN_NOTE_DRIFT = ("CI pins ste-lint at abc1234 (2026-10-01, .github/workflows/checks.yml:5), older than this copy's lint. "
-                  "A line can pass here and fail CI. Move the pin to claude-settings main, in a lane of its own.")
+                  "A line can pass here and fail CI. Pin the action at @stable, in a lane of its own.")
 
 STUB = '''import json, os, subprocess, sys, time
 LOG, STEPS, RC, STEP_LOG, SLEEP, PARENT = __LOG__, __STEPS__, __RC__, __STEP_LOG__, __SLEEP__, os.getppid()

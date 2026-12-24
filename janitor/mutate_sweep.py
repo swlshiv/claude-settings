@@ -120,16 +120,6 @@ SUITE_FOR_TARGET = {
 # above).
 MUTATIONS = [
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
-    ('agent end: a dirty own tree gives no reason',
-     "sweep",
-     'return {"notArchived": "unpushed: the tree has uncommitted changes"}\n',
-     'return {}\n',
-     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
-    ('agent end: a dirty own tree is pushed',
-     "sweep",
-     '    if status:\n        return {"notArchived"',
-     '    if False:\n        return {"notArchived"',
-     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
     ('agent end: a failed status read gives no reason',
      "sweep",
      'return {"notArchived": "unpushed: git status could not be read"}\n',
@@ -1745,6 +1735,33 @@ MUTATIONS = [
      '"--force-with-lease=%s:" % ref',
      '"--force"',
      "test_agent_end_never_moves_an_unrelated_archive_ref"),
+    ("dirty unpushed: the origin-branch check is skipped for a dirty tree",
+     "sweep",
+     '    if branch and "refs/heads/" + branch in heads:\n',
+     '    if branch and "refs/heads/" + branch in heads and not git_reads.porcelain(path):\n',
+     "test_what_keeps_a_dirty_unpushed_tree"),
+    ("dirty unpushed: the unpushed archive excludes a dirty tree",
+     "sweep",
+     '            to_archive = bool(entry.get("archive_unpushed") and entry.get("locked_reason") is None\n',
+     '            to_archive = bool(entry.get("archive_unpushed") and not dirty_tree and entry.get("locked_reason") is None\n',
+     "test_dirty_unpushed_tree_is_archived_then_removed"),
+    ("dirty unpushed: the second judgment drops archive_dirty",
+     "sweep",
+     'root, dict(entry, archive_dirty=True, archive_unpushed=True), attended',
+     'root, dict(entry, archive_unpushed=True), attended',
+     "test_dirty_unpushed_tree_is_archived_then_removed"),
+    ("dirty unpushed: agent end refuses a dirty own tree",
+     "sweep",
+     '    if git_reads.porcelain(path) is None:\n',
+     '    if git_reads.porcelain(path):\n'
+     '        return {"notArchived": "unpushed: the tree has uncommitted changes"}\n'
+     '    if git_reads.porcelain(path) is None:\n',
+     "test_agent_end_dirty_unpushed_tree_pushes_its_commits_and_keeps_its_files"),
+    ("dirty unpushed: a HEAD that moved after the archive is removed",
+     "sweep",
+     '    if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:\n',
+     '    if False:\n',
+     "test_commit_after_the_dirty_archive_keeps_the_detached_tree"),
 ]
 
 
