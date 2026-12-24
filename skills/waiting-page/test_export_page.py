@@ -4380,6 +4380,47 @@ class CheckModeUnknown(Copied):
         self.assertEqual(r.returncode, 3, "an unknown --check must exit 3. Output:\n" + shown(r))
 
 
+# ------------------------------------------------------------------------------------- a card batch against the page
+# `--check --fetched DIR --batches DIR`: each card (a `set` of `items`) a batch-*.json file holds and the fetched page
+# lacks is one line `lacks <doc_id> n=<n>`, and the exit is 4. None lacking is `batch on page` and exit 0.
+class CheckBatch(Base):
+    def batch_folder(self, *parts):
+        """A folder of batch-NNN.json files, one per part, each a list of `set` entries of `items`, as --rebuild writes."""
+        folder = tempfile.mkdtemp(prefix="batches-", dir=self.tmp.name)
+        for number, part in enumerate(parts, 1):
+            write_text(os.path.join(folder, "batch-%03d.json" % number),
+                       canonical([{"op": "set", "collection": "items", "doc_id": item(n)["id"], "data": item(n)}
+                                  for n in part]))
+        return folder
+
+    def check(self, on_page, *parts):
+        fetched = self.fetch(items={item(n)["id"]: item(n) for n in on_page})
+        batches = self.batch_folder(*parts)
+        before = snapshot(self.tmp.name)
+        r = self.run_cmd("--check", "--fetched", fetched, "--batches", batches)
+        self.assertEqual(snapshot(self.tmp.name), before, "the batch check wrote a file. Output:\n" + shown(r))
+        return r
+
+    def test_each_card_the_page_lacks_is_named_across_the_parts(self):
+        lost = (20, 21, 22)
+        r = self.check([n for n in range(1, 23) if n not in lost], range(1, 12), range(12, 23))
+        self.assertEqual([line for line in verdict_lines(r) if line.startswith("lacks ")],
+                         ["lacks item-%03d n=%d" % (n, n) for n in lost],
+                         "the three cards of the second part that the page lacks are not named. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 4, "a batch with a card the page lacks must exit 4. Output:\n" + shown(r))
+
+    def test_a_batch_whose_cards_are_all_on_the_page_passes(self):
+        r = self.check(range(1, 23), range(1, 12), range(12, 23))
+        self.assertIn("batch on page", verdict_lines(r), "no `batch on page` line. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 0, "a batch the page holds in full must exit 0. Output:\n" + shown(r))
+
+    def test_a_folder_with_no_batch_file_is_unknown(self):
+        r = self.check(range(1, 3))
+        self.assertTrue(any(line.startswith("unknown - ") for line in verdict_lines(r)),
+                        "a folder with no batch file did not read as unknown. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 2, "an unread batch must exit 2, never pass. Output:\n" + shown(r))
+
+
 # ------------------------------------------------------- no page file, the exit rank, answers on the page, the budget
 
 
