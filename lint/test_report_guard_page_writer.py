@@ -239,13 +239,31 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's send to its parent was refused: %s" % refusal)
 
+    def test_rw_red_lane_that_holds_the_triage_lease_is_judged_as_the_page_writer(self):
+        # Catches: the lease read only after a lane's send to the writer has passed, so a lane that holds lease/triage and
+        # sends to the writer an older page read names skips the chat form, and passes on a send that failed.
+        root = trg.checkout_on(self.holder_root("lane_holder"))
+        self.assertTrue(trg.RG._on_lane_branch({"cwd": root}), "scope: the fixture's checkout is on no lane branch")
+        start = [*trs.own_record(SELF_ID, [], parent=PARENT_ID), *self.writer_read(DESKTOP_WRITER)]
+        plain = self.reply(trg.QuestionReachesPageTests.PICK)  # a pick with no page item cite, so not in the chat form
+        refusals = {}
+        for delivery in ("delivered", "undelivered"):
+            send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                             result=desktop_result(delivery))
+            refusals[delivery] = self.question_refusal(root, [*start, *send], text=plain)
+        self.assertEqual(refusals["delivered"], trg.RG.ON_PAGE_FORM_REASON, "the chat form was not asked for")
+        self.assertIn(trg.NOT_SENT, refusals["undelivered"], "a send that failed passed the lease holder")
+        wrote = self.question_refusal(root, [*start, *self.items_write(self.PAGE)], text=plain)
+        self.assertEqual(wrote, trg.RG.ON_PAGE_FORM_REASON, "the lease holder's items write did not count on a lane branch")
+
     def test_rw_red_lane_items_write_to_the_page_still_blocks(self):
         # Catches: any lane passing on an items write, so the parent-send rule goes dead for a session that is
         # not the page writer.
         root, _writer = self.repo_and_writer()
         page = layout.waiting_page(root)
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID), *self.items_write(page)]
+        trg.checkout_on(root)
+        acts = [*trs.own_record(trs.TRIAGE_ID, [], parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertNotEqual(refusal, "", "a plain lane's items write passed the pick check")
 
@@ -776,9 +794,9 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
         # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
         # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
-        root = self.desktop_root()
+        root = trg.checkout_on(self.desktop_root())
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
-        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        lane = trs.own_record(trs.TRIAGE_ID, [], parent=PARENT_ID)
         queued = desktop_result("queued", target=PARENT_ID)
         for target in (PARENT_ID, "@parent"):
             with self.subTest(target=target, shape="the parent's reply after the send"):
@@ -1099,14 +1117,14 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
 
     def test_bx_red_lane_box_with_no_send_is_refused(self):
         # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
-        root = self.page_repo("box_lane")
+        root = trg.checkout_on(self.page_repo("box_lane"))
         os.environ[REMOTE_ENV] = self.LANE_ENV
         refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
         self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
 
     def test_bx_green_lane_send_to_the_parent_passes(self):
         # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
-        root = self.page_repo("box_lane_sent")
+        root = trg.checkout_on(self.page_repo("box_lane_sent"))
         os.environ[REMOTE_ENV] = self.LANE_ENV
         for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
                             ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
@@ -1135,7 +1153,7 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
         """The refusal for the box of a cloud session whose own record carries `tags` and a parent id, with its items write
         in the turn, judged from a repo whose `hat` lease ref holds `lease` (None: no ref). `setup(root)` runs before the
         judgment."""
-        root = self.lease_root(name, None)
+        root = trg.checkout_on(self.lease_root(name, None))
         if lease is not None:
             sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
             self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
@@ -1193,10 +1211,20 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
                 self.assert_row(root, SELF_ID)
                 self.assertEqual(refusal, "", "a session that holds lease/triage, tags %r, was refused after its items write: %s" % (tags, refusal))
 
+    def unreadable_refs_repo(self, name):
+        """A lane checkout whose lease refs cannot be read (one names a missing object), while HEAD still reads."""
+        root = trg.checkout_on(self.page_repo(name))
+        ref = os.path.join(root, ".git", *lease_fixture.lease_ref("triage").split("/"))
+        os.makedirs(os.path.dirname(ref), exist_ok=True)
+        with open(ref, "w", newline="\n") as handle:
+            handle.write("1" * 40 + "\n")
+        self.assertIsNone(own_session._live_leases(root, ("triage",)), "scope: the refs still read")
+        return root
+
     def test_bx_green_no_tag_and_no_lease_held_by_this_session_stays_a_lane(self):
         # Catches: the lease read passing a lane that is not the page writer. Each state keeps the lane refusal: no lease,
         # a lease/triage held by another session, a lease on another hat held by this session, a released lease, and a
-        # checkout whose refs cannot be read (page_repo's .git is empty). Green on the old code too.
+        # checkout whose lease refs cannot be read (HEAD still names the lane branch).
         other = lease_fixture.lease_text("triage", "session_other9")
         for label, make in (
                 ("no lease", lambda: self.lease_box("lease_none", None)[1]),
@@ -1205,7 +1233,7 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
                     "lease_hat", lease_fixture.lease_text("coordinator", SELF_ID), hat="coordinator")[1]),
                 ("a released lease", lambda: self.lease_box("lease_released", lease_fixture.released_text("triage"))[1]),
                 ("refs that cannot be read", lambda: self.box_refusal(
-                    self.page_repo("lease_unreadable"), self.items_write(),
+                    self.unreadable_refs_repo("lease_unreadable"), self.items_write(),
                     before=trs.own_record(SELF_ID, [], parent=PARENT_ID)))):
             with self.subTest(state=label):
                 os.environ[REMOTE_ENV] = SELF_ENV

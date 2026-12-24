@@ -186,7 +186,7 @@ def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, 
 def roster_start(name, expected, prompt, cwd=ROSTER_REPO, bad=None):
     """A create_session that tags a lane. Built from the lane start template (section 43100's TITLE_START), so only the
     roster check can refuse it: the lane rules around it pass."""
-    fields = dict(TITLE_START, cwd=cwd, prompt=prompt, title=ROSTER_TITLE)
+    fields = dict(TITLE_START, cwd=cwd, prompt=lane_start_prompt(prompt), title=ROSTER_TITLE)
     if expected == "deny":
         add(name, "deny", rule=ROSTER_RULE, lacks=_bad_ids(bad), **fields)
     else:

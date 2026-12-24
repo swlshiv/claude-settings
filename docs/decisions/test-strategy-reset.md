@@ -2,7 +2,7 @@
 
 ## The ruling
 
-A test must not fail on runner speed. CI runs a job only when its suites' files change, runs OS-independent suites on ubuntu only, and splits a near-cap job's slowest suite by family (a `ci-hygiene` step).
+A test must not fail on runner speed. CI runs a job only when its suites' files change, runs OS-independent suites on ubuntu only, and splits a job's tests by family when the whole run waits on that job and a measure shows that the run ends sooner (a `ci-hygiene` step).
 
 1. A skipped test reports SKIP with a count, never PASS. The fail-closed test list comes from the guard modules on disk.
 2. No test times a run on a local device. Timed waits follow P5 of decision test-practices: no fixed sleep, hang guards allowed, and a verdict that depends on elapsed time uses a synthetic clock. One test
@@ -27,7 +27,7 @@ A test must not fail on runner speed. CI runs a job only when its suites' files 
 - Departs from: the no-nightly ruling above (owner, 22:19 CST Nov 12). It adds one daily schedule. The grant is the consultant's reading of item 880, relayed 12:06 CST Nov 15, not an owner-typed line.
 - `concurrency` cancels superseded runs on pull requests only. Main's push runs share one group: a running push run finishes, and a queued one that a newer push run replaces is cancelled before any job starts (owner, typed in the consultant's chat, 12:38 CST Nov 25 2026, option a: "approved"). Such a run reads `superseded` in `merge --main-run` when its covering run is green or has no verdict; otherwise it takes the covering run's outcome. The red-main judge steps over it (decision `no-merge-onto-red-main`). Schedule and manual runs finish. Check: `lint/test_no_nightly_schedule.py`, class `PushGroup`.
 - Step names that `lint/rule_audit.py` reads do not change. The macOS guard step is the one rename: it is now "Guard fixture suite (macOS slice)", because its shard is gone, and no audit row cites it (`lint/rule_mechanisms.json`).
-- When a CI job nears its time cap, split the slowest suite's subject by family into its own job, and give the measured CI time before and after. This is a step of the `ci-hygiene` skill (owner, 2026-10-17 23:46 CDT).
+- Split what the whole run waits on. When a CI run waits on one job or more to end, split the tests of those jobs by family into jobs of their own, and keep the split only when a measure shows that the whole run ends sooner. Give the measured CI time before and after. This is a step of the `ci-hygiene` skill (owner, 2026-10-17 23:46 CDT). Owner, 2026-12-24 15:11 CST, a comment on waiting-page item 1294 with no option picked, on the words for when to split: "neither time limit nor slowest are appropriate words, both are wrong" (ruling `own-split-wording-not-cap-or-slowest`). The words that now say when to split are a session's, not the owner's.
 
 Reason: a slow Windows runner failed a PR on tests its change did not touch. Fixed sleeps cost time, and macOS CI minutes went to suites
 that do not touch the OS. A duplicate run costs minutes for no new verdict.

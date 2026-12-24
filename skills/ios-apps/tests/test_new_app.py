@@ -27,6 +27,8 @@ sys.path.insert(0, os.path.join(SKILL, "scripts"))
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import new_app  # noqa: E402
 import compliance_probes  # noqa: E402  the probe's runner constant is the one the starter writes
+# The one reader of the published snippets, and the one Git Bash lookup of the lint tests.
+from test_compliance_probes import git_bash_path, snippet_blocks  # noqa: E402
 
 ARGS = ["--name", "Tally", "--bundle-id", "dev.example.tally", "--repo-url", "https://github.com/example/tally.git"]
 EXPECTED = [
@@ -128,18 +130,78 @@ class Starter(unittest.TestCase):
             self.assertIn(step, ci)
         self.assertNotIn("ui-test", ci)
         self.assertIn("github.event.pull_request.draft", ci)
-        # The shared action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts @stable
-        # only; a full commit id is not approved). Every other action stays pinned to a full commit id.
+        # Each claude-settings action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts
+        # @stable only; a full commit id is not approved). Every other action stays pinned to a full commit id.
         uses = re.findall(r"uses: (\S+)", ci)
-        shared = [use for use in uses if "/actions/all-jobs-passed@" in use]
-        self.assertEqual(len(shared), 1, "the workflow does not use the all-jobs-passed action exactly once")
-        self.assertEqual(shared[0], "swlshiv/claude-settings/actions/all-jobs-passed@stable",
-                         "the all-jobs-passed action is not pinned to @stable")
+        shared = [use for use in uses if use.startswith("swlshiv/claude-settings/")]
+        self.assertTrue(shared, "the workflow has no claude-settings action to check the pin of")
+        for use in shared:
+            self.assertRegex(use, r"@stable$", "%s is not pinned to @stable" % use)
+        self.assertEqual(len([use for use in shared if "/actions/all-jobs-passed@" in use]), 1,
+                         "the workflow does not use the all-jobs-passed action exactly once")
         others = [use for use in uses if use not in shared]
         self.assertTrue(others, "the workflow has no other action to check the pin of")
         for use in others:
             self.assertRegex(use, r"@[0-9a-f]{40}$", "%s is not pinned to a full commit id" % use)
         self.assertIn("persist-credentials: false", ci)
+
+    def git(self, *args):
+        done = subprocess.run(["git", "-C", self.dest, "-c", "user.name=test", "-c", "user.email=test@example.com",
+                               "-c", "gc.auto=0", "-c", "maintenance.auto=false", *args],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_ci_stops_a_hang_and_sets_no_time_cap(self):
+        ci = self.made()[".github/workflows/ios.yml"]
+        self.assertNotIn("timeout-minutes", ci, "a time cap is left (decision hang-stop)")
+        defaults, download = snippet_blocks("## Hang stop in a child repo")
+        self.assertIn(defaults, ci, "the workflow lacks the published hang-shell defaults block")
+        self.assertIn(download, ci, "the workflow lacks the published 'Download hang-shell' step")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        out = subprocess.run([sys.executable, compliance_probes.__file__, "ci", self.dest],
+                             capture_output=True, text=True).stdout
+        grades = [line.split(" - ")[0] for line in out.splitlines() if line.startswith("  hang-stop: ")]
+        self.assertEqual(grades, ["  hang-stop: pass"], out)
+
+    def scope_says(self, script, **env):
+        """The `macos=` output of the scope step's script, run in the fixture repo at self.dest."""
+        out = os.path.join(self.dest, ".git", "github-output")
+        open(out, "w").close()
+        done = subprocess.run([git_bash_path(), "-e", "-c", script], cwd=self.dest, capture_output=True, text=True,
+                              env=dict(os.environ, GITHUB_OUTPUT=out, **env))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(out) as f:
+            return f.read().strip()
+
+    def change(self, name):
+        with open(os.path.join(self.dest, name), "w") as f:
+            f.write("x\n")
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+        return self.git("rev-parse", "HEAD")
+
+    def test_ci_scope_diffs_a_pull_request_against_its_merge_base_parent(self):
+        ci = self.made()[".github/workflows/ios.yml"]
+        step = re.search(r"- id: d\n.*?\n        run: \|\n((?:          [^\n]*\n|\n)+)", ci, re.S)
+        self.assertIsNotNone(step, "the scope step `d` has no `run: |` script")
+        script = "\n".join(line[10:] for line in step.group(1).split("\n"))
+        shutil.rmtree(self.dest)
+        os.mkdir(self.dest)
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        stale = self.change("first.swift")  # the base sha the event payload still names
+        # Nothing to diff against: run everything.
+        self.assertEqual(self.scope_says(script, EVENT="pull_request", BASE=""), "macos=true", "no HEAD^1 to read")
+        for branch, name, want in (("docs", "notes.md", "macos=false"), ("code", "more.swift", "macos=true")):
+            with self.subTest(pull_request=branch):
+                self.git("checkout", "-q", "-b", branch, stale)
+                head = self.change(name)
+                self.git("checkout", "-q", "-B", "main", stale)
+                self.change("moved-%s.swift" % branch)  # main moves after the event, then GitHub builds the merge commit
+                self.git("merge", "-q", "--no-ff", "-m", "merge", head)
+                self.assertEqual(self.scope_says(script, EVENT="pull_request", BASE=stale), want)
 
     def test_ship_entry_has_no_account_ids(self):
         cfg = json.loads(self.made()["tools/ios-ship.json"])
