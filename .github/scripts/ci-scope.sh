@@ -10,7 +10,7 @@
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   suites (not a flag): the padded list of test suites this run runs (" a/test_x.py b/test_y.py "), or `all`. Each suite step of the split jobs names its own suite in its if: (decision push-skip-on-proven-tree). The comment above the `suites=all` line says when it picks.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
-#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel. Kept growth suite shares it: it reads lint/test_ruled_store.py and the commit messages through check_red_run.py),
+#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel. Kept growth suite shares it: it reads lint/test_ruled_store.py and the commit messages through check_red_run.py. Pending red run check shares it too: it reads the range's commit messages),
 #     lint_plan_refuter (Plan refuter line: a path under docs/plans/, and the files lint/check_plan_refuter.py imports),
 #     lint_ruling_kind (Ruling kind check: a path under docs/decisions/, and the rule files CLAUDE.md and output-styles/shiv-stylisms.md),
 #     lint_comment_narration (Comment narration check: any non-.md path; the checker reads no .md file. Time-pinned new-finding check and Copied lists check share it: each reads only non-.md paths).
@@ -208,6 +208,10 @@ if [ -n "$files" ]; then
       .github/workflows/cancel-on-close.yml) on="$on code " ;;
       # hooks/test_nowindow.py names it.
       .github/scripts/cancel_closed_pr_runs.py) on="$on $R $Z code " ;;
+      # Run by the checks job's "Pending red run check"; lint/test_check_red_run.py reads it. doc_glossary stays on: no step is gated
+      # on it, so no Scope-narrow trailer could prove its drop (lint/test_scope_differential.py). The sweep flag stays on: the trailer
+      # that declares its drop names a step checks.yml lacks, and each covering trailer is proven, so a second one cannot replace it.
+      .github/scripts/pending-red-runs.py) on="$on $Z code doc_glossary " ;;
       # The hooks suites and tests/guard import it.
       tests/lift_line.py) on="$on $W $R $Z $X code guard " ;;
       # Its own suites, in skills/project-ops/tests/.
@@ -238,6 +242,10 @@ if [ -n "$files" ]; then
     case "$f" in
       skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $S " ;;
       janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/stale_cites.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+    esac
+    # Bandaid: the long row's flags in its own case, because an edit in or beside that row clashes with other open PRs.
+    case "$f" in
+      .github/scripts/pending-red-runs.py) on="$on $M $R guard windows_guard " ;;
     esac
     # Some suites read every non-test .py file of the checkout, so a .py file the table above takes off `*)` also sets the flags
     # that start their steps. A case of its own: the flags each path sets above stay as they are, and a non-.py path of a shared

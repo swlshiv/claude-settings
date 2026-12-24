@@ -290,7 +290,7 @@ jobs:
         run: python3 actions/test_ruling_kind_records_dir.py
 
       # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
-      # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
+      # Each of the four pull-request lint steps (this one, whose flag the Kept growth suite and the Pending red run check share, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
       # path and a .md path under a test folder, and Kept growth suite takes its flag. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
@@ -301,6 +301,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
+
+      # The proof of each `Red-run: ci-pending` line: the lane's test file runs at its own commit and must be red (decision
+      # red-run-trailer-on-test-commits). It runs test code, so it takes no token. The script is not under lint/: bin/ci-job reads
+      # `python3 lint/...` as a lint step and would run these tests on a Mac.
+      - name: Pending red run check
+        background: true
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/scripts/pending-red-runs.py --base "origin/$BASE_REF"
 
       # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
       # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change

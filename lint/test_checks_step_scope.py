@@ -391,6 +391,7 @@ def runs_on(expr, flags):
 # copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
+    'Pending red run check',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
@@ -569,6 +570,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Pending red run check',
     'Kept growth suite',
     'Plan refuter line',
     'Map check',
@@ -2228,6 +2230,7 @@ class MutateVerdictCache(unittest.TestCase):
 # suites. A test-file step named check reads as a quick check here, and StepNameSaysWhatItRuns refuses it in checks.yml. A test-file
 # step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
+    ("checks", "Pending red run check"): "runs the lane's test files, so only CI runs it",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "

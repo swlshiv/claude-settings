@@ -1089,11 +1089,12 @@ LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
-# The red run of a file that takes no case name and no narrowing flag is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
-# forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
-LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
-                          "`Red-run: ci-pending: <file>`, waits for that run to end (the next push cancels it), reads it, then pushes an empty commit with "
-                          "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
+# The red run of a file that takes no case name and no narrowing flag is a CI run of the test-only commit. The trailer forms are read by lint/check_red_run.py
+# (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
+LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is a CI run on the old product code: a test-author commits the test with no product change, with "
+                          "`Red-run: ci-pending: <file>`, and pushes it. In a repo that holds .github/scripts/pending-red-runs.py the `checks` run proves it, "
+                          "with no second commit. In a repo without that script, or for a file Linux cannot run, it waits for the draft run to end (the next "
+                          "push cancels it), reads it, then pushes an empty commit with `Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
 LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                           "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
 

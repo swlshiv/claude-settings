@@ -649,6 +649,35 @@ class Selector(SelectorBase):
             self.assertIn("touched merge/launch.py", stdout, "the selector did not read the change to merge/launch.py, so this case probes nothing")
             self.assertNotIn(loader, linux, f"a change to merge/launch.py lists {loader} on the Linux leg: {linux}")
 
+    def test_linux_command_gives_a_command_or_the_reason_linux_cannot_run_the_file(self):
+        """linux_command(path) is the one home of whether the Linux leg can run a whole file: (command, None) or (None, why)."""
+        plain, heavy, setup, linux_setup, env_led, unnamed, windows_only = (
+            "lint/test_alpha.py", "merge/test_merge.py", "lint/test_shoot.mjs", "actions/code-check/test_action.py",
+            "lint/test_env.py", "lint/test_unnamed.py", "lint/test_win.py")
+        product = "lint/check_alpha.py"  # a Linux job runs it, and it is no test file
+        map_test = "skills/plain-english-map/tests/typescript-home.test.mjs"  # needs the root npm install
+        node_test = "testing/skip-locally-fail-in-ci.test.mjs"  # a node test that needs none
+        node_runs = "".join(f"      - run: node --test {p}\n" for p in (map_test, node_test))
+        checks = linux_checks([plain, heavy, setup, linux_setup, product]) + node_runs + (
+            f"      - run: MODE=1 python3 {env_led}\n  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {windows_only}\n")
+        files = {p: "x\n" for p in (plain, heavy, setup, linux_setup, env_led, unnamed, windows_only, product, map_test, node_test)}
+        repo, _, _ = self.fixture(dict(files, **{".github/workflows/checks.yml": checks}))
+        module = self.selector_module()
+        self.assertTrue(callable(getattr(module, "linux_command", None)), "the selector has no linux_command")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo)
+        self.assertEqual(module.linux_command(plain), ("python3", None))
+        self.assertEqual(module.linux_command(node_test), ("node --test", None))
+        with self.subTest(path=map_test):
+            command, why = module.linux_command(map_test)
+            self.assertIsNone(command, f"{map_test} has a Linux command, though a red run on Linux has no npm install for it")
+            self.assertIn("npm", (why or "").lower(), f"the reason does not name the npm install: {why!r}")
+        for path in (heavy, setup, linux_setup, env_led, unnamed, windows_only, product):
+            with self.subTest(path=path):
+                command, why = module.linux_command(path)
+                self.assertIsNone(command, f"{path} has a Linux command, though the Linux leg cannot run it")
+                self.assertTrue(why, f"{path} is refused with no reason")
+
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"
         files, stdout = self.listed({page: "old\n"}, {page: "new\n"})
