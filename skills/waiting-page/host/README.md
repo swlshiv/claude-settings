@@ -13,7 +13,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `POST /undo` (undo rules below).
 - `GET /chat` and `GET /threads`: the read-only chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
-- `GET /design?addr=&item=&design=` (design rules below).
+- `GET /design?addr=&item=&design=&commit=` and `GET /frame` (design rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Page rules
@@ -99,7 +99,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Design rules
 
-`GET /design?addr=<addr>&item=<item id>&design=<design id>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
+`GET /design?addr=<addr>&item=<item id>&design=<design id>&commit=<40 hex>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
 
 - The device key, then the address, are checked before any read, as on the other read routes. Cite: core.mjs `readRoute`; core.test.mjs "GET /design with no key makes no upstream call or read".
 - Both ids match `DOC_ID`. The design is the entry of the `designs` list of the view's `items[<item id>]` whose `slug` is the design id. The request holds no path. Cite: core.mjs `findDesign`.
@@ -107,6 +107,9 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - The file is read at `commit`, from the repo that `STORE_REPOS` maps the address to, through the Contents API with the raw media type. At most 3 subrequests: the token, the view and the file. Cite: core.mjs `designRoute` and `readRaw`; core.test.mjs "GET /design makes three subrequests: the token, the view and the file".
 - A 200 is `text/plain; charset=utf-8` with `nosniff` and `Cache-Control: private, no-cache`, so a mockup never opens as a page on this origin. The ETag hashes the commit and file. A match gets 304 after the view read, with no file read. Cite: core.mjs `designRoute` and `bytesReply`.
 - A failed or unreadable view or file read, a file missing at its commit included, gets 502. Cite: core.test.mjs "GET /design on <failure> gets 502 with a reason".
+- A `commit` that the view's entry does not have gets 404 with `"moved": true` and no file read: the view lags the page. The page treats every reply but 200 as a failed read and asks again after its next good `/state` read. Cite: core.mjs `designRoute`; core.test.mjs "GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too".
+- `GET /frame` is the window "Open full size" opens: one fixed page, no key, no data, no upstream call, on this origin. It takes the mockup's HTML by `postMessage` from its opener only, on this origin only, once, drops the opener and shows the mockup in a sandboxed frame from a `data:` URL. Never `srcdoc` or `blob:` there: either would get the origin that holds the device key. Cite: core.mjs `FRAME_PAGE` and `framePage`; core.test.mjs "GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere".
+- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB.
 
 ## Chat view rules
 

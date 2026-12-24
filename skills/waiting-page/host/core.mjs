@@ -5,7 +5,8 @@
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves the page (page.html of
    PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
    /state and GET /status read the store (the view and status files, and the open mail). GET /design?addr=&item=&design=
-   reads one mockup of one item. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
+   reads one mockup of one item. GET /frame is the fixed
+   page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
    (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
@@ -485,7 +486,8 @@ function findDesign(view, item, design) {
 }
 
 /* GET /design's part after the key and address checks: the mockup's source as plain text, so it never opens as a page
-   on the origin that holds the device key. The request names ids only, never a path. A file at a fixed commit never
+   on the origin that holds the device key. The request names ids only, never a path. `commit`, when sent, is the one the
+   page draws: a view whose entry has another one gets a 404 with `moved` and no file read. A file at a fixed commit never
    changes, so a matching ETag needs no file read. */
 async function designRoute(addr, request, env, deps) {
   const query = new URL(request.url).searchParams;
@@ -495,6 +497,8 @@ async function designRoute(addr, request, env, deps) {
     const found = findDesign(JSON.parse(await readText(deps.readView, addr)), item, design);
     if (typeof found === "string") return reply({ error: found }, 404);
     const { file, commit } = found;
+    const want = query.get("commit");
+    if (want !== null && want !== commit) return reply({ error: "the view names another commit", moved: true }, 404);
     const etag = `"${await sha256hex(`${commit}\n${file}`)}"`;
     // isMockupPath allows only characters that a URL path takes as they are.
     const text = etagMatches(request.headers.get("if-none-match"), etag)
@@ -685,6 +689,54 @@ function htmlReply(html, csp) {
   });
 }
 
+/* GET /frame: the window "Open full size" opens, one fixed page with no data and no key, on this origin. It takes the mockup from its opener by
+   message, once and only from this site, drops the opener and shows the mockup in a sandboxed frame from a data: URL. A data: document has an
+   origin of its own, which its own inner frames share, so the mockup's scripts can work them and reach nothing else. Never srcdoc or blob: there,
+   as `allow-same-origin` would give either one the origin that holds the device key. */
+const FRAME_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Design</title>
+<body style="font:15px system-ui;padding:20px">
+<p id="say">This window shows a design. Open it with "Open full size" on the waiting page.</p>
+<script>
+(() => {
+  const from = window.opener, say = document.getElementById("say");
+  if (!from) return;
+  const take = (e) => {
+    if (e.source !== from || e.origin !== location.origin || !e.data) return;
+    if (e.data.wframe === "note") say.textContent = e.data.note;
+    if (e.data.wframe !== "mockup") return;
+    removeEventListener("message", take);
+    window.opener = null;
+    const frame = document.createElement("iframe"), read = new FileReader();
+    frame.title = "Design";
+    frame.sandbox = "allow-scripts allow-same-origin";
+    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    // The Blob is only the way to UTF-8 base64: the frame takes the data: URL.
+    read.onload = () => { frame.src = read.result; document.body.replaceChildren(frame); };
+    read.readAsDataURL(new Blob([e.data.html], { type: "text/html;charset=utf-8" }));
+  };
+  addEventListener("message", take);
+  from.postMessage({ wframe: "ready" }, location.origin);
+})();
+</script>
+`;
+// The mockup's data: frame inherits this policy.
+const framePage = () => htmlReply(FRAME_PAGE, [
+  "default-src 'none'",
+  "connect-src 'none'",
+  "frame-src data:",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com",
+  "img-src data: blob:",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+]);
+
 /* The page with `config` before its first script tag and the nonce on each script tag that runs, or null when no script
    runs. One forward pass that reads tags only where HTML does: never inside a comment, a quoted attribute, or the text of
    a script, style, textarea or title element. */
@@ -853,6 +905,7 @@ export async function route(request, env, deps = {}) {
   d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? servePage(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/frame") return request.method === "GET" ? framePage() : reply({ error: "method not allowed" }, 405);
   if (path === "/chat") return request.method === "GET" ? serveChat(d) : reply({ error: "method not allowed" }, 405);
   if (path === "/threads") return request.method === "GET" ? threadsRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
