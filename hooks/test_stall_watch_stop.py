@@ -6866,11 +6866,23 @@ def CI259_redirected_bare_or_branch_wait_on_a_pr_still_open_asks_as_the_plain_ca
 
 @case
 def CI260_redirected_numbered_wait_still_names_the_number():
-    """CI260. Guard for CI258: a redirect after `gh pr ready <number>` leaves the ask naming that number."""
+    """CI260. Guard for CI258: a redirect after `gh pr ready <number>` leaves the ask naming that number. A redirect
+    glued to a word leaves that word, as bash reads `5&>log` as `5` and then the redirect: the ready call names PR 5, a
+    merge of PR 5 is no bare merge (it leaves a wait on PR 6 open, and closes one on PR 5), and a draft create with
+    `--draft&>log` opens a draft's wait, as the plain draft create does"""
     command = "gh pr ready %s 2>&1" % CI_PR
     records, _ = unnumbered_wait("open", "bare", command=command)
     out, log = stop_reading(records, "open")
-    return [f"`{command}`: " + p for p in ask_names_problems(out, (CI_PR,)) + read_bound_problems(log)]
+    problems = [f"`{command}`: " + p for p in ask_names_problems(out, (CI_PR,)) + read_bound_problems(log)]
+    ready_call = "gh pr ready 5&>/dev/null"
+    problems += ["`%s`: " % ready_call + p for p in expect_block([ready(command=ready_call)], pr="5")]
+    merge = "gh pr merge 5&>log"
+    problems += ["`%s`, PR 6 waits: " % merge + p
+                 for p in expect_block([ready("6"), shell(merge)], pr="6", not_named=["5"])]
+    problems += ["`%s`, PR 5 waits: " % merge + p for p in expect_silent([ready("5"), shell(merge)])]
+    for create in ("gh pr create --draft", "gh pr create --draft&>log"):
+        problems += ["`%s`: " % create + p for p in expect_block(opened("gh", command=create, check_in=False))]
+    return problems
 
 
 def guessed_rows():

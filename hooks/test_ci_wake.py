@@ -1474,12 +1474,14 @@ REDIRECTED_READY = [
     ("gh pr ready 2>&1 -R o/r 12", "gh pr ready 12 -R o/r"),
     ("gh pr ready --undo 2>&1", "gh pr ready --undo"),
     ("gh pr ready 2>&1 --undo", "gh pr ready --undo"),
+    ("gh pr ready 5>log", "gh pr ready"),   # here bash reads 5 as the file descriptor
 ]
 # A real separator beside a redirect, or `|&`, still ends a command: the ready call after it is read.
 SEPARATED_BESIDE_REDIRECT = [
     "cmd >&2 & gh pr ready 5",
     "a &> f & gh pr ready 5",
     "x |& tail; gh pr ready 5",
+    "echo x\\>& gh pr ready 5",   # after an escaped > the & is bash's separator
 ]
 REDIRECTED_MERGE_READY = [
     ("merge 5 --ready 2>&1", "merge 5 --ready"),
@@ -1487,10 +1489,13 @@ REDIRECTED_MERGE_READY = [
     ("merge 5 2>&1 --ready", "merge 5 --ready"),
     ("merge --ready 2>&1 5", "merge --ready 5"),
     ("merge 2>&1 5 --ready", "merge 5 --ready"),
+    ("merge 5 --ready&>log", "merge 5 --ready"),
+    ("merge --ready 5&>log", "merge --ready 5"),
 ]
 REDIRECTED_DRAFT_CREATE = [
     ("gh pr create --draft 2>&1", "gh pr create --draft"),
     ("gh pr create 2>&1 --draft", "gh pr create --draft"),
+    ("gh pr create --draft&>log", "gh pr create --draft"),
 ]
 # Read at launch from the command and a local repo, so these run against a tip_checkout with a github.com origin.
 REDIRECTED_BACKGROUND_PUSH = [
