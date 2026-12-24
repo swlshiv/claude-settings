@@ -1,6 +1,6 @@
 # Concept: messaging
 
-Built from commit 3781d5549c3aece21f19472fdee8d4b62cb629ec
+Built from commit 50b0a6788fef5ffbeaa1e9b2a4fb09c5c5258e3c
 
 Messaging covers messages between sessions and relays. It says how words travel between sessions: the route (mailbox, doorbell), the address (session ids, roster), the wake, the nudge, and the check that a relay is not careless. The clock writes a message's time: a send fills `@@NOW@@` (record `local-time-central`). Whether a relayed word carries the owner's grant is not on this page; that belongs to owner-grants. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -35,9 +35,9 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa9f4c9f2f594ce06c63958794ee9b21563470e7
+Built from store commit 02037b98ccba00c296e892271715ad167196e9c9
 
-Built from records commit 3781d5549c3aece21f19472fdee8d4b62cb629ec
+Built from records commit 50b0a6788fef5ffbeaa1e9b2a4fb09c5c5258e3c
 
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
