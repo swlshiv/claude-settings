@@ -1063,7 +1063,9 @@ class JudgeModelRows(unittest.TestCase):
         key = judges["Agent"][1].lower()
         self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
         mutated = {k: v for k, v in self.rows.items() if k != key}
-        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+        # The Workflow judge shares the Agent judge's row, so it loses its row too.
+        self.assertEqual(table_gaps(mutated, judges), ["%s: no model-table row for key %r" % (tool, judges["Agent"][1])
+                                                       for tool in judges if tool in ("Agent", "Workflow")])
 
     def test_check_goes_red_when_the_row_key_is_unknown(self):
         # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.

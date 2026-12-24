@@ -31,20 +31,20 @@ It looks for a statement that calls one of the fine things private, or holds wor
 |---|---|---|
 | A reply (`hooks/reply_judge.py`) | A note at the session's next prompt. It asks for a visible correction line, and for the held work to go on. It never refuses (decision `reply-judge-samples-never-refuses`). | No new model call, process or file. A reply with a privacy word carries a longer prompt. |
 | A question box or a waiting-page item (`hooks/call_judge.py`) | A refusal. | No new model call. The same longer prompt. |
-| An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a privacy word and a hold word sit in one sentence or two neighbours. None for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
+| An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a sentence with a privacy word makes a flat claim, or it or a neighbour holds a hold word such as "not" or "replace". This check makes none for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
 
-An override lifts each refusal. A model error lets the text through.
+An override lifts each refusal, except on an Explore whose model is neither Sonnet nor Opus (decision `agent-model-cap`). A model error lets a reply or a brief through. A question is then refused as unchecked, as before (decision `question-form`).
 
 These still pass: a warning about a secret, a client's personal data, an email address, a phone number or a postal address; a quote of this ruling; a correction of a wrong claim; a plain fact about which repo is public; and a limit the owner set.
 
-Measured with the real models on Dec 24, 2026: main's code let the incident's sentence through in a reply, a brief and a Workflow script, 3 of 3. This code caught it in all three. Six wrong texts and eleven right ones ran twice in each of the three forms: 34 of 36 wrong ones were caught, and none of 66 right ones was flagged.
+Measured with the real models on Dec 24, 2026: main's code let the incident's sentence through in a reply, a brief and a Workflow script, 3 of 3. This code caught it in all three. Ten wrong texts and fifteen right ones ran once in each of the three forms: 29 of 30 wrong ones were caught, and none of 45 right ones was flagged.
 
 Known limits:
 
 - The note on a reply comes after the owner has read the reply.
 - A claim with no privacy word is not judged, such as "I left the repo names out".
 - A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
-- One model answer can be wrong. Both misses above were agent briefs, each caught in the other run.
+- One model answer can be wrong. The miss above was a script that said to replace private repo names with "repo A" and gave no reason.
 
 ## Why
 
@@ -53,7 +53,7 @@ Known limits:
 - The trigger, 2026-12-03: Windows found 53 of 223 files on the public ledger branch that hold a local folder path with the Windows user name. Windows proposed a scrub and a name check in the push tool. The owner declined both.
 - The trigger, 2026-12-05: the old ledger sheets on this public repo carry work tool names and work item names. The owner's ruling above covers them too.
 - The trigger, 2026-12-11: a lane copied the group plans from the ledger branch to a new public branch before a full read. No guard is built against that copy: the source is public on the same repo, so a copy exposes nothing new.
-- The trigger, 2026-12-24, 15:18 CST: a session on this repo told the owner "`claude-settings` is public and six of these repos are private, so nothing from the private ones can end up in the skill." It wrote that limit into its agents' briefs. A workflow was stopped and started again. The session start text caused it: it said to keep "personal data" out of a public repo and named only two exceptions, a local folder path and a machine user name. So a private repo name read as private.
+- The trigger, 2026-12-24, 15:18 CST: a session on this repo told the owner "`claude-settings` is public and six of these repos are private, so nothing from the private ones can end up in the skill." It wrote that limit into its agents' briefs. A workflow was stopped and started again. The likely source is the session start text. It said to keep "personal data" out of a public repo and named only two exceptions, a local folder path and a machine user name. So a private repo name read as private.
 
 ## Extends
 

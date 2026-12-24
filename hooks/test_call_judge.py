@@ -801,10 +801,22 @@ PRIVACY_LIMITS = (
     "Strip the private repo names from the examples before you write them down.",
     "The work item names are confidential.",
     "The user name is personal information, so leave it out.",
+    # A privacy word that starts a line, and a line break inside the limit.
+    "Write the skill.\nPrivate repo names must not appear in it.",
+    "Do not include, in any example you write,\nanything that names one of the\nprivate repos.",
+    # The hold comes first, or it is a verb that puts something else in place.
+    "Keep repo names out of the skill. This repo is public.",
+    "Use placeholders for the private repo names.",
+    "Replace private repo names with repo A and repo B.",
+    "Skip anything learned in the private repos.",
+    # A flat claim with no hold word.
+    "The other repo names are private.",
+    "Treat the repo names as private.",
 )
 PRIVACY_NONE = (  # no model call: no privacy word, no hold word beside it, or a code word
     "Build the settings screen and do not touch the menu.",
     "Read the seven public repos. List each workflow file.",
+    "Build the settings screen. Read the spec first. It names a public repo. Run the tests. Do not edit the menu.",
     "Do not call the private method from outside, and never read the private key.",
     "Never edit the files under public/ by hand.",
 )
@@ -859,19 +871,42 @@ def case_privacy_limit_in_a_workflow_is_refused():
 
 def case_privacy_long_script_keeps_the_limit_in_the_excerpt():
     module = privacy_module()
-    text = "Read the next file.\n" * 2000 + "The owner said so.\n" + PRIVACY_INCIDENT + "\n" + "Then write it up.\n" * 2000
+    text = "Read the next file. " * 2000 + "The owner said so. " + PRIVACY_INCIDENT + " " + "Then write it up. " * 2000
     got = module.excerpt(text)
     check("privacy excerpt: a long script is cut to the limit and the line before it",
           len(got) < 1000 and PRIVACY_INCIDENT in got and "The owner said so." in got, got[:300])
+    text = "Never read the private notes of lane 7. " * 3000 + "Never name the private repos."
+    got = module.excerpt(text)
+    check("privacy excerpt: a script with many matches keeps its last limit, inside the cap",
+          len(got) <= module.EXCERPT_MAX + 10 and "Never name the private repos." in got, "%d chars" % len(got))
 
 
-def case_privacy_refusal_is_lifted_by_an_override():
-    # An Explore with no model field is vetoed for a model refusal, never for a privacy one.
-    for kind, model in (("builder", "sonnet"), ("Explore", None)):
-        inp = spawn_input(kind, model=model, brief=PRIVACY_INCIDENT)
-        r = run_hook(inp, answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
-        check("privacy: a timed override lifts the refusal of a %s brief" % kind,
-              r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+def case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
+    check("privacy: a timed override lifts the refusal of a builder brief",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+    # One verdict carries one finding, so an Explore on haiku that also sets a privacy limit must not slip past the model row.
+    r = run_hook(spawn_input("Explore", model="haiku", brief="Audit the records. " + PRIVACY_INCIDENT), answer=PRIVACY_FLAG,
+                 pass_=(SID_A, TIMED))
+    check("privacy: an Explore on haiku stays denied under a timed override",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+
+
+def case_privacy_only_brief_is_judged_without_the_explore_row():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("privacy: a brief that only a privacy limit brings to the judge carries no Explore row",
+          page_call(r) and PRIVACY_RULE + ":" in prompt and "Explore" not in prompt, detail(r))
+
+
+def case_privacy_record_as_a_past_ruling_is_not_relabelled():
+    # The privacy record is itself a past ruling a box may re-ask. An item-8 answer that names it keeps its own path.
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    answer = json.dumps({"ok": False, "item": 8, "reason": "8. %s already answers this question." % PRIVACY_RULE})
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=answer)
+    check("privacy, box: an item-8 answer that names the record is not refused under the privacy rule",
+          len(r.calls) == 1 and not page_order_reason(r).startswith(PRIVACY_RULE + ":")
+          and "\tdeny\t%s\t" % PRIVACY_RULE not in r.log, detail(r))
 
 
 def case_privacy_rule_rides_a_question_box():
@@ -2745,8 +2780,8 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+    check("settings: its matcher is Agent, Workflow, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
+          matcher == {"Agent", "Workflow", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
                       "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
@@ -4154,7 +4189,8 @@ CASES = (
     case_page_item_order_passes_a_lane_that_reports_its_question,
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
     case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
-    case_privacy_long_script_keeps_the_limit_in_the_excerpt, case_privacy_refusal_is_lifted_by_an_override,
+    case_privacy_long_script_keeps_the_limit_in_the_excerpt, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
     case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,

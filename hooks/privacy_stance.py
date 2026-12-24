@@ -25,48 +25,66 @@ SUBJECT = re.compile(
     r"\b(?:privacy|(?:private|public)(?!/|[ _-](?:key|function|method|class|field|attribute|member|api|ip)s?\b)"
     r"|publicly|confidential\w*|sensitive|proprietary|pii|personal(?:ly)?[ -](?:data|datum|info\w*|details?|identif\w+)"
     r"|redact\w*|anonymi[sz]\w*|scrub\w*|leak\w*)\b", re.I)
-# A word that holds something back.
+# A word that holds something back, or puts something else in its place.
 HOLD = re.compile(
     r"\b(?:no|not|none|nothing|never|cannot|without|avoid\w*|omit\w*|exclud\w*|strip\w*|remov\w*|drop\w*|keep\w*|kept|stays?"
     r"|hold\w*|held|withh\w+|leav\w+|left|only|generic\w*|out of|confidential\w*|sensitive|redact\w*|anonymi[sz]\w*"
-    r"|scrub\w*)\b|n['’]t\b", re.I)
-SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n+")
-EXCERPT_MAX = 12000  # characters of a workflow script the judge reads; the clip bounds cost and latency only (unmeasured)
+    r"|scrub\w*|placeholders?|replac\w+|substitut\w+|swap\w*|saniti[sz]\w*|hid(?:e|es|den|ing)|skip\w*|mask\w*|obscur\w+"
+    r"|blank\w*|cut|delet\w+|instead|refrain\w*|forbid\w*|forbidden|off[- ]limits|secret)\b|n['’]t\b", re.I)
+# A flat claim, which needs no hold word: "those names are private", "treat them as private", "private information".
+FLAT = re.compile(
+    r"\b(?:is|are|was|were|as|be|being|stays?|remains?|counts?)\s+(?:\w+\s+){0,2}?(?:private|confidential|sensitive|personal|proprietary)\b"
+    r"|\b(?:private|personal|sensitive|confidential)\s+(?:data|info\w*|details?|names?)\b", re.I)
+# A sentence ends at its mark, at a blank line or before a list line. A single line break is a wrap, not an end.
+SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n\s*\n|\n(?=\s*(?:[-*#>]|\d+[.)])\s)")
+ESCAPED_BREAK = re.compile(r"\\[nrt]")
+EXCERPT_MAX = 60000  # characters of a brief or script the judge reads; the clip bounds cost and latency only (unmeasured)
+
+
+def plain(text) -> str:
+    """`text` with each written-out line break (JSON or script source, a backslash and an n) as a real one, so a word that
+    starts a line is a word of its own."""
+    return ESCAPED_BREAK.sub("\n", text)
 
 
 def mentions(text) -> bool:
     """True when `text` uses a privacy word at all. For a text a model reads anyway, so a wide match costs only the clause."""
-    return isinstance(text, str) and bool(SUBJECT.search(text))
+    return isinstance(text, str) and bool(SUBJECT.search(plain(text)))
 
 
 def _limit_spans(text):
-    """(sentences, spans): each span is the first and last number of a sentence with a privacy word and its next one, when
-    the two hold a hold word. Two sentences, since a limit is often said as "The repo is public. Name no other repo."."""
-    parts = [part for part in SENTENCE_END.split(text) if part.strip()]
-    spans = [(i, min(i + 1, len(parts) - 1)) for i, part in enumerate(parts)
-             if SUBJECT.search(part) and HOLD.search(" ".join(parts[i:i + 2]))]
+    """(sentences, spans): each span is the first and last sentence number around a privacy word: the one before it, its own
+    and the one after it, when its own is a flat claim or the three hold a hold word. A limit is often said in two
+    sentences, in either order: "The repo is public. Name no other repo."."""
+    parts = [part for part in SENTENCE_END.split(plain(text)) if part.strip()]
+    spans = [(max(0, i - 1), min(i + 1, len(parts) - 1)) for i, part in enumerate(parts)
+             if SUBJECT.search(part) and (FLAT.search(part) or HOLD.search(" ".join(parts[max(0, i - 1):i + 2])))]
     return parts, spans
 
 
 def limits(text) -> bool:
-    """True when `text` may set a privacy limit. For a brief, where a match costs a model call."""
+    """True when `text` may set a privacy limit. For a brief, where a match costs a model call. A wide match is right here:
+    it costs one call, and the model decides."""
     return isinstance(text, str) and bool(_limit_spans(text)[1])
 
 
 def excerpt(text) -> str:
-    """The sentences of `text` around each possible limit, two before and one after, so a quoted ruling or a named secret
-    beside the limit is seen. A text that fits EXCERPT_MAX comes back whole."""
+    """The part of `text` the judge reads. A text that fits EXCERPT_MAX comes back whole. A longer one gives the sentences
+    around each possible limit, one more before it, so a quoted ruling or a named secret beside it is seen. When
+    those are over the cap too, the middle goes, so a late limit stays."""
     if len(text) <= EXCERPT_MAX:
         return text
     parts, spans = _limit_spans(text)
-    keep = sorted({n for first, last in spans for n in range(max(0, first - 2), min(len(parts), last + 2))})
+    keep = sorted({n for first, last in spans for n in range(max(0, first - 1), last + 1)})
     out, before = [], None
     for n in keep:
         if before is not None and n != before + 1:
             out.append("[...]")
         out.append(parts[n])
         before = n
-    return "\n".join(out)[:EXCERPT_MAX]
+    cut = "\n".join(out)
+    half = EXCERPT_MAX // 2
+    return cut if len(cut) <= EXCERPT_MAX else cut[:half] + "\n[...]\n" + cut[-half:]
 
 
 def stance() -> str:

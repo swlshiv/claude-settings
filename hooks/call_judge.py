@@ -11,7 +11,7 @@ brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); ev
 call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
 A privacy limit (decision public-paths-no-scrub, hooks/privacy_stance.py, the rule's one home): a brief whose sentences may
-set one (`limits`) gets the privacy clause, whatever its role, and a Workflow call whose script, script file or args may set
+set one (`limits`) is judged for it, whatever its role, and a Workflow call whose script, script file or args may set
 one gets a call of its own, on the spawn row. A judged box or item write that uses a privacy word carries the clause in its
 one call. A finding refuses under the decision's slug, and an override lifts it. Cost: one model call for such a brief or
 script, none for any other; no new call for a question; one read of the script file for a Workflow call that names one.
@@ -183,9 +183,10 @@ SPAWN_PROMPT = (
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
-# The Workflow call is judged for a privacy limit alone, so its prompt holds no Explore row.
-WORKFLOW_PROMPT = (
-    "Read this text of a workflow script, which holds the briefs of agents: %s\nJudge it against the one rule below and "
+# A Workflow call, and an Agent brief that only a privacy limit brings here, are judged for that limit alone, so the prompt
+# holds no Explore row.
+PRIVACY_PROMPT = (
+    "Read this text, a brief for an agent or a workflow script that holds such briefs: %s\nJudge it against the one rule below and "
     "nothing else. Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<the fix, one line>\"}."
 )
 # How a judge here marks a privacy finding. It follows privacy_stance.CLAUSE.
@@ -321,8 +322,8 @@ JUDGES = {
               "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
               "(an audit Explore: `" + EXPLORE_AUDIT_MARKER + "` on the brief's first non-blank line and no model field, "
               "which the spawn hook fills)."),
-    "Workflow": (WORKFLOW_PROMPT, SPAWN_ROW, None, privacy_stance.RULE,
-                 "a brief in the script calls something private that is no secret; drop that limit."),
+    "Workflow": (PRIVACY_PROMPT, SPAWN_ROW, None, privacy_stance.RULE,
+                 "the brief calls something private that is no secret; drop that limit."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
     DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
@@ -672,7 +673,7 @@ def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
-    vetoed = rule != privacy_stance.RULE and explore_off_model(tool, args)  # a privacy refusal is no model guard
+    vetoed = explore_off_model(tool, args)
     text = reason + " " + cite_of(rule)  # the text both paths below carry
     try:
         import guard_core
@@ -787,11 +788,12 @@ def past_ruling_context(payload, units):
             question_form.unreadable_sources(unknown), candidates)
 
 
-def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=False, widening=False, page_named=False):
+def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=False, widening=False, page_named=False,
+            private_only=False):
     """The one model review of a judged call, a Review: the past rulings of `units`, the prompt, the one model call and the
-    reading of its answer. It prints nothing on stdout, never calls refuse() and never exits."""
+    reading of its answer. `private_only` judges a brief for a privacy limit alone. It prints nothing on stdout, never calls refuse() and never exits."""
     try:
-        prompt, row, timeout, rule, fallback = JUDGES[tool]
+        prompt, row, timeout, rule, fallback = JUDGES["Workflow" if private_only else tool]
         if units:
             import question_form
         tail, ids, candidates = "", [], []
@@ -809,7 +811,7 @@ def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=Fa
         private = privacy_stance.clause(PRIVACY_ANSWER) if privacy_stance.mentions(shown) else ""
         if private:
             full += "\n" + private
-        elif tool == "Workflow":
+        elif private_only:
             return passed()  # the stance could not be read, and this call has no other rule
         full += tail  # the past rulings stay right after the judge items' reply line
         if replies:
@@ -844,7 +846,8 @@ def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=Fa
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
         if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
             return Review(REPLY_RULE, reason, "", verdict)
-        if private and (verdict.get("privacy") is True or privacy_stance.RULE in reason):
+        # The mark alone names a privacy finding. An item-8 answer may name the same record as a past ruling, and stays one.
+        if private and verdict.get("privacy") is True and not past_ruling_item(verdict, reason):
             return Review(privacy_stance.RULE, reason, "", verdict)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
@@ -939,12 +942,15 @@ def main():
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         page_named = tool == "Agent" and names_page(args)
-        if tool == "Agent" and not (page_named or spawn_judged(args) or privacy_stance.limits(args.get("prompt"))):
-            return 0
+        private_only = tool == "Workflow"
+        if tool == "Agent" and not (page_named or spawn_judged(args)):
+            if not privacy_stance.limits(args.get("prompt")):
+                return 0
+            private_only = True
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         shown = ""
-        if tool == "Workflow":
-            text = workflow_text(args)
+        if private_only:
+            text = workflow_text(args) if tool == "Workflow" else args["prompt"]
             if not privacy_stance.limits(text):
                 return 0
             shown = privacy_stance.excerpt(text)
@@ -1000,7 +1006,7 @@ def main():
     if tool == DATA_TOOL:
         got = review_page_writes(payload, judged, replies, ruled, started)
     else:
-        got = _review(payload, tool, shown, units, started, page_named=page_named)
+        got = _review(payload, tool, shown, units, started, page_named=page_named, private_only=private_only)
     if got.rule:
         return refuse(payload, tool, args, got.rule, got.reason, got.verdict, got.context)
     return allow(got.context)

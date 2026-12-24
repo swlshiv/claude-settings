@@ -3373,7 +3373,7 @@ def case_privacy_claim_carries_the_rule_and_its_finding_is_a_note():
         head = prompt_head(run.prompt())
         check("privacy, %s: the one call carries the rule and the stance line of lint/layout.json" % label,
               len(run.calls) == 1 and PRIVACY_RULE + ":" in head and line in head, head[-400:])
-        note = one_note(run)
+        note = note_of(run) or ""
         check("privacy, %s: the finding is a note under the decision's slug that asks for a correction line" % label,
               run.code == 0 and "%s: PRIV-31c7" % PRIVACY_RULE in note and "Correction:" in note, note)
         check("privacy, %s: the finding writes a guard.log line under that slug" % label,

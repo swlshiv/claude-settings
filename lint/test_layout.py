@@ -2052,7 +2052,9 @@ class CautionCap(Tree):
         self.loads = 0
 
     def acts(self):
-        return self.layout_data["cautions"]["private-solo"]["acts"]
+        """The private-solo acts as they print: the stance slot reads as the stance line."""
+        return [self.layout_data["privacy-stance"] if act == "{privacy-stance}" else act
+                for act in self.layout_data["cautions"]["private-solo"]["acts"]]
 
     def describe(self, facts):
         """The text `layout.py caution` prints for this tree's repo, with the private-solo level holding `facts`."""
