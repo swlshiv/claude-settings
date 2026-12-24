@@ -34,7 +34,7 @@ Five merges are on main:
 
 - owner, 2026-12-12 13:53 CST: never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge`. Before that ruling, the 22:32 CST Dec 11 grant's bar on auto-merge arming bound only the lane that wrote the ruleset, so undo step 1 may find armed PRs.
 - owner, 2026-12-21 17:15 CST: cloud sessions may merge (commit b5b88f55c19).
-- In the code: the one exception to the bar above is the `mcp__github__enable_pr_auto_merge` call that `merge N --confirm` prints for a cloud session (`enqueue_step`).
+- In the code: `merge N --confirm` in a cloud session arms the pull request itself, by REST, after every merge check (`Host.cloud_enqueue`). A green pull request joins the queue at once. No session arms by hand.
 
 ## Open notes, not fixed
 

@@ -330,7 +330,7 @@ def floor_call(tool: str, tool_input) -> tuple:
 # guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
+# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff, a cloud lane with no lane branch and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
 def held_model(payload):
     """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
     the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
