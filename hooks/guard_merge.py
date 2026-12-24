@@ -3469,8 +3469,11 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
             continue
         # A call that names the lane role declares a lane's, so its head is checked whatever the checkout shows: a lane on the bare
         # `<slug>` branch shows none (_checkout_is_lane), and role_proof_hit has proved the branch and not the pull request.
-        declared = not too_deep and role_call_of(segment) == ROLE_WITH_STEP
-        if (declared or _own_record_is_lane(transcript, folder)) and (too_deep or not _lane_ready_own_pr(segment)):
+        if not too_deep and role_call_of(segment) == ROLE_WITH_STEP:
+            if not _lane_ready_own_pr(segment):
+                return "merge --ready from a lane"
+            continue
+        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
             return "merge --ready from a lane"
     return ""
 
