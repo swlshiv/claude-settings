@@ -254,8 +254,9 @@ any, bumps them is set per repo.
     one case, so no shard can cut it.
     Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
     jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
-    Example: over 8 queue runs of claude-settings, five cuts take the middle of the longest jobs from 20.1 to 16.6 min.
-    A sixth gives 0.2 min more. This is a model, so measure again after the merge.
+    Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
+    longest jobs from 20.1 to 16.6 min. Then measure: three runs with the cuts took 15.9, 16.5 and 16.8 min
+    (51541447150, 51531221546 and 51541448698).
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's

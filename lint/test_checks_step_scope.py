@@ -245,7 +245,8 @@ MUST_STAY_UNSCOPED = [
     'Shared names suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Guard probe helper fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Job runner fixture suite (bin/ci-job)',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
-    'Deny checks never raise suite',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
+    'Deny checks never raise suite (shard 1 of 2)',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
+    'Deny checks never raise suite (shard 2 of 2)',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
     'Mutation JS engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
@@ -457,7 +458,8 @@ MAIN_STEPS = [
     'Proc env read suite',
     'Simulator boot-record fixture suite',
     'Guard wrappers fixture suite',
-    'Deny checks never raise suite',
+    'Deny checks never raise suite (shard 1 of 2)',
+    'Deny checks never raise suite (shard 2 of 2)',
     'Session start notice suite',
     'Start check suite',
     'Quiet child report suite',
