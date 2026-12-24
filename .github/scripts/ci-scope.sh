@@ -439,16 +439,24 @@ fi
 suite_close=0
 case $'\n'"$files" in
   *$'\n'docs/debts/*)
-    if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$(git diff --name-only --no-renames --diff-filter=MDT "$range" -- docs/debts 2>/dev/null)" ] &&
-       ! python3 -I -c '
+    if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$(git diff --name-only --no-renames --diff-filter=MDT "$range" -- docs/debts 2>/dev/null)" ]; then
+      read_rc=0
+      python3 -I -c '
 import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import check_debt_retire
-sys.exit(1 if check_debt_retire.closes_guard_suite(".", sys.argv[2]) else 0)
-' "$root/lint" "$BASE_SHA" 2>/dev/null; then
-      suite_close=1
-      on="$on checks_guard "
+sys.exit(10 if check_debt_retire.closes_guard_suite(".", sys.argv[2]) else 0)
+' "$root/lint" "$BASE_SHA" || read_rc=$?
+      if [ "$read_rc" != 0 ]; then
+        suite_close=1
+        on="$on checks_guard "
+        if [ "$read_rc" = 10 ]; then
+          echo "CI scope: a debt close names the whole guard suite, so the guard shards run"
+        else
+          echo "CI scope: the debt closes cannot be read, so the guard shards run"
+        fi
+      fi
     fi ;;
 esac
 # checks_guard: the checks-guard job runs the guard suite, which needs both flags (the old step if). The playwright-setup arm above and a
