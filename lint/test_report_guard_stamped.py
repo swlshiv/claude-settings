@@ -280,11 +280,11 @@ class StampedCopyTests(unittest.TestCase):
         # - before a stamp line, with its folder present: the stamped copy wins;
         # - inside the stamp id, so no folder matches: the flat copy wins;
         # - before the placeholder of an unstamped guard.py beside a folder: the flat copy wins.
-        stamp_line = b'INSTALL_ID = "%s"' % FLAT_ID.encode()
+        install_line = b'INSTALL_ID = "%s"' % FLAT_ID.encode()
         id_byte = len(b'INSTALL_ID = "') + 4  # the fifth byte of the id, a digit that the byte replaces
         states = (
-            ("before-stamp", FLAT_ID, FLAT_ID, stamp_line, None, STAMPED_CHECKIN),
-            ("inside-stamp-id", FLAT_ID, FLAT_ID, stamp_line, id_byte, real_checkin()),
+            ("before-stamp", FLAT_ID, FLAT_ID, install_line, None, STAMPED_CHECKIN),
+            ("inside-stamp-id", FLAT_ID, FLAT_ID, install_line, id_byte, real_checkin()),
             ("before-placeholder", None, OTHER_ID, PLACEHOLDER.encode(), None, real_checkin()),
         )
         for name, flat_id, folder_id, marker, replace_at, want in states:

@@ -5940,7 +5940,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
                                 env_id=self.LANE_ENV, repo=repo)
                 self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
-                self.assert_blocked(out)  # with no checkout there is no waiting page, so the consult rule is the judge
+                self.assert_blocked(out)  # with no checkout there is no page, so the consult rule is the judge
 
     def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
         # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
