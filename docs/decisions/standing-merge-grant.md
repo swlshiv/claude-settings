@@ -9,7 +9,7 @@ Owner, 2026-11-15 23:43 CST (ruling `own-913-a-merge-any-repo-grant-line`, which
 - Owner, 19:23 CST, typed in the pr-acts-grant lane session: `yes coordinators can merge across repos that is okay it doens't need to juts be in its repo`.
 - Owner, 17:37 CST, relayed by the coordinator: `YOU HAVE EXPLICIT APPROVAL FOR ANY AND ALL REPOS YOU WANT OF MINE TO MARK PR READY, MERGE, REVIEW, ETC.` Per the 19:23 ruling, "REVIEW" there means reviewer agents.
 - Each build has one holder. In a build with a coordinator, the coordinator holds the grant.
-- A lane with no coordinator above it holds the 2026-10-10 grant in claude-settings only. The 19:23 ruling does not widen it.
+- A lane with no coordinator above it merges in any repo of the owner (ruling `own-913-a-merge-any-repo-grant-line`). A cloud lane does so in claude-settings and each listed repo of the owner's, and outside claude-settings on its own pull request alone (ruling `own-cloud-merges-in-any-repo`; decision `merge-confirm-repo`).
 - In a cloud session, `merge.py` refuses `--confirm` unless the session has a merge role: a lane's role file, or a hat lease it holds.
 - A lane with no coordinator above it merges its own PR (owner, 2026-11-02 14:02 CST). The merge tool still refuses its cloud confirm, because the role is missing. It merges its own PR under the merge-in-any-repo grant above, and it widens no grant (decision `session-tiers`, Lane the owner starts).
 - A lane the owner started merges its own lone lane under the same limits (owner, 2026-11-02 15:14 CST; decision `session-tiers`). A cloud confirm still fails without a merge role.

@@ -37,6 +37,10 @@ the hook prints one JSON object on stdout and exits 0:
   brief holds exactly one line naming two-worktrees-one-branch, and a read-only type's brief holds none. A read-only
   type's brief holds exactly one line naming readonly-shell-write, and a writing type's brief holds none. The line-set
   cases check them, and leave them out of the exact line sets.
+- A read-only type's brief holds exactly one line with `gh pr checkout`, the branch switch line, and a writing type's
+  brief holds none. One sentence of it says never to run git switch, a git checkout of a branch or gh pr checkout in a
+  shared checkout. The line says to read another branch with git show or git diff by its ref, and names the rule
+  readonly-shell-write or the decision readonly-agent-moves-no-checkout. The line-set cases check it.
 - Every type's brief holds one principle line: "- Principle (rule:outcomes-decision-is-argument): " and then the
   sentences lint/rule_audit.py anchor_sentences reads for that anchor, whole (no word limit), without the list bullet.
   The hook reads them at each start and holds no copy. The home is the CLAUDE.md beside its own lint/ folder, or, when
@@ -181,15 +185,22 @@ EVIDENCE_WRITERS = [
     ("a missing agent type", MISSING),
 ]
 EVIDENCE_NONWRITERS = ["reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer", REFUTER]
-# HABIT LINES: three one-line habits, each naming the guard rule that refuses its act. Each rule id is the string the guard
+# HABIT LINES: one-line habits, each naming the guard rule that refuses its act, and the branch switch line below. Each rule id is the string the guard
 # passes to refuse (hooks/guard.py, hooks/guard_readonly.py, hooks/guard_stream.py). None is a constant to read, so the ids
 # are typed here. A habit line is found by its id, whatever its wording.
 HABIT_EVERY = "pipe-hides-git-failure"  # every type: never pipe a git write
 HABIT_WRITERS = "two-worktrees-one-branch"  # writing types only: never check out a branch another worktree holds
 HABIT_READERS = "readonly-shell-write"  # read-only types only: no shell write
-HABIT_KEYS = (HABIT_EVERY, HABIT_WRITERS, HABIT_READERS)
-WRITER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: True, HABIT_READERS: False}  # what a writing type's brief holds
-READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True}  # what a read-only type's brief holds
+# The branch switch line, read-only types only: the guard refuses a read-only agent's switch in a checkout it does not own.
+# It is found by the one command no other line names. switch_problem pins what it must say.
+HABIT_SWITCH = "gh pr checkout"
+SWITCH_BAN_PARTS = ("never", "git switch", "git checkout", HABIT_SWITCH, "shared checkout")  # one sentence holds them all
+SWITCH_READ_PARTS = ("git show", "git diff")  # how to read another branch, by its ref
+SWITCH_SLUGS = (HABIT_READERS, "readonly-agent-moves-no-checkout")  # the line names the rule or the decision
+HABIT_KEYS = (HABIT_EVERY, HABIT_WRITERS, HABIT_READERS, HABIT_SWITCH)
+# What a writing type's brief holds, then what a read-only type's brief holds.
+WRITER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: True, HABIT_READERS: False, HABIT_SWITCH: False}
+READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True, HABIT_SWITCH: True}
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
@@ -441,7 +452,8 @@ CODE_READ_KEY = "git grep"  # a stable fragment: a line of any wording that hold
 CODE_READ_PARTS = ("git fetch origin", "origin/main", "git show", "git grep", "origin/stable",
                    "git diff origin/main...", "sha", "behind")  # lower case: the line is lower-cased before the test
 CODE_READ_ROLES = ["Explore", "Plan", REFUTER]
-CODE_READ_NONROLES = ["reviewer", "design-reviewer", "claude-code-guide"]
+# Every other read-only role, from the hook's own READ_ONLY set, so a role added there gets the read-only line-set case.
+CODE_READ_NONROLES = sorted(agent_brief.READ_ONLY - set(CODE_READ_ROLES))
 
 
 def code_read_lines(text):
@@ -481,10 +493,30 @@ def habit_problem(text, habit):
     """None when, for each rule id in `habit`, the brief holds exactly one line naming it (True) or none (False)."""
     for rule_id, want in habit.items():
         hits = [line for line in text.split("\n") if rule_id in line]
+        if rule_id == HABIT_READERS:  # a switch line of its own may name the rule too: count the file-write line
+            hits = [line for line in hits if HABIT_SWITCH not in line] or hits
         if want and len(hits) != 1:
             return "want one line that names %s, got %d" % (rule_id, len(hits))
         if not want and hits:
             return "a line names %s, want none: %r" % (rule_id, hits[0][:90])
+        if want and rule_id == HABIT_SWITCH:
+            problem = switch_problem(hits[0])
+            if problem:
+                return problem
+    return None
+
+
+def switch_problem(line):
+    """None when the branch switch line says what it must, in any wording."""
+    low = line.lower()
+    sentences = re.split(r"(?<=\.)\s+", low)
+    if not any(all(part in sentence for part in SWITCH_BAN_PARTS) for sentence in sentences):
+        return "no one sentence of the branch switch line holds all of %s: %r" % (", ".join(SWITCH_BAN_PARTS), line[:200])
+    missing = [part for part in SWITCH_READ_PARTS if part not in low]
+    if missing or not re.search(r"\bref\b", low):
+        return "the branch switch line does not say to read another branch with git show or git diff by its ref: %r" % line[:200]
+    if not any(slug in low for slug in SWITCH_SLUGS):
+        return "the branch switch line names neither %s: %r" % (" nor ".join(SWITCH_SLUGS), line[:200])
     return None
 
 

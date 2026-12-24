@@ -6,7 +6,8 @@
 # child records per member. Members with the same named set share one fresh child, since each builds exactly that
 # set. A member that differs reads a fixture its fresh child did not build, and goes red. The all-built members, and
 # any large group of the fresh ones, are cut over several children run side by side. The check is opt-in: only a run
-# that names its family selects it (OPT_IN in hooks/test_guard.py).
+# that names its family selects it (OPT_IN in hooks/test_guard.py). FIXTURELESS_SHARD=<i>/<n> checks one shard of
+# the members, each against itself in both phases, so the n shards together check the whole set.
 
 import _nowindow  # noqa: E402  the hang stop's one home (hooks/_nowindow.py)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testing"))
@@ -60,7 +61,8 @@ tg.OWNED.kill()
 shutil.rmtree(tg.ROOT, ignore_errors=True)
 '''
 
-FRESH_DROP_ENV = ("GUARD_FAMILY", "GUARD_TESTS", "MUTATE_ONLY", "GUARD_SHARD", "GUARD_TIMING")
+# copy-of: hooks/test_guard_beat.py: a section of test_guard.py imports no other suite to get what its own children must not read
+FRESH_DROP_ENV = ("GUARD_FAMILY", "GUARD_TESTS", "MUTATE_ONLY", "GUARD_SHARD", "GUARD_TIMING", "FIXTURELESS_SHARD")
 FRESH_WORKERS = 4  # children run side by side; each one is its own process and its own run folder
 
 
@@ -74,6 +76,9 @@ def fixtureless_fresh_check():
     env = {k: v for k, v in os.environ.items() if k not in FRESH_DROP_ENV}
     target = os.path.join(HERE, "test_guard.py")
     hang = _nowindow.hang_seconds_default()
+    # Positions in `members`: a child indexes the whole list, whatever the shard.
+    picked = cut_shard(range(len(members)), os.environ.get("FIXTURELESS_SHARD", ""), "FIXTURELESS_SHARD",
+                       unit="member")
 
     def child(argv):
         """(the child's result, or None; why there is none). No total time limit: the child is stopped only on a
@@ -107,7 +112,7 @@ def fixtureless_fresh_check():
         with concurrent.futures.ThreadPoolExecutor(max_workers=FRESH_WORKERS) as pool:
             return list(pool.map(one, shares))
 
-    shares = cut(range(len(members)))
+    shares = cut(picked)
     every = [None] * len(members)
     for share, (got, why) in zip(shares, run_all("all", shares)):
         if got is None:
@@ -116,9 +121,9 @@ def fixtureless_fresh_check():
         for i, result in zip(share, got):
             every[i] = result
     by_named = {}
-    for i, (outcome, named) in enumerate(every):
-        by_named.setdefault(tuple(named), []).append(i)
-    large = math.ceil(len(members) / FRESH_WORKERS)  # a group past one worker's share of the members is cut
+    for i in picked:
+        by_named.setdefault(tuple(every[i][1]), []).append(i)
+    large = math.ceil(len(picked) / FRESH_WORKERS)  # a group past one worker's share of the members is cut
     batches = []
     for group in by_named.values():
         batches.extend(cut(group) if len(group) > large else [group])
@@ -129,15 +134,15 @@ def fixtureless_fresh_check():
             reasons[i] = why
             if got is not None:
                 fresh[i] = got[pos]
-    differ = [i for i in range(len(members)) if fresh[i] is None or fresh[i] != every[i][0]]
+    differ = [i for i in picked if fresh[i] is None or fresh[i] != every[i][0]]
     if not differ:
         return True, "%d members give the same outcome fresh, with only their named fixtures built, as with every fixture built; %d fresh children" % (
-            len(members), len(batches))
+            len(picked), len(batches))
     i = differ[0]
     member = members[i]
     got = fresh[i] if fresh[i] is not None else "no result (%s)" % reasons[i]
     return False, "fixtureless: %d of %d members differ; first, %s (%s:%d), gives %s fresh but %s with every fixture built: it reads an unbuilt fixture" % (
-        len(differ), len(members), member.__qualname__, os.path.basename(member.__code__.co_filename),
+        len(differ), len(picked), member.__qualname__, os.path.basename(member.__code__.co_filename),
         member.__code__.co_firstlineno, got, every[i][0])
 
 
@@ -154,7 +159,7 @@ import json, os, sys, time
 mode, share = sys.argv[2], [int(i) for i in sys.argv[3].split(",")]
 if SHARES:
     with open(os.path.join(SHARES, "%s-%d" % (mode, share[0])), "x") as f:  # one file a share: no two children write one
-        f.write(json.dumps([mode, share]))
+        f.write(json.dumps([mode, share, "FIXTURELESS_SHARD" in os.environ]))
 if mode == STUCK:
     if HOW == "silent":
         time.sleep(30)
@@ -172,27 +177,34 @@ if mode == STUCK and 0 in share:
         out = out[:-1]
     elif HOW == "long":
         out = out + out[-1:]
+if mode == STUCK and HOW == "differ":  # member 1 reads a fixture that only the all-built child has
+    out = ["False" if i == 1 else o for i, o in zip(share, out)]
 print("FRESH " + json.dumps(out))
 '''
 
 
-def fresh_check_on_stub(mode, how, named=((), ()), shares=""):
+def fresh_check_on_stub(mode, how, named=((), ()), shares="", shard=""):
     """fixtureless_fresh_check's result when its child of `mode` ("all" or "batch") behaves as `how` says, with one
-    stand-in member for each item of `named`, the lazy fixtures that member names. The hang window is 2 s. ALL_CAP and
+    stand-in member for each item of `named`, the lazy fixtures that member names, called member<position>. `shard` is
+    FIXTURELESS_SHARD for the check, "" for unset. The hang window is 2 s. ALL_CAP and
     BATCH_CAP, the total-time limits the check once read, are set to 0.5 s, so a check that reads one again shows it.
     A check that raises reads as a fail that says so."""
     import types
 
-    def stand_in():
+    def stand_in(position):
         def one():
             return True, ""
+        one.__qualname__ = "member%d" % position
         return one
 
     members = _OrderedSet()
-    members.update([stand_in() for _ in named])
+    members.update([stand_in(position) for position in range(len(named))])
     stub = "STUCK, HOW, NAMED, SHARES = %r, %r, %r, %r\n" % (mode, how, [list(n) for n in named], shares) + FRESH_STUB
     scope = dict(globals(), FRESH_CHILD=stub, FIXTURELESS_CHECKS=members, ALL_CAP=0.5, BATCH_CAP=0.5)
     with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "2"}):
+        os.environ.pop("FIXTURELESS_SHARD", None)  # the caller's own shard never reaches a stand-in run
+        if shard:
+            os.environ["FIXTURELESS_SHARD"] = shard
         try:
             return types.FunctionType(fixtureless_fresh_check.__code__, scope)()
         except (Exception, SystemExit) as err:  # cut_shard stops on an empty share
@@ -231,29 +243,79 @@ def fresh_lost_result_check():
     return not wrong, " | ".join(wrong) or "a short and a long result turn both kinds of child red"
 
 
-def fresh_shares(named):
-    """(the check's result, its note, the all-built shares, the batch shares) over stand-in members that name `named`."""
+def fresh_shares(named, shard=""):
+    """(the check's result, its note, the all-built shares, the batch shares) over stand-in members that name `named`.
+    The note also says when FIXTURELESS_SHARD reached a child."""
     folder = tempfile.mkdtemp(dir=ROOT, prefix="fresh-shares-")
-    ok, note = fresh_check_on_stub("none", "", named=named, shares=folder)
+    ok, note = fresh_check_on_stub("none", "", named=named, shares=folder, shard=shard)
     calls = []
     for name in os.listdir(folder):
         with open(os.path.join(folder, name)) as f:
             calls.append(json.load(f))
-    return (ok, note) + tuple(sorted(share for mode, share in calls if mode == kind) for kind in ("all", "batch"))
+    if any(leaked for _, _, leaked in calls):
+        note += " | FIXTURELESS_SHARD reached a child"
+    return (ok, note) + tuple(sorted(share for mode, share, _ in calls if mode == kind) for kind in ("all", "batch"))
 
 
 def fresh_all_built_shares_check():
-    """The all-built half is cut into one share per worker, and the shares hold each member once."""
-    ok, note, every, _ = fresh_shares(((0,),) * 6 + ((1,),) * 2)
+    """The all-built half is cut into one share per worker, and the shares hold each member once. With
+    FIXTURELESS_SHARD the halves 1/2 and 2/2 together run each member once in both phases, each half prints its count,
+    and a bad value stops the check and names the variable."""
+    import contextlib
+    import io
+    named = ((0,),) * 6 + ((1,),) * 2
+    ok, note, every, _ = fresh_shares(named)
     want = [[0, 4], [1, 5], [2, 6], [3, 7]]
-    return ok and every == want, "result %s (%s); all-built shares %s, want %s" % (ok, note, every, want)
+    if not ok or every != want:
+        return False, "result %s (%s); all-built shares %s, want %s" % (ok, note, every, want)
+    ran, printed, notes = [[], []], [], []
+    for shard in ("1/2", "2/2"):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ok, note, every, batches = fresh_shares(named, shard)
+        if not ok:
+            return False, "FIXTURELESS_SHARD=%s: result %s (%s)" % (shard, ok, note)
+        printed.append(err.getvalue())
+        notes.append(note)
+        for phase, shares in enumerate((every, batches)):
+            ran[phase].extend(i for share in shares for i in share)
+    for phase, got in zip(("all-built", "batch"), ran):
+        if sorted(got) != list(range(8)):
+            return False, "the %s phase of the two halves runs members %s, want each of 0 to 7 once" % (phase, sorted(got))
+    for shard, text in zip(("1/2", "2/2"), printed):
+        line = "FIXTURELESS_SHARD=%s: 4 of 8 members run in this shard" % shard
+        if line not in text:
+            return False, "half %s prints %r, want the line %r" % (shard, text, line)
+    if any("reached a child" in note for note in notes):
+        return False, "a half's child gets the variable: %s" % notes
+    ok, note = fresh_check_on_stub("none", "", named=named, shard="3/2")
+    if ok or "FIXTURELESS_SHARD='3/2'" not in note:
+        return False, "a bad value gives result %s (%s), want a stop that names the variable" % (ok, note)
+    return True, "the all-built members are cut over the workers, and the two halves hold each member once"
 
 
 def fresh_large_group_check():
-    """A named set held by more members than one worker's share is cut over children. A smaller one stays in one child."""
+    """A named set held by more members than one worker's share is cut over children. A smaller one stays in one child.
+    A half reads its own member count for that share."""
     ok, note, _, batches = fresh_shares(((0,),) * 6 + ((1,),) * 2)
     want = [[0, 4], [1, 5], [2], [3], [6, 7]]
-    return ok and batches == want, "result %s (%s); batch shares %s, want %s" % (ok, note, batches, want)
+    if not ok or batches != want:
+        return False, "result %s (%s); batch shares %s, want %s" % (ok, note, batches, want)
+    named = tuple((1,) if i in (0, 2, 4) else (0,) for i in range(16))
+    ok, note, _, batches = fresh_shares(named, "1/2")
+    want = [[0], [2], [4], [6, 14], [8], [10], [12]]  # 3 of the half's 8 is past 2, and would not be past 16's 4
+    return ok and batches == want, "half 1/2: result %s (%s); batch shares %s, want %s" % (ok, note, batches, want)
+
+
+def fresh_half_plant_check():
+    """A member that reads an unbuilt fixture turns its own half red, by name, and leaves the other half green."""
+    named = ((0,),) * 8
+    ok, note = fresh_check_on_stub("batch", "differ", named=named, shard="1/2")
+    if not ok:
+        return False, "half 1/2 holds no planted member, but gives %s (%s)" % (ok, note)
+    ok, note = fresh_check_on_stub("batch", "differ", named=named, shard="2/2")
+    return (not ok and "1 of 4 members differ; first, member1 " in note,
+            "half 2/2 with member1 planted gives %s (%s)" % (ok, note))
 
 
 for _label, _check in (("fixtureless hang: a busy child past the window is read to its end", fresh_busy_child_check),
@@ -261,7 +323,8 @@ for _label, _check in (("fixtureless hang: a busy child past the window is read 
                        ("fixtureless hang: a child that ends with an error shows its last line", fresh_error_child_check),
                        ("fixtureless split: a child that loses or adds a result turns the check red", fresh_lost_result_check),
                        ("fixtureless split: the all-built members are cut over the workers", fresh_all_built_shares_check),
-                       ("fixtureless split: a large named group is cut, a small one is not", fresh_large_group_check)):
+                       ("fixtureless split: a large named group is cut, a small one is not", fresh_large_group_check),
+                       ("fixtureless split: a planted member turns only its own half red", fresh_half_plant_check)):
     LOG_CHECKS_EXTRA.append((_label, _check))
     LOG_FAMILY[_label] = "sections"
     FIXTURELESS_CHECKS.add(_check)

@@ -19,6 +19,8 @@ Owner, same chat: "no emojis they're not windows friednly" (21:49 CST Dec 16), "
 
 Owner, 19:28 and 20:18 CST Dec 23, typed in the same chat: "lanes arent really live retitling themselves", and "not only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled" (quoted whole but for his typed correction of "dont only").
 
+owner, 2026-12-24 12:18 CST: asked which list he reads session titles in, he said both: the claude.ai list (web and phone) and the desktop app's list. So both lists count.
+
 The set and the order are the lane's plan, which the sign-off accepted.
 
 ## The codes
@@ -63,6 +65,7 @@ No rules file carries the codes. A printed line does:
 - The lines print in a desktop or a cloud session (`rename_tool` in `hooks/title_status.py`). A terminal session has no
   rename tool, so it gets none. Owner, 23:58 CST Dec 23, 2026, typed in a cloud session: "no fix it lol it should be
   able to work everywhere".
+- A desktop session does not set its claude.ai name. Measured 12:40 CST Dec 24, 2026: one probed desktop session had no `mcp__claude-code-remote__set_session_title` tool (of that server it had only list_events). So claude.ai can keep the default "Chat on <machine>" though the session renamed itself on the desktop. A cloud session set a desktop session's claude.ai name once, at 12:45 CST the same day, on an archived probe session. Nothing is built to do that.
 - A cloud session writes no custom-title record. Its title is the one its own rename call gave (`title_in` in
   `hooks/title_status.py`). One that never renamed itself has no title to read, so its box line asks it to read its own.
 - The hooks send an agent no line: the session it runs in renames itself.

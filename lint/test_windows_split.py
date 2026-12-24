@@ -444,6 +444,22 @@ WINDOWS_REST_FLAGS = {"checks-windows-rest": "checks_windows_rest", "checks-wind
                       "checks-windows-rest-7": "checks_windows_rest_2", "checks-windows-rest-8": "checks_windows_rest",
                       "checks-windows-rest-9": "checks_windows_rest"}
 WINDOWS_REST_JOBS = tuple(WINDOWS_REST_FLAGS)
+# The Windows suites that run as shards placed in named jobs, each beside other suites: command -> (shard variable, {job: value}).
+# The one home of that placement: placed_shard_problems holds checks.yml to it exactly.
+PLACED_SHARDS = {
+    "python lint/test_report_guard.py": ("REPORT_GUARD_SHARD", {"checks-windows-rest-5": "1/3", "checks-windows-rest-6": "2/3",
+                                                                "checks-windows-rest-7": "3/3"}),
+    "python hooks/test_session_start.py": ("SESSION_START_SHARD", {"checks-windows-rest-5": "1/2", "checks-windows-rest-6": "2/2"}),
+}
+# The two steps that moved into a rest job whose flag is the other rest name, and keep their own if. checks_windows_rest_2 repeats
+# checks_windows_rest (.github/scripts/ci-scope.sh), so each reads the flag it read before. Every other rest step reads its job's flag.
+MOVED_REST_FLAGS = {("checks-windows-rest-7", "python hooks/test_stall_watch_stop.py"): "checks_windows_rest",
+                    ("checks-windows-rest-7", "python hooks/test_session_setup.py"): "checks_windows_rest"}
+
+
+def rest_flag(job, cmd):
+    """The scope flag the suite step `cmd` of merge or rest job `job` reads."""
+    return MOVED_REST_FLAGS.get((job, cmd), SUITE_FLAG.get(job))
 # The one R61 list of jobs a push starts no runner for (owner page item 880, 11:53 CST Nov 15): the macOS jobs, every Windows job and
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
@@ -766,8 +782,11 @@ PAGE_SUITE_JOBS = (PAGE_SUITE_JOB, "checks-page-2")  # the first id is older tha
 PAGE_SHARD_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs'
 PAGE_SHARD_VAR = "PAGE_SHARD"
 ROADMAP_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs'
-# The opt-in fixtureless family runs the guard runner in its own job, on the guard flag as the checks-guard shards are.
+# The opt-in fixtureless family runs the guard runner in two shards, on the guard flag as the checks-guard shards are.
+# FIXTURELESS_SHARDS is each family job with its FIXTURELESS_SHARD value: its own job, and SHOOT_JOB, which installs Playwright.
 FIXTURELESS_JOB = "checks-fixtureless"
+FIXTURELESS_SHARD_VAR = "FIXTURELESS_SHARD"
+FIXTURELESS_SHARDS = {FIXTURELESS_JOB: "1/2", SHOOT_JOB: "2/2"}
 # The scope flag each job skips on when the flag is not its own name.
 FLAG_OF = {GUARD_JOB: "guard", MUTATE_JOB: "guard", SHOOT_JOB: "shoot", "checks-macos-b": "checks_macos", "checks-macos-sweep": "checks_macos",
            "shell-macos-2": "shell_macos",
@@ -803,6 +822,22 @@ def values_partition(values):
     return sorted(c for i, n in pairs for c in range(i - 1, cycle, n)) == list(range(cycle))
 
 
+def placed_shard_problems(text, cmds=None):
+    """Each PLACED_SHARDS suite (or each of `cmds`) runs in exactly the jobs of its row, one step each, with that job's shard value,
+    and the row's values together take every case exactly once."""
+    wj = windows_jobs(text)
+    problems = []
+    for cmd in PLACED_SHARDS if cmds is None else cmds:
+        var, want = PLACED_SHARDS[cmd]
+        got = sorted((n, st["env"].get(var, "") if isinstance(st.get("env"), dict) else "")
+                     for n, j in wj.items() for st in j["steps"] if key(st) == cmd)
+        if got != sorted(want.items()):
+            problems.append(f"{cmd!r} runs on windows-latest as (job, {var}) {got}, want {sorted(want.items())}")
+        if not values_partition(want.values()):
+            problems.append(f"{cmd!r}: the {var} values of PLACED_SHARDS do not take each case exactly once")
+    return problems
+
+
 def shard_problems(cmd, homes):
     """A suite in several jobs is one shard family: its base job and `<base>-2`..`<base>-<n>`, each full step with
     SHARD_VAR=<i>/<n>, whose values together take every case exactly once (values_partition). [] when the homes are such a family."""
@@ -836,7 +871,7 @@ def placement_problems(text):
     for cmd in REQUIRED:
         homes = [(n, st) for n, j in wj.items() for st in j["steps"] if key(st) == cmd]
         if len(homes) > 1:
-            problems += shard_problems(cmd, homes)
+            problems += placed_shard_problems(text, [cmd]) if cmd in PLACED_SHARDS else shard_problems(cmd, homes)
         elif len(homes) != 1 or any(isinstance(st.get("env"), dict) and SHARD_VAR.get(n) in st["env"]
                                     for n, st in homes):
             problems.append(f"{cmd!r} runs {len(homes)} times on windows-latest: {[n for n, _ in homes]}"
@@ -1375,7 +1410,7 @@ def full_suite_problems(name, job):
         if (shard_base(name) or name) == GUARD_JOB:
             want = {"code", "windows_guard"}
         else:
-            want = {"code", SUITE_FLAG[name]} if name in SUITE_FLAG else {"code"}
+            want = {"code", rest_flag(name, key(st))} if name in SUITE_FLAG else {"code"}
         if flags - want:
             problems.append(f"{name}: step {label} reads scope flags {sorted(flags - want)}, want only {sorted(want)}: {expr}")
     return problems
@@ -1438,6 +1473,8 @@ def job_check_problems(name, job, flag=None):
         return problems + full_suite_problems(name, job)
     if name in SWEEP_JOBS:
         return problems + sweep_job_problems(name, job, flag)
+    if name == SHOOT_JOB:  # two scope conditions, one per kind of step, so no one condition to read
+        return problems + shoot_condition_problems(job)
     scope_condition = read_scope_condition(job)
     if scope_condition is None:
         return problems + [f"{name}: its steps carry no one scope condition (none carries one, or they disagree)"]
@@ -1498,10 +1535,10 @@ def hardening_problems(text):
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
     # The Debt retire step is a home for the whole suite alone (WHOLE_SUITE_SHARD), which cuts no case.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD", NEVER_RAISE_SHARD_VAR):
+    for var in (*SHARD_VAR.values(), *(v for v, _ in PLACED_SHARDS.values()), NEVER_RAISE_SHARD_VAR):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS or key(st) in PLACED_SHARDS
                          or (var, st["env"][var]) == WHOLE_SUITE_SHARD and st.get("name") == DEBT_STEP_NAME))
         # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
         mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
@@ -1579,8 +1616,14 @@ def guard_problems(text):
         value = yaml_scalar(str(st["env"]["GUARD_FAMILY"]))
         if value != "fixtureless" or st.get("run") != "python3 hooks/test_guard.py":
             problems.append(f"{n}: GUARD_FAMILY={value} with run {st.get('run')}, want fixtureless with python3 hooks/test_guard.py")
-    if len(homes) > 1:
-        problems.append(f"GUARD_FAMILY is set in {len(homes)} steps, want one: {[n for n, _ in homes]}")
+    # The family's shards are FIXTURELESS_SHARDS: a shard missing, repeated or in another job leaves members unrun or runs them twice.
+    shards = sorted((n, yaml_scalar(str(st["env"].get(FIXTURELESS_SHARD_VAR, "")))) for n, st in homes)
+    if homes and shards != sorted(FIXTURELESS_SHARDS.items()):
+        problems.append(f"GUARD_FAMILY is set in {shards} (job, {FIXTURELESS_SHARD_VAR}), want {sorted(FIXTURELESS_SHARDS.items())}")
+    mentions = sum(len(re.findall(rf"(?<!\w){FIXTURELESS_SHARD_VAR}(?!\w)", strip_comment(line))) for line in text.splitlines())
+    in_family = sum(FIXTURELESS_SHARD_VAR in st["env"] for _, st in homes)
+    if mentions != in_family:
+        problems.append(f"{FIXTURELESS_SHARD_VAR} appears {mentions} times in checks.yml, want {in_family} (once per family step's env)")
     return problems
 
 
@@ -1602,9 +1645,23 @@ def mutate_problems(text):
     return problems
 
 
+def shoot_condition_problems(job):
+    """SHOOT_JOB holds suites on two flags. A setup step (`uses:`) carries SHOOT_SETUP_SCOPE, so either flag gets its setup. A suite
+    step carries its one flag alone: the fixtureless family's on LINUX_GUARD_IF, any other on EXPORT_IF."""
+    problems = []
+    for st in job["steps"]:
+        if st.get("uses"):
+            want = SHOOT_SETUP_SCOPE
+        else:
+            want = LINUX_GUARD_IF if FAMILY_VAR in (st.get("env") or {}) else EXPORT_IF
+        if step_if(st) != want:
+            problems.append(f"{SHOOT_JOB}: step {st.get('name') or st.get('uses') or st.get('run')} has if {step_if(st)}, want {want}")
+    return problems
+
+
 def shoot_problems(text):
-    """The shoot suite runs in SHOOT_JOB on Linux and in no other job. Every step of that job carries the scope condition,
-    and the suite's own step carries the scope condition alone, so no step can skip the suite and read green. No other
+    """The shoot suite runs in SHOOT_JOB on Linux and in no other job. Each step of that job carries its pinned condition
+    (shoot_condition_problems), so no step can skip a suite, or its setup, and read green. No other
     job installs a browser. A red SHOOT_JOB blocks a merge through all-jobs-passed's needs (test_all_jobs_passed.py)."""
     jobs = all_jobs(text)
     homes = [n for n, j in jobs.items() for st in j["steps"] if st.get("run") == SHOOT_CMD]
@@ -1615,10 +1672,7 @@ def shoot_problems(text):
     if job:
         if not (job["os"] or "").startswith("ubuntu"):
             problems.append(f"{SHOOT_JOB} runs on {job['os']}, want ubuntu-latest")
-        scope_condition = read_scope_condition(job)
-        problems += scope_condition_step_problems(SHOOT_JOB, job, scope_condition)
-        problems += [f"{SHOOT_JOB}: the suite step adds its own condition, it must carry the scope condition alone: {step_if(st)}"
-                     for st in job["steps"] if st.get("run") == SHOOT_CMD and step_rest(st, scope_condition) != ""]
+        problems += shoot_condition_problems(job)
     # The raw job text, so an install inside a `run: |` block counts too.
     installs = [n for n in jobs if n != SHOOT_JOB and "playwright install" in (job_block(text, n) or "")]
     if installs:
@@ -1821,12 +1875,13 @@ def macos_slice_problems(text):
 
 SHOOT_SCOPE = "needs.scope.outputs.shoot == 'true'"
 SHOOT_IF = f"${{{{ {SHOOT_SCOPE} }}}}"
+SHOOT_SETUP_IF = f"${{{{ {SHOOT_SCOPE} || needs.scope.outputs.checks_guard == 'true' }}}}"
 
 
-def shoot_doc(lint_run="ruff", install_if=SHOOT_IF, suite_if=SHOOT_IF, suite_run=SHOOT_CMD,
+def shoot_doc(lint_run="ruff", install_if=SHOOT_SETUP_IF, suite_if=SHOOT_IF, suite_run=SHOOT_CMD,
               runs_on="ubuntu-latest", extra="", shoot_extra="", roadmap_run=None, waiting_run=None, waiting_runs_on="ubuntu-latest",
               waiting_checkout_if=SHOOT_IF, waiting_install_if=SHOOT_IF, waiting_suite_if=SHOOT_IF, waiting_shards=("1/2", "2/2")):
-    """A workflow for the shoot and waiting page checkers: the lint job `checks`; SHOOT_JOB with its install and suite, then
+    """A workflow for the shoot and waiting page checkers: the lint job `checks`; SHOOT_JOB with its setup step and suite, then
     roadmap_run and shoot_extra when set; PAGE_SUITE_JOBS, each with its checkout, install and suite, when waiting_run (the first job's
     run line) is set, with the PAGE_SHARD values waiting_shards (an empty value writes no env, a short tuple writes fewer jobs). `extra`
     adds steps to the lint job. An `if` of None leaves that step's `if:` out."""
@@ -1848,7 +1903,7 @@ def shoot_doc(lint_run="ruff", install_if=SHOOT_IF, suite_if=SHOOT_IF, suite_run
     return ("jobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
             f"      - name: lint\n        run: {lint_run}\n" + extra
             + f"  {SHOOT_JOB}:\n    runs-on: {runs_on}\n    needs: scope\n    steps:\n"
-            + f"      - name: Install Chromium\n{install}        run: playwright install chromium\n"
+            + f"      - name: Install the pinned Playwright and Chromium\n{install}        uses: {PLAYWRIGHT_USES}\n"
             + f"      - name: shoot fixture suite\n{suite}        run: {suite_run}\n" + roadmap + shoot_extra + waiting)
 
 
@@ -1860,49 +1915,55 @@ LINUX_GUARD = "python3 hooks/test_guard.py"
 LINUX_GUARD_IF = "needs.scope.outputs.checks_guard == 'true'"
 LINUX_GUARD_ENV = {"NODE_PATH": "${{ github.workspace }}/.github/shoot/node_modules", "GUARD_CHROMIUM": '"1"'}
 PLAYWRIGHT_USES = "$/actions/playwright-setup"
-# The fixtureless family's one job sets this variable on its guard step, and no shard does.
+# The condition of SHOOT_JOB's setup steps: its shoot suites and its family shard each need them.
+SHOOT_SETUP_SCOPE = f"{EXPORT_IF} || {LINUX_GUARD_IF}"
+# Each fixtureless family job sets this variable on its guard step, and no guard shard does.
 FAMILY_VAR = "GUARD_FAMILY"
 FAMILY_VALUE = "fixtureless"
 
 
 def linux_guard_family_jobs(text):
-    """The jobs with a step whose env sets GUARD_FAMILY. The Linux split counts the one such job beside the shards."""
+    """The jobs with a step whose env sets GUARD_FAMILY. The Linux split counts them beside the shards."""
     return sorted(n for n, j in all_jobs(text).items() if any(FAMILY_VAR in (st.get("env") or {}) for st in j["steps"]))
 
 
 def linux_guard_split_problems(text):
-    """The Linux guard split: the guard suite runs in exactly the LINUX_GUARD_SHARD jobs, one shard each, plus the one job that sets
-    GUARD_FAMILY=fixtureless, and in no other Linux job. Each shard step is pinned by pin_problems, and so is the family step, with
-    the family value in place of a shard value. A job-level GUARD_SHARD reaches every step of its job, so job_env_problems flags it;
-    a workflow-level one is hardening_problems' to flag."""
+    """The Linux guard split: the guard suite runs in exactly the LINUX_GUARD_SHARD jobs, one shard each, plus the FIXTURELESS_SHARDS
+    jobs, which alone set GUARD_FAMILY=fixtureless, and in no other Linux job. Each shard step is pinned by pin_problems, and so is
+    each family step, with the family value and its FIXTURELESS_SHARD in place of a GUARD_SHARD. A job-level GUARD_SHARD reaches
+    every step of its job, so job_env_problems flags it; a workflow-level one is hardening_problems' to flag."""
     family = linux_guard_family_jobs(text)
     problems = job_env_problems(text, tuple(LINUX_GUARD_SHARD) + tuple(family))
     linux = [n for n, j in all_jobs(text).items() if (j["os"] or "").startswith("ubuntu")]
     homes = split_homes(text, linux, LINUX_GUARD)
     names = sorted(job for job, _ in homes)
-    if len(family) != 1:
-        problems.append(f"{FAMILY_VAR} is set in {family}, want one job: the fixtureless family")
-    want = sorted(list(LINUX_GUARD_SHARD) + family)
+    if family != sorted(FIXTURELESS_SHARDS):
+        problems.append(f"{FAMILY_VAR} is set in {family}, want {sorted(FIXTURELESS_SHARDS)}: the fixtureless family's shards")
+    want = sorted([*LINUX_GUARD_SHARD, *FIXTURELESS_SHARDS])
     if names != want:
-        problems.append(f"{LINUX_GUARD!r} runs in {names}, want one shard in each of {sorted(LINUX_GUARD_SHARD)} and the family job {family}")
+        problems.append(f"{LINUX_GUARD!r} runs in {names}, want one step in each of {want}")
     for job, st in homes:
         if job in LINUX_GUARD_SHARD:
-            problems += pin_problems(job, st, LINUX_GUARD, LINUX_GUARD_IF, None,
-                                     {**LINUX_GUARD_ENV, "GUARD_SHARD": LINUX_GUARD_SHARD[job]})
-        elif job in family:
-            problems += pin_problems(job, st, LINUX_GUARD, LINUX_GUARD_IF, None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})
+            own = {"GUARD_SHARD": LINUX_GUARD_SHARD[job]}
+        elif job in FIXTURELESS_SHARDS:
+            own = {FAMILY_VAR: FAMILY_VALUE, FIXTURELESS_SHARD_VAR: FIXTURELESS_SHARDS[job]}
+        else:
+            continue
+        problems += pin_problems(job, st, LINUX_GUARD, LINUX_GUARD_IF, None, {**LINUX_GUARD_ENV, **own})
     return problems
 
 
 def linux_guard_install_problems(text):
-    """Each Linux guard shard job installs Playwright, the browser the guard's checker renders with, under the scope `if:`."""
+    """Each Linux guard shard job and family job installs Playwright, the browser the guard's checker renders with, under the scope
+    `if:`. SHOOT_JOB's install serves its shoot suites too, so it carries SHOOT_SETUP_SCOPE."""
     problems = []
-    for job in LINUX_GUARD_SHARD:
-        installs = [st for st in step_blocks(job_block(text, job)) if step_key(st, "uses") == PLAYWRIGHT_USES]
+    for job in (*LINUX_GUARD_SHARD, *FIXTURELESS_SHARDS):
+        want = SHOOT_SETUP_SCOPE if job == SHOOT_JOB else LINUX_GUARD_IF
+        installs = [st for st in step_blocks(job_block(text, job) or "") if step_key(st, "uses") == PLAYWRIGHT_USES]
         if not installs:
             problems.append(f"{job} has no Playwright install step ({PLAYWRIGHT_USES})")
         for st in installs:
-            problems += pin_problems(job, st, PLAYWRIGHT_USES, LINUX_GUARD_IF, None)
+            problems += pin_problems(job, st, PLAYWRIGHT_USES, want, None)
     return problems
 
 
@@ -1932,7 +1993,11 @@ class WindowsSplit(unittest.TestCase):
                "install in a checks block": shoot_doc(lint_run="|\n          ruff\n          playwright install chromium"),
                "suite step adds its own condition": shoot_doc(suite_if=f"${{{{ ({SHOOT_SCOPE}) && false }}}}"),
                "suite step lacks the scope condition": shoot_doc(suite_if=None),
-               "install step lacks the scope condition": shoot_doc(install_if=None),
+               "suite step on the setup condition": shoot_doc(suite_if=SHOOT_SETUP_IF),
+               "setup step lacks the scope condition": shoot_doc(install_if=None),
+               # Named failure: a guard-only change skips the setup, so the family shard cannot run.
+               "setup step waits on shoot alone": shoot_doc(install_if=SHOOT_IF),
+               "setup step waits on checks_guard alone": shoot_doc(install_if=f"${{{{ {LINUX_GUARD_IF} }}}}"),
                "on windows": shoot_doc(runs_on="windows-latest"),
                "suite dropped": shoot_doc(suite_run="true")}
         for label, text in bad.items():
@@ -2263,6 +2328,27 @@ class WindowsSplit(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertTrue([p for p in hardening_problems(text) if "GUARD_SHARD appears" in p], label)
 
+    def test_each_placed_shard_runs_in_its_named_job(self):
+        self.assertEqual(placed_shard_problems(self.text), [])
+
+    def test_checker_sees_placed_shard_defects(self):
+        def doc(homes):
+            jobs = {}
+            for cmd, job, var, value in homes:
+                jobs.setdefault(job, []).append(f"      - run: {cmd}\n" + (f"        env:\n          {var}: {value}\n" if value else ""))
+            return "jobs:\n" + "".join(f"  {job}:\n    runs-on: windows-latest\n    steps:\n" + "".join(steps)
+                                       for job, steps in jobs.items())
+
+        good = [(cmd, job, var, value) for cmd, (var, values) in PLACED_SHARDS.items() for job, value in values.items()]
+        self.assertEqual(placed_shard_problems(doc(good)), [])
+        cmd, job, var, value = good[1]
+        for label, homes in (("a shard dropped", good[:1] + good[2:]),
+                             ("a value repeated", good[:1] + [(cmd, job, var, good[0][3])] + good[2:]),
+                             ("a value missing", good[:1] + [(cmd, job, var, "")] + good[2:]),
+                             ("a shard in the wrong job", good[:1] + [(cmd, "checks-windows-rest-9", var, value)] + good[2:])):
+            with self.subTest(defect=label):
+                self.assertEqual(len([p for p in placed_shard_problems(doc(homes)) if cmd in p]), 1)
+
     def test_checker_sees_drop_and_duplicate(self):
         # R62: no merge slice step, so a doc has none unless slice_ puts one in job 0 (a defect).
         def doc(*jobs, slice_=False):
@@ -2408,21 +2494,29 @@ class WindowsSplit(unittest.TestCase):
                                      f"{name}: the full guard step's condition is not the pinned text (it lacks windows_guard)")
 
     def test_checks_sets_fixtureless_family_only(self):
-        # Re-pointed: the old claim (no job sets a family) is stale, since the opt-in fixtureless family now runs in one job. The new
-        # claim: exactly one job sets GUARD_FAMILY, to fixtureless, and no job sets another family. Named failure: the fixtureless
-        # family runs in no job, so its fresh check never runs in CI.
-        self.assertEqual([p for p in guard_problems(self.text) if "GUARD_FAMILY" in p], [])
+        # Only the FIXTURELESS_SHARDS jobs set GUARD_FAMILY, to fixtureless, each with its own FIXTURELESS_SHARD. Named failure: a
+        # family shard runs in no job, twice or in a third job, or another family runs, so members go unrun and CI reads green.
+        self.assertEqual([p for p in guard_problems(self.text) if "GUARD_FAMILY" in p or FIXTURELESS_SHARD_VAR in p], [])
         homes = sorted(n for n, j in all_jobs(self.text).items() for st in j["steps"] if "GUARD_FAMILY" in (st.get("env") or {}))
-        self.assertEqual(len(homes), 1, f"want exactly one job to set GUARD_FAMILY, found {homes}")
-        # The red runs: a family other than fixtureless, a second job that sets one, and a mention outside a step's env. Each is flagged.
-        self.assertIn("GUARD_FAMILY: fixtureless", self.text)
-        other = self.text.replace("GUARD_FAMILY: fixtureless", "GUARD_FAMILY: shared-tree", 1)
-        self.assertTrue([p for p in guard_problems(other) if "GUARD_FAMILY" in p], "a family other than fixtureless is not flagged")
-        second = self.text + ("\n  extra-family:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Extra\n        env:\n"
-                              "          GUARD_FAMILY: fixtureless\n        run: python3 hooks/test_guard.py\n")
-        self.assertTrue([p for p in guard_problems(second) if "GUARD_FAMILY" in p], "a second job that sets a family is not flagged")
-        bad = [p for p in guard_problems(self.text + "\n# GUARD_FAMILY=shared-tree\n") if "GUARD_FAMILY" in p]
-        self.assertTrue(bad, "a mention outside a step's env is not flagged")
+        self.assertEqual(homes, sorted(FIXTURELESS_SHARDS), f"want {sorted(FIXTURELESS_SHARDS)} to set GUARD_FAMILY, found {homes}")
+        second = f"          {FIXTURELESS_SHARD_VAR}: 2/2\n"
+        self.assertEqual(self.text.count(second), 1, "the fixture: one step env sets the second shard")
+        third = self.text + ("\n  extra-family:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Extra\n        env:\n"
+                             "          GUARD_FAMILY: fixtureless\n" + second + "        run: python3 hooks/test_guard.py\n")
+        stray = self.text + ("\n  extra-shard:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Extra\n        env:\n"
+                             + second + "        run: python3 hooks/test_guard.py\n")
+        bad = {
+            "a family other than fixtureless": (self.text.replace("GUARD_FAMILY: fixtureless", "GUARD_FAMILY: shared-tree", 1),
+                                                "want fixtureless"),
+            "a third family job": (third, "GUARD_FAMILY is set in"),
+            "the second shard repeats 1/2": (self.text.replace(second, second.replace("2/2", "1/2")), "GUARD_FAMILY is set in"),
+            "the second shard has no value": (self.text.replace(second, ""), "GUARD_FAMILY is set in"),
+            "a family mention outside a step's env": (self.text + "\n# GUARD_FAMILY=shared-tree\n", "GUARD_FAMILY appears"),
+            "a shard value on a step that runs no family": (stray, f"{FIXTURELESS_SHARD_VAR} appears"),
+        }
+        for label, (text, cause) in bad.items():
+            with self.subTest(defect=label):
+                self.assertTrue([p for p in guard_problems(text) if cause in p], f"{label} is not flagged")
 
     def test_checker_sees_the_guard_slice_and_mutate_defects(self):
         scope_condition = DRAFT_GUARD  # R62: the draft guard is the scope condition; the code condition rides in the full step
@@ -2495,21 +2589,23 @@ def linux_guard_shard(value, if_=LINUX_GUARD_IF, shell=None, env=None):
     return (LINUX_GUARD, if_, shell, {**LINUX_GUARD_ENV, "GUARD_SHARD": value, **(env or {})})
 
 
-def linux_guard_family_step():
-    """The fixtureless family's guard step for split_doc: the suite with GUARD_FAMILY=fixtureless and no shard value."""
-    return (LINUX_GUARD, LINUX_GUARD_IF, None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})
+def linux_guard_family_step(value, if_=LINUX_GUARD_IF):
+    """A fixtureless family step for split_doc: the suite with GUARD_FAMILY=fixtureless and FIXTURELESS_SHARD `value`, or no shard
+    value when it is None."""
+    shard = {} if value is None else {FIXTURELESS_SHARD_VAR: value}
+    return (LINUX_GUARD, if_, None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE, **shard})
 
 
 def linux_guard_doc(a=None, b=None, extra=None, family=True):
     """checks.yml text for the planned Linux guard split: every LINUX_GUARD_JOBS shard runs its GUARD_SHARD value from
-    LINUX_GUARD_SHARD, and the family job (FIXTURELESS_JOB) runs the family step unless family is False. The step lists a and b
+    LINUX_GUARD_SHARD, and each FIXTURELESS_SHARDS job runs its family step unless family is False. The step lists a and b
     replace checks-guard's and checks-guard-2's steps, and extra jobs are added as given."""
     jobs = {name: ("ubuntu-latest", [linux_guard_shard(LINUX_GUARD_SHARD[name])]) for name in LINUX_GUARD_JOBS}
     jobs["checks-guard"] = ("ubuntu-latest", [linux_guard_shard(LINUX_GUARD_SHARD["checks-guard"])] if a is None else a)
     if b is not None:
         jobs["checks-guard-2"] = ("ubuntu-latest", b)
     if family:
-        jobs[FIXTURELESS_JOB] = ("ubuntu-latest", [linux_guard_family_step()])
+        jobs.update({name: ("ubuntu-latest", [linux_guard_family_step(value)]) for name, value in FIXTURELESS_SHARDS.items()})
     return split_doc({**jobs, **(extra or {})})
 
 
@@ -2820,8 +2916,10 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(hardening_problems(self.text), [])
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
-        report_leak = self.text.replace("    steps:\n", "    env:\n      REPORT_GUARD_SHARD: 1/2\n    steps:\n", 1)
-        self.assertTrue([p for p in hardening_problems(report_leak) if p.startswith("REPORT_GUARD_SHARD appears")])
+        for var in ("REPORT_GUARD_SHARD", "SESSION_START_SHARD"):
+            with self.subTest(var=var):
+                stray = self.text.replace("    steps:\n", f"    env:\n      {var}: 1/2\n    steps:\n", 1)
+                self.assertTrue([p for p in hardening_problems(stray) if p.startswith(f"{var} appears")])
 
     def test_checker_sees_the_linux_split_defects(self):
         def written(cmd, want_if):
@@ -2947,11 +3045,11 @@ class SplitJobs(unittest.TestCase):
                 self.assertTrue([p for p in check(bad) if "check_unknown_reads_contract" in p], label)
 
     def test_the_linux_guard_runs_in_its_counted_shard_jobs(self):
-        # The guard runner's homes are the counted shard jobs plus the one job that sets GUARD_FAMILY=fixtureless (the fixtureless
-        # family). Named failure: the guard suite runs in one Linux job, in a shard missing, in a sixth job, in a second
-        # family job, or in neither, so its cases do not each run once.
+        # The guard runner's homes are the counted shard jobs plus the FIXTURELESS_SHARDS jobs, which set GUARD_FAMILY=fixtureless.
+        # Named failure: the guard suite runs in one Linux job, in a shard missing, in a sixth job, in a third family job, or in
+        # neither, so its cases do not each run once.
         self.assertEqual(linux_guard_split_problems(self.text), [], PUSH_RULING)
-        self.assertEqual(linux_guard_family_jobs(self.text), [FIXTURELESS_JOB], "want one family job, the fixtureless one")
+        self.assertEqual(linux_guard_family_jobs(self.text), sorted(FIXTURELESS_SHARDS), "want the two fixtureless family jobs")
 
     def test_the_linux_guard_shards_install_playwright(self):
         # Named failure: a guard shard job has no Playwright install, so the guard's checker has no browser to render with.
@@ -2967,10 +3065,14 @@ class SplitJobs(unittest.TestCase):
             "both shards carry the first value": linux_guard_doc(b=[linux_guard_shard(first)]),
             "a sixth Linux job runs the guard": linux_guard_doc(
                 extra={f"checks-guard-{len(LINUX_GUARD_JOBS) + 1}": ("ubuntu-latest", [linux_guard_shard(first)])}),
-            "the family job removed": linux_guard_doc(family=False),
-            "a second family job": linux_guard_doc(extra={"checks-fixtureless-2": ("ubuntu-latest", [linux_guard_family_step()])}),
-            "the family job's if changed": linux_guard_doc(extra={FIXTURELESS_JOB: ("ubuntu-latest", [(
-                LINUX_GUARD, "needs.scope.outputs.checks_macos == 'true'", None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})])}),
+            "the family jobs removed": linux_guard_doc(family=False),
+            "the second family shard missing": linux_guard_doc(extra={SHOOT_JOB: ("ubuntu-latest", [])}),
+            "both family shards carry 1/2": linux_guard_doc(extra={SHOOT_JOB: ("ubuntu-latest", [linux_guard_family_step("1/2")])}),
+            "a family shard with no value": linux_guard_doc(extra={SHOOT_JOB: ("ubuntu-latest", [linux_guard_family_step(None)])}),
+            "a third family job": linux_guard_doc(
+                extra={"checks-fixtureless-2": ("ubuntu-latest", [linux_guard_family_step("2/2")])}),
+            "a family step's if changed": linux_guard_doc(extra={FIXTURELESS_JOB: ("ubuntu-latest", [linux_guard_family_step(
+                "1/2", if_="needs.scope.outputs.checks_macos == 'true'")])}),
             "the guard in neither shard job": linux_guard_doc(a=[], b=[]),
             "no job at all": "jobs:\n",
             "GUARD_SHARD in a job's env": linux_guard_doc().replace(
@@ -3002,6 +3104,11 @@ class SplitJobs(unittest.TestCase):
             "no install step in checks-guard-2": planned.replace(job, job.replace(
                 f"        uses: {PLAYWRIGHT_USES}\n", "        uses: actions/checkout@v5\n", 1), 1),
         }
+        for name in FIXTURELESS_SHARDS:
+            family = job_block(planned, name)
+            self.assertIn(f"        uses: {PLAYWRIGHT_USES}\n", family, f"the fixture: {name} installs Playwright")
+            bad[f"no install step in {name}"] = planned.replace(family, family.replace(
+                f"        uses: {PLAYWRIGHT_USES}\n", "        uses: actions/checkout@v5\n", 1), 1)
         for label, text in bad.items():
             with self.subTest(defect=label):
                 self.assertTrue(linux_guard_install_problems(text), label)
@@ -3901,11 +4008,11 @@ class ReadyPullFullSuite(unittest.TestCase):
         for name in self.suite_jobs():
             job = self.jobs[name]
             base = shard_base(name) or name
-            if base == GUARD_JOB:
-                values = {"windows_guard": "true"}
-            else:
-                values = {SUITE_FLAG[name]: "true"} if name in SUITE_FLAG else {}
             for st in job["steps"]:
+                if base == GUARD_JOB:
+                    values = {"windows_guard": "true"}
+                else:
+                    values = {rest_flag(name, key(st)): "true"} if name in SUITE_FLAG else {}
                 if shard_base(name) and name not in QUEUE_SHARDS:
                     want = False  # a daily-only shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], *WINDOWS_SHARDED_CMDS):
@@ -5773,17 +5880,17 @@ class DebtRetireJob(unittest.TestCase):
 
 
 class FixturelessFamilyJob(unittest.TestCase):
-    """F2. The fixtureless family is opt-in: an unfiltered run does not reach its fresh check, so one job must name the family
-    as GUARD_FAMILY=fixtureless and run the guard runner. Named failure: no job runs the family, so the fresh check never runs
-    in CI, and a member that reads an unbuilt fixture goes unseen."""
+    """F2. The fixtureless family is opt-in: an unfiltered run does not reach its fresh check, so the FIXTURELESS_SHARDS jobs must
+    name the family as GUARD_FAMILY=fixtureless and run the guard runner. Named failure: a shard runs in no job, so its fresh
+    checks never run in CI, and a member that reads an unbuilt fixture goes unseen."""
 
     def test_one_step_runs_the_fixtureless_family(self):
         with open(CHECKS, encoding="utf-8") as f:
             jobs = all_jobs(f.read())
-        homes = [(name, st) for name, job in jobs.items() for st in job["steps"]
-                 if (st.get("env") or {}).get("GUARD_FAMILY") == "fixtureless" and st.get("run") == "python3 hooks/test_guard.py"]
-        self.assertEqual(len(homes), 1, "want one step that runs python3 hooks/test_guard.py with GUARD_FAMILY=fixtureless, "
-                                        "found %d: %s" % (len(homes), [name for name, _ in homes]))
+        homes = sorted((name, st["env"].get(FIXTURELESS_SHARD_VAR)) for name, job in jobs.items() for st in job["steps"]
+                       if (st.get("env") or {}).get("GUARD_FAMILY") == "fixtureless" and st.get("run") == "python3 hooks/test_guard.py")
+        self.assertEqual(homes, sorted(FIXTURELESS_SHARDS.items()),
+                         "want one step per shard that runs python3 hooks/test_guard.py with GUARD_FAMILY=fixtureless")
 
 
 # A step that reads what earlier steps did: a status function other than `!cancelled()`, or a step or job result. Quoted text is no read.

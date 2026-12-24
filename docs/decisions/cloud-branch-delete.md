@@ -13,9 +13,21 @@ The cloud relay refuses a branch delete (ruling r45, how cloud sessions delete b
 
 `actions/branch-sweep` is the shared call, and `actions/branch-sweep/sweep.py` holds every rule. `.github/workflows/branch-sweep.yml` is this repo's caller. It runs on a push to `main` and on a manual run.
 
-Deletes are off. The action's `delete` input turns them on. A later pull request turns them on here, after the delete list in a run's log is read. It sets the input and raises the caller's `contents: read` to `contents: write`. No call in another repo is added yet.
+Deletes are on in this repo: the caller sets the action's `delete` input to `true` and grants `contents: write`. The input's own default is off. No call in another repo is added yet.
 
-For that later pull request: pull requests and leases are read once before the delete loop, so read them again before each delete or in small batches, and measure the push rate limit.
+Deletes go in batches of 50 (`BATCH`), one `git push` each, one `--force-with-lease` per branch, not atomic. Before each batch, the first included, the sweep reads again:
+
+- the heads and bases of the open pull requests;
+- the live step leases;
+- the live tips of origin's branches (one `git ls-remote`).
+
+It drops from the batch each branch that a pull request or a lease now names, or whose tip is on no live default or `archive/*` tip that the clone holds. So once the default branch moves during a run, a branch merged only into it stays for a later run. The push log is not read again: a later push moves the tip, and the lease keeps the branch.
+
+The loop stops, with a warning, when a re-read fails or when a push gives no answer for a branch (a hang, no start, a remote error). The branches of a hung push are not counted as deleted, though some may be gone.
+
+Measured with git 2.43.0 against a local bare repo (path and `file://`): with a lease on each ref, one ref that moved, is already gone or that a server hook refuses is rejected alone, and the other refs of the push are deleted. A gone ref and a moved tip both read `stale info`, so the sweep reads the live branches again to count a gone one as deleted. GitHub's own answer is unmeasured.
+
+The push rate limit is unmeasured until the first live run. Each batch's line in that run's log gives the number deleted and the push's seconds.
 
 The workflow lint of the old pull request is dropped: the loop is Python, and `lint/test_branch_sweep.py` covers it.
 
@@ -33,7 +45,7 @@ A branch is deleted only when its tip is on the default branch or on an `archive
 
 A repo with no `.github/stamp.json` keeps no extra name.
 
-A read that fails (config, branches, pull requests, push log, leases) lists and deletes nothing, and says `unknown`. So does a checkout with no full history (a caller that omits `fetch-depth: 0`). Each delete names the tip it read (`git push --force-with-lease`), so a branch that moved stays.
+A read that fails before the list (config, branches, pull requests, push log, leases) lists and deletes nothing, and says `unknown`. So does a checkout with no full history (a caller that omits `fetch-depth: 0`). Each delete names the tip it read (`git push --force-with-lease`), so a branch that moved stays.
 
 The run ends green on `unknown` and on a refused delete, with a warning. A red run on `main` stops merges, and the failure leaves only an old branch behind.
 
@@ -41,11 +53,12 @@ The run ends green on `unknown` and on a refused delete, with a warning. A red r
 
 The sweep runs at most once per push to `main` or manual run, with no timer, no committed file and no artifact.
 
-- Requests: at most one REST read per 100 open pull requests and per 100 pushes in the last day, at most one lease listing and one lease fetch, which is retried once when it fails (the lease helper's `FETCH_TRIES`), and at most one push per deleted branch.
-- Process starts: at most one sweep, two `gh`, seven `git` for the reads (with git 2.41 or later), and one `git push` per deleted branch.
+- Requests, to list: at most one REST read per 100 open pull requests and per 100 pushes in the last day, and one lease listing and one lease fetch, which is retried once when it fails (the lease helper's `FETCH_TRIES`).
+- Requests, per batch: at most one REST read per 100 open pull requests, one lease listing (and a lease fetch only for a record not read before), one branch listing and one push. A push that reports `stale info` adds at most one branch listing.
+- Process starts, to list: at most one sweep, two `gh` and seven `git` (with git 2.41 or later). Per batch, at most one `gh` and four `git`, plus the lease fetch's two and the `stale info` listing's one when they happen. No start is per branch.
 - On GitHub a networked `git` also starts `gh` for the login.
 
-`lint/test_branch_sweep.py` (`test_many_branches_cost_two_rest_calls`) keeps the `gh` starts from growing with the branches.
+`lint/test_branch_sweep.py` (`test_many_branches_cost_two_rest_calls`) keeps the `gh` and `git` starts from growing with the branches of a batch.
 
 Kind: process
 Home: actions/branch-sweep/sweep.py

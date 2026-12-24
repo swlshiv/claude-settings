@@ -109,6 +109,9 @@ CODE_READ_LINE = (
 # The one line for every read-only role: the guard's refusal, named by its rule id (guard_readonly.READONLY_SHELL_WRITE_REASON).
 READONLY_WRITE_LINE = ("- Your shell writes no file outside your session's scratchpad folder: the guard refuses it "
                        "(guard rule readonly-shell-write). Put any other finding in your report.")
+# The one line for every read-only role: a shared checkout's branch stays where its owner left it.
+READONLY_SWITCH_LINE = ("- Never run git switch, git checkout of a branch or gh pr checkout in a shared checkout; read another "
+                        "branch with git show or git diff by its ref (decision readonly-agent-moves-no-checkout).")
 GENERAL = ("Scope: do only what your brief names. A builder never edits tests; "
            "a test-author never edits product code; a reviewer and Explore never edit; "
            "a record-writer edits Markdown only.")
@@ -202,6 +205,7 @@ def build(agent_type, form=None, notes=(), when=None):
         lines.append(CODE_READ_LINE)
     if not writes:
         lines.append(READONLY_WRITE_LINE)
+        lines.append(READONLY_SWITCH_LINE)
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
     head += "\n" + principle_line()  # after format(): the home text may hold braces
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()

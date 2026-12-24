@@ -64,22 +64,60 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
     || printf '%s\n' 'cloud PATH: could not write CLAUDE_ENV_FILE, so call an installed tool as ~/.claude/bin/<tool>'
 fi
 
-# lane_route_line: a cloud session in the one repo whose lanes merge their own work, on no `lane/` branch, learns how to become such a
-# lane (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and no word of the role line tells it the
-# way. $1: the checkout's top folder. $2: its branch, or `detached`. Printed only inside a git tree, after the self line.
+# listed_origin: true when the origin of the checkout at $1 is a repo where a lane merges its own work (lint/children.py merge_repos). It is
+# asked once per start and the answer is kept in lo_rc, so a later line reuses it with no second read; lo_elsewhere is 1 for a listed repo
+# that is not lane_merge_repo. One start has one checkout, so call it from this shell, never in a subshell.
 # lane_merge_repo is a copy of LANE_MERGE_REPO in guard_merge.py, since a shell hook cannot import it: a case in test_session_start.py keeps them equal.
-# Cost per cloud start off a lane branch: one origin read and one `tr`; no network, no file. None for any other start.
+# It is matched with no python. Any other origin is asked of the guard's own _lane_merge_repos, so the child list and the search for its clone
+# keep one home. The URL goes to python as an argument. Any failure is false.
+# Cost, first call only: one origin read and one `tr`; for an origin other than lane_merge_repo, also one python start, which reads the global
+# rules file and the child list. No network, no file written.
 lane_merge_repo='swlshiv/claude-settings'
+lo_rc=''
+lo_elsewhere=0
+listed_origin() {
+  [ -z "$lo_rc" ] || return "$lo_rc"
+  lo_rc=1
+  lo_url=$(cd "$1" 2>/dev/null && git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
+  lo_url=${lo_url%.git}
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
+  [ -n "$lo_url" ] || return 1
+  case "$lo_url" in
+    */"$lane_merge_repo" | *:"$lane_merge_repo") lo_rc=0 ;;
+    *)
+      command -v python3 >/dev/null 2>&1 || return 1
+      python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import git_reads, guard_merge
+sys.exit(0 if (git_reads.origin_slug(sys.argv[2]) or "").casefold() in guard_merge._lane_merge_repos() else 1)' \
+        "$(dirname "$0")" "$lo_url" >/dev/null 2>&1 || return 1
+      lo_rc=0
+      lo_elsewhere=1 ;;
+  esac
+  return "$lo_rc"
+}
+
+# lane_route_line: a cloud session in a listed_origin repo, on no `lane/` branch, learns how to become a lane that merges its own work
+# (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and no word of the role line tells it the way.
+# $1: the checkout's top folder. $2: its branch, or `detached`. Printed only inside a git tree, after the self line.
+# Cost: that of listed_origin, per cloud start off a lane branch. None for any other start.
 lane_route_line() {
   [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
   case "$2" in lane/*) return 0 ;; esac
-  lr_url=$(cd "$1" 2>/dev/null && git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')
-  lr_url=${lr_url%/}
-  case "${lr_url%.git}" in
-    */"$lane_merge_repo" | *:"$lane_merge_repo") ;;
-    *) return 0 ;;
-  esac
-  printf 'how to merge from here: this cloud session is on %s, and the merge tool takes a cloud lane only on its lane branch. Any cloud session here, one the owner opened too, becomes a lane that merges its own work, with no tag and no parent: 1) in a worktree of its own, `git switch -c lane/<slug>` (no `-c` when the branch exists), then commit and push that branch. When your start rules name another branch, ask the owner to allow this one. 2) Open a draft pull request from it (`gh api`, draft=true). 3) When the change needs a review, start one fresh reviewer agent and post each verdict, with one `--round` for each round so far: `~/.claude/bin/merge <pr> --review-record --head <sha> --round <round number>:reviewer:<model>:<PASS or FAIL> --post`. 4) On green CI, and a PASS when a review was needed, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. 5) On the green ready run, `~/.claude/bin/merge <pr> --confirm --head <sha>`, and again after it reads MERGED.\n' "$2"
+  listed_origin "$1" || return 0
+  lr_limit=""
+  [ "$lo_elsewhere" = 0 ] || lr_limit=' In this repo a lane merges only the pull request whose head is its own step branch, from a checkout on that branch.'
+  printf 'how to merge from here: this cloud session is on %s, and the merge tool takes a cloud lane only on its lane branch. Any cloud session here, one the owner opened too, becomes a lane that merges its own work, with no tag and no parent: 1) in a worktree of its own, `git switch -c lane/<slug>` (no `-c` when the branch exists), then commit and push that branch. When your start rules name another branch, ask the owner to allow this one. 2) Open a draft pull request from it with `gh api` and `-F draft=true`, with a `Session: <url>` line in the body. 3) When the change needs a review, start one fresh reviewer agent and post each verdict, with one `--round` for each round so far: `~/.claude/bin/merge <pr> --review-record --head <sha> --round <round number>:reviewer:<model>:<PASS or FAIL> --post`. 4) On green CI, and a PASS when a review was needed, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. 5) On the green ready run, `~/.claude/bin/merge <pr> --confirm --head <sha>`, and again after it reads MERGED.%s\n' "$2" "$lr_limit"
+}
+
+# mail_line: a cloud session in a listed_origin repo, on any branch, learns what it needs to get mail (decision session-messages, "The
+# doorbell: mail wait"). $1: the checkout's top folder. Printed only inside a git tree. Every such start pays for its words, so keep it short.
+# Cost: that of listed_origin, per cloud start, shared with lane_route_line: at most one python start for both. None for a local start.
+mail_line() {
+  [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
+  listed_origin "$1" || return 0
+  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take <id>`) before you act on it. A question for the owner goes to your parent session, or with no parent to the triage of this repo, whose id `~/.claude/bin/lease show triage` prints; when that lease is free, ask the owner in your chat.'
 }
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
@@ -360,6 +398,7 @@ printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
 self_line
 lane_route_line "$toplevel" "$branch"
+mail_line "$toplevel"
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the

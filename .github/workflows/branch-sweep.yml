@@ -1,13 +1,13 @@
 name: branch-sweep
 
-# This repo's call of the shared action (actions/branch-sweep), list only. Cost: one job per push to main, no timer.
+# This repo's call of the shared action (actions/branch-sweep), with deletes on. Cost: one job per push to main, no timer.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # the sweep deletes branches
   pull-requests: read
 
 concurrency:
@@ -32,3 +32,5 @@ jobs:
           persist-credentials: false
       # The local form on purpose: lint/test_branch_sweep.py pins this literal. The audit would have the `$/` form.
       - uses: ./actions/branch-sweep # zizmor: ignore[self-repository]
+        with:
+          delete: 'true'
