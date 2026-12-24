@@ -7,12 +7,12 @@ hooks/local_time.py prints when the owner's typed message ends a `!!` or `??`. N
 desktop app's session list does not show a title that a hook set.
 
 Modes:
-- --wrap-up: after the next-step box, prints the rename line when the title's code must change.
+- --wrap-up: after the next-step box, prints the rename line, or a line that asks to check the whole title.
 - --pr-opened: after a shell call that opens a pull request, prints the `rev` line.
 
 `--wrap-up` is the PostToolUse hook of the next-step box (matcher mcp__ccd_turn__wrap_up). An ask that blocks wants
-`!!`, any other ask wants `??`, and no ask removes either. It prints a line only when the code differs from the one
-the title shows, and only in a desktop session.
+`!!`, any other ask wants `??`, and no ask removes either. When the code the title shows is the one the box calls
+for, it asks the session to check the whole title. It prints only in a desktop session.
 
 `--pr-opened` is the PostToolUse hook of a shell call that opens a pull request (the `if` filter in settings.json). It
 prints the `rev` line at once, in a desktop session, when the call printed a pull request URL.
@@ -36,6 +36,8 @@ OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
 COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a code above them is removed
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"')
+_KEEP_ENDING = "Keep an ending such as ` - C1`."
+_CODE_LIST ="Codes, highest first: %s. No code means working." % ", ".join(CODES)
 
 
 def code_of(title):
@@ -54,8 +56,14 @@ def reminder(code, rest="<rest of the title>", when="", otherwise=""):
     the session judges, and `otherwise` what to do when it fails."""
     title = code + SEP + rest if code else rest
     return ("Title code: %sset this session's title to `%s` (%s).\n"
-            "%sThe rest of the title stays unchanged. Codes, highest first: %s."
-            % (when, title, TOOL, otherwise, ", ".join(CODES)))
+            "%sIf the rest no longer says what this session is doing, rewrite it too. %s %s"
+            % (when, title, TOOL, otherwise, _KEEP_ENDING, _CODE_LIST))
+
+
+def check_line(title):
+    """The line that asks a session to check its whole title, code and words, when no code change is known."""
+    return ("Title check: this session's title reads `%s`. If it no longer says what this session is doing now, or its "
+            "code is no longer true, set one that does (%s). %s %s" % (title, TOOL, _KEEP_ENDING, _CODE_LIST))
 
 
 def _titles(transcript):
@@ -67,16 +75,17 @@ def _titles(transcript):
 
 
 def _title_without_ask(rest, transcript):
-    """The title to show once `!!` or `??` leaves `rest`: the code under it, read from the earlier titles of `rest`,
-    else `rest` alone. None when the transcript cannot be read, so the code under it is unknown."""
+    """The title to show once `!!` or `??` leaves `rest`: the code under it, read from the newest earlier title that
+    carries neither, whatever its words, else `rest` alone. None when the transcript cannot be read, so the code under
+    it is unknown."""
     try:
         with open(transcript, "rb"):
             pass
     except (OSError, TypeError, ValueError):
         return None
     for title in _titles(transcript):
-        code, other = code_of(title)
-        if other == rest and code not in OWNER_CLEARS:
+        code = code_of(title)[0]
+        if code not in OWNER_CLEARS:
             return code + SEP + rest if code in COMES_BACK else rest
     return rest
 
@@ -106,7 +115,8 @@ def message_line(hook, tail_titles=()):
 
 
 def wrap_up_line(hook):
-    """The rename line for one next-step box, or None when the title already shows the right code."""
+    """The line for one next-step box: a rename when the box changes the code, else a check of the whole title. None
+    when the transcript holds no title."""
     box = hook.get("tool_input") if isinstance(hook, dict) else None
     if not isinstance(box, dict) or not box:
         return None
@@ -117,11 +127,9 @@ def wrap_up_line(hook):
     code, rest = code_of(title)
     if box.get("ask"):
         want = "!!" if box.get("blocked") else "??"
-        return None if code == want else reminder(want, rest)
-    if code not in OWNER_CLEARS:
-        return None
-    under = _title_without_ask(rest, transcript)
-    return None if under is None else reminder(*code_of(under))
+        return check_line(title) if code == want else reminder(want, rest)
+    under = _title_without_ask(rest, transcript) if code in OWNER_CLEARS else None
+    return check_line(title) if under is None else reminder(*code_of(under))
 
 
 def pr_opened_line(hook):
