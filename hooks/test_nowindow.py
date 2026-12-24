@@ -935,6 +935,13 @@ class HangStopRun(unittest.TestCase):
             rows, _kids, note = self.h.proc_table()
         self.assertIn(me, rows, "a PATH with no ps left the process table without the caller: %r" % note)
 
+    @unittest.skipIf(os.name == "nt", "Windows reads its process table from win_process_table, not from ps")
+    def test_a_fallback_ps_that_cannot_start_gives_no_row_and_the_note(self):
+        with mock.patch.dict(os.environ, {"PATH": self.tmp}), mock.patch.object(self.h, "run", side_effect=FileNotFoundError()):
+            rows, kids, note = self.h.proc_table()
+        self.assertEqual((rows, kids), ({}, {}), "the text of a ps that did not start was read as process rows")
+        self.assertTrue(note.startswith(self.h.PS_DOWN), "a ps that did not start left no note: %r" % note)
+
     def assert_hung(self, exc):
         self.assertIsInstance(exc, subprocess.TimeoutExpired, "a silent idle child did not end as a TimeoutExpired: %r" % (exc,))
         self.assertIn("hung", type(exc).__name__.lower(), "the exception's type name does not say hung: %s" % type(exc).__name__)

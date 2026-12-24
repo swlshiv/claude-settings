@@ -425,7 +425,7 @@ def run_text(args, timeout=TOOL_TIMEOUT):
     try:
         return run(args, capture_output=True, text=True, errors="replace", timeout=timeout).stdout
     except Exception as exc:
-        return "(%s did not answer: %s)\n" % (args[0], type(exc).__name__)
+        return "(%s did not answer: %s)\n" % (os.path.basename(args[0]), type(exc).__name__)
 
 
 def cpu_seconds(text):
