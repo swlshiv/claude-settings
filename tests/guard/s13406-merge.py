@@ -1568,15 +1568,28 @@ LANE_BR_DEGEN = os.path.join(ROOT, "lanebr-degen")           # shivinate7/q_max,
 LANE_BR_DEGEN_SLUG = os.path.join(ROOT, "lanebr-degen-slug")  # shivinate7/q_max, on the step's branch ARCHIVE_SLUG: the wrong origin
 LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG, LANE_BR_ICON: "icon-b", LANE_BR_MAIN: "main",
                  LANE_BR_DETACHED: DETACHED_HEAD, LANE_BR_DEGEN: "own", LANE_BR_DEGEN_SLUG: ARCHIVE_SLUG}
+# The checkouts of repos other than claude-settings (section 29943): {name: (origin's owner/name, branch)}. The child list names
+# banchi and compassdc/q_max, and neither not-listed nor another owner's banchi.
+LANE_BR_OTHER_REPOS = {"banchi": ("swlshiv/banchi", ARCHIVE_SLUG), "banchi-form": ("swlshiv/banchi", "lane/" + ARCHIVE_SLUG),
+                       "banchi-main": ("swlshiv/banchi", "main"), "banchi-icon": ("swlshiv/banchi", "icon-b"),
+                       "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
+                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG)}
+LANE_BR_IN = {name: os.path.join(ROOT, "lanebr-" + name) for name in LANE_BR_OTHER_REPOS}
+LANE_BR_HEADS.update({LANE_BR_IN[name]: head for name, (_repo, head) in LANE_BR_OTHER_REPOS.items()})
 LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,
                    LANE_BR_ICON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_MAIN: "https://github.com/" + ARCH_REPO_SETTINGS,
                    LANE_BR_DETACHED: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_DEGEN: "https://github.com/" + ARCH_REPO_QMAX,
                    LANE_BR_DEGEN_SLUG: "https://github.com/" + ARCH_REPO_QMAX}
+LANE_BR_ORIGINS.update({LANE_BR_IN[name]: "https://github.com/" + repo for name, (repo, _head) in LANE_BR_OTHER_REPOS.items()})
 
 
 def _build_lane_branch_checkouts():
-    """The seven checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins)."""
+    """The checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins). The extras-lie checkout's
+    layout extras name claude-settings, against its origin."""
     _build_origins(LANE_BR_ORIGINS, LANE_BR_HEADS)
+    os.makedirs(os.path.join(LANE_BR_IN["extras-lie"], ".claude"), exist_ok=True)
+    with open(os.path.join(LANE_BR_IN["extras-lie"], ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"roadmap": {"github": ARCH_REPO_SETTINGS}}, handle)
 
 
 lazy_fixture(list(LANE_BR_ORIGINS), _build_lane_branch_checkouts)
@@ -1623,7 +1636,7 @@ role_refuse("a lane whose record names its step is refused from another step's b
 role_refuse("a lane whose record names its step is refused from its step's branch in another repo's origin", LANE_ROLE,
             role_path("lane-step"), cwd=LANE_BR_DEGEN_SLUG)
 role_allow("a lane on lane/<its step>, the other head form, allows", LANE_ROLE, role_path("lane-step"), cwd=LANE_BR_FORM)
-role_refuse("a lane's own step from its step's branch in shivinate7/q_max is refused: the origin must be claude-settings",
+role_refuse("a lane's own step from its step's branch in shivinate7/q_max is refused: the child list does not name that origin",
             MERGE_SHIM + " --role lane --step own", role_path("lane-step-degen"), cwd=LANE_BR_DEGEN)
 # The scanner respects strings and comments for the lane's call too, as it does for the batch runner's above.
 role_allow("a comment opener inside a string does not hide a lane's --role lane --step call", 'echo "# note" && ' + LANE_ROLE,
