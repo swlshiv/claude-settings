@@ -384,6 +384,11 @@ hold_lock() { /bin/mkdir -p "$lockdir" && printf '%s\n' "$1" > "$lockdir/pid"; }
 # holder_ends_after SECS: sets holder_pid to a process alive now that exits in SECS. It is double-forked, so its parent
 # exits at once and no zombie is left for the tool to see as alive.
 holder_ends_after() { holder_pid=$(sh -c "sleep $1 > /dev/null 2>&1 & echo \$!"); }
+# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
+lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
+# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
+# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
+poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # lock checks: the stub records the lock at each xcodebuild call, and at each simctl call with yes or no.
 lock_seen() { test -e "$work/lock_during"; }
 lock_alive() { test -e "$work/lock_alive"; }
@@ -648,15 +653,21 @@ need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
 end_case "33 stale lock (dead pid) is taken over, rewritten to the tool's pid, freed after"
 
-fresh; holder_ends_after 1; hold_lock "$holder_pid"; run SIM_TEST_LOCK_WAIT=10
+fresh; holder_ends_after 60; hold_lock "$holder_pid"
+start_tool SIM_TEST_LOCK_WAIT=15
+# The holder ends only once the run says that it waits, so no timer races the run's start.
+need "waited: stderr names the holder's pid" poll_for 30 grep -Fq "waiting for the lock held by pid $holder_pid " "$work/run.err"
+need "no simctl boot while the holder lives" no_boot
+need "the lock still names the live holder" lock_held_by_live
+kill "$holder_pid" 2>/dev/null
+finish_tool
 need "scope: the run used DUO1, the Duo whose lock it waited for" dest_is "$DUO1"
 need "exit code" rc_is 0
-need "waited: stderr names the holder's pid" grep -Fq "$holder_pid" "$work/run.err"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "lock held during xcodebuild" lock_seen
 need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
-end_case "34 live holder that ends in about 1 s: the run waits, then runs normally"
+end_case "34 live holder that ends once the run waits for it: the run then runs normally"
 
 # Crash loop: step sim-crash-loop-stop (roadmap record 55264090). Named incident: 7-minute simulator
 # crash loop, home repo.
@@ -983,9 +994,6 @@ end_case "68 lock held through a --hold run: the child sees the lock with this t
 
 # ---- Cases 69 to 77: the queued duo run, simctl list failing, a hold past its time, a crash loop in a hold, and TERM
 # during the lease wait and during a boot.
-# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
-# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
-poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # in_lease_file: this tool's pid is in leases.json, as a lease or as a place in the queue.
 in_lease_file() { lease_holds "$lease_file" "$tool_pid"; }
 # tool_ended: the tool has exited. A zombie counts as exited: finish_tool reaps it.
@@ -1666,8 +1674,6 @@ no_boot_of() { ! has_call "simctl boot $1"; }
 no_run_names() { ! grep -E '^(simctl |xcodebuild)' "$calls" | grep -Fq -- "$1"; }
 # not_booted UDID: the fixture lists no booted device with UDID.
 not_booted() { ! grep -Fq "($1) (Booted)" "$booted_file"; }
-# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
-lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
 # no_lease_file: no lease is on file, so no lease names the holder.
 no_lease_file() { [[ ! -e $lease_file ]]; }
 

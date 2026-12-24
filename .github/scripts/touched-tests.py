@@ -153,11 +153,17 @@ FUZZED_MODULES = (
     "hooks/swlshiv_precompaction.py",
 )
 
+# The suite that checks that merge.py rebinds each name of its family files, and the files it reads as text: merge.py, the
+# families and the merge tests.
+SPLIT_LOADER_SUITE = "merge/test_merge_split_loader.py"
+MERGE_FAMILY_FILES = ("merge/merge.py", "merge/merge_*.py", "merge/test_*.py")
+
 # The suites that build their cases from product code, each with the product paths (a path or a glob) it is built from. A change
 # that touches or deletes one lists the suite on the Linux leg, edited or not. GUARD_FUZZ_SUITE's command there also names the
 # changed modules after `--modules`, unless the pull request edits the suite itself, which then runs whole.
 REACHED_SUITES = (
     (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
+    (SPLIT_LOADER_SUITE, MERGE_FAMILY_FILES),
 )
 
 # The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the
@@ -175,15 +181,19 @@ HEAVY = {
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "merge/test_merge_prose_judge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "merge/test_merge_main_run.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
-    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
-    "merge/test_merge_queue.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
+    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
+    "merge/test_merge_queue.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
+    "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
+    "merge/test_merge_records.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
+    "merge/test_merge_head_runs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
 # imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
 PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
-               "merge/test_merge_main_run.py", "merge/test_merge_queue.py")
+               "merge/test_merge_main_run.py", "merge/test_merge_queue.py",
+               "merge/test_merge_ready_pass.py", "merge/test_merge_records.py", "merge/test_merge_head_runs.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
@@ -1305,4 +1315,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     main()

@@ -837,7 +837,6 @@ NO_POINTER_EXCEPTIONS = (
     ("hooks/guard_agent_spawn.py", "JUDGE_FALLBACK_EFFORT", "it runs only when neither the pointer's record nor the record beside the code can be read", "judge fallback", "effort"),
     ("hooks/shared_names.py", "LANE_MODEL", "the lane-start helper prints it and the guard's lane-start rules judge the same value, with no record read there", "lane", "model"),
     ("bin/hook-cap-test", "MODEL", "a stand-alone script that starts its own `claude` run", "hook cap test", "model"),
-    ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
     ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
     ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
     ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
@@ -863,8 +862,7 @@ NO_POINTER_EXCEPTIONS = (
   + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with",
            ("MODEL_FAMILIES", "haiku", "sonnet", "opus", "fable")) \
   + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", ("lane_opus_without_grant", "opus")) \
-  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku")) \
-  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", ("REVIEW_GRANTED_FLOOR", "haiku"))
+  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku"))
 
 
 def row_model(rows, key):
@@ -1602,4 +1600,6 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

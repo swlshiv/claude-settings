@@ -11,10 +11,12 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 1. A lane takes `lease/step-<slug>` with its topic at start and gives it back at close-out: the `bin/lane-start` prompt, the lane brief template and `docs/decisions/lease.md`. It blocks only the lease parts of slices 3 and 5. A lane started without `bin/lane-start` takes no lease, so slice 3 adds the take line to the brief or keeps such a lane known by its branch. Merged in PR 5134 (the lane's lease take).
 2. A start call is read from its `Lane brief:` line and `source_url`: `is_lane_create_session`, `_step_call`, `_step_subject`, `created_sessions`, `lane_repo_tag_hit`. Merged in PR 5199 (start-call reads).
 3. Another session is found by its step lease: `step_dup_hit`, `brief_hit` on send, `archive_hit`. A lease read that cannot finish refuses. First measure whether a cloud payload's id equals the id `lease take` stores. Merged in PR 5208 (step-lease reads).
-4. A session judges itself by branch or lease: `_own_record_is_lane` reads the call's checkout (`_checkout_is_lane`: a `lane/` branch, the role file's step by `_lane_branch_proves`, or a step lease; the repo condition stays). It waits on no branch, and the trust card moved to slice 7. Merged in two parts: part 1 in PR 5212 (own-lane judge), and part 2 in PR 5211 (the two Stop readers). `_is_page_writer` in `lint/report_guard.py` reads `lease/triage`, and `owner_waits_scan` reads the local lease refs, with no network read on each Stop.
+4. A session judges itself by branch or lease: `_own_record_is_lane` reads the call's checkout (`_checkout_is_lane`: a `lane/` branch, the role file's step by `_lane_branch_proves`, or a step lease; the repo condition stays). It waits on no branch, and the trust card moved to slice 7. Merged in two parts: part 1 in PR 5212 (own-lane judge), and part 2 in PR 5211 (the two Stop readers). `_is_page_writer` in `lint/report_guard.py` reads `lease/triage`, and `owner_waits_gap` reads the local lease refs, with no network read on each Stop. Both read the lease alone now (slice 7).
 5. The roadmap build and `merge --idle-lanes`. The live file carries no branch per session, so name who writes it and change the schema in `skills/roadmap/build.py`. After the same two branches. Part 1 is merged in PR 5213 (roadmap live steps): the roadmap build marks a step live while its step lease holds (`read_step_leases` in `skills/roadmap/build.py`). `merge --idle-lanes` still reads tags and waits for slice 7.
 6. The remaining docs. Leave the two stale sentences of `session-tiers` that have their own roadmap step. Fold the true parts of #4639's plan first, then close #4639 and #4650.
 7. Remove the tags, once one command prints nothing over non-test code in `hooks lint merge skills bin`: the literals `cs-(build|step|repo|topic|archive-ready)`, `set_session_tags`, `COORDINATOR_TAG` and the reads of a record's `tags` field. The consultant tag waits for step `consultant-tag-retired-readers`.
+
+Lands before slice 7: the lease command fetches a hat's tracking ref after its own take, give back or lift (decision `lease`).
 
 ## Picks that keep what main does
 
@@ -25,4 +27,4 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 
 ## Open
 
-- The trust-card guard (`trust_card_hit`): what proves a session once tags are gone. Waits on the owner before slice 7 (dropped from slice 4).
+- None. The trust-card guard (`trust_card_hit`) refuses every session and reads no tag (owner, 13:24 CST Dec 23, 2026, page item 1260 option a).

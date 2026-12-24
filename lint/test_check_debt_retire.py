@@ -312,6 +312,17 @@ class Isolated(Case):
         self.assertTrue(os.path.isfile(os.path.join("node_modules", "marker", "x")), "scope: the checkout has no packages")
         self.assertEqual(pairs(self.isolated(".")), [], "a relative checkout path linked node_modules to itself")
 
+    def test_i8_a_link_that_will_not_go_leaves_the_scratch_tree_and_the_packages(self):
+        self.deps_repo()
+        with unittest.mock.patch.object(D, "unlink_dir", return_value=False):
+            with D.scratch(self.dir, self.head) as tree:
+                pass
+        link = os.path.join(tree, "node_modules")
+        self.addCleanup(shutil.rmtree, os.path.dirname(tree), True)
+        self.addCleanup(D.unlink_dir, link)  # runs first: the real link goes before the recursive delete
+        self.assertTrue(os.path.isdir(tree), "scratch deleted its tree while a link stayed")
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, "node_modules", "marker", "x")), "the checkout's packages lost a file while a link stayed")
+
 
 class Closes(Case):
     """A debt file deleted between base and head is a close, and its Retire check runs on the head."""

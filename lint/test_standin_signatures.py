@@ -12,7 +12,9 @@ The interface these cases pin:
 - check_standins(product_path, test_paths) returns (findings, not_judged). Each finding is a dict with the keys
   file (the test path as given), line (the first line of the patch call), name (the product function, such as
   sh), standin (the stand-in's name, or None for a lambda or a call made inline), keyword (the missing keyword,
-  or None) and kind ("keyword" or "positional"). not_judged counts the stand-ins the check cannot resolve.
+  or None) and kind ("keyword", "positional" or "required"). not_judged counts the stand-ins the check cannot resolve.
+  A "required" finding is the reverse gap: the stand-in has a parameter with no default that at least one product
+  call, with no *args or **kwargs, does not pass. keyword holds that parameter's name.
 - python3 lint/check_standin_signatures.py [--root DIR] scans DIR, which defaults to the checkout. It pairs each
   test_X.py with X.py in the same folder, prints one line per finding that names the test file and its line,
   prints one "N stand-ins not judged" line when N is more than 0, and exits 1 on any finding, else 0.
@@ -39,7 +41,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 CHECK_REL = "lint/check_standin_signatures.py"
 CHECK = os.path.join(ROOT, "lint", "check_standin_signatures.py")
 REAL_PRODUCT = os.path.join(ROOT, "merge", "merge.py")
-REAL_TESTS = os.path.join(ROOT, "merge", "test_merge.py")
+REAL_TESTS = tuple(os.path.join(ROOT, "merge", name) for name in ("test_merge.py", "test_merge_lock.py"))
 SITES = 60
 BAD_SITE = 37
 RUN_FOLDER = None  # made in setUpModule, so an import leaks no folder
@@ -192,11 +194,13 @@ class ControlTests(unittest.TestCase):
         fixture_sh = defs_named(ast.parse(PRODUCT_STDOUT), "sh")[0]
         self.assertEqual(params(fixture_sh)[:4], params(real_sh[0])[:4],
                          "the fixture sh must take merge/merge.py's first four parameters, in order")
-        with open(REAL_TESTS, encoding="utf-8") as f:
-            real_stubs = [params(fn)[:4] for fn in defs_named(ast.parse(f.read()), "fake_sh")]
+        real_stubs = []
+        for path in REAL_TESTS:
+            with open(path, encoding="utf-8") as f:
+                real_stubs += [params(fn)[:4] for fn in defs_named(ast.parse(f.read()), "fake_sh")]
         stand_in = defs_named(ast.parse(single_patch(BROKEN_DEF)), "fake_sh")[0]
         self.assertIn(params(stand_in)[:4], real_stubs,
-                      "the fixture stand-in should take the same four parameters as a fake_sh in merge/test_merge.py")
+                      "the fixture stand-in should take the same four parameters as a fake_sh in merge/test_merge.py or merge/test_merge_lock.py")
         self.assertIn("stdout_only", keyword_names(PRODUCT_STDOUT),
                       "the fixture product must pass stdout_only= at a call site, as head() does")
         self.assertNotIn("stdout_only", params(stand_in),
@@ -386,6 +390,106 @@ class PositionalTests(unittest.TestCase):
         self.assertEqual(sorted((f["standin"], f["kind"]) for f in findings),
                          [("fake_one", "positional"), ("fake_two", "positional")],
                          "want kind positional for both, and no keyword finding: no call passes a keyword")
+
+
+def git_product(*calls):
+    """A product with the parameters of _git() in hooks/lease.py, and one function per call."""
+    text = '"""A git runner."""\ndef _git(repo, args, timeout=None, input=None):\n    return 0, "", ""\n'
+    for n, call in enumerate(calls):
+        text += "\n\ndef use_%d(repo, rest, opts):\n    return %s\n" % (n, call)
+    return text
+
+
+def git_tests(*stand_ins):
+    """A test file with one def and one patch of _git per (name, parameter list)."""
+    text = "import unittest\nimport unittest.mock\n\nimport merge\n"
+    for name, spec in stand_ins:
+        text += '\n\ndef %s(%s):\n    return 0, "", ""\n' % (name, spec)
+    text += "\n\nclass GitTests(unittest.TestCase):\n"
+    for name, _ in stand_ins:
+        text += '    def test_%s(self):\n        with unittest.mock.patch.object(merge, "_git", new=%s):\n            pass\n\n' % (
+            name, name)
+    return text
+
+
+def required_of(findings):
+    return sorted((f["standin"], f["kind"], f["keyword"]) for f in findings)
+
+
+class RequiredParameterTests(unittest.TestCase):
+    def test_a_required_positional_parameter_no_call_passes_is_a_finding(self):
+        want = "a stand-in that requires timeout, which no product call passes, is a finding"
+        product = git_product('_git(repo, ["ls-remote"])', '_git(repo, ["log"], input="x")')
+        tests = git_tests(("fake_need", "repo, args, timeout, input=None"),
+                          ("fake_need_kw", "repo, args, timeout, **kwargs"),
+                          ("fake_default", "repo, args, timeout=None, input=None"),
+                          ("fake_star", "*args, **kwargs"))
+        tests += '''
+class Fake:
+    def method(self, repo, args, input=None):
+        return 0, "", ""
+
+
+class MethodTests(unittest.TestCase):
+    def test_method(self):
+        fake = Fake()
+        with unittest.mock.patch.object(merge, "_git", new=fake.method):
+            pass
+'''
+        findings, not_judged = judge(self, want, "positional", product, {"test_merge.py": tests})
+        self.assertEqual(where(findings), [("test_merge.py", patch_line_after(tests, "def test_fake_need(")),
+                                           ("test_merge.py", patch_line_after(tests, "def test_fake_need_kw("))],
+                         "want only the two stand-ins that require timeout flagged; a default, *args and a method's self are not")
+        self.assertEqual(required_of(findings), [("fake_need", "required", "timeout"), ("fake_need_kw", "required", "timeout")],
+                         "want kind required and the parameter name timeout")
+        self.assertEqual(not_judged, 0, "want every stand-in judged")
+        run = run_cli(self, want, "cli", {"merge.py": product, "test_merge.py": git_tests(("fake_need", "repo, args, timeout"))})
+        self.assertEqual(run.returncode, 1, "want exit 1 on a required-parameter finding")
+        self.assertRegex(run.stdout, r"test_merge\.py:\d+: .*\btimeout\b", "want the finding line to name timeout")
+
+    def test_a_required_keyword_only_parameter_no_call_passes_is_a_finding(self):
+        want = "a stand-in that requires the keyword-only timeout, which no product call passes, is a finding"
+        product = git_product('_git(repo, ["ls-remote"])')
+        tests = git_tests(("fake_need", "repo, args, *, timeout, input=None"),
+                          ("fake_default", "repo, args, *, timeout=None, input=None"))
+        findings, _ = judge(self, want, "kwonly", product, {"test_merge.py": tests})
+        self.assertEqual(where(findings), [("test_merge.py", patch_line_after(tests, "def test_fake_need("))],
+                         "want only fake_need flagged; a keyword-only parameter with a default is clean")
+        self.assertEqual(required_of(findings), [("fake_need", "required", "timeout")],
+                         "want kind required and the parameter name timeout")
+        passed = git_product('_git(repo, ["log"], timeout=30)')
+        clean, _ = judge(self, want, "kwonly_passed", passed, {"test_merge.py": tests})
+        self.assertEqual(clean, [], "want no finding when the call passes the required keyword-only timeout by name")
+
+    def test_a_required_parameter_every_call_passes_or_may_pass_is_clean(self):
+        want = "no finding when every product call passes timeout, when a call unpacks, or when no call is by name"
+        tests = git_tests(("fake_need", "repo, args, timeout, input=None"))
+        flagged, _ = judge(self, want, "broken", git_product('_git(repo, ["log"])'), {"test_merge.py": tests})
+        self.assertEqual(required_of(flagged), [("fake_need", "required", "timeout")],
+                         "want the broken twin flagged first, so a check that reports nothing cannot pass the clean ones")
+        clean = {
+            "position": git_product('_git(repo, ["log"], 30)'),
+            "keyword": git_product('_git(repo, ["log"], timeout=30)'),
+            "star": git_product('_git(repo, *rest)'),
+            "double_star": git_product('_git(repo, ["log"], **opts)'),
+            "never_called": git_product('map(_git, rest)'),
+        }
+        for variant, product in clean.items():
+            with self.subTest(variant):
+                findings, _ = judge(self, want, variant, product, {"test_merge.py": tests})
+                self.assertEqual(findings, [], "want no finding for %s" % variant)
+        posonly = git_tests(("fake_posonly", "repo, args, timeout, /, **kwargs"))
+        findings, _ = judge(self, want, "posonly", clean["keyword"], {"test_merge.py": posonly})
+        self.assertEqual(required_of(findings), [("fake_posonly", "required", "timeout")],
+                         "want timeout flagged: a keyword cannot fill a positional-only parameter")
+
+    def test_one_call_that_omits_a_required_parameter_is_a_finding(self):
+        want = "a stand-in that requires timeout is flagged when one product call passes it and another does not"
+        product = git_product('_git(repo, ["ls-remote"])', '_git(repo, ["mktree"], 30, input="")')
+        tests = git_tests(("fail_get_url", "repo, args, timeout, input=None"))
+        findings, _ = judge(self, want, "mixed", product, {"test_merge.py": tests})
+        self.assertEqual(required_of(findings), [("fail_get_url", "required", "timeout")],
+                         "want one finding: the call that omits timeout raises TypeError in this stand-in")
 
 
 class JudgingTests(unittest.TestCase):

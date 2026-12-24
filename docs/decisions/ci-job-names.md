@@ -4,7 +4,7 @@
 
 Owner, 23:53 CST Dec 13, 2026, relayed in the brief of lane `clear-job-names`: "Can all the CI items also get better labels please? Sick of seeing checks 1 checks 2 etc".
 
-- Every job of `.github/workflows/checks.yml` has a `name:` of the form `<OS>: <what it tests> (<i> of <n>)`, for example `Linux: hook suites (1 of 2)`. `<OS>` is `Linux`, `Windows` or `macOS`. The `(<i> of <n>)` part is there only when the jobs of one family are shards. No two jobs share a name.
+- Every job of `.github/workflows/checks.yml` has a `name:` of the form `<OS>: <what it tests> (<i> of <n>)`, for example `Linux: hook suites (1 of 4)`. `<OS>` is `Linux`, `Windows` or `macOS`. The `(<i> of <n>)` part is there only when the jobs of one family are shards. No two jobs share a name.
 - Six jobs keep their id as their name: `all-jobs-passed` (its job key is the required check's name, and a name there would change that check), `ci-done`, `queue-deferred`, `scope`, `push-skip` and `nightly-skip` (readers look these up by id).
 - A job's id stays the key everywhere that is not a check row: `needs:`, `merge.lintJobs`, `merge.readyChecks` (`<job>:<step>`), `bin/ci-job`, the scope flags.
 - A reader that holds an id and looks at check rows or job rows maps the id to the row's name first. The one home of the map is `lint/workflow_steps.py` (`job_names`, `folder_job_names`). A job with no `name:` maps to its id, so a repo that names no job reads as before. A name written with an expression reads as the id.

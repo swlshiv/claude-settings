@@ -89,7 +89,7 @@ def lt_rm_tree(folder):
 
 
 def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
-                   artifacts=None, local=None, topic=None, owner="o", branch=None):
+                   artifacts=None, local=None, topic=None, owner="o", branch=None, also=(), act_elsewhere=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
     ref when `holder` is None. `local` (a `local_<uuid>`) is the host id the take runs under, so the record names it on its `local:`
@@ -99,7 +99,9 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
     (the claude-settings repo's own name needs the owner of SETTINGS_REPO). `branch` checks out that branch after the take. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
     `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
     write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
-    joins those layout extras, so a registered artifact of the page's repo is named there too."""
+    joins those layout extras, so a registered artifact of the page's repo is named there too. `also`, (lease, topic) pairs, are
+    further leases that `holder` takes. `act_elsewhere` names a lease that an act on another host takes, which `lease.tips` cannot
+    tell free, so a listing of its prefix fails while a read of any other lease name succeeds."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
     bare = os.path.join(ROOT, "lt-origin-" + name, owner, repo + ".git")
     agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
@@ -119,6 +121,15 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
                 home.give(clone, "origin", lease, holder)
             if lifted:
                 home.lift(clone, "origin", lease)
+            for extra, extra_topic in also:
+                lt_take(home, clone, extra, holder, local=local, topic=extra_topic)
+        if act_elsewhere:
+            home = lt_lease()
+            own_host, home._host = home._host, lambda: "another-host"
+            try:
+                home.take(clone, "origin", act_elsewhere, "session_1ELSEWHERE01", pid=1)
+            finally:
+                home._host = own_host
         if missing and holder:
             lt_rm_tree(bare)  # the origin path is gone: the lease read of this checkout fails
         if page:
@@ -384,15 +395,14 @@ sh("triage-lease: a cloud session whose remote id holds lease/triage is allowed 
 
 # =========================================================================== the role lease proves the cloud merge role (decision lease)
 #
-# Decision lease and decision session-tiers: in a cloud session, a role lease proves the merge role its role names where a
-# cs-build tag proves it today. lease/batch-runner proves `merge --role batch-runner` and a cloud `merge <pr> --confirm`;
-# a coordinator, triage, consultant or batch-runner lease proves `--role standing`. The tag stays a second proof. The lease
+# Decision lease and decision session-tiers: in a cloud session, a standing hat's lease (coordinator, triage, consultant)
+# proves a cloud `merge <pr> --confirm`. lease/batch-runner is a removed hat and proves nothing. The lease
 # is read only in a cloud session (guard_core.is_cloud), at the checkout the call acts in: the hook's cwd for `--role`, the
 # target of -C or --repo-dir for `--confirm`. A lease another session holds, a free, given-back or lifted lease, and an
 # unreadable remote each prove nothing. Each RED case below is refused on origin/main, where no cs-build tag and no cs-repo
 # tag proves the call.
 HAT_CLOUD_ENV = dict(ROLE_ENV, CLAUDE_CODE_REMOTE="true")  # s29942's CLOUD_ENV, built here because s29942 loads after this section
-HAT_BATCH = "batch-runner"  # the hat whose lease proves the batch merge
+HAT_BATCH = "batch-runner"  # a removed hat (ruling own-eliminate-batch-runner): its lease proves nothing
 HAT_STANDING = "coordinator"  # a standing hat's lease: STANDING_HOLDERS names it
 HAT_RUNNER_CMD = MERGE_SHIM + " --role batch-runner"
 HAT_STANDING_CMD = MERGE_SHIM + " --role standing"
@@ -406,7 +416,7 @@ HAT_TAGS_ONLY = role_path("tags-no-record")  # a set_session_tags call on the ow
 HAT_RUNNER_A = role_path("repo-runner-o-a")  # a batch runner whose record names cs-repo:o/a only
 # The merge tool's record of a cloud role: `session` is the raw CLAUDE_CODE_REMOTE_SESSION_ID value (merge/merge.py write_merge_role).
 HAT_ROLE_FILE = lt_config("recorded", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"],
-                                                                      "role": HAT_BATCH})}, sub="state")
+                                                                      "role": "standing"})}, sub="state")
 HB_HELD = lt_lease_clone("bat-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH)  # held by this cloud session
 HB_OTHER = lt_lease_clone("bat-held-other", holder=ROLE_OTHER, lease=HAT_BATCH)  # held by another session
 HB_FREE = lt_lease_clone("bat-free", lease=HAT_BATCH)
@@ -432,11 +442,14 @@ SL_MAIN_CS = lt_lease_clone("sl-main-cs", repo=SL_REPO, owner=SL_OWNER)         
 SL_LANE_CS = lt_lease_clone("sl-lane-cs", repo=SL_REPO, owner=SL_OWNER, branch=SL_LANE_BRANCH)                   # on lane/<step>, no lease
 SL_LANE_A = lt_lease_clone("sl-lane-a", repo="a", branch=SL_LANE_BRANCH)                                         # lane/<step> in repo o/a
 SL_SLUG_CS = lt_lease_clone("sl-slug-cs", repo=SL_REPO, owner=SL_OWNER, branch=ARCHIVE_SLUG)                     # the bare slug, no lane/ prefix
-HB_OTHER_REPO = lt_lease_clone("bat-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="x")  # the lease sits in repo o/x
 HS_HELD = lt_lease_clone("stand-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING)
 STAND_LEASE_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)
 HS_GIVEN = lt_lease_clone("stand-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_STANDING)
 HS_LIFTED = lt_lease_clone("stand-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_STANDING)
+HS_FREE = lt_lease_clone("stand-free", lease=HAT_STANDING)
+HS_MISSING = lt_lease_clone("stand-missing", missing=True, lease=HAT_STANDING)
+HS_OTHER_REPO = lt_lease_clone("stand-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="x")  # the lease sits in repo o/x
+SL_STAND_CS = lt_lease_clone("sl-stand-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo=SL_REPO, owner=SL_OWNER)  # a standing session, no step lease
 
 
 def hat_case(name, expected, command, cwd, rule=None, transcript=HAT_NO_RECORD, env=HAT_CLOUD_ENV, session=LT_CLOUD_HOLDER, **kw):
@@ -456,14 +469,13 @@ hat_case("a cloud holder of lease/coordinator runs merge --role standing with no
          HAT_STANDING_CMD, HS_HELD, rule=ROLE_RULE)
 hat_case("a cloud holder of lease/batch-runner runs merge --role standing with no tag, and is refused (ruling 992a)", "deny",
          HAT_STANDING_CMD, HB_HELD, rule=ROLE_RULE)
-# CONTROL, green on the old code and after. The batch confirm arm stays in 3b-1 (the coordinator's word, 00:53 CST Dec 6, taken as
-# written): a lease this session holds proves the confirm with no cs-repo tag, and merge.py reads the same lease.
-hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is allowed", "allow",
-         HAT_CONFIRM, HB_HELD)
-hat_case("a cloud holder of lease/batch-runner confirms with -C into its held checkout with no cs-repo tag, and is allowed", "allow",
-         MERGE_SHIM + " -C '" + HB_HELD + "' 12 --confirm --head " + LT_HEAD, HB_FREE)
+# A lease of the removed batch-runner hat proves no confirm (ruling own-eliminate-batch-runner), though this session holds it.
+hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is refused", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE)
+hat_case("a cloud holder of lease/coordinator confirms with -C into its held checkout with no cs-repo tag, and is allowed", "allow",
+         MERGE_SHIM + " -C '" + HS_HELD + "' 12 --confirm --head " + LT_HEAD, HS_FREE)
 # RED. Ruling 992a and the Sim Manager's pick (00:53 CST Dec 6): the confirm lease arm reads the standing role's lease names, so a
-# coordinator's lease proves the confirm with no cs-repo tag. Cause: the old arm reads lease/batch-runner only, so this is refused.
+# coordinator's lease proves the confirm with no cs-repo tag.
 hat_case("a cloud holder of lease/coordinator confirms in its own checkout with no cs-repo tag, and is allowed (ruling 992a)", "allow",
          HAT_CONFIRM, HS_HELD)
 # CONTROL, green on the old code and after: a standing lease given back no longer proves the confirm.
@@ -503,28 +515,28 @@ hat_case("merge --role batch-runner is refused to a session tagged with no recor
 # RED, ruling 992a (00:53 CST Dec 6): a tag with no get_session record before it no longer vetoes the lease. Cause: _unproved_confirm
 # skips the lease arm when a tag is set after the record, so this confirm is refused.
 hat_case("merge 12 --confirm is allowed to a session tagged with no record, with the lease held (ruling 992a)", "allow",
-         HAT_CONFIRM, HB_HELD, transcript=HAT_TAGS_ONLY)
+         HAT_CONFIRM, HS_HELD, transcript=HAT_TAGS_ONLY)
 # A local session is judged by its own role file. The remote id alone does not make it a cloud session, so no lease is read.
 hat_case("a local session with the remote id set is refused merge --role batch-runner, with the lease held", "deny",
          HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, env=ROLE_ENV)
-hat_case("merge 12 --confirm is refused when another session holds lease/batch-runner", "deny",
-         HAT_CONFIRM, HB_OTHER, rule=HAT_CONFIRM_RULE)
-hat_case("merge 12 --confirm is refused when lease/batch-runner is free", "deny", HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE)
-hat_case("merge 12 --confirm is refused when lease/batch-runner cannot be read", "deny",
-         HAT_CONFIRM, HB_MISSING, rule=HAT_CONFIRM_RULE)
-# Revoke: the merge tool's role file names batch-runner, so the guard reads the lease again at confirm.
-# A give-back or a lift refuses that confirm, though the file says batch-runner.
-hat_case("a cloud session that recorded batch-runner, then gave lease/batch-runner back, is refused merge 12 --confirm", "deny",
-         HAT_CONFIRM, HB_GIVEN, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
-hat_case("a cloud session that recorded batch-runner, then had lease/batch-runner lifted, is refused merge 12 --confirm", "deny",
-         HAT_CONFIRM, HB_LIFTED, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
+hat_case("merge 12 --confirm is refused when another session holds lease/coordinator", "deny",
+         HAT_CONFIRM, STAND_LEASE_OTHER, rule=HAT_CONFIRM_RULE)
+hat_case("merge 12 --confirm is refused when lease/coordinator is free", "deny", HAT_CONFIRM, HS_FREE, rule=HAT_CONFIRM_RULE)
+hat_case("merge 12 --confirm is refused when lease/coordinator cannot be read", "deny",
+         HAT_CONFIRM, HS_MISSING, rule=HAT_CONFIRM_RULE)
+# Revoke: the merge tool's role file names standing, so the guard reads the lease again at confirm.
+# A give-back or a lift refuses that confirm, though the file says standing.
+hat_case("a cloud session that recorded standing, then gave lease/coordinator back, is refused merge 12 --confirm", "deny",
+         HAT_CONFIRM, HS_GIVEN, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
+hat_case("a cloud session that recorded standing, then had lease/coordinator lifted, is refused merge 12 --confirm", "deny",
+         HAT_CONFIRM, HS_LIFTED, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
 # The lease sits in repo o/x, the call acts in free o/r through -C. Judged at the hook's cwd, the held lease would prove it.
 hat_case("merge 12 --confirm -C a free checkout is refused when the lease sits in another repo's checkout", "deny",
-         MERGE_SHIM + " -C '" + HB_FREE + "' 12 --confirm --head " + LT_HEAD, HB_OTHER_REPO, rule=HAT_CONFIRM_RULE)
+         MERGE_SHIM + " -C '" + HS_FREE + "' 12 --confirm --head " + LT_HEAD, HS_OTHER_REPO, rule=HAT_CONFIRM_RULE)
 # RED, ruling 992a (00:53 CST Dec 6): a set_session_tags call after the record no longer voids the lease. Cause: _unproved_confirm
 # skips the lease arm when a tag is set after the record, so this confirm is refused.
 hat_case("merge 12 --confirm is allowed after a set_session_tags call, with the lease held (ruling 992a)", "allow",
-         HAT_CONFIRM, HB_HELD, transcript=HAT_TAGS_AFTER)
+         HAT_CONFIRM, HS_HELD, transcript=HAT_TAGS_AFTER)
 # Pick (a) of the 3b-1 plan: the confirm lease arm reads the standing role's lease names, so a standing lease held in the checkout
 # proves the confirm there, whatever tag names another checkout. The session holds lease/triage in o/r and its tag names o/a: allowed.
 hat_case("a batch runner whose tag names o/a confirms in o/r, where it holds lease/triage, and is allowed (pick a)", "allow",
@@ -538,10 +550,10 @@ hat_case("a cloud batch runner whose tag names batch-runner is refused the role 
 # RED on the old code, ruling 992a: a cs-repo tag that names the checkout proves no confirm. The tag arm is gone (part 3b-2), so with no lease
 # held on the checkout's origin the confirm is refused. Cause: the confirm's proof reads no tag.
 hat_case("a cloud batch runner whose cs-repo tag names the checkout is refused the confirm with no lease (ruling 992a)", "deny",
-         HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_TAG)
-# The same tag, with the batch-runner lease held on the checkout's origin, is allowed: the lease proves the confirm, not the tag.
-hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm while it holds lease/batch-runner (ruling 992a)",
-         "allow", HAT_CONFIRM, HB_HELD, transcript=HAT_RUNNER_TAG)
+         HAT_CONFIRM, HS_FREE, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_TAG)
+# The same tag, with a coordinator lease held on the checkout's origin, is allowed: the lease proves the confirm, not the tag.
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm while it holds lease/coordinator (ruling 992a)",
+         "allow", HAT_CONFIRM, HS_HELD, transcript=HAT_RUNNER_TAG)
 
 # =========================================================================== the lease read's git starts (decision lease)
 #
@@ -561,9 +573,9 @@ lease_starts, push_starts = [], []
 real_git, real_popen = lease._git, subprocess.Popen
 
 
-def counted_git(repo, args, timeout, input=None):
+def counted_git(repo, args, *rest, **kwargs):
     lease_starts.append(list(args))
-    return real_git(repo, args, timeout, input=input)
+    return real_git(repo, args, *rest, **kwargs)
 
 
 class CountingPopen(real_popen):
@@ -671,14 +683,14 @@ LOG_FAMILY[LT_COST_LABEL] = FAMILY
 SKIP_ROWS.append((LT_COST_LABEL, lt_cost_check))
 FIXTURELESS_CHECKS.add(lt_cost_check)  # it builds only the clones it reads, through materialize
 
-# The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
-# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag proves nothing, so
+# The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/coordinator with no tag starts
+# at most HAT_STANDING_BOUND lease git processes on a `--confirm`, and a cs-build or cs-repo tag proves nothing, so
 # its call reads the lease too (ruling 992a). Each call is allowed, so each count comes from an allowed call.
-HAT_COST_LABEL = ("hat-lease cost: a cloud holder's `--confirm` starts at most 4 lease git processes for a batch-runner lease and at most "
-                  "13 for a coordinator's (the standing read of four leases), and a cs-repo tag proves nothing, so its call reads the lease too")
+HAT_COST_LABEL = ("hat-lease cost: a cloud holder's `--confirm` starts at most 10 lease git processes for a coordinator's lease (the "
+                  "standing read of three leases), and a cs-repo tag proves nothing, so its call reads the lease too")
 HAT_REFUSAL_COST_LABEL = ("hat-lease cost: a `--role batch-runner` call is refused before any lease read, whatever lease is held "
                           "(ruling 992a: the flag is no proof)")
-HAT_STANDING_BOUND = 13  # the standing read: one ls-remote, then three git starts for each present lease of the four
+HAT_STANDING_BOUND = 10  # the standing read: one ls-remote, then three git starts for each present lease of the three
 
 
 def hat_cost_check():
@@ -686,12 +698,10 @@ def hat_cost_check():
     if _lt_git_version() < (2, 41):
         return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
     return lt_cost_rows((
-        ("--confirm, batch-runner lease held, no cs-repo tag", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
-         LT_COST_BOUND, HAT_CONFIRM),
         ("--confirm, coordinator lease held, no cs-repo tag", HS_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
          HAT_STANDING_BOUND, HAT_CONFIRM),
-        ("--confirm, cs-repo tag proves nothing: the lease is read", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG,
-         LT_COST_BOUND, HAT_CONFIRM),
+        ("--confirm, cs-repo tag proves nothing: the lease is read", HS_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG,
+         HAT_STANDING_BOUND, HAT_CONFIRM),
     ))
 
 

@@ -221,11 +221,12 @@ count; exit 1. All right: `awaiting-report: ok (N listed)`, exit 0. The incident
 reply.
 Cost: one python process, reads 2 files, writes none, starts no git, no timer.
 
-Cost: one python process, at most one read-only git process (no fetch, no network, 30 s cap; --session-line at most two, see its mode), no
+Cost: one python process, at most one read-only git process (no fetch, no network, stopped only on a hang; --session-line at most two, see its mode), no
 extra process for --answers (it reads one more file, a folder one per answer), no
-file written without --write, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
+file written without --write but the hang stop's temp files, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
 Without --items: 0 gh processes. With it: one gh process per open item with a `waits` field, at most WAIT_CAP, each
-run to its end or its 30 s cap before the next (a lane line starts none); no file written, no timer, no process left running.
+run to its end, stopped only on a hang (its temp files are removed), before the next (a lane line starts none); no timer,
+no process left running.
 """
 import argparse
 import datetime
@@ -440,15 +441,22 @@ def pointer_checkout():
     return None
 
 
-def read_origin_main(checkout):
+def _silence():
+    """The silence that ends a git read here: hooks/git_reads.py `silence_window`, the hook's window unless the caller set one."""
+    import git_reads
+    return git_reads.silence_window()
+
+
+def read_origin_main(checkout, hang=None):
     """(page text, short commit sha, blob sha) of page.html at origin/main in `checkout`, or None. The blob
     sha is the full 40-hex id of main's page.html, the one name of "main's page version" (the guard's stamp
-    and the session-start line compare it). One git process, read only."""
+    and the session-start line compare it). One git process, read only, stopped on a hang: after `hang` seconds of silence,
+    else _silence()."""
     want = ("origin/main\norigin/main:%s\n" % TEMPLATE_IN_GIT).encode()
     try:
         import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); never a raw spawn
         done = _nowindow.run(["git", "-C", checkout, "cat-file", "--batch"], input=want,
-                             capture_output=True, timeout=GIT_TIMEOUT)
+                             capture_output=True, hang=_silence() if hang is None else hang)
     except (ImportError, OSError, subprocess.SubprocessError):
         return None
     out, objects = done.stdout, []
@@ -463,15 +471,22 @@ def read_origin_main(checkout):
     return objects[1][1].decode("utf-8", errors="replace"), objects[0][0][:8], objects[1][0]
 
 
-def find_template(main_path):
+def find_template(main_path, hang=None):
     """(text, source name, blob sha) of main's page.html for single-page mode, or None when main cannot be
-    read. The blob sha is None for a --main file. Raises OSError when --main names a file that cannot be read."""
+    read. The blob sha is None for a --main file. Raises OSError when --main names a file that cannot be read.
+    Single-page mode is no hook, so its read stops after the default silence; a hook passes its own `hang`."""
     if main_path:
         with open(main_path, encoding="utf-8", errors="replace", newline="") as f:
             return f.read(), main_path, None
     checkout = checkout_of(HERE) or pointer_checkout()
     if checkout:
-        got = read_origin_main(checkout)
+        if hang is None:
+            try:
+                import _nowindow
+                hang = _nowindow.hang_seconds_default()
+            except ImportError:
+                pass  # read_origin_main reads this as main not readable
+        got = read_origin_main(checkout, hang=hang)
         if got:
             return got[0], "origin/main %s" % got[1], got[2]
         print("stale_pages: origin/main is not readable in %s" % checkout, file=sys.stderr)
@@ -590,7 +605,7 @@ def read_record_stamp(root):
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
         done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (ref, RECORD_PATH)],
-                             capture_output=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+                             capture_output=True, hang=_silence(), stdin=subprocess.DEVNULL)
         if done.returncode != 0:
             return None
         blob = json.loads(done.stdout.decode("utf-8", errors="replace")).get("blob")
@@ -722,11 +737,12 @@ def parse_waits(waits):
 
 
 def ask_gh(argv):
-    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, ended or killed at GIT_TIMEOUT."""
+    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, with no time limit, stopped only on a hang."""
     gh = os.environ.get("WAITING_PAGE_GH") or "gh"
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             hang=_nowindow.hang_seconds_default())
     except (ImportError, OSError, subprocess.SubprocessError) as err:
         raise ValueError("gh did not run (%s)" % type(err).__name__)
     if done.returncode != 0:
@@ -1783,4 +1799,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:  # the script needs no hooks/ folder (see its docstring): with none reachable it runs with the stream's own encoding
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    except ImportError:
+        pass
+    else:
+        utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

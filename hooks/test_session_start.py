@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Session-start notice for agent worktrees. hooks/session_start.sh prints
-one notice when more than 50 `.claude/worktrees/agent-*` worktrees exist. At exactly 50 it prints
+one notice when more than 50 agent worktrees (`.claude/worktrees/agent-*` and the
+Workflow agents' `wf_<run>-<n>`) exist. At exactly 50 it prints
 none. Real git repo and real `git worktree add`. The hook runs as the harness runs it: `sh
 session_start.sh` with the session payload on stdin. Stdlib only. Exit 0 on PASS, 1 on FAIL.
 
     python hooks/test_session_start.py
 """
+import collections
 import hashlib
 import importlib.util
 import json
@@ -30,6 +32,8 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
+import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
@@ -158,10 +162,10 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             self.skipTest("this account cannot create a symlink: %s" % error)
         return link
 
-    def add_agent_worktrees(self, count):
+    def add_agent_worktrees(self, count, name="agent-s%03d"):
         for _ in range(count):
             self.made += 1
-            path = os.path.join(self.primary, ".claude", "worktrees", "agent-s%03d" % self.made)
+            path = os.path.join(self.primary, ".claude", "worktrees", name % self.made)
             vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", path, "HEAD")
 
     def mktemp_shim(self, name, tmpdir):
@@ -191,6 +195,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         else:
             for name in ("layout.py", "layout.json"):
                 shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
+            os.makedirs(os.path.join(pointer, "hooks"), exist_ok=True)  # layout.py switches its streams through it in its main block
+            shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(pointer, "hooks", "utf8_streams.py"))
         if layout_json is not None:
             with open(os.path.join(pointer, "lint", "layout.json"), "w", encoding="utf-8") as handle:
                 handle.write(layout_json)
@@ -219,6 +225,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             body["source"] = source
         payload = json.dumps(body, separators=(",", ":") if compact else None)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config, CLAUDE_SETTINGS_FETCH_TIMEOUT=fetch_timeout)
+        env.pop("CLAUDE_ENV_FILE", None)  # a cloud runner's own env file is never written by a case
         env.update(getattr(self, "pinned_env", {}))  # a case may pin git's config, such as an empty global file
         if path_dir is not None:
             env["PATH"] = path_dir + os.pathsep + env.get("PATH", "")
@@ -274,7 +281,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         with self.subTest(agent_worktrees=LIMIT):
             extra = [line for line in at_limit if line not in baseline]
             self.assertEqual(extra, [], "a notice printed at %d agent worktrees" % LIMIT)
-        self.add_agent_worktrees(1)
+        self.add_agent_worktrees(1, name="wf_0ae5db7a-84e-%d")  # a Workflow script agent's tree counts too
         above = self.run_hook()
         extra = [line for line in above if line not in baseline]
         with self.subTest(agent_worktrees=LIMIT + 1):
@@ -299,6 +306,26 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass  # macOS answers EPERM, not ESRCH, for a group with no live members
+
+class SessionStartAgentTreeNameTests(unittest.TestCase):
+    """session_start.sh holds a copy of the agent worktree name test (decision `copied-lists-fail`)."""
+
+    def test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees(self):
+        with open(HOOK, encoding="utf-8") as handle:
+            found = re.findall(r"""grep -E -c '([^']*)' "\$wl_out\"""", handle.read())
+        self.assertEqual(len(found), 1, "expected one worktree count pattern in the hook, found %r" % found)
+        primary = os.path.join(RUN_FOLDER, "name-test")
+        for name, is_agent in (("wf_0ae5db7a-84e-2", True), ("agent-a1b2c3", True), ("agent-", True),
+                               ("wf_notes", False), ("wf_", False), ("xwf_1-2", False),
+                               ("xwf_0ae5db7a-84e-2", False), ("wf_0ae5db7a-84e-2x", False)):
+            with self.subTest(name=name):
+                path = "%s/.claude/worktrees/%s" % (primary, name)
+                answer = subprocess.run(["grep", "-E", "-c", found[0]], input="worktree %s\n" % path,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertIn(answer.returncode, (0, 1), "grep could not run: %s" % answer.stderr)
+                self.assertEqual((answer.returncode == 0, sweep._is_agent_worktree(primary, path)),
+                                 (is_agent, is_agent), "(hook, janitor) disagree with the expected answer")
+
 
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
@@ -417,6 +444,127 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(remote_session_id="")
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         self.assertEqual(self.role_lines(lines), [], "a tier line printed with an empty session id: %r" % lines)
+
+
+@unittest.skipIf(os.name == "nt", "a cloud session runs on Linux, and the case sources a POSIX env file")
+class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
+    """In a cloud session the Bash tool finds an installed tool by its short name. The tool runs CLAUDE_ENV_FILE's
+    lines before each command, in the same shell (Claude Code docs, env-vars), so the case sources that file in a
+    fresh non-interactive bash. The shell reads no rc file, so only the env file can put the tool on PATH."""
+
+    def start(self, remote, session_cwd=None, marker="checkout ", env_file=None):
+        """Runs the hook once with a throwaway HOME that holds an installed wait-pid. Returns (the bin folder, the
+        env file). marker: the start of a line that shows the hook ran to its report."""
+        home = os.path.join(self.root, "cloud-home")
+        bin_dir = os.path.join(home, ".claude", "bin")
+        os.makedirs(bin_dir)
+        tool = os.path.join(bin_dir, "wait-pid")
+        with open(tool, "w", encoding="utf-8") as out:
+            out.write("#!/bin/sh\nexit 0\n")
+        os.chmod(tool, 0o755)
+        env_file = env_file or os.path.join(self.root, "session-env.sh")
+        self.pinned_env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
+                           "CLAUDE_ENV_FILE": env_file}
+        self.start_lines = self.run_start(remote, session_cwd, marker)
+        return bin_dir, env_file
+
+    def run_start(self, remote, session_cwd=None, marker="checkout "):
+        lines = self.run_hook(remote=remote, source="startup", session_cwd=session_cwd)
+        # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
+        self.assertTrue(any(line.startswith(marker) for line in lines),
+                        "the hook printed no %r line: %r" % (marker, lines))
+        return lines
+
+    def env_lines(self, env_file):
+        if not os.path.exists(env_file):
+            return []
+        with open(env_file, encoding="utf-8") as src:
+            return [line for line in src.read().splitlines() if line.strip()]
+
+    def assert_fresh_bash_finds_the_tools(self, bin_dir, env_file):
+        shell = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c",
+             '[ ! -f "$1" ] || . "$1"; command -v wait-pid; printf "%s\\n" "${PATH%%:*}"', "bash", env_file],
+            capture_output=True, text=True, timeout=60,
+            env={"HOME": self.pinned_env["HOME"], "PATH": "/usr/bin:/bin"})
+        self.assertEqual(shell.stdout.splitlines(), [os.path.join(bin_dir, "wait-pid"), bin_dir],
+                         "after a cloud start a fresh bash does not find wait-pid first on PATH in the installed bin")
+
+    def test_cloud_start_puts_the_installed_tools_first_on_the_bash_tool_path(self):
+        self.assert_fresh_bash_finds_the_tools(*self.start("true"))
+
+    def test_cloud_start_outside_a_git_tree_puts_the_installed_tools_on_the_path(self):
+        # The hook leaves early outside a git tree, and a cloud session may start there.
+        self.assert_fresh_bash_finds_the_tools(
+            *self.start("true", session_cwd=self.outside_a_git_tree(), marker="session tier:"))
+
+    def test_local_start_writes_no_env_line_and_no_rc_file(self):
+        _, env_file = self.start(None)
+        self.assertEqual(self.env_lines(env_file), [], "a local start wrote to the env file")
+        written = [n for n in (".bashrc", ".zshrc", ".profile", ".bash_profile", ".zshenv")
+                   if os.path.exists(os.path.join(self.pinned_env["HOME"], n))]
+        self.assertEqual(written, [], "a local start wrote an rc file")
+
+    def test_second_cloud_start_adds_no_second_path_line(self):
+        _, env_file = self.start("true")
+        first = self.env_lines(env_file)
+        self.run_start("true")
+        self.assertEqual(self.env_lines(env_file), first, "a second cloud start changed the env file")
+
+    def test_unwritable_env_file_prints_one_plain_line_and_no_stderr(self):
+        env_file = os.path.join(self.root, "env-file-is-a-folder")
+        os.makedirs(env_file)  # a folder cannot be appended to, by any user
+        self.start("true", env_file=env_file)
+        told = [line for line in self.start_lines if "CLAUDE_ENV_FILE" in line]
+        self.assertEqual([line.split(":", 1)[0] for line in told], ["cloud PATH"],
+                         "want one cloud PATH line about the env file, got %r" % told)
+        self.assertEqual(self.last_stderr, "", "the failed write reached stderr")
+
+    def test_install_and_the_hook_hold_the_same_one_path_line(self):
+        found = []
+        for path in (os.path.join(HERE, "..", "install.sh"), HOOK):
+            with open(path, encoding="utf-8") as src:
+                lines = [line for line in src.read().splitlines()
+                         if "export PATH" in line and ".claude/bin" in line and not line.lstrip().startswith("#")]
+            self.assertEqual(len(lines), 1, "want one export PATH line naming .claude/bin in %s, got %r"
+                             % (os.path.basename(path), lines))
+            found.append(re.findall(r"'(export PATH=[^']*)'", lines[0]))
+        self.assertEqual(len(found[1]), 1, "the hook's PATH line is not one quoted export: %r" % found[1])
+        self.assertEqual(found[0], found[1], "install.sh and session_start.sh write different PATH lines")
+
+
+class SessionStartSelfLineTests(SessionStartAgentWorktreeNoticeTests):
+    """The "your own session" line prints once in every session, cloud or local, in a git tree or not, and does not
+    depend on the tier line (decision session-self-line)."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def test_every_session_gets_the_self_line_once(self):
+        outside = self.outside_a_git_tree()
+        for name, kwargs in (("local", {}), ("cloud", {"remote": "true"}),
+                             ("local outside git", {"session_cwd": outside}),
+                             ("cloud outside git", {"remote": "true", "session_cwd": outside})):
+            with self.subTest(name):
+                lines = self.run_hook(**kwargs)
+                found = [line for line in lines if line.startswith("your own session:")]
+                self.assertEqual(len(found), 1, "not printed once: %r" % lines)
+                self.assertIn('session_id "self"', found[0])
+                self.assertIn("pass get_session no session_id", found[0])
+                self.assertEqual(self.last_stderr, "")
+
+    @unittest.skipIf(os.name == "nt", "the PATH without git is built from symlinks")
+    def test_a_machine_without_git_still_gets_the_self_line(self):
+        tools = os.path.join(self.root, "no-git-path")
+        os.makedirs(tools)
+        for tool in ("sh", "cat", "sed", "head", "dirname", "basename", "readlink"):
+            os.symlink(shutil.which(tool), os.path.join(tools, tool))
+        argv, env, payload, where = self.hook_launch()
+        env["PATH"] = tools
+        answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where, timeout=120)
+        self.assertEqual((answer.returncode, answer.stderr), (0, ""))
+        lines = answer.stdout.splitlines()
+        self.assertEqual([line.split(":")[0] for line in lines], ["your own session"], lines)
 
 
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
@@ -584,15 +732,6 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         return re.search(r"archiv\w*[^,;.()]*\bafter\b[^,;.()]*get_session", sentence) is not None
 
     @staticmethod
-    def runner_subject_only(sentence):
-        """True when the words before the verb `runs` name the batch runner tag and no other session kind."""
-        verb = re.search(r"\bruns?\b", sentence)
-        if verb is None:
-            return False
-        subject = sentence[:verb.start()]
-        return "cs-build:batch-runner" in subject and len(SessionStartMergeRoleTests.SESSION_KIND.findall(subject)) == 1
-
-    @staticmethod
     def idle_lanes_sentences(line):
         """The tier line's sentences that name the idle-lanes command, by its verb and flag."""
         return [s for s in sentences(line) if "merge --idle-lanes" in s]
@@ -665,21 +804,21 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertFalse(self.says_coordinator_merges(sentence), "the no-parent sentence says a coordinator merges: %r" % sentence)
 
     def hand_off_sentence(self):
-        """The tier line's one sentence that hands a branch to the batch runner. Asserts that scope before any content."""
-        found = [s for s in sentences(hook_role_line()) if "hands" in s and "batch runner" in s]
+        """The tier line's one sentence that leaves a lane's merge to another session. Asserts that scope before any content."""
+        found = [s for s in sentences(hook_role_line()) if "leaves the merge" in s]
         self.assertEqual(len(found), 1, "expected one hand-off sentence, found %d: %r" % (len(found), found))
         return found[0]
 
-    # decision session-tiers: only a lane (a session with a parent_session_id) hands its branch to the batch runner
+    # decision session-tiers: only a lane (one with a parent_session_id) leaves its merge to another session
     def test_the_hand_off_sentence_names_a_parent_session_id(self):
         self.assertIn("parent_session_id", self.hand_off_sentence(), "the hand-off sentence names no parent_session_id")
 
-    # decision session-tiers: only a lane session hands its branch to the batch runner; a parent_session_id alone is not one
+    # decision session-tiers: only a lane leaves its merge to another session; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
         self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
 
-    # decision session-tiers: only a lane session hands its branch to the batch runner
+    # decision session-tiers: only a lane leaves its merge to another session
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
         self.assertNotIn("any other session", self.hand_off_sentence().lower(), "the hand-off sentence says any other session hands off")
 
@@ -720,10 +859,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     # decision session-tiers: a hand-off that names no lane session does not scope to the lane (green control)
     def test_the_lane_predicate_rejects_a_hand_off_that_names_no_lane(self):
-        self.assertFalse(self.names_a_lane("A session with a parent_session_id hands its reviewed branch, head and PR to the batch "
-                                           "runner (list_sessions, tag cs-build:batch-runner, same repo) and never merges."))
-        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) hands its reviewed branch, head and PR to the batch "
-                                          "runner and never merges."))
+        self.assertFalse(self.names_a_lane("A session with a parent_session_id leaves the merge to the session that started it."))
+        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) leaves the merge to the session that started it."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
     # for its own step and may merge a ready PR of the claude-settings repo, whichever session opened it (owner, 13:01 CST Dec 17, 2026,
@@ -745,7 +882,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     MERGE_PINS = (("a ready PR", r"^may merge (?:a|any|only its own) ready PR\b"),
                   ("the claude-settings repo", r" ready PR in the claude-settings repo,"),
                   ("a PR of whichever session", r", whichever session opened it,"),
-                  ("merge <pr> --confirm --head <sha>", r"with `merge <pr> --confirm --head <sha>`$"))
+                  ("merge <pr> --confirm --head <sha>", r"with `~/\.claude/bin/merge <pr> --confirm --head <sha>`$"))
 
     @staticmethod
     def lane_never_merges(sentence):
@@ -754,9 +891,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def ready_form(sentence):
-        """True when the sentence holds the lane's own ready mark in the role form, `merge --role lane --step <slug> <pr> --ready` (the slug and
+        """True when the sentence holds the lane's own ready mark in the role form, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready` (the slug and
         the pr are one token each), and says the mark is of its own draft, once."""
-        return (re.search(r"merge --role lane --step \S+ \S+ --ready", sentence) is not None
+        return (re.search(r"~/\.claude/bin/merge --role lane --step \S+ \S+ --ready", sentence) is not None
                 and re.search(r"\bits own draft PR ready once\b", sentence) is not None)
 
     def lane_role_sentence(self):
@@ -787,8 +924,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # green controls (P2): the helpers pass a sentence built like the lane rule, and reject its wrong forms
     def test_the_lane_helpers_pass_the_rule_and_reject_its_wrong_forms(self):
         rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
-                "whichever session opened it, with `merge <pr> --confirm --head <sha>`; "
-                "it marks its own draft PR ready once with merge --role lane --step <slug> <pr> --ready.")
+                "whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; "
+                "it marks its own draft PR ready once with ~/.claude/bin/merge --role lane --step <slug> <pr> --ready.")
         self.assertTrue(self.get_session_before_lane_role(rule), "the get_session order is not read")
         self.assertFalse(self.get_session_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then get_session."),
                          "a get_session after the role command is read as first")
@@ -799,11 +936,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         for old, new, lost in (("a ready PR", "a PR", "a ready PR"), ("a ready PR", "a ready or draft PR", "a ready PR"),
                                ("claude-settings repo,", "claude-settings repo or any repo,", "the claude-settings repo"),
                                ("whichever session opened it", "if it opened it", "a PR of whichever session"),
-                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>")):
+                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>"),
+                               ("`~/.claude/bin/merge <pr>", "`merge <pr>", "merge <pr> --confirm --head <sha>")):
             self.assertNotIn(lost, holds(rule.replace(old, new)), "%r for %r is read as %s" % (new, old, lost))
         self.assertFalse(self.ready_form(rule.replace("its own draft PR", "any draft PR")), "a mark of any draft is read as of its own")
         self.assertTrue(self.ready_form(rule), "the role form of the own ready mark is not read")
-        self.assertFalse(self.ready_form("A lane runs merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
+        self.assertFalse(self.ready_form(rule.replace("once with ~/.claude/bin/merge", "once with merge")), "a bare ready mark is read as the role form")
+        self.assertFalse(self.ready_form("A lane runs ~/.claude/bin/merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
         self.assertFalse(self.ready_form("A lane marks its own draft PR ready once with merge --confirm <pr>."),
                          "a ready once with no role form is read as the role form")
         self.assertTrue(self.binds("A lane may merge only its own ready PR; never --ready.", r"\b(?:never|not|no)\b", r"--ready"),
@@ -818,13 +957,14 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         found = self.idle_lanes_sentences(hook_role_line())
         self.assertEqual(len(found), 1, "expected one sentence naming merge --idle-lanes, found %d: %r" % (len(found), found))
 
-    def test_the_idle_lanes_sentence_names_the_batch_runner_tag(self):
+    def test_the_idle_lanes_sentence_names_no_batch_runner_tag(self):
         sentence = self.idle_lanes_sentence()
-        self.assertIn("cs-build:batch-runner", sentence, "the idle-lanes sentence names no cs-build:batch-runner tag: %r" % sentence)
+        self.assertNotIn("batch-runner", sentence, "the idle-lanes sentence names the removed cs-build:batch-runner tag: %r" % sentence)
 
-    def test_the_idle_lanes_sentence_has_the_batch_runner_tag_as_its_only_subject(self):
+    def test_the_idle_lanes_sentence_has_the_merging_session_as_its_subject(self):
         sentence = self.idle_lanes_sentence()
-        self.assertTrue(self.runner_subject_only(sentence), "the words before `runs` do not name only the batch runner tag: %r" % sentence)
+        self.assertEqual(sentence.partition(" runs ")[0], "A session that merges or closes a pull request of a lane",
+                         "the words before `runs` are not the session that merges or closes a lane's pull request: %r" % sentence)
 
     def test_the_idle_lanes_sentence_does_not_name_the_coordinator(self):
         sentence = self.idle_lanes_sentence()
@@ -841,9 +981,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(told, "no sentence names ~/.claude/bin/merge --idle-lanes --live FILE")
 
     def test_the_idle_lanes_sentence_puts_get_session_not_the_command_after_each_merge(self):
-        # No merge runs or prints the list: after each merge the runner reads the merged lanes; the command is a hand run.
+        # No merge runs or prints the list: the session that merged reads the merged lane; the command is a hand run.
         sentence = self.idle_lanes_sentence()
-        self.assertRegex(sentence, r"runs get_session after each merge")
+        self.assertRegex(sentence, r"merges or closes a pull request of a lane runs get_session")
         self.assertNotRegex(sentence, r"after (?:each|every) merge[^(]*merge --idle-lanes")
         self.assertIn("A landed merge prints no lane list.", hook_role_line())
 
@@ -908,14 +1048,6 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertFalse(self.archive_follows_get_session("archives each lane and runs get_session on it."),
                          "archive before get_session with no after is read as in order")
 
-    def test_the_runner_subject_helper_passes_one_runner_subject_and_rejects_a_second_one(self):
-        self.assertTrue(self.runner_subject_only("A session tagged cs-build:batch-runner, and no other, runs `x`."),
-                        "the one batch runner subject is rejected")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and any session, runs `x`."),
-                         "a second session subject is accepted")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and a solo session does too, runs `x`."),
-                         "a solo session subject is accepted")
-
 
 # The SessionStart roster block (decision lease). Its rows are the live hat leases on origin, refs/heads/lease/<hat>. The start
 # hook fetches each listed lease into refs/remotes/origin/lease/<hat> (hooks/session_start.sh), and the block reads those refs.
@@ -928,11 +1060,11 @@ ROSTER_RUNNER_ID = "session_013RosterRunnerCc0003"
 ROSTER_LANE_ID = "session_01RosterLaneOutside9"  # a lane's id on a notes line, which is no row
 ROSTER_CONSULTANT_ID = "session_01RosterConsultantFf0006"  # the consultant: a hat with a live lease
 LOCAL_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local session's holder: the bare uuid, as a lease records it
-# The hats in the order the block prints them. lease.HATS lists batch-runner first, so a case compares that as a set.
-LEASE_HAT_ORDER = ("coordinator", "triage", "consultant", "batch-runner")
+# The hats in the order the block prints them.
+LEASE_HAT_ORDER = ("coordinator", "triage", "consultant")
 # (role word the block must print, the row's id) for each of the three rows the default fixture holds.
 ROSTER_ROWS_ASSERTED = (("coordinator", ROSTER_COORD_ID), ("triage", ROSTER_TRIAGE_ID),
-                        ("batch runner 10", ROSTER_RUNNER_ID))
+                        ("consultant", ROSTER_CONSULTANT_ID))
 ROSTER_RECORD_HEAD = ("## Standing sessions\n\nThis roster is the one record of who holds each standing session.\n\n")
 
 
@@ -948,19 +1080,20 @@ def roster_record(rows):
 
 DEFAULT_ROSTER_ROWS = [roster_row("Coordinator", "coordinator", ROSTER_COORD_ID),
                        roster_row("Triage", "triage", ROSTER_TRIAGE_ID),
-                       roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID)]
+                       roster_row("Consultant", "owner's voice", ROSTER_CONSULTANT_ID)]
 # The record writers are the shared helper's (testing/lease_fixture.py): one home for the lines the roster reads.
 lease_text = lease_fixture.lease_text
 released_text = lease_fixture.released_text
 
 
+# Full size: every hat holds a live lease.
 DEFAULT_LEASES = {"coordinator": lease_text("coordinator", ROSTER_COORD_ID, "coordinator"),
                   "triage": lease_text("triage", ROSTER_TRIAGE_ID, "triage"),
-                  "batch-runner": lease_text("batch-runner", ROSTER_RUNNER_ID, "batch runner 10")}
-# Full size: every hat holds a live lease.
-FULL_LEASES = dict(DEFAULT_LEASES, consultant=lease_text("consultant", ROSTER_CONSULTANT_ID, "owner's voice"))
+                  "consultant": lease_text("consultant", ROSTER_CONSULTANT_ID, "owner's voice")}
+# A lease of the removed hat that a session left on origin (ruling own-eliminate-batch-runner).
+STALE_LEASE = lease_text("batch-runner", ROSTER_RUNNER_ID, "batch runner 10")
 # The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap.
-# A hat holds one lease, so there are at most four rows, and long titles make the cut bite. The rows' ids are numbered.
+# A hat holds one lease, so there are at most three rows, and long titles make the cut bite. The rows' ids are numbered.
 ROSTER_CAP = 1500
 ROSTER_CAP_ID = "session_01RosterCap%04dXy"
 # The worst case: every part that can grow, at its largest. Each hat's row carries a long title, and the caution level adds
@@ -1024,6 +1157,97 @@ class LeaseOriginMixin:
     def drop_lease(self, hat):
         """Delete the lease ref on origin, as a hand delete does. The checkout's tracking ref stays until a fetch."""
         vcs(self.origin, "update-ref", "-d", "refs/heads/lease/" + hat)
+
+
+held_line = lease_fixture.held_line
+
+
+class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
+    """After a resume, a session that holds a hat lease reads one line that says to take it again (role overhaul, lane A).
+    A session that holds none reads none. A compaction also runs `swlshiv_precompaction.py --reorient`, which owns the line
+    there (test_precompact_handoff.py), so this hook prints none on compact and the holder reads it once."""
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None  # the parent class runs it
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+            os.environ.pop(name, None)
+
+    def held_lines(self, lines):
+        return [line.strip() for line in lines if "you hold `" in line]
+
+    def test_a_resumed_holder_reads_one_take_line_per_hat_it_holds_and_a_compacted_one_none_here(self):
+        for hat in LEASE_HAT_ORDER:
+            others = {other: lease_text(other, ROSTER_COORD_ID, other) for other in LEASE_HAT_ORDER if other != hat}
+            self.put_leases(dict(others, **{hat: lease_text(hat, SESSION, hat)}))
+            with self.subTest(hat=hat, source="resume"):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line(hat)],
+                                 "the resume of the %s holder" % hat)
+            with self.subTest(hat=hat, source="compact"):
+                self.assertEqual(self.held_lines(self.run_hook(source="compact")), [],
+                                 "a compaction's line is --reorient's, so a second one printed here")
+
+    def test_a_resumed_cloud_holder_reads_the_line_by_its_session_id(self):
+        self.put_leases({"triage": lease_text("triage", "session_01HeldCloudAa0001", "triage")})
+        lines = self.run_hook(source="resume", remote_session_id="cse_01HeldCloudAa0001")
+        self.assertEqual(self.held_lines(lines), [held_line("triage")], "the resume of the cloud holder")
+
+    def test_only_a_live_holder_reads_the_line_and_only_after_a_resume(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the holder's resume")
+        with self.subTest("a plain start of the holder"):
+            self.assertEqual(self.held_lines(self.run_hook(source="startup")), [])
+        for cause, text in (("another session holds it", lease_text("coordinator", ROSTER_COORD_ID, "coordinator")),
+                            ("the lease was given back", released_text("coordinator"))):
+            self.put_lease("coordinator", text)
+            with self.subTest(cause=cause):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], cause)
+        self.drop_lease("coordinator")
+        with self.subTest("no lease ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [])
+        self.put_lease("coordinator", lease_text("coordinator", SESSION, "coordinator"))
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the resume that fetches the ref")
+        vcs(self.primary, "remote", "set-url", "origin", self.origin + "-gone")
+        stale = vcs(self.primary, "log", "-1", "--format=%B", lease_fixture.lease_ref("coordinator")).stdout
+        self.assertIn("holder: " + SESSION, stale, "scope: no stale tracking ref names this session")
+        with self.subTest("a failed fetch and a stale held ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], "a line from refs not just fetched")
+
+    def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        # Git starts come from git's own trace: on Windows the hook's python runs git.exe, which a PATH shim never sees.
+        folder = os.path.join(self.root, "shim")
+        git_log = os.path.join(self.root, GIT_TRACE_LOG)
+        log = os.path.join(self.root, "python-starts.log")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+
+        def starts(source, session_id=SESSION):
+            for path in (log, git_log):
+                open(path, "w").close()
+            lines = self.run_hook(source=source, path_dir=folder, session_id=session_id, trace_file=git_log)
+            # The temp file of one run has another name in the next, so it reads as one word.
+            git = collections.Counter(re.sub(r"\S*/tmp\.\S+", "TMP", line) for line in trace_starts(git_log))
+            return lines, len(log_lines(log)), git
+
+        self.run_hook()  # the first start may do one-time work
+        _, plain, plain_git = starts("startup")
+        self.assertGreater(plain, 0, "control: the shim counted no python start")
+        lines, count, git = starts("resume")
+        self.assertEqual(self.held_lines(lines), [held_line("coordinator")], "scope: the counted start prints the line")
+        self.assertLessEqual(count, plain, "a resume of a holder starts more python than a plain start")
+        added, dropped = git - plain_git, plain_git - git
+        self.assertEqual((sum(added.values()), dict(dropped)), (1, {}), "a resume's git starts over a plain start: %r" % dict(added))
+        self.assertRegex(next(iter(added)), r"^for-each-ref .*refs/remotes/origin/lease/", "the added start is not the lease ref read")
+        with self.subTest("a resume with no session id"):
+            lines, _, bare = starts("resume", session_id=None)
+            self.assertEqual((self.held_lines(lines), dict(bare - plain_git)), ([], {}), "a session with no id read the refs")
 
 
 class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
@@ -1127,16 +1351,18 @@ class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeT
         self.assertTrue(self.block_lines(lines), "the leases' rows are not printed when the roadmap record has no roster section")
 
     def test_a_full_roster_prints_one_line_per_hat_in_hat_order(self):
-        self.put_leases(FULL_LEASES)
+        self.put_leases(DEFAULT_LEASES)
+        self.put_lease("batch-runner", STALE_LEASE)
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
+        self.assertEqual([line for line in lines if ROSTER_RUNNER_ID in line], [], "a lease of the removed batch-runner hat prints a row")
         at = []
-        for sid in (ROSTER_COORD_ID, ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID, ROSTER_RUNNER_ID):
+        for sid in (ROSTER_COORD_ID, ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID):
             with self.subTest(row=sid):
                 named = [index for index, line in enumerate(lines) if sid in line]
                 self.assertEqual(len(named), 1, "expected one line that names %s, got %r" % (sid, [lines[i] for i in named]))
                 at.append(named[0])
-        self.assertEqual(at, sorted(at), "the rows do not print in hat order coordinator, triage, consultant, batch-runner")
+        self.assertEqual(at, sorted(at), "the rows do not print in hat order coordinator, triage, consultant")
 
     def test_a_released_lease_prints_no_row(self):
         self.put_lease("coordinator", released_text("coordinator"))
@@ -1501,8 +1727,8 @@ class LeaseRowsTests(unittest.TestCase):
                          ("triage", ROSTER_TRIAGE_ID), ("coordinator", ROSTER_COORD_ID)):
             self.put(hat, lease_text(hat, sid, hat))
         self.assertEqual([row[0] for row in own_session.lease_roster_rows(self.repo)],
-                         ["Coordinator", "Triage", "Consultant", "Batch runner"],
-                         "the rows do not come in hat order coordinator, triage, consultant, batch-runner")
+                         ["Coordinator", "Triage", "Consultant"],
+                         "the rows are not coordinator, triage, consultant in hat order, with none for the removed batch-runner hat")
 
     def test_the_send_id_of_a_live_lease_is_its_local_line(self):
         self.scope("lease_send_id")
@@ -1852,6 +2078,12 @@ def log_lines(path):
         return [entry.strip() for entry in handle if entry.strip()]
 
 
+def trace_starts(path):
+    """Each git start in git's own trace (GIT_TRACE) at `path`, as its argv after `git`; the -C and -c options are gone
+    from it. [] when no trace exists."""
+    return [line.split("built-in: git ", 1)[1] for line in log_lines(path) if "built-in: git " in line]
+
+
 def grant_text(tag, count):
     """A grant file of `count` lines: the full-size state."""
     return "".join("%s grant line %d\n" % (tag, number) for number in range(count))
@@ -2010,13 +2242,7 @@ class GitFixtureMixin:
         if os.path.exists(trace):
             os.remove(trace)
         lines = self.run_checked(session_cwd=session_cwd, fetch_timeout=fetch_timeout, trace_file=trace)
-        starts = []
-        if os.path.exists(trace):
-            with open(trace, encoding="utf-8") as handle:
-                for entry in handle:
-                    if "built-in: git " in entry:
-                        starts.append(entry.split("built-in: git ", 1)[1].strip())
-        return lines, starts
+        return lines, trace_starts(trace)
 
     def make_git_stub(self, name, body):
         """A folder, named `name` under the run root, whose `git` logs its arguments to STUB_LOG in that folder, runs the
@@ -3505,6 +3731,7 @@ class SessionStartRulingLinesTests(SessionStartAgentWorktreeNoticeTests):
         # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
         os.makedirs(os.path.join(clone, "hooks"))
         shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(clone, "hooks"))
+        shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(clone, "hooks"))  # the lint tools it runs switch their streams through it in their main block
         vcs(clone, "add", "-A")
         vcs(clone, "commit", "-q", "-m", "claude-settings clone")
         fixture.point_ref(clone, fixture.STORE_REF, store, self.root)

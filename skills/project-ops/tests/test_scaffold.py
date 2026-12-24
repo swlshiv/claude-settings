@@ -9,6 +9,7 @@ skill writes or ships names this project's threads, sessions or people. The Hand
 judge scripts/check_handoff.py, and the Scaffold cases name the template lines that feed it.
 Temp files: the run folder of lint/_test_temp.py (decision test-temp-standard).
 """
+import base64
 import contextlib
 import io
 import json
@@ -292,7 +293,7 @@ class Scaffold(TempDest):
         text = tree(SKILL)["templates/operating-model.md"]
         tiers = re.search(r"## Session tiers.*?(?=\n## )", text, re.S).group(0)
         flat = " ".join(tiers.split())
-        self.assertIn("starts triage and the batch runner together, as a trio, before any lane", flat)
+        self.assertIn("starts triage before any lane", flat)
         self.assertIn("checks whether that repo has an active coordinator", flat)
         self.assertIn("It does not wait for a reply.", flat)
         self.assertIn("tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`", flat)
@@ -612,6 +613,11 @@ class HandoffCheck(TempDest):
 
 REPO_RULESETS = "repos/acme/widgets/rulesets"  # the rulesets route of the fake repo
 ADMIN_ROLE = 5  # 5 is the id the ruling's form assumes and is unconfirmed against a live ruleset
+ACTIONS_APP = 15368  # GitHub Actions' app id: the queue's required check is pinned to it
+# copy-of: skills/project-ops/scripts/protect.py: a pin that must not read its subject; test_queue_confirm_creates_the_queue_ruleset keeps the two equal
+QUEUE = {"merge_method": "MERGE", "max_entries_to_build": 6, "min_entries_to_merge": 1, "max_entries_to_merge": 100,
+         "min_entries_to_merge_wait_minutes": 0, "grouping_strategy": "ALLGREEN", "check_response_timeout_minutes": 360}
+WORKFLOWS = ".github/workflows"
 
 
 def ruled_ruleset(ruleset_id, branch="main"):
@@ -622,6 +628,27 @@ def ruled_ruleset(ruleset_id, branch="main"):
             "conditions": {"ref_name": {"include": ["refs/heads/" + branch], "exclude": []}},
             "rules": [rollup, {"type": "deletion"}, {"type": "non_fast_forward"}],
             "bypass_actors": [{"actor_type": "RepositoryRole", "actor_id": ADMIN_ROLE, "bypass_mode": "pull_request"}]}
+
+
+def queued_ruleset(ruleset_id):
+    """ruled_ruleset with the merge queue on: the queue rule, and the rollup pinned to GitHub Actions."""
+    ruleset = ruled_ruleset(ruleset_id)
+    ruleset["rules"][0]["parameters"]["required_status_checks"][0]["integration_id"] = ACTIONS_APP
+    ruleset["rules"].append({"type": "merge_queue", "parameters": dict(QUEUE)})
+    return ruleset
+
+
+def queue_only_ruleset(ruleset_id):
+    """queued_ruleset with the queue rule and the rollup alone, no bypass actor: the form of claude-settings' live ruleset."""
+    ruleset = queued_ruleset(ruleset_id)
+    ruleset["rules"] = [r for r in ruleset["rules"] if r["type"] in ("required_status_checks", "merge_queue")]
+    ruleset["bypass_actors"] = []
+    return ruleset
+
+
+def workflow(on="on:\n  pull_request:\n  merge_group:\n", job="all-jobs-passed", keys=""):
+    """A workflow text: the `on:` block, then one job `job` with the lines `keys` ahead of its steps."""
+    return "name: ci\n%sjobs:\n  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n      - run: echo ok\n" % (on, job, keys)
 
 
 def summary(ruleset_id):
@@ -647,12 +674,16 @@ class Protect(unittest.TestCase):
     def required(self):
         return protect.REQUIRED_CHECK  # the one home of the name (protect.py): no case copies it
 
-    def run_protect(self, *argv, existing=None, other_rules=False, rulesets=(), details=None, write_error=None):
+    def run_protect(self, *argv, existing=None, other_rules=False, rulesets=(), details=None, write_error=None,
+                    files=None, default="main", broken=None, repo="acme/widgets"):
         """`existing` is the classic required checks (None: no classic protection), `other_rules` a classic protection with no check rule. `rulesets`
         are the repo's ruleset summaries, `details` each one's full object by id, and `write_error` the (code, output) every ruleset write answers.
-        A list read gives the page it asks for (list_page)."""
+        A list read gives the page it asks for (list_page). `files` is {name: text} of the default branch's workflow folder, `default` that
+        branch's name, and `broken` the one read that fails: "repo", "list", or a file name ("name:raw" answers it with no base64 content).
+        `repo` is the one repo the fake serves. A route the fake does not serve under `files` lands in self.unserved."""
         calls = []
         details = details or {}
+        self.unserved = []
 
         def gh(args, body=None):
             calls.append((list(args), body))
@@ -663,20 +694,42 @@ class Protect(unittest.TestCase):
                 return 1, "HTTP 404: Required status checks not enabled" if other_rules else "HTTP 404: Branch not protected"
             if method == "GET" and route.endswith("/protection"):
                 return (0, '{"required_pull_request_reviews": {"required_approving_review_count": 1},"enforce_admins": {"enabled": true}}') if other_rules else (1, "HTTP 404: Branch not protected")
-            if route.split("?")[0] == REPO_RULESETS:
+            if method == "GET" and files is not None:
+                if route == f"repos/{repo}":
+                    return (1, "HTTP 500: repo") if broken == "repo" else (0, json.dumps({"default_branch": default}))
+                folder = f"repos/{repo}/contents/" + WORKFLOWS
+                if (route == folder or route.startswith(folder + "/")) and "ref=" + default not in args:
+                    return 1, "HTTP 404: the workflows were not asked for on the default branch"
+                if route == folder:
+                    if broken == "list":
+                        return 1, "HTTP 500: list"
+                    return 0, json.dumps([{"path": WORKFLOWS + "/" + n} for n in files])
+                name = route[len(folder) + 1:]
+                if route.startswith(folder + "/") and name in files:
+                    if broken == name:
+                        return 1, "HTTP 500: " + name
+                    if broken == name + ":raw":
+                        return 0, json.dumps({"encoding": "none", "content": ""})
+                    return 0, json.dumps({"encoding": "base64", "content": base64.encodebytes(files[name].encode()).decode()})
+            if route.split("?")[0] == f"repos/{repo}/rulesets":
                 if method == "GET":
                     return 0, json.dumps(list_page(args, rulesets))
                 if method == "POST":
                     return write_error or (0, '{"id": 42}')
-            m = re.fullmatch(r"repos/acme/widgets/rulesets/(\d+)", route)
+            m = re.fullmatch(re.escape(f"repos/{repo}/rulesets/") + r"(\d+)", route)
             if m and method == "GET":
                 return (0, json.dumps(details[int(m.group(1))])) if int(m.group(1)) in details else (1, "HTTP 404: Not Found")
             if m and method == "PUT":
                 return write_error or (0, "{}")
+            if files is not None:
+                self.unserved.append((method, route))
             return 0, "{}"
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = protect.main(list(argv), gh=gh)
+            try:
+                code = protect.main(list(argv), gh=gh)
+            except SystemExit as e:  # argparse's own refusal: a code for the case to judge, not a crash of the run
+                code = e.code
         self.last_stderr = err.getvalue()  # what a refusal printed to stderr, alone
         return code, out.getvalue() + err.getvalue(), calls
 
@@ -871,6 +924,89 @@ class Protect(unittest.TestCase):
         self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")], "the stale ruleset is PUT in place")
         self.assertIn("pull_request", self.rule_types(self.writes(calls)[0][2]), "the PUT keeps the held pull_request rule")
 
+    def held_queue(self, ruleset=None):
+        """A ruleset that holds the queue (the queue-only one when not given) under the name --queue gives it."""
+        ruleset = queue_only_ruleset(7) if ruleset is None else ruleset
+        ruleset["name"] = "main-merge-queue"
+        return ruleset
+
+    def plain_run(self, held, *argv, default="main"):
+        """A run without --queue on a repo holding the rulesets `held`, listed in that order -> (code, output, calls).
+        The repo serves `default` as its default branch, and any route it does not serve lands in self.unserved."""
+        return self.run_protect("--repo", "acme/widgets", "--check", self.required(), *argv,
+                                rulesets=[summary(r["id"]) for r in held], details={r["id"]: r for r in held}, files={}, default=default)
+
+    def covering(self, include, ruleset):
+        """`ruleset` under the queue's name, covering its branch through `include`."""
+        ruleset["conditions"]["ref_name"]["include"] = [include]
+        return self.held_queue(ruleset)
+
+    def stale_shared(self):
+        stale = ruled_ruleset(9)
+        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"]
+        return stale
+
+    def assert_named_left_alone(self, out):
+        self.assertRegex(out, r"main-merge-queue\b.*\bleft alone\b", "the output does not name the queue ruleset as left alone")
+
+    def test_a_queue_only_ruleset_is_left_alone_and_the_shared_one_is_created(self):
+        for include in ("refs/heads/main", "~DEFAULT_BRANCH", "~ALL"):
+            with self.subTest(include=include):
+                code, out, calls = self.plain_run([self.covering(include, queue_only_ruleset(7))], "--confirm")
+                self.assertEqual(code, 0, out)
+                body = self.ruleset_post(calls, "the queue ruleset was taken as the shared one and main gets none")
+                self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("POST", REPO_RULESETS)], "the queue ruleset is not written")
+                self.assertEqual(sorted(self.rule_types(body)), ["deletion", "non_fast_forward", "required_status_checks"], "the POST is the shared form")
+                self.assert_named_left_alone(out)
+                self.assertEqual(self.unserved, [], "the run asked for a route the repo does not serve")
+
+    def test_a_queue_ruleset_that_covers_main_by_a_token_and_holds_the_shared_rules_leaves_nothing_to_create(self):
+        for include, default in (("~DEFAULT_BRANCH", "main"), ("~ALL", "main"), ("~ALL", "trunk")):
+            with self.subTest(include=include, default=default):
+                code, out, calls = self.plain_run([self.covering(include, queued_ruleset(7))], "--confirm", default=default)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.writes(calls), [], "main already has every shared rule from the queue ruleset")
+                self.assert_named_left_alone(out)
+                self.assertEqual(self.unserved, [], "the run asked for a route the repo does not serve")
+        with self.subTest(include="~DEFAULT_BRANCH", default="trunk"):  # control: green on the old code; main is not the default here
+            code, out, calls = self.plain_run([self.covering("~DEFAULT_BRANCH", queued_ruleset(7))], "--confirm", default="trunk")
+            self.assertEqual(code, 0, out)
+            self.ruleset_post(calls, "a ruleset on the default branch trunk was counted as one on main")
+            self.assertNotIn("left alone", out, "a ruleset on the default branch trunk was named as one on main")
+
+    def test_the_preview_names_the_queue_ruleset_as_left_alone(self):
+        code, out, calls = self.plain_run([self.held_queue()])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.writes(calls), [], "a preview writes nothing")
+        self.assert_named_left_alone(out)
+
+    def test_a_queue_ruleset_listed_first_does_not_hide_the_shared_one(self):
+        code, out, calls = self.plain_run([self.held_queue(), self.stale_shared()], "--confirm")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")],
+                         "the shared ruleset listed after the queue one is the one updated")
+        self.assert_named_left_alone(out)
+
+    def test_a_shared_ruleset_listed_before_the_queue_one_is_updated(self):  # control: green on the old code
+        code, out, calls = self.plain_run([self.stale_shared(), self.held_queue()], "--confirm")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")])
+
+    def test_one_ruleset_with_the_queue_and_the_shared_rules_is_never_written(self):
+        stale = queued_ruleset(7)
+        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"]
+        for name, held in (("in the ruled form", queued_ruleset(7)), ("no deletion block", stale)):
+            with self.subTest(held=name):
+                code, out, calls = self.plain_run([self.held_queue(held)], "--confirm")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("PUT", REPO_RULESETS + "/7"), [(m, r) for m, r, _ in self.writes(calls)],
+                                 "a PUT over the queue ruleset drops the app pin")
+                if held is stale:  # the ruled form is missing from main: it goes in a ruleset beside this one
+                    self.ruleset_post(calls, "main keeps no deletion block")
+                else:
+                    self.assertEqual(self.writes(calls), [], "main already has every shared rule, so nothing is written")
+                    self.assertRegex(out, r"shared rules are already on\b.*main-merge-queue\b", "the output does not say the shared rules are on")
+
     def test_a_put_keeps_the_strict_setting_of_the_held_required_checks(self):
         stale = ruled_ruleset(9)
         stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"]
@@ -898,6 +1034,195 @@ class Protect(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")], "the stale ruleset is PUT in place")
         self.assertEqual(self.writes(calls)[0][2].get("name"), "main-guard", "the PUT keeps the held ruleset's name")
+
+    def queue(self, *argv, files=None, repo="acme/widgets", **kw):
+        """A --queue --confirm run on a repo with the workflows `files` (one ready workflow when not given)."""
+        files = {"ci.yml": workflow()} if files is None else files
+        got = self.run_protect("--repo", repo, "--check", self.required(), "--queue", "--confirm", *argv, files=files, repo=repo, **kw)
+        self.assertEqual(self.unserved, [], "the fixture serves no such route")
+        return got
+
+    def assert_refused(self, exit_code, why, *argv, **kw):
+        code, out, calls = self.queue(*argv, **kw)
+        self.assertEqual(code, exit_code, out)
+        self.assertIn(why, self.last_stderr, "the refusal does not name this cause")
+        self.assertEqual(self.writes(calls), [], "a refused --queue writes nothing")
+
+    def test_queue_preview_of_a_ready_repo_writes_nothing(self):
+        code, out, calls = self.run_protect("--repo", "acme/widgets", "--check", self.required(), "--queue", files={"ci.yml": workflow()})
+        self.assertEqual(code, 0, out)
+        self.assertIn("merge queue", out)
+        self.assertIn("--confirm", out)
+        self.assertEqual(self.writes(calls), [], "a preview writes nothing")
+
+    def assert_queue_post(self, calls, message="the repo gets no merge queue"):
+        """The one write is a POST of the queue-only ruleset: the queue rule and the rollup pinned to GitHub Actions, nothing else."""
+        body = self.ruleset_post(calls, message)
+        self.assertEqual(sorted(r["type"] for r in body["rules"]), ["merge_queue", "required_status_checks"], "no deletion or force-push rule")
+        self.assertEqual(body.get("bypass_actors") or [], [], "no bypass actor")
+        self.assertEqual((body.get("name"), body.get("target"), body.get("enforcement")), ("main-merge-queue", "branch", "active"))
+        self.assertEqual(body["conditions"]["ref_name"], {"include": ["refs/heads/main"], "exclude": []})
+        self.assertEqual([r.get("parameters") for r in body["rules"] if r["type"] == "merge_queue"], [QUEUE])
+        self.assertEqual([r["parameters"]["required_status_checks"] for r in body["rules"] if r["type"] == "required_status_checks"],
+                         [[{"context": self.required(), "integration_id": ACTIONS_APP}]], "the rollup alone, pinned to GitHub Actions")
+
+    def test_queue_confirm_creates_the_queue_ruleset(self):
+        code, out, calls = self.queue()
+        self.assertEqual(code, 0, out)
+        self.assert_queue_post(calls)
+
+    def test_queue_takes_each_ready_workflow_shape(self):
+        ready = {
+            "inline list": {"ci.yml": workflow(on="on: [pull_request, merge_group]\n")},
+            "types name checks_requested": {"ci.yaml": workflow(on="on:\n  merge_group:\n    types: [checks_requested]\n")},
+            "if: admits merge_group": {"ci.yml": workflow(keys="    if: github.event_name == 'merge_group' || github.event_name == 'push'\n")},
+            "beside a workflow with no rollup": {"docs.yml": workflow(job="docs"), "ci.yml": workflow()},
+        }
+        for shape, files in ready.items():
+            with self.subTest(shape=shape):
+                code, out, calls = self.queue(files=files)
+                self.assertEqual(code, 0, out)
+                self.ruleset_post(calls, "a ready repo gets no merge queue")
+
+    def test_queue_refuses_a_workflow_with_no_merge_group_trigger(self):
+        texts = {
+            "absent": workflow(on="on:\n  pull_request:\n"),
+            "only in a comment": workflow(on="on:\n  pull_request:\n  # merge_group:\n"),
+        }
+        for shape, text in texts.items():
+            with self.subTest(shape=shape):
+                self.assert_refused(2, "ci.yml has no merge_group trigger", files={"ci.yml": text})
+
+    def test_queue_refuses_types_that_omit_checks_requested(self):
+        shapes = {
+            "block mapping": "on:\n  merge_group:\n    types: [destroyed]\n",
+            "flow mapping": "on:\n  pull_request:\n  merge_group: {types: [destroyed]}\n",
+        }
+        for shape, on in shapes.items():
+            with self.subTest(shape=shape):
+                self.assert_refused(2, "ci.yml has no merge_group trigger", files={"ci.yml": workflow(on=on)})
+
+    def test_queue_refuses_a_job_whose_if_excludes_merge_group(self):
+        for expr in ("github.event_name == 'pull_request'", "github.event_name != 'merge_group'"):
+            with self.subTest(expr=expr):
+                self.assert_refused(2, "does not run on merge_group", files={"ci.yml": workflow(keys="    if: %s\n" % expr)})
+
+    def test_queue_refuses_trigger_and_job_in_different_files(self):
+        self.assert_refused(2, "ci.yml has no merge_group trigger",
+                            files={"queue.yml": workflow(job="other"), "ci.yml": workflow(on="on:\n  pull_request:\n")})
+
+    def test_queue_refuses_a_job_that_reports_under_another_name(self):
+        self.assert_refused(2, "reports under another name", files={"ci.yml": workflow(keys="    name: CI done\n")})
+
+    def test_queue_refuses_a_repo_with_no_rollup_job(self):
+        self.assert_refused(2, "no workflow on main has an all-jobs-passed job", files={"ci.yml": workflow(job="all-done")})
+
+    def test_queue_refuses_a_branch_that_is_not_the_default(self):
+        self.assert_refused(2, "only the default branch, main, not dev", "--branch", "dev")
+
+    def test_queue_cannot_read_the_repo_the_list_or_a_file(self):
+        for broken, why in (("repo", "HTTP 500: repo"), ("list", "HTTP 500: list"), ("ci.yml", "HTTP 500: ci.yml"),
+                            ("ci.yml:raw", "came with no content")):
+            with self.subTest(broken=broken):
+                self.assert_refused(1, why, broken=broken)
+
+    def test_queue_cannot_read_an_on_block(self):
+        shapes = {
+            "flow mapping under pull_request": "on:\n  pull_request: {branches: [main]}\n  merge_group:\n",
+            "types that are no list": "on:\n  merge_group:\n    types: *kinds\n",
+        }
+        for shape, on in shapes.items():
+            with self.subTest(shape=shape):
+                self.assert_refused(1, "the `on:` of .github/workflows/ci.yml cannot be read", files={"ci.yml": workflow(on=on)})
+
+    def test_queue_cannot_read_an_if(self):
+        keys = "    if: ${{ contains(fromJSON(vars.KINDS), github.event_name) }}\n"
+        self.assert_refused(1, "runs on merge_group cannot be read", files={"ci.yml": workflow(keys=keys)})
+
+    def test_queue_refuses_when_one_rollup_is_ready_and_another_unreadable(self):
+        bad = workflow(on="on:\n  pull_request: {branches: [main]}\n")
+        for order in (("a.yml", "b.yml"), ("b.yml", "a.yml")):
+            with self.subTest(unreadable=order[1]):
+                self.assert_refused(1, "the `on:` of .github/workflows/%s cannot be read" % order[1],
+                                    files={order[0]: workflow(), order[1]: bad})
+
+    def run_over(self, held, **kw):
+        """A confirmed --queue run on a repo holding the rulesets `held` ({id: ruleset}) -> (code, output, calls)."""
+        return self.queue(rulesets=[summary(i) for i in held], details=held, **kw)
+
+    def assert_no_write(self, held, **kw):
+        code, out, calls = self.run_over(held, **kw)
+        self.assertEqual(self.writes(calls), [], "a branch with a queue already held gets no write\n" + out)
+        self.assertTrue({f"repos/{kw.get('repo', 'acme/widgets')}/rulesets/{i}" for i in held} & {a[-1] for a, _ in calls},
+                        "no held ruleset was read, so nothing was written for another cause\n" + out)
+        return code, out
+
+    def test_queue_adds_its_own_ruleset_beside_one_with_no_active_queue(self):
+        extra_check = ruled_ruleset(9)
+        extra_check["rules"][0]["parameters"]["required_status_checks"].append({"context": "lint"})
+        team = ruled_ruleset(9)
+        team["bypass_actors"].append({"actor_type": "Team", "actor_id": 77, "bypass_mode": "always"})
+        disabled = ruled_ruleset(9)
+        disabled["enforcement"] = "disabled"
+        disabled_queue = queued_ruleset(9)
+        disabled_queue["enforcement"] = "disabled"
+        excluded = queued_ruleset(9)
+        excluded["conditions"]["ref_name"]["exclude"] = ["refs/heads/main"]
+        for name, held in (("no queue rule", ruled_ruleset(9)), ("extra required check", extra_check), ("Team bypass actor", team),
+                           ("disabled", disabled), ("disabled with a queue", disabled_queue), ("queue that excludes main", excluded)):
+            with self.subTest(held=name):
+                code, out, calls = self.run_over({9: held})
+                self.assertEqual(code, 0, out)
+                self.assert_queue_post(calls, "the held ruleset is left as it is and the queue gets its own")
+
+    def test_queue_never_edits_a_ruleset_that_holds_the_queue(self):
+        unpinned = queued_ruleset(9)
+        del unpinned["rules"][0]["parameters"]["required_status_checks"][0]["integration_id"]
+        other_settings = queued_ruleset(9)
+        other_settings["rules"][-1]["parameters"]["max_entries_to_build"] = 1
+        extra_check = queued_ruleset(9)
+        extra_check["rules"][0]["parameters"]["required_status_checks"].append({"context": "lint"})
+        team = queued_ruleset(9)
+        team["bypass_actors"].append({"actor_type": "Team", "actor_id": 77, "bypass_mode": "always"})
+        for name, held in (("check not pinned", unpinned), ("other queue settings", other_settings), ("extra required check", extra_check),
+                           ("Team bypass actor", team)):
+            with self.subTest(held=name):
+                code, out = self.assert_no_write({9: held})
+                self.assertEqual(code, 0, out)
+
+    def test_queue_names_the_rollup_a_held_queue_lacks(self):
+        other = queued_ruleset(9)
+        other["rules"][0]["parameters"]["required_status_checks"] = [{"context": "lint"}]
+        bare = queued_ruleset(9)
+        del bare["rules"][0]
+        for name, held in (("another check", other), ("no check rule", bare)):
+            with self.subTest(held=name):
+                _, out = self.assert_no_write({9: held})
+                self.assertIn(self.required(), out, "the output does not name the missing check")
+                self.assertNotEqual(out, self.assert_no_write({9: queued_ruleset(9)})[1], "a held queue with the check reads the same")
+                self.assertNotIn("already in the ruled form", out)
+
+    def test_queue_never_writes_the_ruleset_of_this_repo(self):
+        # live ruleset 29362865: the queue and the rollup, no deletion or force-push block, no bypass actor
+        code, out = self.assert_no_write({29362865: queue_only_ruleset(29362865)}, repo="swlshiv/claude-settings")
+        self.assertEqual(code, 0, out)
+        self.assertIn("queue", out, "the output does not say why nothing was written")
+
+    def test_queue_leaves_a_correct_ruleset_alone(self):
+        code, out = self.assert_no_write({9: queued_ruleset(9)})
+        self.assertEqual(code, 0, out)
+
+    def test_queue_matches_a_ruleset_on_the_default_branch_token(self):
+        held = queue_only_ruleset(9)
+        held["conditions"]["ref_name"]["include"] = ["~DEFAULT_BRANCH"]
+        code, out = self.assert_no_write({9: held})
+        self.assertEqual(code, 0, out)
+
+    def test_queue_picks_the_ruleset_that_already_holds_the_queue(self):
+        holder = queued_ruleset(8)
+        holder["rules"][-1]["parameters"]["max_entries_to_build"] = 1
+        code, out = self.assert_no_write({7: ruled_ruleset(7), 8: holder})
+        self.assertEqual(code, 0, out)
 
     def test_a_ruleset_write_the_api_refuses_exits_1(self):
         code, out, calls = self.confirm(write_error=(1, "HTTP 422: Validation Failed"))

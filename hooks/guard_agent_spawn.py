@@ -4,7 +4,8 @@ guard.py is the only entry point, and it calls these checks in its fixed order. 
 scanner, the step-up check (rule roles-third-round-steps-up), the readers of the role rows and round rows in the model
 record, the fill of a call's model and effort, the role model check (rules agent-role-model and agent-role-model-unread), the Opus ceiling and the cap lift
 past its deadline (rule agent-model-cap), and the spawn reader the checks share.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -119,6 +120,9 @@ def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> s
         rounds = role_round_table(pointer_checkout())
     named = role_model_rank(model) if model else None
     for kind, n in brief_markers(prompt):
+        if role == "reviewer" and kind.lower() == "round" and int(n) > int(ROLE_REVIEWER_FREE_ROUNDS[-1]):
+            return ("There is no reviewer round %s (decision hold-unsafe-after-round-3): after a failed round 3, a fresh judge "
+                    "and a fresh refuter run the net-value test." % n)
         if role == "reviewer" and kind.lower() == "round" and n != "1":
             want = role_round_model(rounds, role, n)
             if want and (named is None or named < ROLE_MODEL_RANK.index(want)

@@ -9,10 +9,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needEnv } from "../../../testing/skip-locally-fail-in-ci.mjs";
 import { runFolder, removeRunFolder } from "../../plain-english-map/tests/temp-root.mjs";
+import { route } from "../host/core.mjs";
+import { buildMessage } from "../host/message.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = process.env.PAGE_UNDER_TEST || path.join(HERE, "..", "page.html");
@@ -135,7 +138,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -149,15 +152,32 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   const body = designData ? pageHtml.replace(DESIGN_SLOT, `<script type="application/json" id="designData">${JSON.stringify(designData).replace(/</g, "\\u003c")}</script>`) : pageHtml;
   // The page is served from a stand-in origin, so the init script and localStorage both apply.
   // Every other request (the fonts) is refused.
-  await page.route("**/*", (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: "text/html; charset=utf-8", body }) : r.abort()));
+  // host (hostStore): the page as the Worker serves it, with its config block, no window.claude, and GET /state and /mail
+  // and POST /send and /undo answered by the Worker's own route.
+  const served = host && host.config ? `<script type="application/json" id="hostConfig">${JSON.stringify(host.config)}</script>\n${body}` : body;
+  // Every address the page asked for, from the load on.
+  page.requested = [];
+  await page.route("**/*", (r) => {
+    const url = r.request().url();
+    page.requested.push(url);
+    if (url === ORIGIN) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
+    if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
+    if (host && /^(state|status|send|undo|mail)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    return r.abort();
+  });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
-  await page.addInitScript(stubDb, { items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems });
+  if (!host) await page.addInitScript(stubDb,{ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems });
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
   if (clock) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install();
+  if (host && host.served) await page.addInitScript(() => { window.__blocked = []; document.addEventListener("securitypolicyviolation", (e) => window.__blocked.push(e.violatedDirective + " " + e.blockedURI)); });
   await page.goto(ORIGIN);
+  // A hosted page is loaded once its first read has settled; a case then asserts what it drew. A served one is asserted
+  // whole by its case: a route that serves no page must fail an assert there, not a wait here.
+  if (host && host.served) return page;
+  if (host) { await page.waitForFunction("state.loaded"); return page; }
   // With no store there are no items to wait for: the page is loaded once its empty state is drawn.
   if (noStore) { await page.waitForFunction("state.loaded"); return page; }
   await page.waitForFunction("state.items.length > 0"); // the stub database has delivered the items
@@ -1192,7 +1212,10 @@ test("the viewer counts options times widths, steps with Prev and Next, wraps at
 const READING = 0.68;
 const PHONE_PIC = '<body style="margin:0"><div style="height:300px;background:#2a6"></div></body>';
 const WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:linear-gradient(90deg,#2a6,#26a)"></div></body>';
-const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:380px;top:300px;width:140px;height:120px;background:#fa0"></div></body>';
+// One colour, so a fade at the box's edge is the only thing that changes its pixels.
+const FLAT_WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:#136f3a"></div></body>';
+const TALL_WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:2400px;background:linear-gradient(#2a6,#26a)"></div></body>';
+const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:170px;top:300px;width:560px;height:120px;background:#fa0"></div></body>';
 const SAMPLE_PIC = '<body style="margin:0"><div data-sample style="padding:6px;background:#eee">Sample: no figure here is real.</div><div style="height:200px;background:#2a6"></div></body>';
 const DARK_PIC = '<style>body{margin:0;background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#000;color:#eee}}</style><div id="drawn-as" style="height:200px;background:#eef">Drawn as</div>';
 const duoItem = (id, n, focus) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { device: "Duo, open", drawn: 900, focus } : {}) })) });
@@ -1265,15 +1288,61 @@ test("a question whose picture has no sample marker shows no samples/mockup badg
   await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic iframe.dframe`), "the option's picture is not on its card");
 });
 
-// A wide picture on a phone fits its card width. The phone slide that kept it at reading size is split out of this change (owner, 11:18 CST Dec 13).
-test("a picture drawn wider than the phone fits its card width, and the page does not scroll sideways, at 390 wide", async (t) => {
+// How far the pixel 2px inside the box's right edge is from a pixel 60px inside it, at mid height, in a screenshot: 0 when both show the picture alike.
+async function edgeFade(page, id) {
+  const box = page.locator(boxSel(id));
+  await box.scrollIntoViewIfNeeded();
+  const m = await box.evaluate((w) => { const r = w.getBoundingClientRect(); return { x: r.left + w.clientLeft, y: r.top + w.clientTop, w: w.clientWidth, h: w.clientHeight }; });
+  const png = await page.screenshot({ clip: { x: m.x + m.w - 60, y: m.y + Math.floor(m.h / 2), width: 60, height: 1 } });
+  return page.evaluate(async (b64) => {
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "image/png" }));
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const at = (x) => c.getImageData(x, 0, 1, 1).data, a = at(0), b = at(img.width - 2);
+    return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  }, png.toString("base64"));
+}
+
+// Pick 4 (owner, 16:12 CST Dec 11, "a"; approved again, 23:59 CST Dec 22): a wide picture on a phone keeps its text at reading size and slides sideways.
+for (const width of [390, 320]) test(`a picture drawn wider than the phone keeps reading size and slides sideways in its box, with a fade at its right edge until slid to the end, at ${width} wide`, async (t) => {
   const it = wideItem("wide-pic", 57);
-  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
   await frameSettled(page, 300);
   const s = await scaleOf(page, it.id);
-  const boxW = await page.locator(boxSel(it.id)).evaluate((w) => w.clientWidth);
-  assert.ok(s !== null && 900 * s <= boxW + 1, `the wide picture is drawn ${Math.round(900 * (s ?? 0))} px wide in a ${boxW} px box, so it does not fit its card`);
+  assert.ok(s !== null && s >= READING, `the wide picture is drawn at scale ${s}, under the ${READING} reading size`);
+  const ov = await page.locator(boxSel(it.id)).evaluate((w) => getComputedStyle(w).overflowX);
+  assert.match(ov, /^(auto|scroll)$/, `the wide picture's box does not slide sideways (overflow-x ${ov})`);
+  const slid = await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = 40; return w.scrollLeft; });
+  assert.ok(slid > 0, "the wide picture's box holds no more of the picture to slide to");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+  await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = 0; });
+  await frameWait(page, 3);
+  const start = await edgeFade(page, it.id);
+  assert.ok(start > 60, `no fade at the right edge of the sliding picture: its last pixels differ from its inner ones by ${start}`);
+  await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = w.scrollWidth; });
+  await frameWait(page, 3);
+  let end = await edgeFade(page, it.id);
+  for (let i = 0; i < 20 && end > 12; i++) { await frameWait(page, 3); end = await edgeFade(page, it.id); }
+  assert.ok(end <= 12, `the fade stays at the right edge after the picture is slid to its end: the last pixels differ from the inner ones by ${end}`);
+});
+
+for (const width of [390, 320]) test(`a tall and wide picture keeps its More cue and top shade in view after it is slid sideways, at ${width} wide`, async (t) => {
+  const it = wideItem("tall-wide-pic", 65);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": TALL_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2400);
+  const box = page.locator(boxSel(it.id));
+  const both = await box.evaluate((w) => ({ down: w.scrollHeight > w.clientHeight + 100, across: w.scrollWidth > w.clientWidth + 100 }));
+  assert.deepEqual(both, { down: true, across: true }, "the tall and wide picture does not both scroll and slide");
+  await box.evaluate((w) => { w.scrollTop = 200; });
+  await page.waitForFunction((sel) => +getComputedStyle(document.querySelector(sel + " .dtop")).opacity === 1, boxSel(it.id));
+  await box.evaluate((w) => { w.scrollLeft = w.scrollWidth; });
+  await frameWait(page, 3);
+  const m = await box.evaluate((w) => {
+    const left = w.getBoundingClientRect().left + w.clientLeft, pill = w.querySelector(".dmore").getBoundingClientRect(), top = w.querySelector(".dtop").getBoundingClientRect();
+    return { left, right: left + w.clientWidth, pill: [pill.left, pill.right], top: [top.left, top.right], op: +getComputedStyle(w.querySelector(".dcue")).opacity };
+  });
+  assert.ok(m.op === 1 && m.pill[0] >= m.left - 1 && m.pill[1] <= m.right + 1, `after sliding sideways the More cue (${m.pill.map(Math.round)}, opacity ${m.op}) is out of the box (${Math.round(m.left)} to ${Math.round(m.right)})`);
+  assert.ok(m.top[0] <= m.left + 1 && m.top[1] >= m.right - 1, `after sliding sideways the top shade (${m.top.map(Math.round)}) does not span the box (${Math.round(m.left)} to ${Math.round(m.right)})`);
 });
 
 test("a picture drawn at phone width keeps reading size and fits its card, at 390 wide", async (t) => {
@@ -1304,12 +1373,27 @@ test("a picture keeps its drawn colours in light mode, at 390 wide", async (t) =
   assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is not drawn in its own colours in light mode");
 });
 
-// A part that crosses the fold draws as its part. The fold's "open to read" is split out of this change (owner, 11:18 CST Dec 13).
-test("a two-screen shot whose part crosses the fold draws that part, at 390 wide", async (t) => {
+// The fold pick (owner, 15:36 CST Dec 11, "approved"; approved again, 23:59 CST Dec 22): a two-screen shot on a phone card shows the part when it fits one half; otherwise it says "open to read".
+for (const width of [390, 320]) test(`a two-screen shot says open to read when its part crosses the fold, and the view it opens is at reading size and pans, at ${width} wide`, async (t) => {
   const it = duoItem("duo-across", 60, "#across");
-  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width, height: 900 } }); if (!page) return;
   await frameSettled(page, 600);
-  assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part across the fold is not drawn: the whole shot is");
+  const say = card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i);
+  await need(say, "a part across the fold does not say open to read");
+  await say.click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  const shown = "#dStage .dfitwrap:not(.off) iframe";
+  await page.waitForFunction((sel) => /translate\(/.test(document.querySelector(sel)?.style.transform || ""), shown);
+  await frameWait(page, 3);
+  const s = await page.evaluate((sel) => +/scale\(([\d.]+)\)/.exec(document.querySelector(sel).style.transform)[1], shown);
+  assert.ok(s >= READING, `the view that Open to read opens draws at scale ${s.toFixed(2)}, under the ${READING} reading size`);
+  // The part is 560 px of the mockup from x 170, wider than the phone at reading size: panning must reach its right edge.
+  const right = await page.evaluate(({ sel, sc }) => {
+    const f = document.querySelector(sel);
+    for (let e = f.parentElement; e && e.id !== "dsheet"; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth;
+    return f.getBoundingClientRect().left + 730 * sc;
+  }, { sel: shown, sc: s });
+  assert.ok(right <= width + 1, `after panning to the end the part's right edge is at ${Math.round(right)} px, past the ${width} px screen`);
 });
 
 test("a two-screen shot shows its part when the part fits one half, at 390 wide", async (t) => {
@@ -1318,6 +1402,105 @@ test("a two-screen shot shows its part when the part fits one half, at 390 wide"
   await frameSettled(page, 600);
   assert.equal(await card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i).count(), 0, "a part that fits one half says open to read");
   assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part that fits one half is not drawn");
+});
+
+// The full-screen view follows its card (decision page-item-design): on a phone a wide picture opens at reading size and slides.
+const VIEW_FRAME = "#dStage .dfitwrap:not(.off) iframe";
+// A part 740 px wide, on a 900 px mockup.
+const WIDE_PART_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div id="wide" style="position:absolute;left:80px;top:100px;width:740px;height:200px;background:#fa0"></div></body>';
+// The view's picture once its frame is fitted: its scale, its edges and the stage's edges.
+async function viewShot(page) {
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  await page.waitForFunction((sel) => /scale\(/.test(document.querySelector(sel)?.style.transform || ""), VIEW_FRAME);
+  await frameWait(page, 3);
+  return page.evaluate((sel) => {
+    const f = document.querySelector(sel), r = f.getBoundingClientRect(), st = document.querySelector("#dStage").getBoundingClientRect();
+    return { sc: +/scale\(([\d.]+)\)/.exec(f.style.transform)[1], left: r.left, right: r.right, stageLeft: st.left, stageRight: st.right };
+  }, VIEW_FRAME);
+}
+// Slides every box round the view's picture to its end, then reads where the point x of the mockup stands on the screen.
+const slidTo = (page, x, sc) => page.evaluate(({ sel, x, sc }) => {
+  const f = document.querySelector(sel);
+  for (let e = f.parentElement; e && e.id !== "dsheet"; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth;
+  return f.getBoundingClientRect().left + x * sc;
+}, { sel: VIEW_FRAME, x, sc });
+const atReading = (v, what) => assert.ok(v.sc >= READING, `${what} draws at scale ${v.sc.toFixed(2)}, under the ${READING} reading size`);
+const inStage = (v, what) => assert.ok(v.left >= v.stageLeft - 1 && v.right <= v.stageRight + 1, `${what} spans ${Math.round(v.left)} to ${Math.round(v.right)}, outside the stage (${Math.round(v.stageLeft)} to ${Math.round(v.stageRight)})`);
+
+for (const width of [390, 320]) test(`view slide: a wide picture opens at reading size and slides, and Whole screen fits it and goes back, at ${width} wide`, async (t) => {
+  const it = wideItem("view-wide", 66);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  const first = await viewShot(page);
+  atReading(first, "the view of a wide picture");
+  const right = await slidTo(page, 900, first.sc);
+  assert.ok(right <= width + 1, `after sliding to the end the picture's right edge is at ${Math.round(right)} px, past the ${width} px screen`);
+  const whole = page.getByRole("button", { name: "Whole screen" });
+  await need(whole, "the view of a sliding picture has no Whole screen button");
+  await whole.click();
+  inStage(await viewShot(page), "the picture after Whole screen");
+  const back = page.getByRole("button", { name: "Reading size" });
+  await need(back, "a pressed Whole screen on a picture with no part does not read Reading size");
+  await back.click();
+  atReading(await viewShot(page), "the view after Reading size");
+  await need(whole, "after Reading size the button does not read Whole screen again");
+});
+
+test("view slide: a part 740 px wide with no device opens at reading size, and its button reads Back to the part when pressed, at 390 wide", async (t) => {
+  const it = mk("view-wide-part", 67, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { drawn: 900, focus: "#wide" } : {}) })) });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PART_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.waitForFunction((sel) => /translate\(/.test(document.querySelector(sel)?.style.transform || ""), VIEW_FRAME);
+  const v = await viewShot(page);
+  atReading(v, "the view of a 740 px part");
+  const right = await slidTo(page, 820, v.sc);
+  assert.ok(right <= 391, `after sliding to the end the part's right edge is at ${Math.round(right)} px, past the 390 px screen`);
+  await page.getByRole("button", { name: "Whole screen" }).click();
+  await need(page.getByRole("button", { name: "Back to the part" }), "a pressed Whole screen on a part does not read Back to the part");
+});
+
+// The Designs tab passes no part to the view, so it is a second way in.
+for (const from of ["its card", "the Designs tab"]) test(`view slide: a two-screen shot with no focus, opened from ${from}, has a Whole screen button that fits it, at 390 wide`, async (t) => {
+  const it = duoItem("view-duo-whole", 68);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await (from === "its card" ? card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`) : page.locator("#tabD")).click();
+  atReading(await viewShot(page), "the view of the two-screen shot");
+  const whole = page.getByRole("button", { name: "Whole screen" });
+  await need(whole, "the view of a sliding two-screen shot has no Whole screen button");
+  await whole.click();
+  inStage(await viewShot(page), "the two-screen shot after Whole screen");
+});
+
+test("view slide: a finger dragged left over the view's picture slides it, at 390 wide", async (t) => {
+  const it = wideItem("view-finger", 69);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width: 390, height: 900 }, hasTouch: true }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  const before = await viewShot(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  const r = await page.locator(VIEW_FRAME).boundingBox();
+  const x = 340, y = r.y + 40;
+  await touch("touchStart", [{ x, y }]);
+  for (let i = 1; i <= 6; i++) { await touch("touchMove", [{ x: x - i * 40, y }]); await frameWait(page, 1); }
+  await touch("touchEnd", []);
+  // The drag's scroll lands some frames later; a drag that never slides leaves the assert below to name it.
+  await page.waitForFunction(({ sel, left }) => document.querySelector(sel).getBoundingClientRect().left < left - 20, { sel: VIEW_FRAME, left: before.left }, { timeout: 3000 }).catch(() => {});
+  const after = await viewShot(page);
+  assert.ok(after.left < before.left - 20, `the finger drag did not slide the picture: its left edge went from ${Math.round(before.left)} to ${Math.round(after.left)}`);
+});
+
+test("view slide: on a wide screen the same picture is fitted in the view, with no Whole screen button, at 1280 wide", async (t) => {
+  const it = wideItem("view-desk", 70);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  inStage(await viewShot(page), "the picture in the view on a wide screen");
+  assert.equal(await page.getByRole("button", { name: "Whole screen" }).count(), 0, "the view on a wide screen has a Whole screen button");
 });
 
 for (const width of [390, 1440]) {
@@ -6621,6 +6804,12 @@ for (const width of [390, 1440]) {
     const page = await open(t, { items: [it], designData: { "w-a": WIDE_DESIGN }, viewport: { width, height: 900 } }); if (!page) return;
     await card(page, it).locator(".opic").click();
     await page.waitForFunction(() => { const f = document.querySelector("#dStage .dfitwrap:not(.off) iframe"); return f && FIT["w-a|"]; });
+    // On a phone the view opens at reading size (owner, 16:12 CST Dec 11, 2026, "a) Keep text at reading size and slide sideways."), so the whole design is one press away.
+    if (width === 390) {
+      atReading(await viewShot(page), "the view of a design drawn 1200 wide");
+      await page.getByRole("button", { name: "Whole screen" }).click();
+      await viewShot(page);
+    }
     const m = await page.evaluate(() => {
       const f = document.querySelector("#dStage .dfitwrap:not(.off) iframe"), r = f.getBoundingClientRect();
       return { right: r.right, left: r.left, vw: innerWidth, w: f.style.width };
@@ -12196,6 +12385,8 @@ test("saved answers survive a rebuild and republish", async (t) => {
   assert.match(await panel.textContent(), /Baked roadmap step zebra/, "the status panel does not show the baked roadmap");
   assert.equal(await shows(page, /Leaked database/), false, "the status panel shows database content");
   assert.deepEqual((await page.evaluate(() => window.__reads)).filter(statusRead), [], "the status part reads the live database");
+  // The artifact page (no hostConfig) reads its own block, so it asks the Worker route for nothing.
+  assert.deepEqual(page.requested.filter((u) => u.startsWith(ORIGIN + "status")), [], "the artifact page sent a request for /status");
   assert.equal(await page.evaluate(() => window.__uses.length), usesBefore, "opening Status calls window.claude.use");
   assert.deepEqual((await page.evaluate(() => window.__log)).filter((l) => l[1] === "answers"), [], "a document in answers/ was written or deleted");
   assert.deepEqual(await answers(page), SAVED_A);
@@ -12926,7 +13117,7 @@ const ACT_PULLS = [
 ];
 const ACT_ROWS = [
   { number: 7, act: "lane round 2", owner: "lane", ageHours: 3, red: false, blockedOn: null },
-  { number: 8, act: "batch", owner: "batch runner", ageHours: 48, red: true, blockedOn: null },
+  { number: 8, act: "batch", owner: "author", ageHours: 48, red: true, blockedOn: null },
   { number: 9, act: "lane round 1", owner: "lane", ageHours: 2, red: false, blockedOn: null },
 ];
 const actsOver = () => ({ pulls: ACT_PULLS, ledger: { readAt: new Date().toISOString(), rows: ACT_ROWS } });
@@ -12944,7 +13135,7 @@ test("the Status tab shows each open pull request's act, owner and age in the mo
   assert.match(seven, /owner lane/, "the row of #7 shows no owner 'lane': " + seven);
   assert.match(seven, /waited 3 hours/, "the row of #7 shows no age 'waited 3 hours': " + seven);
   assert.match(eight, /batch/, "the row of #8 shows no act 'batch': " + eight);
-  assert.match(eight, /owner batch runner/, "the row of #8 shows no owner 'batch runner': " + eight);
+  assert.match(eight, /owner author/, "the row of #8 shows no owner 'author': " + eight);
   assert.match(eight, /waited 2 days/, "the row of #8 shows no age 'waited 2 days': " + eight);
 });
 
@@ -13052,7 +13243,7 @@ test("the Open pull requests heading counts each owner's pull requests", async (
   assert.equal(await heading.count(), 1, "scope: the Status tab has no Open pull requests heading");
   const text = (await heading.textContent()).replace(/\s+/g, " ");
   assert.ok(countedAs(text, "lane", 2), "the Open pull requests heading does not count 2 lane pull requests: " + text);
-  assert.ok(countedAs(text, "batch runner", 1), "the Open pull requests heading does not count 1 batch runner pull request: " + text);
+  assert.ok(countedAs(text, "author", 1), "the Open pull requests heading does not count 1 author pull request: " + text);
 });
 
 test("the Live work header shows when the acts were read", async (t) => {
@@ -13083,15 +13274,15 @@ async function openRoadmap(t, html) {
 test("the roadmap page and this page draw one open pull request's act row with the same text", async (t) => {
   const over = {
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
-    ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "batch runner", ageHours: 30, red: true, blockedOn: null }] },
+    ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 30, red: true, blockedOn: null }] },
   };
   const waiting = await liveStatus(t, over); if (!waiting) return;
   const plan = await openRoadmap(t, builtRoadmapHtml(liveFile(over))); if (!plan) return;
   assert.equal(await actRow(waiting, "Pull eight").count(), 1, "scope: this page draws no row for open pull request #8");
   assert.equal(await plan.locator("#live li", { hasText: "Pull eight" }).count(), 1, "scope: the roadmap page draws no row for open pull request #8");
   const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(plan.locator("#live li", { hasText: "Pull eight" }));
-  assert.match(here, /batch runner/, "this page's row for #8 shows no act owner: " + here);
-  assert.match(there, /batch runner/, "the roadmap page's row for #8 shows no act owner: " + there);
+  assert.match(here, /owner author/, "this page's row for #8 shows no act owner: " + here);
+  assert.match(there, /owner author/, "the roadmap page's row for #8 shows no act owner: " + there);
   assert.equal(there, here, "the roadmap page and this page draw #8's row with different text:\n  roadmap: " + there + "\n  waiting: " + here);
 });
 
@@ -16325,4 +16516,1101 @@ test("a case that passes", () => {});
 `);
   assert.equal(r.status, 0, "the passing fixture exits 0");
   assert.deepEqual(skipLines(r.out), [], `the reporter printed a SKIP line for a case that ran: ${JSON.stringify(skipLines(r.out))}`);
+});
+
+// ---------------------------------------------------------------- the hosted page: the data layer reads GET /state
+
+// The interface these cases pin, for the Worker that serves the page and for page.html:
+//   <script type="application/json" id="hostConfig">{"addr":"repo/<owner>-<repo>"}</script>, before the page's scripts
+//   localStorage "waiting.key"          the device key, sent as `Authorization: Bearer <key>`
+//   GET /state?addr=<addr>              again every 30 s and on the window's focus event, with If-None-Match once an ETag came back
+//   POST /send {addr, id, re, kind, body}  one new id per send; body is the record as JSON; re is the doc id of an answer
+//   POST /undo {addr, id}               takes back one open mail
+//   GET /status?addr=<addr>             when the Status tab first opens; after a failed read, again at its next opening
+//   GET /mail?addr=<addr>&id=<id>       {"state": "open" | "taken" | "gone"}: what became of one mail
+const HOST_ADDR = "repo/acme-widgets", HOST_KEY = "phone-key-7f3a", HOST_POLL_MS = 30000;
+const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
+const HOST_ENV = { DEVICE_KEY_HASHES: "phone:" + createHash("sha256").update(HOST_KEY).digest("hex"), ALLOWED_ADDRS: HOST_ADDR,
+  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY };
+
+// The view file view.py writes, from the collections given.
+const viewOf = ({ items = [], answers = {}, asks = {}, parked = null, lastSend = null, docs = null } = {}) => ({
+  v: 1, items: Object.fromEntries(items.map((i) => [i.id, i])), answers, asks, groups: {}, receipts: {}, ...docs,
+  meta: { page: docs ? docs.meta.page : { writer: "triage", ...(parked ? { parked } : {}) }, lastSend },
+});
+// One open mail file, as the Worker writes it. body is an object, or raw text.
+const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, text: buildMessage(id, from, HOST_ADDR, kind, re, 1, typeof body === "string" ? body : JSON.stringify(body)) });
+
+// The store behind a hosted page. A case sets .view, .mail and .fail ("" | "502" | "offline" | "garbled") at any time.
+// .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
+// served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
+// .fonts lists each font request, and window.__blocked each thing the served policy refused.
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false } = {}) {
+  // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
+  // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
+  // is true for.
+  // .status is the status file: an object, raw text, or null for no file. .statusFail: "" | "502" | "offline" | "refused" (the
+  // Worker gets a wrong key). .statusHold: a promise the reply waits for. .statusSeen lists each /status request.
+  // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
+  // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
+  // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
+  // .loseAt n: access is lost as the n-th /mail request arrives.
+  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
+  const holds = {};
+  // Holds the next reply on one path, "state", "undo" or "mail", after the Worker has worked it out. .seen resolves once it is held; .release() sends it.
+  store.hold = (path) => {
+    const h = {};
+    h.seen = new Promise((resolve) => { h.arrived = resolve; });
+    h.sent = new Promise((resolve) => { h.release = resolve; });
+    holds[path] = h;
+    return h;
+  };
+  // A held reply's page may have reloaded since, and then there is no request left to answer.
+  const fulfill = async (path, r, reply) => {
+    const h = holds[path];
+    if (!h) return r.fulfill(reply);
+    delete holds[path];
+    h.arrived();
+    await h.sent;
+    return r.fulfill(reply).catch(() => {});
+  };
+  const waiters = new Set();
+  // Resolves true once pred() holds, after a request the store answered, or false at the cap.
+  store.until = (pred) => new Promise((resolve) => {
+    if (pred()) return resolve(true);
+    const cap = setTimeout(() => { waiters.delete(look); resolve(false); }, 10000); // time-pinned-ok: hang cap on an event wait, it bounds only a request that never comes
+    const look = () => { if (pred()) { clearTimeout(cap); waiters.delete(look); resolve(true); } };
+    waiters.add(look);
+  });
+  store.take = (...ids) => {
+    store.done.push(...store.mail.filter((m) => ids.includes(m.id)));
+    store.mail = store.mail.filter((m) => !ids.includes(m.id));
+  };
+  // One file of the mailbox, as the Contents API reads, creates and deletes it.
+  const contents = (url, opts) => {
+    const parts = new URL(url).pathname.split("/contents/")[1].split("/");
+    const list = parts[0] === "done" ? store.done : store.mail, id = parts.at(-1).slice(0, -3), at = list.findIndex((m) => m.id === id);
+    const method = opts.method || "GET";
+    if (method === "GET") {
+      if (store.lost) return new Response("{}", { status: 404 });
+      if (store.mailFail === "502") return new Response("{}", { status: 500 });
+      if (at < 0) return new Response("{}", { status: 404 });
+      return new Response(JSON.stringify({ encoding: "base64", content: Buffer.from(list[at].text).toString("base64"), sha: id }), { status: 200 });
+    }
+    if (method === "PUT" && at >= 0) return new Response("{}", { status: 422 });
+    if (method === "PUT") list.push({ id, text: Buffer.from(JSON.parse(opts.body).content, "base64").toString("utf8") });
+    else if (at < 0) return new Response("{}", { status: 404 });
+    else list.splice(at, 1);
+    if (store.lose === method) { store.lose = ""; throw new Error("the reply was lost"); }
+    return new Response("{}", { status: method === "PUT" ? 201 : 200 });
+  };
+  const github = async (url, opts = {}) => {
+    if (String(url).endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: "2999-01-01T00:00:00Z" }), { status: 201 });
+    if (String(url) === "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html") return new Response(html, { status: 200 });
+    if (String(url).includes("/contents/")) return contents(url, opts);
+    if (store.lost) return new Response("{}", { status: 404 });
+    // A git tree lists its files in name order.
+    const entries = store.mail.filter((m) => !store.unlisted.has(m.id)).sort((x, y) => (x.id < y.id ? -1 : 1)).map((m) => ({ name: m.id + ".md", type: "blob", object: { oid: m.id, text: m.text, isTruncated: false } }));
+    const oid = createHash("sha256").update(JSON.stringify(store.mail)).digest("hex");
+    return new Response(JSON.stringify({ data: { repository: { object: { oid, entries }, ref: { target: { history: { nodes: [{ author: { name: "app[bot]" } }] } } } } } }), { status: 200 });
+  };
+  const readView = async () => {
+    if (store.fail === "502") throw new Error("down");
+    return store.fail === "garbled" ? '{"items":' : JSON.stringify(store.view);
+  };
+  const readStatus = async () => {
+    if (store.statusFail === "502" || store.status === null) throw new Error("no status file");
+    return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
+  };
+  const answerStatus = async (r) => {
+    const req = r.request(), headers = await req.allHeaders();
+    const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, status: 0 };
+    store.statusSeen.push(seen);
+    [...waiters].forEach((look) => look());
+    await store.statusHold;
+    if (store.statusFail === "offline") return r.abort();
+    if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readStatus });
+    seen.status = res.status;
+    return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  const write = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), body = req.postData();
+    const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), status: 0 };
+    store.writes.push(seen);
+    const refused = typeof store.refuse === "function" ? store.refuse(seen.path, seen.input) : store.refuse && seen.path === "send";
+    const res = refused ? new Response('{"error":"bad body"}', { status: 400 })
+      : await route(new Request(req.url(), { method: req.method(), headers, body }), HOST_ENV, { fetch: github, readView });
+    seen.status = res.status;
+    await fulfill(seen.path, r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    [...waiters].forEach((look) => look());
+  };
+  const askMail = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
+    const seen = { addr: params.get("addr"), id: params.get("id"), key: headers.authorization, status: 0, body: "", done: false };
+    store.asked.push(seen);
+    if (store.asked.length === store.loseAt) store.lost = true;
+    const lost = store.mailFail === "lost";
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    seen.status = res.status; seen.body = await res.text();
+    if (lost) await r.abort();
+    else await fulfill("mail", r, { status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
+    seen.done = true;
+    [...waiters].forEach((look) => look());
+  };
+  store.page = async (r) => {
+    const res = await route(new Request(r.request().url()), HOST_ENV, { fetch: github, readView });
+    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  store.font = (r) => {
+    const sheet = r.request().url().startsWith("https://fonts.googleapis.com/");
+    store.fonts.push(sheet ? "sheet" : "file");
+    return r.fulfill(sheet ? { contentType: "text/css", body: "@font-face{font-family:probe;src:url(https://fonts.gstatic.com/probe.woff2)}" } : { contentType: "font/woff2", body: "" });
+  };
+  store.answer = async (r) => {
+    if (r.request().method() === "POST") return write(r);
+    if (new URL(r.request().url()).pathname === "/status") return answerStatus(r);
+    if (new URL(r.request().url()).pathname === "/mail") return askMail(r);
+    const req = r.request(), headers = await req.allHeaders();
+    const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
+    store.seen.push(seen);
+    if (store.fail === "offline") return r.abort();
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    seen.status = res.status; seen.etag = res.headers.get("etag");
+    return fulfill("state", r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  return store;
+}
+const openHost = (t, store, opts = {}) => open(t, { host: store, storage: { "waiting.key": HOST_KEY }, ...opts });
+const drawn = (page, it) => holds(page, (id) => !!document.getElementById("item-" + id), it.id);
+// Moves the page's clock on, past one poll by default, and waits until the page has had that read's reply (or its failure), so a case
+// does not assert on a screen the reply has not reached. The second request is a round trip after the reply landed.
+async function poll(page, ms = HOST_POLL_MS + 1000) {
+  const state = (r) => r.url().startsWith(ORIGIN + "state");
+  const ended = (event) => page.waitForEvent(event, { predicate: state, timeout: 3000 }).then(() => true, () => false);
+  const done = Promise.race([ended("requestfinished"), ended("requestfailed")]);
+  await page.clock.runFor(ms);
+  const had = await done;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  return had;
+}
+
+test("hosted page: with the config block the page reads GET /state for its address, and with none it reads nothing", async (t) => {
+  const bare = hostStore({ view: viewOf({ items: [DECISION] }), config: null });
+  const without = await openHost(t, bare); if (!without) return;
+  assert.match(await without.locator("#empty-top").textContent(), /This view cannot reach the page's store\./, "a page with no config block and no window.claude lost its own words");
+  assert.equal(bare.seen.length, 0, "a page with no config block read /state");
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store);
+  assert.ok(await drawn(page, DECISION), "a page with the config block draws no item from GET /state");
+  const first = store.seen[0];
+  assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the first read is not a GET for the block's address with the stored key");
+});
+
+test("hosted page: reads again after 30 s and on focus, with If-None-Match, and a 304 keeps the screen", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await drawn(page, DECISION), "setup: the first read drew no item");
+  await page.clock.runFor(HOST_POLL_MS - 10000);
+  assert.equal(store.seen.length, 1, "the page read again before 30 s");
+  assert.ok(await poll(page, 11000), "no second read after 30 s");
+  assert.equal(store.seen[1].match, store.seen[0].etag, "the second read does not send the first ETag in If-None-Match");
+  assert.equal(store.seen[1].status, 304, "setup: the unchanged store did not answer 304");
+  assert.ok(await drawn(page, DECISION), "a 304 emptied the screen");
+  const later = mk("host-later", 41);
+  store.view = viewOf({ items: [DECISION, later] });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.ok(await drawn(page, later), "a focus did not read the store again and draw its new item");
+});
+
+test("hosted page: a failed read keeps the last good state, and the next good read is drawn", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION], answers: SAVED_A }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await holds(page, (id) => !!state.answers[id], DECISION.id), "setup: the first read gave no answer");
+  for (const fail of ["502", "offline", "garbled"]) {
+    store.fail = fail;
+    assert.ok(await poll(page), `no read 30 s on, at the ${fail} failure`);
+    const kept = await page.evaluate((id) => [state.items.map((x) => x.id), !!state.answers[id], state.db !== false], DECISION.id);
+    assert.deepEqual(kept, [[DECISION.id], true, true], `a ${fail} read changed what the page holds`);
+    assert.equal(await card(page, DECISION).count(), 1, `a ${fail} read took the card off the screen`);
+  }
+  const later = mk("host-later", 41);
+  store.fail = ""; store.view = viewOf({ items: [DECISION, later] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await drawn(page, later), "the good read after the failures was not drawn");
+});
+
+test("hosted page: a routed parked line stays on screen when its entry and its answer leave the view", async (t) => {
+  const record = { parked: true, id: PARK_A.id, act: "unpark", ref: PARK_A.ref, note: PARK_A.note, at: "2026-11-01T17:42:00.000Z" };
+  const store = hostStore({ view: viewOf({ items: [DECISION], parked: [PARK_A, PARK_B], answers: { [parkKey(PARK_A)]: record } }) });
+  const page = await openHost(t, store, { timers: true, viewport: { width: 1280, height: 1600 } }); if (!page) return;
+  assert.ok(await holds(page, (k) => !!state.answers[k], parkKey(PARK_A)), "setup: the first read gave no parked answer");
+  assert.equal(await parkLine(page, PARK_A).count(), 1, "setup: the parked line is not drawn");
+  // The writer routed line A: view.py lists neither the line nor its answer.
+  store.view = viewOf({ items: [DECISION], parked: [PARK_B] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await holds(page, (id) => state.meta.parked.every((p) => p.id !== id), PARK_A.id), "setup: the second read was not applied");
+  assert.equal(await parkLine(page, PARK_A).count(), 1, "the routed line left the screen: the page's meta was not fed before its answers");
+  // Control: line B had no answer, so it goes as the writer removed it.
+  store.view = viewOf({ items: [DECISION] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await holds(page, () => !(state.meta.parked || []).length), "setup: the third read was not applied");
+  assert.equal(await parkLine(page, PARK_B).count(), 0, "a removed line with no answer stayed");
+});
+
+test("hosted page: the last Send is the view's meta.lastSend, and a later answer in the open mail moves it", async (t) => {
+  const old = mk("send-old", 50, { added: "2026-10-26T00:00:00Z" }), fresh = mk("send-new", 51, { added: "2026-10-30T00:00:00Z" });
+  const lastSend = "2026-10-28T00:00:00Z";
+  const seenState = (page) => page.evaluate(() => [state.sendAt, [...(state.seen || [])]]);
+  const page = await openHost(t, hostStore({ view: viewOf({ items: [old, fresh], lastSend }) })); if (!page) return;
+  assert.ok(await drawn(page, fresh), "setup: the read drew no item");
+  assert.ok(await holds(page, () => state.sendAt !== null), "setup: the read gave no answers, so no last Send was worked out");
+  assert.deepEqual(await seenState(page), [Date.parse(lastSend), [old.id]], "the last Send is not the view's meta.lastSend");
+  const at = "2026-10-31T00:00:00Z";
+  const sent = mailFile("m1", { kind: "answer", re: old.id, body: { item: old.id, n: old.n, at, choice: "a", note: "" } });
+  const second = await openHost(t, hostStore({ view: viewOf({ items: [old, fresh], lastSend }), mail: [sent] }));
+  assert.ok(await drawn(second, fresh), "setup: the second read drew no item");
+  assert.ok(await holds(second, () => state.sendAt !== null), "setup: the second read worked out no last Send");
+  assert.equal((await seenState(second))[0], Date.parse(at), "an answer still in the mail did not move the last Send");
+});
+
+// One list of cases for the rules capture writes by (store_write.py) and the page lays mail over the view by.
+const OVERLAY = JSON.parse(fs.readFileSync(path.join(HERE, "overlay_cases.json"), "utf8"));
+for (const c of OVERLAY.cases) {
+  test(`hosted page: open mail over the view: ${c.name}`, async (t) => {
+    const control = OVERLAY.control;
+    const mail = [mailFile("m-control", control), ...c.mail.map((m, i) => mailFile("m-case-" + i, m))];
+    const page = await openHost(t, hostStore({ view: viewOf({ docs: OVERLAY.docs }), mail })); if (!page) return;
+    assert.ok(await holds(page, (id) => !!state.answers[id] && !!askState.map && !!state.meta, control.re), "a good page mail was not laid over the view");
+    for (const d of [c, ...(c.also || [])]) {
+      const got = await page.evaluate(({ coll, id, field }) => {
+        const doc = coll === "items" ? state.items.find((x) => x.id === id) : coll === "asks" ? askState.map[id] : state[coll][id];
+        return (field ? doc && doc[field] : doc) ?? null;
+      }, d);
+      assert.deepEqual(got, d.want, `the page holds the wrong ${d.coll}/${d.id}`);
+    }
+  });
+}
+
+// ---------------------------------------------------------------- the hosted page: the page's writes go out as page mail
+
+// The sends of one kind, each with its parsed record. The store answers through the Worker's own route.
+const sends = (store, kind) => store.writes.filter((w) => w.path === "send" && w.input.kind === kind).map((w) => ({ ...w.input, status: w.status, record: JSON.parse(w.input.body) }));
+const unsends = (store) => store.writes.filter((w) => w.path === "undo").map((w) => w.input.id);
+const sentKinds = (store) => store.writes.filter((w) => w.path === "send").map((w) => w.input.kind);
+async function mailed(store, kind, n, why) {
+  assert.ok(await store.until(() => sends(store, kind).filter((s) => s.status === 200).length >= n), why);
+  return sends(store, kind).filter((s) => s.status === 200);
+}
+// The store has a send's status before the page has its reply. This waits until the page's own storage holds each of these sends.
+const confirmed = async (page, ...out) => assert.ok(await holds(page, (ids) => ids.every((id) => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes(id)), out.map((s) => s.id)), "setup: the send is not confirmed on the page");
+async function pressUndo(page, button = "#undoBtn") {
+  assert.ok(await holds(page, (sel) => !!document.querySelector(sel), button), `no Undo button ${button} after the write`);
+  await page.click(button);
+}
+// Change, then clear the choice the card shows, so Send reads Withdraw.
+async function emptyByChange(page, it, shown) {
+  await card(page, it).getByRole("button", { name: "Change" }).click();
+  await choose(page, it, shown);
+}
+const answerOn = (page, it) => page.evaluate((id) => state.answers[id] || null, it.id);
+// Whether the page's answer for the item is this choice (null for none), now or within 3 s.
+const answerIs = (page, it, choice) => holds(page, ([id, c]) => (c === null ? !state.answers[id] : (state.answers[id] || {}).choice === c), [it.id, choice]);
+// Whether an open mail still gives the writer this answer of the item, whatever kind carries it.
+const carried = (store, it, choice) => store.mail.some((m) => { const body = JSON.parse(m.text.slice(m.text.indexOf("\n\n") + 2)); const r = body.prior || body; return body.act !== "withdraw" && r.item === it.id && r.choice === choice; });
+// b survives a failed Withdraw: the writer can still get it, or the card still holds it as the owner's pick.
+const keptB = async (page, store, it) => carried(store, it, "b") || page.isChecked(`#o-${it.id}-b`);
+const HELD_AT = "2026-10-26T01:00:00Z";
+const held = (it, choice = "a", at = HELD_AT) => ({ item: it.id, n: it.n, at, choice, label: "", note: "" });
+const pageMail = (id, it, choice, at, from = "page/phone") => mailFile(id, { kind: "answer", re: it.id, from, body: held(it, choice, at) });
+const W1 = mk("write-first", 601), W2 = mk("write-changed", 602);
+// Sends a first answer on W1 and a changed one (a to b) on W2 in one Send, and gives the two answer sends.
+async function sendPair(page, store) {
+  await takePick(page, W1);
+  await card(page, W2).getByRole("button", { name: "Change" }).click();
+  await choose(page, W2, "b");
+  await send(page);
+  const out = await mailed(store, "answer", 2, "Send wrote no answer mail for its two answers");
+  return [out.find((s) => s.re === W1.id), out.find((s) => s.re === W2.id)];
+}
+
+test("hosted writes: a pick goes out as answer mail and an ask as ask mail, and the status says a wake was sent", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await takePick(page, DECISION); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  assert.deepEqual([a.addr, a.re, a.record.item, a.record.n, a.record.choice], [HOST_ADDR, DECISION.id, DECISION.id, DECISION.n, "a"], "the answer mail holds the wrong address, re or record");
+  assert.ok(await holds(page, () => /A wake was sent\./.test((document.getElementById("sentStatus") || {}).textContent || "")), "the receipt does not say a wake was sent");
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
+  assert.deepEqual([ask.record.text, /^ask-[0-9a-z]+$/.test(ask.record.id), Number.isFinite(Date.parse(ask.record.at))], [ASK_TEXT, true, true], "the ask mail holds the wrong record");
+  assert.notEqual(ask.id, a.id, "two sends share one mail id");
+  assert.deepEqual(sentKinds(store), ["answer", "ask"], "a send went out that is neither the answer nor the ask");
+});
+
+test("hosted writes: Mark unread on an opened ask sends a second read mail, and the ask stays unread over both open mails", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION], asks: { [AP_ASK.id]: AP_ASK } }) });
+  const page = await openHost(t, store, { timers: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  assert.deepEqual([read.record.coll, read.record.id, Number.isFinite(Date.parse(read.record.dismissed)), Number.isFinite(Date.parse(read.record.at))], ["asks", AP_ASK.id, true, true], "the read mail holds the wrong mark");
+  await page.clock.runFor(1000);
+  await mustHave(page, `#res-${AP_ASK.id}`, "Mark unread on the opened ask");
+  await page.click(`#res-${AP_ASK.id}`);
+  const marks = await mailed(store, "read", 2, "Mark unread sent no read mail");
+  assert.deepEqual([marks[1].record.id, marks[1].record.dismissed], [AP_ASK.id, null], "the unread mail does not clear dismissed");
+  assert.ok(await poll(page), "no poll after the two marks");
+  assert.equal(await page.evaluate((id) => askState.map[id].dismissed ?? null, AP_ASK.id), null, "the older read mail won over the unread");
+});
+
+test("hosted writes: Undo before capture takes back its own mail and no other, and sends nothing", async (t) => {
+  const other = pageMail("m-other", W2, "b", "2026-10-27T00:00:00Z", "page/laptop");
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers: { [W2.id]: held(W2) } }), mail: [other] });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1);
+  await card(page, W2).getByRole("button", { name: "Change" }).click();
+  await choose(page, W2, "a");
+  await send(page);
+  const out = await mailed(store, "answer", 2, "Send wrote no answer mail for its two answers");
+  await pressUndo(page);
+  assert.ok(await store.until(() => unsends(store).length >= 2 && store.mail.length === 1), "Undo did not take back both open mails");
+  assert.deepEqual(unsends(store).sort(), out.map((s) => s.id).sort(), "Undo took back a mail other than its own");
+  assert.ok(await answerIs(page, W1, null), "the undone first answer is still on the page");
+  assert.ok(await answerIs(page, W2, "b"), "Undo did not bring back the other device's answer");
+  assert.ok(await poll(page), "no poll after the Undo");
+  assert.ok(await answerIs(page, W1, null), "a poll brought the undone answer back");
+  assert.deepEqual(sentKinds(store), ["answer", "answer"], "Undo of open mail sent mail");
+});
+
+test("hosted writes: Undo after capture sends undo mail with the time taken back and the answer it replaced", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers: { [W2.id]: held(W2) } }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  const [first, changed] = await sendPair(page, store);
+  store.take(first.id, changed.id);
+  await pressUndo(page);
+  const undos = await mailed(store, "undo", 2, "Undo of two taken mails sent no undo mail for both");
+  assert.deepEqual(unsends(store).sort(), [first.id, changed.id].sort(), "Undo did not try to take back its own mails first");
+  const of = (it) => undos.map((u) => u.record).find((u) => u.id === it.id);
+  for (const [it, sent, prior] of [[W1, first, null], [W2, changed, held(W2)]]) {
+    const u = of(it);
+    assert.deepEqual([u.coll, u.of, u.prior, u.act ?? null, Number.isFinite(Date.parse(u.at))], ["answers", sent.record.at, prior, null, true], `the undo mail of ${it.id} is wrong`);
+  }
+  assert.deepEqual(sentKinds(store), ["answer", "answer", "undo", "undo"], "the prior answer went out as answer mail");
+  // Capture has not run on the undo mail: the view holds the captured records, and the open undo mail takes them back.
+  store.view = viewOf({ items: [W1, W2], answers: { [W1.id]: first.record, [W2.id]: changed.record } });
+  assert.ok(await poll(page), "no poll after the Undo");
+  assert.ok(await answerIs(page, W1, null), "the undone first answer came back");
+  assert.ok(await answerIs(page, W2, "a"), "the replaced answer is not back");
+});
+
+test("hosted writes: Undo of an added message names the message's time and puts the record before it back", async (t) => {
+  const it = mk("write-added", 603, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("write-added-o", 604, { added: NEW_ADDED });
+  const prior = answerOf(it, "a", { note: "Kept it.", followup: true })[it.id];
+  const store = hostStore({ view: viewOf({ items: [other, it], answers: { [it.id]: prior } }) });
+  const page = await openHost(t, store, { clock: LOAD_AT }); if (!page) return;
+  await mustHave(page, `#keptreply-${it.id}`, "Reply on the kept pick");
+  await page.click(`#keptreply-${it.id}`);
+  await page.fill(`#add-${it.id}`, "Blue would also do.");
+  await send(page);
+  const [added] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  const said = added.record.messages.at(-1);
+  assert.equal(said.text, "Blue would also do.", "the answer mail does not hold the added message");
+  store.take(added.id);
+  await pressUndo(page);
+  const [u] = await mailed(store, "undo", 1, "Undo of a taken message sent no undo mail");
+  assert.deepEqual([u.record.of, u.record.prior, u.record.act ?? null], [said.at, prior, null], "the undo mail does not name the added message and the record before it");
+});
+
+test("hosted writes: Undo of asks takes back the open one and sends undo mail only for the taken one", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await addToList(page, "First question?");
+  await addToList(page, "Second question?");
+  await page.click(ASK.send);
+  const asks = await mailed(store, "ask", 2, "Send all wrote no ask mail for both asks");
+  store.take(asks[0].id);
+  await pressUndo(page, ASK.undo);
+  const [u] = await mailed(store, "undo", 1, "Undo of a taken ask sent no undo mail");
+  assert.ok(await store.until(() => unsends(store).length >= 2 && !store.mail.some((m) => m.id === asks[1].id)), "Undo did not take back the open ask mail");
+  assert.deepEqual(unsends(store).sort(), asks.map((a) => a.id).sort(), "Undo did not try to take back both ask mails");
+  assert.deepEqual([u.record.coll, u.record.id, u.record.of, u.record.prior, u.record.act ?? null], ["asks", asks[0].record.id, asks[0].record.at, null, null], "the ask's undo mail is wrong");
+  assert.equal(sends(store, "undo").length, 1, "the ask whose mail was open got undo mail too");
+  assert.ok(await holds(page, () => !Object.keys(askState.map).length), "an undone ask is still on the page");
+});
+
+test("hosted writes: Withdraw takes back every open mail for the item and sends withdraw mail for the stored answer", async (t) => {
+  const mail = [pageMail("m-phone", W1, "b", "2026-10-27T00:00:00Z"), pageMail("m-laptop", W1, "a", "2026-10-28T00:00:00Z", "page/laptop"), pageMail("m-else", W2, "b", "2026-10-28T00:00:00Z")];
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers: { [W1.id]: held(W1) } }), mail });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await emptyByChange(page, W1, "a");
+  await send(page);
+  const [u] = await mailed(store, "undo", 1, "Withdraw sent no withdraw mail for the stored answer");
+  assert.ok(await store.until(() => unsends(store).length >= 2), "Withdraw did not take back the two open mails");
+  assert.deepEqual([unsends(store).sort(), store.mail.filter((m) => m.id === "m-else").length], [["m-laptop", "m-phone"], 1], "Withdraw did not take back exactly the item's open mail");
+  assert.deepEqual([u.record.coll, u.record.id, u.record.of, u.record.act], ["answers", W1.id, HELD_AT, "withdraw"], "the withdraw mail does not name the stored answer");
+  assert.ok(await poll(page), "no poll after the Withdraw");
+  assert.ok(await answerIs(page, W1, null), "the withdrawn answer came back");
+  assert.ok(await answerIs(page, W2, "b"), "Withdraw took another item's answer");
+});
+
+test("hosted writes: a Withdraw of mail already taken sends withdraw mail for that mail's answer", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }), mail: [pageMail("m-phone", W1, "a", HELD_AT)] });
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await answerIs(page, W1, "a"), "setup: the open mail is not on the page");
+  store.take("m-phone");
+  await emptyByChange(page, W1, "a");
+  await send(page);
+  const [u] = await mailed(store, "undo", 1, "Withdraw of a taken answer sent no withdraw mail");
+  assert.deepEqual([u.record.of, u.record.act], [HELD_AT, "withdraw"], "the withdraw mail does not name the taken answer");
+});
+
+test("hosted writes: a Withdraw straight after Send, with no read between, takes back the sent mail and sends nothing more", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await emptyByChange(page, W1, "a");
+  await send(page);
+  assert.ok(await store.until(() => unsends(store).includes(a.id) && !store.mail.length), "Withdraw did not take back the mail just sent");
+  assert.ok(await answerIs(page, W1, null), "the withdrawn answer stayed on the page");
+  assert.deepEqual(sentKinds(store), ["answer"], "a Withdraw of open mail alone sent mail");
+});
+
+test("hosted writes: Undo of a Withdraw takes back an open withdraw mail, and sends unwithdraw mail for a taken one", async (t) => {
+  const answers = { [W1.id]: held(W1), [W2.id]: held(W2) };
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers }) });
+  const page = await openHost(t, store); if (!page) return;
+  await emptyByChange(page, W1, "a");
+  await emptyByChange(page, W2, "a");
+  await send(page);
+  const withdrawn = await mailed(store, "undo", 2, "Withdraw of two stored answers sent no withdraw mail for both");
+  const open = withdrawn.find((w) => w.record.id === W1.id), taken = withdrawn.find((w) => w.record.id === W2.id);
+  store.take(taken.id);
+  await pressUndo(page);
+  await mailed(store, "undo", 3, "Undo of a taken withdraw sent no unwithdraw mail");
+  assert.ok(await store.until(() => unsends(store).includes(open.id) && !store.mail.some((m) => m.id === open.id)), "the open withdraw mail was not taken back");
+  const undos = sends(store, "undo");
+  assert.deepEqual([undos[2].record.id, undos[2].record.act, undos[2].record.prior], [W2.id, "unwithdraw", held(W2)], "the unwithdraw mail is wrong");
+  assert.deepEqual([undos.length, sends(store, "answer").length], [3, 0], "Undo of a Withdraw sent more than the one unwithdraw mail");
+  assert.ok(await answerIs(page, W1, "a") && await answerIs(page, W2, "a"), "the answers are not back on the page");
+});
+
+test("hosted writes: Undo of a Withdraw brings back an answer that was open mail, with nothing stored or over a stored one", async (t) => {
+  const mail = [pageMail("m-only", W1, "b", "2026-10-27T00:00:00Z"), pageMail("m-over", W2, "b", "2026-10-27T00:00:00Z")];
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers: { [W2.id]: held(W2) } }), mail });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await emptyByChange(page, W1, "b");
+  await emptyByChange(page, W2, "b");
+  await send(page);
+  assert.ok(await store.until(() => !store.mail.some((m) => m.id === "m-only" || m.id === "m-over")), "Withdraw did not take back the two open mails");
+  await pressUndo(page);
+  assert.ok(await store.until(() => carried(store, W1, "b") && carried(store, W2, "b")), "no open mail carries the withdrawn answers again");
+  assert.ok(await poll(page), "no poll after the Undo");
+  assert.ok(await answerIs(page, W1, "b"), "the answer with nothing stored did not come back");
+  assert.ok(await answerIs(page, W2, "b"), "the stored answer came back in place of the open one");
+});
+
+test("hosted writes: a send whose reply is lost is sent again with the same id and text, and makes one ask", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  store.lose = "PUT";
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  assert.ok(await store.until(() => sends(store, "ask").filter((x) => x.status).length >= 2), "the ask with a lost reply was not sent again");
+  const [first, again] = sends(store, "ask");
+  assert.deepEqual([first.status, again.status, again.id, again.body], [502, 200, first.id, first.body], "the retry is not the same send");
+  assert.equal(store.mail.length, 1, "the retry left two mail files");
+  assert.ok(await holds(page, () => Object.keys(askState.map).length === 1 && !!askState.sent && askState.sent.ids.length === 1), "the retried ask does not read as sent once");
+});
+
+test("hosted writes: a refused send is not sent again, and the pick stays a draft", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  store.refuse = true;
+  await takePick(page, DECISION); await send(page);
+  assert.ok(await store.until(() => store.writes.length >= 1), "Send made no request");
+  assert.ok(await holds(page, () => /Not saved/.test(document.getElementById("bar").textContent)), "the bar does not say the answer was not saved");
+  assert.equal(store.writes.length, 1, "a refused send was sent again");
+  assert.equal(await page.isChecked(`#o-${DECISION.id}-a`), true, "the pick left the card");
+});
+
+test("hosted writes: an Undo whose reply is lost counts as done once the retry finds no mail", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await takePick(page, DECISION); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  store.lose = "DELETE";
+  await pressUndo(page);
+  assert.ok(await store.until(() => store.writes.filter((w) => w.path === "undo" && w.status).length >= 2), "the Undo with a lost reply was not tried again");
+  assert.deepEqual(store.writes.filter((w) => w.path === "undo").map((w) => [w.input.id, w.status]), [[a.id, 502], [a.id, 404]], "the retry is not the same Undo");
+  assert.ok(await answerIs(page, DECISION, null), "the undone answer stayed on the page");
+  assert.doesNotMatch(await page.locator("#bar").textContent(), /Undo failed/, "the page says the Undo failed");
+  assert.deepEqual(sentKinds(store), ["answer"], "a lost Undo reply sent undo mail");
+});
+
+test("hosted writes: a sent answer, ask and read mark stay while the view is old, over a reload, until something newer shows", async (t) => {
+  const view = () => viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } });
+  const store = hostStore({ view: view() });
+  const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
+  // Capture took the mail, and the view the Worker serves does not hold it yet.
+  store.take(a.id, read.id, ask.id);
+  const kept = async (when) => {
+    assert.ok(await answerIs(page, W1, "a"), `${when} lost the sent answer`);
+    assert.ok(await holds(page, ([ap, id]) => !!(askState.map || {})[id] && !!askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), `${when} lost the sent ask or the read mark`);
+  };
+  assert.ok(await poll(page), "no poll after the take");
+  await kept("a poll of the old view");
+  await page.reload();
+  await page.waitForFunction("state.loaded");
+  await kept("a reload on the old view");
+  store.view = viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK }, answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
+  assert.ok(await poll(page), "no poll of the newer answer");
+  assert.ok(await answerIs(page, W1, "b"), "the kept send hid a newer answer");
+});
+
+test("hosted writes: a kept send is let go once the view shows it, shows a newer lastAnswer, or drops the item", async (t) => {
+  const shown = mk("hold-shown", 605), replied = mk("hold-replied", 606), gone = mk("hold-gone", 607);
+  const store = hostStore({ view: viewOf({ items: [shown, replied, gone] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  for (const it of [shown, replied, gone]) await takePick(page, it);
+  await send(page);
+  const out = await mailed(store, "answer", 3, "Send wrote no answer mail for its three answers");
+  store.take(...out.map((s) => s.id));
+  const of = (it) => out.find((s) => s.re === it.id).record;
+  store.view = viewOf({ items: [shown, { ...replied, lastAnswer: { choice: "b", at: "2999-01-01T00:00:00Z" } }], answers: { [shown.id]: of(shown) } });
+  assert.ok(await poll(page), "no poll of the view that shows the send");
+  assert.ok(await answerIs(page, shown, "a"), "setup: the view's own answer is not on the page");
+  assert.ok(await answerIs(page, replied, null), "a send older than lastAnswer is still held");
+  // The writer then removes the answers, and the dropped item comes back.
+  store.view = viewOf({ items: [shown, replied, gone] });
+  assert.ok(await poll(page), "no poll of the view without the answers");
+  for (const it of [shown, replied, gone]) assert.ok(await answerIs(page, it, null), `the kept send of ${it.id} came back`);
+});
+
+// Waits until the store has replied to every /mail request it got, at least n of them, and the page has had a round trip since.
+async function mailAnswered(page, store, n = 0) {
+  const got = await store.until(() => store.asked.length >= n && store.asked.every((a) => a.done));
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  return got;
+}
+const askedIds = (store) => [...new Set(store.asked.map((a) => a.id))].sort();
+async function reload(page) {
+  await page.reload();
+  await page.waitForFunction("state.loaded");
+}
+
+test("hosted writes: a sent answer that another device withdraws does not stay as sent over a reload", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const phone = await openHost(t, store, { timers: true, keepStorage: true }); if (!phone) return;
+  await takePick(phone, W1); await send(phone);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  const laptop = await openHost(t, store); if (!laptop) return;
+  assert.ok(await answerIs(laptop, W1, "a"), "setup: the other device does not show the sent answer");
+  await emptyByChange(laptop, W1, "a");
+  await send(laptop);
+  assert.ok(await store.until(() => unsends(store).includes(a.id) && !store.mail.length), "setup: the other device did not take the mail back");
+  assert.ok(await answerIs(laptop, W1, null), "setup: the other device did not withdraw the answer");
+  assert.ok(await poll(phone), "no poll after the other device's Withdraw");
+  assert.ok(await answerIs(phone, W1, null), "the first device still shows the withdrawn answer as sent");
+  assert.deepEqual(store.asked.slice(0, 1).map((x) => [x.addr, x.id, x.key, JSON.parse(x.body).state]), [[HOST_ADDR, a.id, "Bearer " + HOST_KEY, "gone"]], "the answer was not dropped on the Worker's gone");
+  await reload(phone);
+  assert.ok(await answerIs(phone, W1, null), "the withdrawn answer came back as sent over a reload");
+});
+
+test("hosted writes: a send dropped on a wrong gone shows as sent again once its mail is listed open", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  const sent = await cardLabel(page, W1), open = store.mail;
+  store.mail = [];
+  assert.ok(await poll(page), "no poll while the mail reads gone");
+  assert.ok(await answerIs(page, W1, null), "setup: the send was not dropped on gone");
+  assert.equal(JSON.parse(store.asked[0].body).state, "gone", "setup: /mail did not reply gone");
+  store.mail = open;
+  assert.ok(await poll(page), "no poll of the mail listed again");
+  assert.equal(store.seen.at(-1).status, 200, "setup: the /state read with the mail back was not a new one");
+  assert.ok(await answerIs(page, W1, "a"), "the open mail stays hidden after a wrong gone");
+  assert.equal(await cardLabel(page, W1), sent, "the card does not show the pick as sent again");
+});
+
+test("hosted writes: a sent ask and read mark whose mail is taken back elsewhere are dropped, over a reload", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } }) });
+  const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
+  const marked = () => page.evaluate((id) => !!(askState.map || {})[id]?.dismissed, AP_ASK.id);
+  assert.ok(await holds(page, ([ap, id]) => !!(askState.map || {})[id] && !!askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), "setup: the sent ask and read mark are not on the page");
+  // Neither mail is open or taken any more, and the view holds neither.
+  store.mail = [];
+  const dropped = () => holds(page, ([ap, id]) => !!askState.map && !askState.map[id] && !!askState.map[ap] && !askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]);
+  assert.ok(await poll(page), "no poll after the take-back");
+  assert.ok(await dropped(), "the page still shows the taken-back ask or read mark as sent");
+  assert.deepEqual(askedIds(store), [read.id, ask.id].sort(), "the page did not ask about the read mail and the ask mail");
+  await reload(page);
+  assert.ok(await dropped(), "a reload brought the taken-back ask or read mark back");
+  assert.equal(await marked(), false, "the read mark is back after the reload");
+});
+
+test("hosted writes: a reload between the take-back and the Undo reply does not leave the pick as sent", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  assert.ok(await answerIs(page, W1, "a"), "setup: the sent answer is not on the page");
+  const undo = store.hold("undo");
+  await pressUndo(page);
+  await undo.seen;
+  assert.equal(store.mail.length, 0, "setup: the Worker did not take the mail back");
+  await reload(page);
+  undo.release();
+  assert.ok(await answerIs(page, W1, null), "the pick the Undo took back still shows as sent after the reload");
+  assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the mail its Undo took back");
+});
+
+test("hosted writes: a kept send stays when /mail says taken or open, answers an error, or its reply is lost", async (t) => {
+  const modes = [
+    ["taken", (s, id) => s.take(id), 200, "taken"],
+    ["open", (s, id) => s.unlisted.add(id), 200, "open"],
+    ["an error", (s) => { s.mail = []; s.mailFail = "502"; }, 502, undefined],
+    ["a lost reply", (s) => { s.mail = []; s.mailFail = "lost"; }, 200, "gone"],
+  ];
+  for (const [mode, arrange, status, state] of modes) {
+    const store = hostStore({ view: viewOf({ items: [W1] }) });
+    const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+    await takePick(page, W1); await send(page);
+    const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+    await confirmed(page, a);
+    arrange(store, a.id);
+    // A new view, so the read is not a 304 where the mailbox itself did not change.
+    store.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
+    assert.ok(await poll(page), `no poll at ${mode}`);
+    assert.ok(await mailAnswered(page, store, 1), `the page did not ask about the send at ${mode}`);
+    assert.deepEqual([store.asked[0].id, store.asked[0].status, JSON.parse(store.asked[0].body).state], [a.id, status, state], `setup: /mail did not reply as ${mode}`);
+    assert.ok(await poll(page), `no second poll at ${mode}`);
+    assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
+    assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
+    if (mode === "taken") {
+      assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"captured":true')), "the page did not keep that the send is taken");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again");
+      await reload(page);
+      assert.ok(await poll(page), "no poll after the reload");
+      assert.ok(await mailAnswered(page, store), "a /mail request got no reply after the reload");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again after a reload");
+      assert.ok(await answerIs(page, W1, "a"), "a reload dropped the taken answer");
+    }
+    await page.close();
+  }
+});
+
+test("hosted writes: a failed /state read asks about no kept send", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  store.lost = true;
+  assert.ok(await poll(page), "no poll while GitHub access is lost");
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.equal(store.seen.at(-1).status, 502, "setup: the /state read did not fail");
+  assert.deepEqual(askedIds(store), [], "the page asked about a send after a failed read");
+  assert.ok(await answerIs(page, W1, "a"), "a failed read dropped the sent answer");
+  store.lost = false;
+  store.mail = [];
+  assert.ok(await poll(page), "no poll after access came back");
+  assert.ok(await answerIs(page, W1, null), "after access came back the gone send still shows as sent");
+  assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the send after a good read");
+
+  // Access is lost partway through several asks: the second ask reads "gone", and a /state read fails before its reply reaches the page.
+  const three = [W1, W2, mk("write-shown", 608)];
+  const many = hostStore({ view: viewOf({ items: three }) });
+  const second = await openHost(t, many, { timers: true }); if (!second) return;
+  for (const it of three) await takePick(second, it);
+  await send(second);
+  const out = await mailed(many, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(second, ...out);
+  // All three are taken, so none of them is gone in truth.
+  many.take(...out.map((s) => s.id));
+  many.loseAt = 2;
+  const first = many.hold("mail");
+  assert.ok(await poll(second), "no poll of the taken sends");
+  await first.seen;
+  const next = many.hold("mail");
+  first.release();
+  await next.seen;
+  assert.ok(await poll(second), "no poll while the second ask is out");
+  assert.equal(many.seen.at(-1).status, 502, "setup: the /state read during the asks did not fail");
+  next.release();
+  assert.ok(await mailAnswered(second, many, 2), "a /mail request got no reply");
+  assert.deepEqual(many.asked.map((x) => JSON.parse(x.body).state), ["taken", "gone"], "the page went on asking after access was lost");
+  for (const it of three) assert.ok(await answerIs(second, it, "a"), `the send of ${it.id} was dropped after access was lost`);
+});
+
+test("hosted writes: a read that started before the send was confirmed does not drop it", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  const early = store.hold("state");
+  store.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  await early.seen;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  store.mail = [];
+  const landed = page.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state") });
+  early.release();
+  await landed;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.ok(await answerIs(page, W1, "a"), "a read older than the send dropped it");
+  assert.ok(await poll(page), "no poll after the early read");
+  assert.ok(await answerIs(page, W1, null), "a read newer than the send left the gone send as sent");
+});
+
+test("hosted writes: only a send missing from the open mail and not settled by the view is asked about", async (t) => {
+  const shown = mk("write-shown", 608);
+  const store = hostStore({ view: viewOf({ items: [W1, W2, shown] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  for (const it of [W1, W2, shown]) await takePick(page, it);
+  await send(page);
+  const out = await mailed(store, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(page, ...out);
+  const of = (it) => out.find((s) => s.re === it.id);
+  // W1's mail is gone, W2's stays open, and the view holds the third.
+  store.mail = store.mail.filter((m) => m.id !== of(W1).id);
+  store.take(of(shown).id);
+  store.view = viewOf({ items: [W1, W2, shown], answers: { [shown.id]: of(shown).record } });
+  assert.ok(await poll(page), "no poll of the changed store");
+  assert.ok(await answerIs(page, W1, null), "the gone send still shows as sent");
+  assert.ok(await poll(page), "no second poll");
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.deepEqual(askedIds(store), [of(W1).id], "the page asked about a send that is open or that the view shows");
+  assert.ok(await answerIs(page, W2, "a") && await answerIs(page, shown, "a"), "a send that is open or shown was dropped");
+});
+
+test("hosted writes: an undone answer does not come back from an old view, over a reload", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  store.take(a.id);
+  store.view = viewOf({ items: [W1], answers: { [W1.id]: a.record } });
+  await pressUndo(page);
+  const [u] = await mailed(store, "undo", 1, "Undo of a taken answer sent no undo mail");
+  // Capture took the undo mail too, and the view still holds the answer.
+  store.take(u.id);
+  assert.ok(await poll(page), "no poll after the take");
+  assert.ok(await answerIs(page, W1, null), "a poll of the old view brought the undone answer back");
+  await page.reload();
+  await page.waitForFunction("state.loaded");
+  assert.ok(await answerIs(page, W1, null), "a reload brought the undone answer back");
+  store.view = viewOf({ items: [W1], answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
+  assert.ok(await poll(page), "no poll of the newer answer");
+  assert.ok(await answerIs(page, W1, "b"), "the kept Undo hid a newer answer");
+});
+
+test("hosted writes: a Withdraw whose withdraw mail is refused keeps the open answer and says Not withdrawn", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1) } }), mail: [pageMail("m-phone", W1, "b", "2026-10-27T00:00:00Z")] });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await answerIs(page, W1, "b"), "setup: the open changed pick is not on the page");
+  store.refuse = true;
+  await emptyByChange(page, W1, "b");
+  await send(page);
+  await card(page, W1).getByText("Not withdrawn", { exact: false }).waitFor();
+  assert.ok(await poll(page), "no poll after the failed Withdraw");
+  assert.ok(await keptB(page, store, W1), "the page says Not withdrawn, and the open pick is gone");
+});
+
+test("hosted writes: a Withdraw whose second take-back fails keeps the newest open answer and says Not withdrawn", async (t) => {
+  // The mailbox lists m-laptop first, so it is taken back before the call that fails.
+  const mail = [pageMail("m-laptop", W1, "b", "2026-10-28T00:00:00Z", "page/laptop"), pageMail("m-phone", W1, "a", "2026-10-27T00:00:00Z")];
+  const store = hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1) } }), mail });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await answerIs(page, W1, "b"), "setup: the newest open pick is not on the page");
+  let takes = 0;
+  store.refuse = (path) => path === "undo" && ++takes > 1;
+  await emptyByChange(page, W1, "b");
+  await send(page);
+  await card(page, W1).getByText("Not withdrawn", { exact: false }).waitFor();
+  assert.ok(await poll(page), "no poll after the failed Withdraw");
+  assert.ok(await keptB(page, store, W1), "the page says Not withdrawn, and the newest open pick is gone");
+});
+
+test("hosted writes: an Undo of a Withdraw whose resend fails says so, and the Withdraw stays in force", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1) } }), mail: [pageMail("m-phone", W1, "b", "2026-10-27T00:00:00Z")] });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await emptyByChange(page, W1, "b");
+  await send(page);
+  assert.ok(await store.until(() => sends(store, "undo").some((u) => u.status === 200) && !store.mail.some((m) => m.id === "m-phone")), "setup: the Withdraw did not go out");
+  const withdrawal = sends(store, "undo").find((u) => u.status === 200 && u.record.act === "withdraw");
+  assert.ok(withdrawal, "setup: the Withdraw sent no withdraw mail for the stored answer");
+  store.refuse = true;
+  await pressUndo(page);
+  assert.ok(await holds(page, () => /Undo failed/.test(document.getElementById("bar").textContent)), "the page does not say the Undo failed");
+  assert.ok(store.mail.some((m) => m.id === withdrawal.id), "the failed Undo took back the withdraw mail, so the older stored answer is live again");
+  assert.ok(await poll(page), "no poll after the failed Undo");
+  assert.ok(await answerIs(page, W1, null), "the card does not agree with the open withdraw mail: it holds an answer");
+  for (const k of ["a", "b"]) assert.equal(await page.isChecked(`#o-${W1.id}-${k}`), false, `the card shows option ${k} picked after the failed Undo`);
+});
+
+test("hosted writes: a receipt an Undo deleted stays hidden over a reload, until the view has another", async (t) => {
+  const view = (read) => viewOf({ items: [W1], docs: { receipts: { [W1.id]: { read } }, meta: { page: { writer: "triage" } } } });
+  const store = hostStore({ view: view("2999-01-01T00:00:00Z") });
+  const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+  const saysRead = () => holds(page, (id) => /Read by/.test(document.getElementById("item-" + id).textContent), W1.id);
+  await takePick(page, W1); await send(page);
+  await mailed(store, "answer", 1, "Send wrote no answer mail");
+  assert.ok(await saysRead(), "setup: the sent card does not show the view's receipt");
+  await pressUndo(page);
+  assert.ok(await store.until(() => !store.mail.length), "setup: Undo did not take the mail back");
+  // The panel closes and the pick comes back only once the page has handled every reply of the Undo.
+  assert.ok(await holds(page, (id) => !document.getElementById("undoBtn") && !!document.querySelector(`#o-${id}-a:checked`), W1.id), "setup: the page did not show the Undo as done");
+  await page.reload();
+  await page.waitForFunction("state.loaded");
+  await takePick(page, W1); await send(page);
+  await mailed(store, "answer", 2, "the second Send wrote no answer mail");
+  assert.ok(await poll(page), "no poll after the second Send");
+  assert.equal(await card(page, W1).getByText("Read by", { exact: false }).count(), 0, "the deleted receipt is back on the answer sent again");
+  store.view = view("2999-01-02T00:00:00Z");
+  assert.ok(await poll(page), "no poll of the new receipt");
+  assert.ok(await saysRead(), "a new receipt stayed hidden");
+});
+
+test("hosted writes: a kept read mark is let go once another device marks the ask unread", async (t) => {
+  const view = (dismissed) => viewOf({ items: [W1], asks: { [AP_ASK.id]: { ...AP_ASK, dismissed } } });
+  const store = hostStore({ view: view("2026-10-30T10:00:00Z") });
+  const page = await openHost(t, store, { timers: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  const mark = () => page.evaluate((id) => askState.map[id].dismissed ?? null, AP_ASK.id);
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  store.take(read.id);
+  assert.ok(await poll(page), "no poll after the take");
+  assert.equal(await mark(), read.record.dismissed, "setup: the read mark left while the view is old");
+  store.view = view(null);
+  assert.ok(await poll(page), "no poll of the unread view");
+  assert.equal(await mark(), null, "the kept read mark hid the other device's Mark unread");
+});
+
+// ---------------------------------------------------------------- the hosted page: the Status tab reads GET /status
+
+const HOSTED_STEPS = {
+  steps: { heron: { title: "Hosted roadmap step heron", status: "todo", order: 0, note: "from the status file", updatedAt: "2026-10-26T00:00:00Z" } },
+  topics: {}, meta: {},
+};
+const STATUS_NOT_READ = /\bstatus\b[^.]{0,40}\bnot\b[^.]{0,20}\bread\b/i;
+// What a tab that read nothing must not say: that there is no roadmap, or that a list is empty.
+const FALSE_EMPTY = /has no roadmap|No roadmap has been built|No step is (stalled|open|in progress)|No open item matches|Open items\s*0(?!\d)|No merged pull request|No (thread|pull request) is open/i;
+const partText = (page, sel) => page.locator(sel).innerText();
+const questionsTab = (page) => page.getByRole("tab", { name: /^Questions/ });
+// Presses the tab, then waits for the nth /status request to end and for one more round trip, so the reply has landed. False when
+// the page sent no nth request.
+async function askStatus(page, store, n) {
+  const isStatus = (r) => r.url().startsWith(ORIGIN + "status");
+  const ended = (event) => page.waitForEvent(event, { predicate: isStatus, timeout: 3000 }).then(() => true, () => false);
+  const done = Promise.race([ended("requestfinished"), ended("requestfailed")]);
+  await statusTab(page).click();
+  const sent = await store.until(() => store.statusSeen.length >= n);
+  await done;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  await frameWait(page, 3);
+  return sent;
+}
+// The text of each part the artifact page draws from a block holding these two globals.
+async function artifactParts(t, data, build, parts) {
+  const block = `<!-- roadmap:data -->\n<script>window.ROADMAP_DATA = ${JSON.stringify(data)}; window.ROADMAP_BUILD = ${JSON.stringify(build)};</script>`;
+  const page = await open(t, { pageHtml: html.replace("<!-- roadmap:data -->", () => block) });
+  await openStatus(page);
+  return Promise.all(parts.map((part) => partText(page, part)));
+}
+
+// The status file's `build` key: the fields of ROADMAP_BUILD the tab draws (skills/roadmap/test_build.py drawn_by_the_tab).
+const HOSTED_BUILD = {
+  builtAt: "2026-11-01T18:00:00+00:00",
+  panels: [{ name: "Steps", home: "origin/roadmap, roadmap/data", read: "abc1234" }, { name: "Merges", home: "origin/main", read: "def5678" }],
+  landed: {},
+  stalled: { why: null, steps: [{ id: "stuck", fix: "todo" }], paused: [], badPause: [], items: [{ n: 7, lane: "lane-gone" }], itemsWhy: null },
+  live: {
+    read: "2026-11-01T17:55:00Z", skipped: [], ledgerAt: "2026-11-01T17:54:00Z", ledgerWhy: null, laneWhy: null,
+    threads: null, threadsWhy: "unknown (thread titles are not published)",
+    pulls: [{ number: 11, title: "Open pull kestrel", branch: "lane/heron", draft: false, checks: "green", act: "merge it", owner: "coordinator", ageHours: 2, red: false }],
+    branches: [{ name: "lane/osprey", updatedAt: "2026-11-01T12:00:00Z" }],
+    landedPulls: [{ number: 10, title: "Merged pull plover", merged: true, mergedAt: "2026-11-01T16:00:00Z" }],
+  },
+};
+
+test("hosted page: a status file with the build key draws work in progress, recently landed, stalled steps and read times as the artifact page does", async (t) => {
+  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Stalled step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = { ...data, build: HOSTED_BUILD };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  const parts = [".sv-head", "#svWip", "#svLanded", "#svOpen"];
+  const hosted = await Promise.all(parts.map((part) => partText(page, part)));
+  const artifact = await artifactParts(t, data, HOSTED_BUILD, parts);
+  assert.match(artifact[1], /1 stalled[\s\S]*Stalled step wren/, "setup: the artifact page draws no stalled step");
+  assert.match(artifact[2], /Merged pull plover/, "setup: the artifact page draws no landed pull");
+  parts.forEach((part, i) => assert.equal(hosted[i], artifact[i], part + " differs from the artifact page's for the same data"));
+  // Thread titles are not published, so the thread list is not read, never empty.
+  await page.locator("#svWip details.live > summary").click();
+  const live = await partText(page, "#svWip details.live");
+  assert.match(live, /threads unknown/i, "the hosted tab does not say the threads are not known");
+  assert.doesNotMatch(live, /No thread is open/, "the hosted tab says no thread is open, though none was read");
+});
+
+test("hosted page: the Status tab reads GET /status at its first opening, once, and draws it as the artifact page draws the same data", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = HOSTED_STEPS;
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await poll(page), "setup: no second /state read");
+  assert.equal(store.statusSeen.length, 0, "the page read /status before the Status tab was opened");
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status when it first opened");
+  const first = store.statusSeen[0];
+  assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the status read is not a GET for the block's address with the stored key");
+  assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the tab does not draw the step the status file holds");
+  assert.equal(await partText(page, "#svOpen"), (await artifactParts(t, HOSTED_STEPS, null, ["#svOpen"]))[0], "the hosted Open items list differs from the artifact page's list for the same data");
+  // A status file with no `build` key, as an older one, tells nothing about the two other lists, so they are not read, never empty.
+  for (const part of ["#svWip", "#svLanded"]) {
+    assert.match(await partText(page, part), /not read/i, part + " does not say it was not read");
+    assert.doesNotMatch(await partText(page, part), FALSE_EMPTY, part + " says a list is empty, though nothing read it");
+  }
+  // The artifact page reads its block once, at load, so an open page does not read again.
+  await questionsTab(page).click();
+  await poll(page, 600000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await statusTab(page).click();
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  assert.equal(store.statusSeen.length, 1, "the page read /status again after a good read");
+});
+
+test("hosted page: the Status tab says the status was not read while GET /status is in flight", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  let release;
+  store.status = HOSTED_STEPS;
+  store.statusHold = new Promise((resolve) => { release = resolve; });
+  const page = await openHost(t, store); if (!page) return;
+  await statusTab(page).click();
+  assert.ok(await store.until(() => store.statusSeen.length === 1), "the Status tab sent no GET /status when it first opened");
+  await frameWait(page, 3);
+  const waiting = await partText(page, "#sPanel");
+  assert.match(waiting, STATUS_NOT_READ, "while loading, the tab does not say the status was not read");
+  assert.doesNotMatch(waiting, FALSE_EMPTY, "while loading, the tab says a list is empty or there is no roadmap");
+  release();
+  assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the held reply was not drawn");
+});
+
+test("hosted page: a failed GET /status says the status was not read, and the tab's next opening reads again", async (t) => {
+  // A missing status file and any other failed read of it are one reply from the Worker: 502, "status read failed".
+  const cases = [
+    ["a body the tab cannot draw", { status: '{"steps":{},"build":{"panels":[null]}}' }, 200],
+    ["a missing status file", { status: null }, 502], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
+    ["a refused key", { statusFail: "refused" }, 401], ["a body that is not JSON", { status: '{"steps":' }, 200],
+    ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
+    ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
+  ];
+  for (const [name, bad, code] of cases) {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    Object.assign(store, { status: HOSTED_STEPS }, bad);
+    const page = await openHost(t, store); if (!page) return;
+    assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
+    assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
+    const panel = await partText(page, "#sPanel");
+    assert.match(panel, /Status not read\. Open this tab again to retry\./, `${name}: the tab does not show the not-read line`);
+    assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
+    Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
+    await questionsTab(page).click();
+    assert.ok(await askStatus(page, store, 2), `${name}: opening the tab again sent no new GET /status`);
+    assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), `${name}: the good retry was not drawn`);
+    assert.doesNotMatch(await partText(page, "#sPanel"), STATUS_NOT_READ, `${name}: the tab still says not read after a good read`);
+    await page.close();
+  }
+});
+
+test("hosted page: a status file that could not name the repo says the GitHub name is unknown, not that the build could not read the live file", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const { pulls, branches, landedPulls, ...live } = HOSTED_BUILD.live;
+  store.status = { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, live: { ...live, read: "unknown (the repo's GitHub name is unknown, so no pull row was read)" } } };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  // innerText leaves out the closed disclosure that holds the build's own words, so this reads the tab's own sentence.
+  for (const part of ["#svWip", "#svLanded"]) {
+    const said = await partText(page, part);
+    assert.match(said, /GitHub name/i, `${part} does not say the repo's GitHub name is unknown`);
+    assert.doesNotMatch(said, /could not read/i, `${part} says the build could not read the live file`);
+  }
+});
+
+test("hosted page: a status file with no steps draws an empty Open items list, not a failed read", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = { steps: {}, topics: {}, meta: {} };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  assert.match(await partText(page, "#svOpen"), /No step is open\./, "a read status file with no steps does not draw an empty list");
+  assert.doesNotMatch(await partText(page, "#sPanel"), STATUS_NOT_READ, "a good read says the status was not read");
+});
+
+// ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
+
+const shown = (page, it) => card(page, it).waitFor({ timeout: 5000 }).then(() => true, () => false);
+const HOSTILE = '<img src="x-hostile" onerror="window.__ran=1">';
+
+test("served page: GET / loads and draws an item, and its policy blocks none of its fonts, icon or styles", async (t) => {
+  const icon = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#27553f"/></svg>').toString("base64");
+  const view = viewOf({ items: [DECISION] });
+  view.meta.page.identity = { name: "Widgets", brand: "#27553f", icon };
+  const store = hostStore({ view, served: true });
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await shown(page, DECISION), "the page GET / serves draws no item");
+  await page.locator("#mark.icon img").waitFor({ state: "attached", timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => document.fonts.load("12px probe").catch(() => {}));
+  assert.deepEqual([...new Set(store.fonts)].sort(), ["file", "sheet"], "the font stylesheet or a font file was not asked for");
+  assert.equal(await page.locator("#mark.icon img").count(), 1, "the repo's data: icon is not shown");
+  const styled = await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = '<i style="padding-left:7px"></i>'; document.body.append(d); return getComputedStyle(d.firstChild).paddingLeft; });
+  assert.equal(styled, "7px", "a style attribute the page writes does not apply");
+  // Only these three kinds are this case's claim: the markup scan in host/core.test.mjs covers inline handlers.
+  assert.deepEqual((await page.evaluate(() => window.__blocked)).filter((b) => /^(style|font|img)-/.test(b)), [], "the policy blocked a style, font or image the page asks for");
+});
+
+test("served page: item text holding an img onerror shows as text and runs nothing", async (t) => {
+  const item = mk("served-hostile", 901, { title: HOSTILE, context: HOSTILE });
+  const page = await openHost(t, hostStore({ view: viewOf({ items: [item] }), served: true })); if (!page) return;
+  assert.ok(await shown(page, item), "the page GET / serves draws no item");
+  assert.ok((await card(page, item).textContent()).includes(HOSTILE), "the hostile text is not shown as text");
+  assert.equal(await card(page, item).locator('img[src="x-hostile"]').count(), 0, "the item text became an element");
+  // The second wall: markup that did get in still runs no handler under the served policy.
+  const ran = await page.evaluate((markup) => new Promise((resolve) => {
+    const d = document.createElement("div"); d.innerHTML = markup;
+    d.firstChild.addEventListener("error", () => setTimeout(() => resolve(window.__ran ?? null), 0));
+    document.body.append(d);
+  }), HOSTILE);
+  assert.equal(ran, null, "an inline handler ran under the served policy");
+});
+
+test("served page: one Send reaches the mailbox", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }), served: true });
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await shown(page, DECISION), "the page GET / serves draws no item");
+  await takePick(page, DECISION);
+  await send(page);
+  const [sent] = await mailed(store, "answer", 1, "Send on the served page wrote no answer mail");
+  assert.deepEqual([sent.addr, sent.re, store.mail.length], [HOST_ADDR, DECISION.id, 1], "the mailbox does not hold the one answer for this address");
 });

@@ -1,0 +1,1 @@
+- parked-cancel-filter-unpinned: No case in `hooks/test_stall_watch_stop.py` pins the `done` filter on a parked wait's cancel rows (`scan_ci_wait`, `hooks/stall_watch.py`): a parked PR merged by hand whose check-in also names an open PR, or names an open agent and no PR, must not be listed. Fix: one case for both. Seen: 2026-12-22 x1

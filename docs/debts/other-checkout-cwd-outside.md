@@ -1,6 +1,6 @@
 # other-checkout passes a write when the cwd is in no checkout
 
-**What.** `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. After a persisted `cd` into a scratchpad folder that sits outside any linked checkout, a write into the primary checkout passes.
+**What.** `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. After a persisted `cd` into a scratchpad folder that sits outside any linked checkout, a write into the primary checkout passes. So does a write into the live copy (the pinned checkout `<clone>-live`).
 
 **Where.** `hooks/guard.py`, `other_checkout_hit`, the `if not own: return ""` line.
 

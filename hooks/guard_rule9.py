@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
 session tool names, the agent MCP allow-list reader, the Haiku floor and the owner's model hold, the lane effort,
 repo-tag, start-settings and title checks, and the reader that finds agent() calls in a Workflow script.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -29,8 +30,8 @@ SPAWN_TOOLS = ("Agent", "Task")
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
     "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
-    "watches, pull request subscriptions, repos, computer folders or the owner's trust card. The session that spawned this agent does "
-    "that. Finish your own work and put the request in your report so that session can act on it. "
+    "watches, pull request subscriptions or repos. The session that spawned this agent does "
+    "that. No session opens the owner's trust card or folder card. Finish your own work and put the request in your report so that session can act on it. "
     "(decision lanes-start-as-agents, an agent is not a lane)"
 )
 AGENT_NO_MCP_REASON = (
@@ -329,7 +330,7 @@ def floor_call(tool: str, tool_input) -> tuple:
 # guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
+# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff, a cloud lane with no lane branch and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
 def held_model(payload):
     """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
     the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
@@ -371,7 +372,7 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
-    repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    repo = git_reads.checkout_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
     if not tags:
         named = lane_source_repo(tool_input)
         if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):

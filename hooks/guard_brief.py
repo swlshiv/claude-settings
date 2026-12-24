@@ -4,7 +4,8 @@ guard.py is the only entry point, and it calls these checks in its fixed order. 
 scan (rule brief-claim-has-probe), the prior-work search check on a spawn (rule spawn-searches-existing-builds), the
 destructive-git scan of a brief (rule brief-destructive-git), and the reader the brief printer shares
 (spawn_brief_hits).
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -438,10 +439,10 @@ def brief_claim_check(tool: str, tool_input):
     return BRIEF_CLAIM_REASON % named, named
 
 
-def spawn_search_check(tool: str, tool_input, transcript, session=""):
+def spawn_search_check(tool: str, tool_input, transcript, session="", cwd=""):
     """(reason, matched) when a Workflow agent() call not on PRIOR_WORK_EXEMPT_ROLES, a lane start or a lane brief names no
-    prior work it searched (rule spawn-searches-existing-builds), else None. An Agent or Task call needs no line: the guard
-    adds the hits block to it (hooks/guard_inject.py)."""
+    prior work it searched (rule spawn-searches-existing-builds), else None. A call that gets the hits block needs no line:
+    an Agent or Task call, and a lane start or lane brief that guard_inject.lane_target names (hooks/guard_inject.py)."""
     unsearched = None
     for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
         unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript, session,
@@ -450,6 +451,10 @@ def spawn_search_check(tool: str, tool_input, transcript, session=""):
             break
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
         unsearched = prior_work_lane_hit(tool, tool_input, transcript, session)
+        if unsearched:
+            from guard_inject import lane_target  # lazy: only a lane call with no standing line reaches it
+            if lane_target(tool, tool_input, cwd):
+                unsearched = None
     if not unsearched:
         return None
     return unsearched[1], unsearched[0]

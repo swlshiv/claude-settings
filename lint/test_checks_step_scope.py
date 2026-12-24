@@ -13,11 +13,12 @@ Pinned here:
      The fail-safe flags are not repeated: lint/test_ci_scope.py pins them in Scope.test_push_schedule_and_dispatch_run_everything_even_for_docs,
      Scope.test_unreadable_diff_runs_everything, and Scope.test_merge_change_turns_the_merge_job_on (a .py change sets code).
   5. the entry file of each scoped step names no tracked .md file, unless ALLOWED lists that name with a reason.
-  6. no file a scoped step reaches within TRANSITIVE_DEPTH hops reads test_guard.py or a tracked .md file
+  6. no file a scoped step reaches at any distance reads test_guard.py or a tracked .md file
      (TRANSITIVE_MD_READERS), unless TRANSITIVE_ALLOWED lists that name for the file with a reason.
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
-  8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
+  8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change. A records-only
+     merge queue run or push leaves out, of those, the steps whose suite is in RECORD_FREE_SUITES (DocsOnlyQueueRunSteps).
   9. the long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, keeps its env, and sets its
      full-log switch to 1; its hang stop is the 600 s default. No job or step in any workflow or action sets a time cap, the
      Windows jobs and the mutation jobs included (decision time-limits-end-hangs-only).
@@ -62,6 +63,7 @@ from test_windows_split import drop_suites_term, doc_suite_scope  # noqa: E402  
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 from test_hang_shell import WRAPPER, job_default_shell, top_default_shell  # noqa: E402  the one home of the hang shell's shell-line readers
 from test_ci_scope import suite_paths  # noqa: E402  the suite path of a step (the suites term itself is read by SUITES_TERM_READ)
+from test_ci_scope import UNMAPPED_RECORDS, record_folders, whole_tree_suites  # noqa: E402  the unmapped records, the record folders, the selector's lists
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -72,7 +74,7 @@ WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
 # that moves into it is covered here too.
-SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
+SPLIT_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -80,7 +82,7 @@ STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
-LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
+LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
                     "checks-shoot", "checks-waiting-page")
 FALLBACK = "github.event_name != 'pull_request'"
 
@@ -110,6 +112,7 @@ NO_MD = [
     'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Session gh login hook suite',
+    'Session gh login plain-line suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
     'Stall watch fixture suite',
@@ -117,7 +120,7 @@ NO_MD = [
     'Simulator boot-record fixture suite',
     'Start check suite',
     'Quiet child report suite',
-    'Lease file suite',
+    'Session setup suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
@@ -153,7 +156,7 @@ NO_MD = [
     'Hook text helper fixture suite',
     'Cut list helper fixture suite',
     'Red-run refusal reason fixture suite',
-    'Cut list check fixture suite',
+    'Cut lists fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -167,6 +170,7 @@ NO_MD = [
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',  # walks the repo and parses .py files only: no .md at run time
     'Test temp helper fixture suite',  # reads lint/_test_temp.py and lint/test_test_temp.py only: no .md at run time
     'Tests set config fixture suite',  # reads lint/check_tests_set_config.py and .py test files only: no .md at run time
     'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
@@ -194,6 +198,7 @@ NO_MD = [
     'Unknown-read contract fixture suite',
     'Python 3.9 floor check',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
 ]
@@ -265,6 +270,7 @@ DOC_STEPS = {
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
+    'Lease file suite': ("skills",),  # hooks/test_lease.py reads skills/project-ops/templates/operating-model.md
     # Several groups.
     'Agent brief fixture suite': ("rules", "agents"),
     'Blind brief fixture suite': ("skills", "agents"),
@@ -281,9 +287,10 @@ DOC_STEPS = {
     # Reads the three Markdown copies of the widening definition and the decision question-form (lint/test_widening_copies.py).
     'Widening copies suite': ("decisions", "rules", "skills"),
     # Any .md: the read is wider than the groups above, or not verified.
-    # lint/report_guard.py reaches hooks/question_form.py past_rulings, which opens docs/decisions and docs/debts; whether its verdict
-    # depends on their content is unmeasured, so the step fails safe on every doc group.
-    'Stop-hook guard fixture suite': ("any",),
+    # Its children stand in an empty folder, and it opens docs/decisions/agent-model-cap.md and four files of agents/.
+    # Its group stays "any": a narrower one would change what a draft runs.
+    'Stop-hook guard fixture suite (shard 1 of 2)': ("any",),
+    'Stop-hook guard fixture suite (shard 2 of 2)': ("any",),
     'Glossary homes and avoided names': ("any",),  # reads every home (decisions, rule anchors, agents, debts) and any .md path
     'Glossary fixture suite': ("any",),
     'STE lint': ("any",),
@@ -442,6 +449,7 @@ MAIN_STEPS = [
     'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Session gh login hook suite',
+    'Session gh login plain-line suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
     'Stall watch fixture suite',
@@ -454,10 +462,12 @@ MAIN_STEPS = [
     'Start check suite',
     'Quiet child report suite',
     'Lease file suite',
+    'Session setup suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
-    'Stop-hook guard fixture suite',
+    'Stop-hook guard fixture suite (shard 1 of 2)',
+    'Stop-hook guard fixture suite (shard 2 of 2)',
     'Stop-hook triage hold suite',
     'Stop-hook refusal log suite',
     'Stop-hook question route suite',
@@ -500,7 +510,7 @@ MAIN_STEPS = [
     'Cut list helper fixture suite',
     'Red-run refusal reason fixture suite',
     'Guard merge-checks summary fixture suite',
-    'Cut list check fixture suite',
+    'Cut lists fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -529,6 +539,7 @@ MAIN_STEPS = [
     'Hook stub fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',
     'Test temp helper fixture suite',
     'Tests set config fixture suite',
     'Merge config layout fixture suite',
@@ -619,6 +630,7 @@ MAIN_STEPS = [
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Record stamp engine fixture suite',
     'Scanner trap suite',
     'Record stamp action fixture suite',
@@ -680,8 +692,6 @@ MD_TOKEN = re.compile(r"[\w.\-/]*\.md\b")
 CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
 READ_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "join", "open", "read_text", "read_bytes"}
-TRANSITIVE_DEPTH = 3  # hops from a scoped entry; the entry is hop 0
-TRANSITIVE_CAP = 200  # files one walk may reach; past it the reach is unknown, which fails
 # A reader: a name for a read of a tracked .md file, or of test_guard.py. test_guard.py loads tests/guard/*.py, and one
 # of those reads skills/impeccable/SKILL.md, so a step that reaches the runner reads a .md file at run time.
 TRANSITIVE_MD_READERS = ["skills/impeccable/SKILL.md", "test_guard.py", "drive_test_guard", "tests/guard"]
@@ -925,8 +935,8 @@ def readers_in(rel, names):
 
 
 def walk_readers(entry, read_text, index, memo):
-    """(hits, cut). hits holds (reader, file, chain) for each reader the entry reaches within TRANSITIVE_DEPTH hops, and
-    cut is True when the walk stopped at TRANSITIVE_CAP files. read_text(rel) gives a file's text, or None when it is absent.
+    """The hits: (reader, file, chain) for each reader the entry reaches, at any distance.
+    read_text(rel) gives a file's text, or None when it is absent.
     memo caches each file's scan across the walks that share it."""
     chains = {entry: (entry,)}
     queue, hits = [entry], []
@@ -936,15 +946,11 @@ def walk_readers(entry, read_text, index, memo):
             memo[rel] = scan_file(rel, read_text(rel) or "", index)
         reaches, names = memo[rel]
         hits += [(m, rel, chains[rel]) for m in readers_in(rel, names)]
-        if len(chains[rel]) > TRANSITIVE_DEPTH:
-            continue
         for nxt in sorted(reaches):
             if nxt not in chains:
                 chains[nxt] = chains[rel] + (nxt,)
                 queue.append(nxt)
-        if len(chains) > TRANSITIVE_CAP:
-            return hits, True
-    return hits, False
+    return hits
 
 
 def repo_text(rel):
@@ -1207,13 +1213,12 @@ class TransitiveReaders(ChecksStepBase):
         for name, st in scoped_steps(steps):
             for entry in entries(st):
                 with self.subTest(step=name, entry=entry):
-                    hits, cut = walk_readers(entry, repo_text, index, memo)
-                    self.assertFalse(cut, "the walk from %s passed %d files, so its reach is unknown" % (entry, TRANSITIVE_CAP))
+                    hits = walk_readers(entry, repo_text, index, memo)
                     self.assertEqual(hits, [], "step %r reads at run time: %s" % (name, describe_hits(hits)))
 
     def test_the_walk_sees_the_scratchpad_owner_reader(self):
         # A control: the walk is not blind to a reader it must catch (hooks/test_scratchpad_owner.py runs test_guard.py).
-        hits, _ = walk_readers("hooks/test_scratchpad_owner.py", repo_text, name_index(tracked_code()), {})
+        hits = walk_readers("hooks/test_scratchpad_owner.py", repo_text, name_index(tracked_code()), {})
         self.assertIn("test_guard.py", [m for m, _, _ in hits], "the walk does not see test_guard.py from its runner")
 
 
@@ -1225,78 +1230,78 @@ class TransitiveWalkFixtures(unittest.TestCase):
         files = {"a/entry.py": "import helper\n",
                  "a/helper.py": "import os, subprocess\nsubprocess.run(['python3', os.path.join(HERE, 'test_guard.py')])\n",
                  "hooks/test_guard.py": "x = 1\n"}
-        hits, _ = self.walk(files)
+        hits = self.walk(files)
         self.assertIn("a/helper.py", [rel for _, rel, _ in hits], "the read in the imported file is not seen")
 
     def test_a_path_joined_into_a_constant_and_opened_later_is_a_hit(self):
         files = {"a/entry.py": "import helper\n",
                  "a/helper.py": "import os\nSKILL = os.path.join(HERE, '..', 'skills', 'impeccable', 'SKILL.md')\nopen(SKILL)\n"}
-        hits, _ = self.walk(files)
+        hits = self.walk(files)
         self.assertIn("a/helper.py", [rel for _, rel, _ in hits], "a path held in a constant is not seen")
 
-    def test_a_read_three_hops_out_is_a_hit(self):
+    def test_a_read_many_hops_out_is_a_hit(self):
         files = {"a/entry.py": "import one\n", "a/one.py": "import two\n", "a/two.py": "import three\n",
-                 "a/three.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
-        hits, _ = self.walk(files)
-        self.assertIn("a/three.py", [rel for _, rel, _ in hits], "a read at the depth limit is not seen")
+                 "a/three.py": "import four\n", "a/four.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
+        hits = self.walk(files)
+        self.assertIn("a/four.py", [rel for _, rel, _ in hits], "a read four hops out is not seen")
 
     def test_a_name_only_in_a_comment_is_not_a_read(self):
         files = {"a/entry.py": "# Do not run hooks/test_guard.py here, it's slow\nX = '#'\n"}
-        self.assertEqual(self.walk(files)[0], [], "a comment that names the runner counts as a read")
+        self.assertEqual(self.walk(files), [], "a comment that names the runner counts as a read")
 
     def test_a_comment_opener_inside_a_string_does_not_hide_a_read(self):
         files = {"a/entry.py": "LABEL = '# not a comment'\nsubprocess.run(['python3', 'hooks/test_guard.py'])\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files)[0]], ["test_guard.py"], "a read after a '#' string is not seen")
+        self.assertEqual([m for m, _, _ in self.walk(files)], ["test_guard.py"], "a read after a '#' string is not seen")
 
     def test_a_js_template_line_and_a_lone_quote_do_not_hide_a_read(self):
         files = {"a/entry.mjs": "const t = `\nspawnSync('node', ['hooks/test_guard.py'])\n`;\necho Don't run it; python3 hooks/test_guard.py\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]], ["test_guard.py"],
+        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.mjs")], ["test_guard.py"],
                          "a read on a template or a quoted line is not seen")
 
     def test_a_case_pattern_that_names_a_md_file_is_no_read(self):
         # ci-scope.sh's case arm lists skills/impeccable/SKILL.md to set the guard flag, beside merge/install_from_main.sh. A pattern runs
         # no file, and the .sh of the second name is an extension, not a command word.
         files = {"a/entry.sh": "case \"$f\" in\n  merge/install_from_main.sh|skills/impeccable/SKILL.md) on=\"$on guard\" ;;\nesac\n"}
-        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case pattern that names a .md file counts as a read")
+        self.assertEqual(self.walk(files, entry="a/entry.sh"), [], "a case pattern that names a .md file counts as a read")
 
     def test_a_shell_line_that_reads_a_md_file_is_a_hit(self):
         files = {"a/entry.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]], ["skills/impeccable/SKILL.md"],
+        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.sh")], ["skills/impeccable/SKILL.md"],
                          "a read in a shell line is not seen")
 
     def test_an_absolute_python_path_is_a_read(self):
         files = {"a/entry.sh": "/usr/bin/python3 hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a python3 run under an absolute path is not seen")
 
     def test_an_absolute_bash_path_is_a_read(self):
         files = {"a/entry.sh": "/bin/bash hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a bash run under an absolute path is not seen")
 
     def test_a_versioned_python_name_is_a_read(self):
         files = {"a/entry.sh": "python3.11 hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a versioned python3 name is not seen")
 
     def test_an_absolute_cat_path_is_a_read(self):
         files = {"a/entry.sh": "/bin/cat skills/impeccable/SKILL.md\n"}
-        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a cat under an absolute path is not seen")
 
     def test_a_read_file_sync_method_call_in_a_mjs_file_is_a_read(self):
         files = {"a/entry.mjs": 'const s = fs.readFileSync("skills/impeccable/SKILL.md")\n'}
-        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]],
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.mjs")],
                       "a readFileSync method call is not seen")
 
     def test_an_absolute_bash_run_of_a_shell_file_follows_that_file(self):
         files = {"a/entry.sh": "/bin/bash lint/helper.sh\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")],
                       "a bash run under an absolute path does not follow the shell file it runs")
 
     def follows_helper(self, line):
         files = {"a/entry.sh": line + "\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")],
                       "%r does not follow the shell file it runs" % line)
 
     def test_a_bare_shell_file_run_is_a_read(self):
@@ -1324,16 +1329,11 @@ class TransitiveWalkFixtures(unittest.TestCase):
                'lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) '
                'on="$on guard checks_guard " ;;\n')
         files = {"a/entry.sh": 'case "$f" in\n' + arm + "esac\n"}
-        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case arm that names a .sh and a .md path counts as a read")
+        self.assertEqual(self.walk(files, entry="a/entry.sh"), [], "a case arm that names a .sh and a .md path counts as a read")
 
     def test_an_empty_file_reaches_and_reads_nothing(self):
-        self.assertEqual(self.walk({"a/entry.py": ""}), ([], False))
+        self.assertEqual(self.walk({"a/entry.py": ""}), [])
 
-    def test_a_walk_past_the_cap_says_its_reach_is_unknown(self):
-        files = {"a/entry.py": "\n".join("import m%d" % i for i in range(TRANSITIVE_CAP + 1)) + "\n"}
-        for i in range(TRANSITIVE_CAP + 1):
-            files["a/m%d.py" % i] = "x = 1\n"
-        self.assertTrue(self.walk(files)[1], "a walk past TRANSITIVE_CAP files reports no cut")
 
 class WholeTreeReadersOnAModsChange(ChecksStepBase):
     """The whole-tree readers run on a mods-only pull request. A non-.md path under mods/ sets `code` (lint/test_ci_scope.py pins the
@@ -1354,7 +1354,7 @@ class WholeTreeReadersOnAModsChange(ChecksStepBase):
 
 
 class DocStepScopeConditions(ChecksStepBase):
-    # A records-only push still runs each doc step, since each reads a .md file (decision records-index-at-merge).
+    # A doc step reads a .md file, so it keeps its doc flag. A record-free suite's step takes its suites term too (doc_suite_scope).
     def test_each_doc_step_carries_the_scope_condition_of_its_groups(self):
         steps = self.steps()
         for name, groups in DOC_STEPS.items():
@@ -1470,20 +1470,73 @@ class DocsOnlyPullRequestSteps(ChecksStepBase):
 
 
 class DocsOnlyQueueRunSteps(ChecksStepBase):
-    """A docs-only merge queue run: each doc step of the run's groups runs, whatever the suites list names. A pull request's suites output
-    is `all`, so DocsOnlyPullRequestSteps never reaches the suites term. A queue run's list holds the selector's picks, and a doc step whose
-    `if:` reads the suites term without its doc flag beside it skips its own doc change when no pick names its suite."""
+    """A docs-only merge queue run or push picks suites, so its suites output is a list; a pull request's is `all`, so
+    DocsOnlyPullRequestSteps never reaches the suites term. Each doc step of the run's groups runs on its doc flag, whatever the list
+    names, but for the step of a suite in RECORD_FREE_SUITES (the selector): no record can turn that suite red, so it takes the list as
+    a condition. The list leaves it out only when every changed path is a record (decision push-skip-on-proven-tree)."""
 
-    def test_each_doc_step_of_a_docs_only_queue_run_runs_whatever_the_suites_list_names(self):
-        for path, _ in DOC_CASES:
-            with self.subTest(path=path):
-                got = scope_run([path], existing=[path], event="merge_group", base="auto")
-                self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
-                steps = self.steps()
-                ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, "merge_group")}
-                want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)}
-                self.assertEqual(sorted(ran), sorted(want),
-                                 f"{path} on a queue run: the doc steps that run are not the ones that list its groups; suites {got.get('suites')!r}")
+    RUNS = (("merge_group", {}), ("push", {"proven": True}))
+
+    def record_free_steps(self, steps):
+        free = set(whole_tree_suites("RECORD_FREE_SUITES"))
+        return {name for name in DOC_STEPS if free & set(suite_paths(self.named(steps, name)))}
+
+    def records_only(self, path):
+        """True when a change to `path` alone is a records-only change to ci-scope.sh: a .md under a record folder that its
+        `unmapped` arm does not name."""
+        return path not in UNMAPPED_RECORDS and path.endswith(".md") and path.startswith(tuple(f + "/" for f in record_folders()))
+
+    def assert_steps(self, path, event, kw, skipped):
+        got = scope_run([path], existing=[path], event=event, base="auto", **kw)
+        self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
+        steps = self.steps()
+        ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, event, draft=kw.get("draft", False))}
+        want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)} - skipped
+        self.assertEqual(sorted(ran), sorted(want),
+                         f"{path} on {event}: the doc steps that run are not the ones wanted; suites {got.get('suites')!r}")
+
+    def test_a_records_only_queue_run_or_push_skips_each_record_free_doc_step(self):
+        free = self.record_free_steps(self.steps())
+        self.assertTrue(free, "no doc step runs a suite of RECORD_FREE_SUITES, so a records-only run can leave none out")
+        paths = [path for path, _ in DOC_CASES if self.records_only(path)]
+        self.assertTrue(paths, "no DOC_CASES path is a records-only change")
+        for event, kw in self.RUNS:
+            for path in paths:
+                with self.subTest(event=event, path=path):
+                    self.assert_steps(path, event, kw, free)
+
+    # README.md, CLAUDE.md, a map page, a skill page and an agents file are DOC_CASES paths, and no records-only change.
+    def test_a_queue_run_or_push_on_any_other_doc_or_an_unmapped_record_runs_each_doc_step_of_its_groups(self):
+        paths = [path for path, _ in DOC_CASES if not self.records_only(path)] + list(UNMAPPED_RECORDS)
+        for event, kw in self.RUNS:
+            for path in paths:
+                with self.subTest(event=event, path=path):
+                    self.assert_steps(path, event, kw, set())
+
+    def test_a_draft_schedule_or_dispatch_run_on_a_doc_runs_each_doc_step_of_its_groups(self):
+        for event, kw in (("pull_request", {"draft": True}), ("schedule", {}), ("workflow_dispatch", {})):
+            # README.md is no record: a draft runs each step of its groups there too.
+            for path in [p for p, _ in DOC_CASES if self.records_only(p)] + ["README.md"]:
+                with self.subTest(event=event, path=path):
+                    got = scope_run([path], existing=[path], event=event, base="auto", **kw)
+                    steps = self.steps()
+                    ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, event, draft=kw.get("draft", False))}
+                    want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)}
+                    self.assertEqual(sorted(want - ran), [], f"{path} on {event}: a doc step of its groups is skipped: {got}")
+
+    # Named failure: a doc step whose suite is not record-free takes the suites list as a condition, so a queue run that does not
+    # pick its suite skips its doc change. A doc step may lose a run only through RECORD_FREE_SUITES.
+    def test_each_doc_flag_alone_starts_each_step_that_reads_it_unless_its_suite_is_record_free(self):
+        free = set(whole_tree_suites("RECORD_FREE_SUITES"))
+        steps = [st for st in self.steps() if doc_flags_of(if_of(st)) and not free & set(suite_paths(st))]
+        self.assertTrue(steps, "no step of the lint jobs reads a doc flag, so this case would pass on nothing")
+        base = scope_run(["README.md"], existing=["README.md"], event="merge_group", base="auto")
+        off = dict(base, code="false", suites=" ", records_only_skip="false", **{f: "false" for f in DOC_FLAGS})
+        for st in steps:
+            for group in sorted(doc_flags_of(if_of(st))):
+                with self.subTest(step=identity(st), flag=group):
+                    got = dict(off, **{"doc_" + group: "true"})
+                    self.assertTrue(step_runs(if_of(st), got, "merge_group"), f"doc_{group} alone does not start it: {if_of(st)!r}")
 
 
 # A failed step does not stop the later steps of the `checks` job. Every test and lint step runs, and the job ends red when any step
@@ -1722,9 +1775,10 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
 # The long CI steps the hang stop wraps (decision hang-stop): (job, step name, the command the
 # step runs today, the env it keeps). The wrap keeps each command and each env value, so no shard or slice is lost.
 HANG_WRAP = (
-    ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/3"}),
-    ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/3"}),
-    ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/3"}),
+    ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/4"}),
+    ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/4"}),
+    ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/4"}),
+    ("checks-install-checkout-4", "install.sh checkout-detection suite (shard 4 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "4/4"}),
     ("shell-macos", "install.sh checkout-detection suite (shard 1 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/2"}),
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
@@ -2183,11 +2237,13 @@ READY_LIST_SKIPS = {
     ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
     ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
                                                                                  "which this Mac lacks; the checks job runs the same script as python3",
-    ("checks-install-checkout", "Case verdicts (shard 1 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout", "Case verdicts (shard 1 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                  "above decides the verdict, and this step fails on CI when the log is lost",
-    ("checks-install-checkout-2", "Case verdicts (shard 2 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout-2", "Case verdicts (shard 2 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                    "above decides the verdict, and this step fails on CI when the log is lost",
-    ("checks-install-checkout-3", "Case verdicts (shard 3 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout-3", "Case verdicts (shard 3 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-4", "Case verdicts (shard 4 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                    "above decides the verdict, and this step fails on CI when the log is lost",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs

@@ -26,7 +26,7 @@ After a review, the batch runner still does three things by hand:
 - One `merge N --confirm` per wake-up. A hook that ran it would be auto-merge in effect.
 - The wait for the draft run after a page push.
 - A queue wait past the 120-second window. The wake then ends silent (note `queue-wake-window-ends-silent`, a wake that ends with no line).
-- Cloud ready and enqueue (debt `lane-ready-mark-mcp-cloud`, the cloud lane's ready mark).
+- Cloud ready (debt `lane-ready-mark-mcp-cloud`, the cloud lane's ready mark). The cloud enqueue is built (`Host.cloud_enqueue`).
 
 ## Decisions
 
@@ -62,4 +62,4 @@ Item 1 lands with item 2, or before it. Item 3 has no order.
 
 ## Not in scope
 
-No auto-merge. No cloud change. The cloud path stays by hand (`.claude/CLAUDE.md`, and the trial-day runbook `docs/plans/merge-queue-trial-day.md`).
+No auto-merge. No cloud change. The cloud path stays by hand (the trial-day runbook `docs/plans/merge-queue-trial-day.md`).

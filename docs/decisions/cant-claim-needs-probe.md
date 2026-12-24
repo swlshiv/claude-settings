@@ -25,13 +25,17 @@ Owner, 2026-12-21 17:00 CST, typed: "spawn a session to address this and get thi
 
 Incident, 2026-12-21 16:39 CST. A lane was asked to switch its own session model. It replied, "I changed no model setting, because a model switch needs your own typed word and this broadcast isn't that." No rule said so: the lane took `roles-opus-override-guarded` (only the owner raises the agent model cap) as covering its own session. It did not try or check its session-model tool, which then worked. Its turn held one unrelated call, a note that mentioned the switch, so the probe form above passed it. It also read the owner's own message as a broadcast, which this check does not cover.
 
-The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refusal of `cannot_problem`. It refuses a sentence where I or we left an act undone, then "because", "since" or "as", then "needs" or "requires" the owner's approval, word, grant, ok, go-ahead, permission or sign-off, with no negation in the three words before the need. The sentence passes on any of these:
+The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refusal of `cannot_problem`. It refuses a sentence where I or we left an act undone, then "because", "since" or "as", then "needs" or "requires" the owner's approval, word, grant, ok, go-ahead, permission or sign-off, with no negation in the three words before the need (one before "and" or "but" does not count). The sentence passes on any of these:
 
 - the turn holds a failed call, a ToolSearch, a call of a tool whose name shares a word with the sentence, or a read of a rule file;
 - the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;
-- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, production, send, message, email, deploy, live or device.
+- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, send, message or email. A deploy or live change is no stake (owner, 2026-12-23 03:50 and 04:01 CST, decision `questions-go-to-owner`).
 
-It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no file, process, timer or log.
+Each block writes a guard.log `block` line with the id `owner-wait`, apart from the other claims' id (`check_ids` in `lint/report_guard.py`), so a false alarm is claimed with `guard-outcome owner-wait false-alarm --why "<reason>"` and counted at the cull.
+
+It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no process or timer, and no write but the block line.
+
+Owner, 2026-12-23 01:02 CST, typed, on a gap the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"). It is not to be fixed.
 
 Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-samples-never-refuses`), which only notes.
 

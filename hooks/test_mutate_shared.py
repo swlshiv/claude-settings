@@ -300,6 +300,40 @@ class GuardTreeTests(unittest.TestCase):
         self.assertEqual(read_file(self.dest, "guard.py"), "dup dup\n")
 
 
+class DropCheckoutLinkTests(unittest.TestCase):
+    """_drop_checkout unlinks each dependency link before any recursive delete (link_dir's contract), and deletes nothing when one stays."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.deps = os.path.join(self.run, "deps")
+        os.makedirs(os.path.join(self.deps, "node_modules"))
+        self.marker = os.path.join(self.deps, "node_modules", "marker")
+        with open(self.marker, "w") as handle:
+            handle.write("x")
+        self.dest = os.path.join(self.run, "checkout")
+        os.makedirs(self.dest)
+        mutate_shared._link_deps(self.dest, self.deps, {})
+        self.link = os.path.join(self.dest, "node_modules")
+        self.assertTrue(os.path.lexists(self.link), "scope: _link_deps made no link")
+
+    def drop(self):
+        with mock.patch.object(mutate_shared, "_git", side_effect=ValueError("not a worktree")):
+            mutate_shared._drop_checkout(self.run, self.dest)
+
+    def test_a_link_that_goes_lets_the_checkout_go_and_keeps_the_install(self):
+        self.drop()
+        self.assertFalse(os.path.lexists(self.dest), "the checkout stayed although its link went")
+        self.assertTrue(os.path.isfile(self.marker), "dropping the checkout emptied the shared install")
+
+    def test_a_link_that_will_not_go_leaves_the_checkout_and_the_install(self):
+        import tree_export
+        with mock.patch.object(tree_export, "unlink_dir", return_value=False):
+            self.drop()
+        self.assertTrue(os.path.isdir(self.dest), "the checkout was deleted while a link stayed")
+        self.assertTrue(os.path.isfile(self.marker), "the shared install lost a file while a link stayed")
+
+
 class GuardTreeImportsTests(unittest.TestCase):
     """The copy a mutation test runs must import and must read what its modules read: config_watch.py and guard_core.py
     need shared_names, and a copy without it dies on the import, a kill with no bearing on the mutation. limits.py reads
@@ -615,7 +649,8 @@ class _FakeSuite:
     `peak` count the calls in flight, `events` lists each call's end by key in order, and `calls` records
     each call's key, `only`, `tree` and `mutant`. The counts sit under one lock."""
 
-    def __init__(self, entries, control_passes, hooks=None, join=False, release=None):
+    def __init__(self, entries, control_passes, hooks=None, join=False, release=None, control_answer=None):
+        self.control_answer = control_answer  # a function of `only` that answers each control call, or None
         self.names = {}  # key -> required case, or None for a target's clean-layout control
         self.required = []
         for entry in entries:
@@ -652,6 +687,8 @@ class _FakeSuite:
         try:
             if key in self.hooks:
                 return self.hooks[key]()
+            if self.names[key] is None and self.control_answer:
+                return self.control_answer(only)
             if self.names[key] is None:
                 return pass_result(*self.required) if self.control_passes else fail_result(*self.required)
             return fail_result(self.names[key])
@@ -732,6 +769,36 @@ class CleanLayoutControlTests(unittest.TestCase):
             label, old, new = mutate_guard.mutation_parts(entry)[:3]
             self.assertIn(old, tree, "the control's tree is not the unmutated guard for: " + label)
             self.assertNotIn(new, tree, "the control's tree holds the mutated text of: " + label)
+
+    def two_names(self, target):
+        """Two entries of `target` that run here, with required names that differ."""
+        runnable = [e for e in mutate_guard.MUTATIONS if mutate_guard.mutation_parts(e)[3] == target
+                    and not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
+        other = next(e for e in runnable if mutate_guard.mutation_parts(e)[4] != mutate_guard.mutation_parts(runnable[0])[4])
+        return [runnable[0], other]
+
+    def assert_second_name_reads_unknown(self, answer_for_second):
+        """For each target whose suite runs one case alone, the control asks for each required name alone, and what
+        `answer_for_second` gives for the second name makes every mutant of the target UNKNOWN."""
+        for target in ("audit", "stall", "calljudge"):
+            with self.subTest(target=target):
+                entries = self.two_names(target)
+                names = [mutate_guard.mutation_parts(e)[4] for e in entries]
+                suite = _FakeSuite(entries, control_passes=True, control_answer=lambda only: (
+                    answer_for_second(only) if only == names[1] else pass_result(only)))
+                code, lines = self.run_main(entries, suite)
+                asked = [call["only"] for call in suite.calls if not call["mutant"]]
+                unknown = [line for line in lines if line.startswith("UNKNOWN") and "clean layout" in line]
+                self.assertEqual((code != 0, len(unknown)), (True, 2),
+                                 "the second required name failed alone on the clean layout, and the mutants of %s "
+                                 "still read judged (control asked %r): %r" % (target, asked, lines))
+                self.assertEqual(sorted(asked), sorted(names), "the control of %s did not ask each name alone" % target)
+
+    def test_a_red_second_required_name_reads_the_target_unknown(self):
+        self.assert_second_name_reads_unknown(fail_result)
+
+    def test_a_required_name_that_no_case_line_names_reads_the_target_unknown(self):
+        self.assert_second_name_reads_unknown(lambda only: pass_result("some other case"))
 
     def test_controls_count_inside_the_job_cap(self):
         entries = self.guard_entries("work-tree: the tree option goes unread")
@@ -854,7 +921,7 @@ class CleanLayoutControlTests(unittest.TestCase):
 
         # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
         # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
-        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # reaches control_cases for simlease, which raises ValueError (no simlease
         # mutation runs there), and this case errors instead of asserting.
         runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []

@@ -106,11 +106,30 @@ class MutantFileError(Exception):
     """A file in the mutant folder that cannot supply rows. Its message names the file, so a run that would drop rows ends."""
 
 
+def literal_assign(text, name, rel, once=False):
+    """The value of the first module-level `name = <literal>` assignment in `text`, which is parsed and never run. Raise
+    ValueError when there is none, the text does not parse, or the value is not a literal. `once` also refuses a text
+    that writes `name` anywhere else (a second assignment, `+=`, `.append`), since no parse would see that change."""
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as error:
+        raise ValueError("%s does not parse: %s" % (rel, error)) from error
+    if once and sum(isinstance(node, ast.Name) and node.id == name for node in ast.walk(tree)) > 1:
+        raise ValueError("%s names %s more than once: assign it one time, as one literal" % (rel, name))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            try:
+                return ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError) as error:
+                raise ValueError("%s: %s is not a literal (%s)" % (rel, name, error)) from error
+    raise ValueError("%s has no %s assignment" % (rel, name))
+
+
 def folder_files(folder: str):
     """(path, rows) for each *.py file directly in `folder`, in sorted slug order (the name without .py). A missing folder
-    holds none, and a subfolder is not a rule file. Each file is compiled and run from its text, so no bytecode is written
-    beside it. A file that fails to load, has no ROWS list, or holds a row that is not a 5- or 6-field tuple raises
-    MutantFileError naming the file."""
+    holds none, and a subfolder is not a rule file. No file is run: its ROWS is read by literal_assign with `once`, so the
+    loader takes only what the MUTATE_SINCE base reader takes. A file that cannot be read that way, whose ROWS is not a
+    list, or that holds a row that is not a 5- or 6-field tuple raises MutantFileError naming the file."""
     if not os.path.isdir(folder):
         return []
     names = [name for name in os.listdir(folder)
@@ -118,13 +137,11 @@ def folder_files(folder: str):
     found = []
     for name in sorted(names, key=lambda name: name[:-len(".py")]):
         path = os.path.join(folder, name)
-        namespace = {"__name__": "mutant_rows", "__file__": path}
         try:
             with open(path, encoding="utf-8") as handle:
-                exec(compile(handle.read(), path, "exec"), namespace)
-        except Exception as error:  # any load failure ends the run, and the message names the file
-            raise MutantFileError("%s does not load: %s: %s" % (path, type(error).__name__, error)) from error
-        rows = namespace.get("ROWS")
+                rows = literal_assign(handle.read(), "ROWS", path, once=True)
+        except (OSError, ValueError) as error:  # the message names the file
+            raise MutantFileError("%s does not load: %s" % (path, error)) from error
         if not isinstance(rows, (list, tuple)):
             raise MutantFileError("%s has no ROWS list" % path)
         for row in rows:
@@ -791,7 +808,6 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 # The JavaScript and TypeScript engine runs in its own process, because its parser is the typescript
 # package (hooks/mutate_js.mjs). Cost: one `node` start per file mutated.
 JS_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate_js.mjs")
-JS_ENGINE_TIMEOUT = 120
 
 
 def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
@@ -811,7 +827,7 @@ def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
         command += ["--lines", ",".join(str(number) for number in sorted(set(lines)))]
     try:
         done = _nowindow.run(command, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=JS_ENGINE_TIMEOUT)
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("the JS engine did not run: %s" % error)
     if done.returncode != 0:
@@ -1127,7 +1143,7 @@ def format_report(rows, gold=None) -> str:
 # Cost per pull request: one control run per suite, one run per suite per mutant, one `git worktree`
 # per job, one install per lockfile hash, install and link. Written: a temp folder of checkouts and one deps folder
 # per lockfile hash, install and link, all removed at the end. The target repository is left as found. `--known-defects` runs the same
-# installs in its own deps folder, each up to INSTALL_TIMEOUT. In the action
+# installs in its own deps folder, each ended only by the hang stop. In the action
 # that is a second install, because the `--changed` step removes its deps. A profile with a `select`
 # adds, per pull request, one git read for each script path in its argv that the commit lacks, and one folder
 # extract for a script that HEAD holds.
@@ -1149,7 +1165,6 @@ def format_report(rows, gold=None) -> str:
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
 # each part and keeps the rows that hold something.
 
-INSTALL_TIMEOUT = 900
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PW_FAILURE = re.compile(r"^\s*\d+\) .* ─{3,}\s*$", re.M)
@@ -1309,9 +1324,9 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
     for step in steps:
         argv = [part.replace("{deps}", folder) for part in step]
         try:
-            code, output, timed_out = run_in_group(argv, folder, INSTALL_TIMEOUT)
+            code, output, timed_out = run_in_group(argv, folder)
             if timed_out:
-                why = "install passed %d s and was killed" % INSTALL_TIMEOUT
+                why = "install was stopped on a hang"
             else:
                 why = "" if code == 0 else "install exited %d: %s" % (code, " ".join(output.split())[-300:])
         except OSError as error:
@@ -1356,14 +1371,26 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
         link = os.path.join(dest, os.path.dirname(profile.get("lockfile", "package-lock.json")), link_name)
         target = os.path.join(deps, link_name)
         if os.path.lexists(link):
-            if os.path.islink(link) and _same_path(os.readlink(link), target):
+            from tree_export import is_link  # lazy: this module defines names only at import (see the docstring)
+            if is_link(link) and _same_path(os.readlink(link), target):
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)
-        os.symlink(target, link)
+        from tree_export import link_dir  # lazy: this module defines names only at import (see the docstring)
+        link_dir(target, link)
+        _LINKS.setdefault(dest, []).append(link)  # _drop_checkout unlinks each before any recursive delete
+
+
+_LINKS = {}  # checkout path -> the dependency links _link_deps made in it
 
 
 def _drop_checkout(repo: str, dest: str) -> None:
+    """Remove the checkout. Each dependency link goes first, as a link (link_dir's contract): a recursive delete that met one
+    would empty the shared install. When a link stays, nothing is deleted and the checkout stays."""
+    from tree_export import unlink_dir  # lazy: this module defines names only at import (see the docstring)
+    if not all([unlink_dir(link) for link in _LINKS.get(dest, [])]):  # a list, so every link is tried
+        return
+    _LINKS.pop(dest, None)
     try:
         _git(repo, "worktree", "remove", "--force", dest)
     except ValueError:
@@ -1379,6 +1406,22 @@ def _replay_row(repo: str, sha: str) -> dict:
     return {"pr": number, "sha": sha, "title": title, "status": "UNKNOWN", "reason": "", "made": 0,
             "killed": 0, "crashed": 0, "timeout": 0, "survived": 0, "not_run": 0, "survivors": [], "not_run_at": [],
             "unusable": {}, "skipped": {}, "notes": []}
+
+
+def edited_suites(repo: str, sha: str, profile: dict, files: dict) -> list:
+    """The suites of `profile` among `files` ({path: status}, as `_changed_files` reads them) that `sha` still
+    holds, sorted. A deleted file is none."""
+    tests_re = re.compile(profile["tests"])
+    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
+    return [p for p in suites if _is_suite(repo, sha, profile, p)]
+
+
+def suite_command(profile: dict, suite: str, folder) -> list:
+    """The argv that runs `suite` under `profile`, with `folder` as the install folder. The caller runs it in the
+    profile's `cwd`. `suite` may be `file::family` (`split_suite`): the argv names the file."""
+    suite, cwd_rel = split_suite(suite)[0], profile.get("cwd", "")
+    rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
+    return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
 
 
 def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, suite_timeout: float = None,
@@ -1407,7 +1450,7 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
     mutants the budget cut. The stop is cleared on the way out. Without it, a running mutant is let finish."""
     started = time.time()
     row = _replay_row(repo, sha)
-    code_re, tests_re = re.compile(profile["code"]), re.compile(profile["tests"])
+    code_re = re.compile(profile["code"])
     not_re = re.compile(profile["code_not"]) if profile.get("code_not") else None
     base = base or "%s^1" % sha
     try:
@@ -1417,8 +1460,7 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
         row["no_run_cause"] = row["reason"]
         return row
     code = sorted(p for p, s in files.items() if s != "D" and code_re.search(p) and not (not_re and not_re.search(p)))
-    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
-    suites = [p for p in suites if _is_suite(repo, sha, profile, p)]
+    suites = edited_suites(repo, sha, profile, files)
     if not code:
         row["status"] = "NO_PRODUCT"
         return row
@@ -1535,11 +1577,6 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     cwd_rel = profile.get("cwd", "")
     classify = CLASSIFIERS[profile["classify"]]
 
-    def command(suite):
-        suite = split_suite(suite)[0]
-        rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
-        return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
-
     count = max(1, min(jobs, max(len(suites), len(mutants))))
     spare = queue.Queue()
     made_dirs = []
@@ -1563,7 +1600,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 spare.put(dest)
 
         def run_one(dest, suite, bound):
-            return run_suite_file(dest, suite, bound, argv=command(suite), classify=classify,
+            return run_suite_file(dest, suite, bound, argv=suite_command(profile, suite, folder), classify=classify,
                                   cwd=os.path.join(dest, cwd_rel))
 
         # The suites that `select` lists for each file. None for a file means no list (no select, or it failed): the

@@ -2384,7 +2384,7 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
 #
 # A q_max-shaped repo: its origin is q_max's GitHub URL, which repo_name reads, rewritten to this run's bare so no fetch
 # reaches GitHub. Each case builds its own repo through q_max_repo. The default-layout case above is the green control.
-Q_MAX_ORIGIN = "https://github.com/swlshiv/q_max.git"
+Q_MAX_ORIGIN = "https://github.com/compassdc/q_max.git"
 
 
 def q_max_repo(name):
@@ -2419,7 +2419,7 @@ def case_past_rulings_finds_a_todo_item_at_a_legacy_path():
     if not callable(fn):
         return
     repo = q_max_repo("past-legacy-todo")
-    write_at(repo, layout.legacy_repos()["swlshiv/q_max"]["todo"], TODO_TEXT)
+    write_at(repo, layout.legacy_repos()["compassdc/q_max"]["todo"], TODO_TEXT)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
     text = "\n".join(candidates)
     check("past rulings legacy todo: the decision that shares a word is still found (control)",
@@ -2440,7 +2440,7 @@ def case_past_rulings_finds_a_todo_item_at_the_layout_path_of_a_legacy_repo():
         return
     repo = q_max_repo("past-q-max-layout-todo")
     write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
-    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    legacy = layout.legacy_repos()["compassdc/q_max"]["todo"]
     check("past rulings layout todo: the fixture holds no file at the legacy path",
           not os.path.exists(os.path.join(repo, *legacy.split("/"))), legacy)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
@@ -2461,7 +2461,7 @@ def case_past_rulings_layout_error_falls_back_to_the_fixed_todo_path():
     repo = q_max_repo("past-layout-error-todo")
     write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
     escaping = copy.deepcopy(layout.layout())
-    escaping["legacy-repos"] = {"swlshiv/q_max": {"todo": "../../escape"}}
+    escaping["legacy-repos"] = {"compassdc/q_max": {"todo": "../../escape"}}
     with mock.patch.object(layout, "layout", return_value=escaping):
         candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
     check("past rulings layout error: the todo item at the fixed path is still found",
@@ -2480,7 +2480,7 @@ def case_past_rulings_folder_at_the_legacy_todo_path_is_not_a_store():
     check("past rulings folder todo: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    legacy = layout.legacy_repos()["compassdc/q_max"]["todo"]
     repo = q_max_repo("past-legacy-folder-todo")
     write_at(repo, legacy + "/inbox.md", TODO_TEXT)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
@@ -3735,71 +3735,42 @@ def case_ruled_store_scope_keeps_a_public_ruling_in_a_public_repo():
           SCOPE_PUBLIC_ID in listed, str(listed))
 
 
-class _BrokenPipeGit:
-    """A git child that dies before its stdin is read: the write raises BrokenPipeError, and stderr holds the text."""
-
-    def __init__(self, stderr):
-        self.stdin = self
-        self.stdout = io.BytesIO(b"")
-        self.stderr = io.BytesIO(stderr)
-        self.returncode = 128
-
-    def write(self, data):
-        raise BrokenPipeError(32, "Broken pipe")
-
-    def flush(self):
-        pass
-
-    def close(self):
-        pass
-
-    def poll(self):
-        return self.returncode
-
-    def wait(self, timeout=None):
-        return self.returncode
-
-    def communicate(self, data=None, timeout=None):
-        return b"", self.stderr.read()
-
-
-def _unknown_after_broken_pipe(name, stderr):
-    """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
-    from unittest import mock
-    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
+def _unknown_at_a_broken_git_entry(name, entry):
+    """The unknown lines of past_rulings for a folder whose `.git` entry is a file holding `entry`, which real git
+    refuses to read."""
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    with mock.patch.object(ruled_store._nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
-        _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
+    with open(os.path.join(folder, ".git"), "w", encoding="utf-8") as handle:
+        handle.write(entry)
+    _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
 
 def case_roadmap_broken_pipe_not_a_repo_is_absent():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe(
-        "roadmap-not-a-repo", b"fatal: not a git repository (or any of the parent directories): .git\n")
-    check("roadmap broken pipe: a .git entry that is no repository reads the roadmap as absent, not unreadable",
+    unknown = _unknown_at_a_broken_git_entry(  # git: "fatal: not a git repository: <dir>"
+        "roadmap-not-a-repo", "gitdir: %s\n" % os.path.join(RUN_FOLDER, "no-such-git-dir"))
+    check("roadmap broken git entry: a .git entry that is no repository reads the roadmap as absent, not unreadable",
           "roadmap step notes (absent)" in unknown
           and not any("roadmap step notes (unreadable" in line for line in unknown), str(unknown)[:300])
-    check("roadmap broken pipe: the absent roadmap does not refuse the question",
+    check("roadmap broken git entry: the absent roadmap does not refuse the question",
           not question_form.unreadable_sources(unknown), str(question_form.unreadable_sources(unknown))[:300])
 
 
 def case_roadmap_broken_pipe_other_stderr_stays_unreadable():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe("roadmap-other-stderr", b"fatal: unable to read tree deadbeef\n")
+    unknown = _unknown_at_a_broken_git_entry("roadmap-other-stderr", "")  # git: "fatal: invalid gitfile format"
     roadmap = [line for line in unknown if "roadmap step notes" in line]
-    check("roadmap broken pipe: other stderr text stays unreadable, so the question refuses",
+    check("roadmap broken git entry: other stderr text stays unreadable, so the question refuses",
           len(roadmap) == 1 and "unreadable" in roadmap[0] and "absent" not in roadmap[0], str(unknown)[:300])
 
 

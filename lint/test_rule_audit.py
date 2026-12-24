@@ -1220,7 +1220,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "option-letter-keys": ("refusal-uncited-rewrites", "each option's key is the letter for its position; the reason states it but cites no decision"),
     "question-departs": ("refusal-uncited-rewrites", "a question says how the work departs from main; the reason states it but cites no decision"),
     "rework-off-page": ("refusal-uncited-rewrites", "an open item never says it is being reworked; the reason states it but cites no decision"),
-    "trust-card-in-build": ("refusal-uncited-rewrites", "a card-opening call needs a record that proves no build tag; the reason states it but cites no decision"),
+    "trust-card-in-build": ("refusal-uncited-rewrites", "no session opens the owner's trust card; the reason states it but cites no decision"),
     "agent-model-floor": "refusal-matches-rule",
     "background-end": "refusal-matches-rule",
     "command-in-item": "refusal-matches-rule",
@@ -1264,29 +1264,30 @@ REFUSAL_UNCITED_EXEMPT = {
     # merge/merge.py. A key is `merge:<function>: <text prefix>`, and names one uncited site of that function by
     # the start of its message. Its reason says why the message names no decision or rule. A key that names
     # several identical sites gives their count as the third entry.
-    "merge:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
-    "merge:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
-    "merge:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
-    "merge:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
-    "merge:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
-    "merge:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
-    "merge:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
-    "merge:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
-    "merge:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
+    "merge_after_land:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
+    "merge_after_land:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
+    "merge_after_land:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
+    "merge_config:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
+    "merge_config:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
+    "merge_config:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
+    "merge_config:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
+    "merge_config:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
+    "merge_config:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
     "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
-    "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
+    "merge_after_land:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
+    "merge_main_run:base_verdict: cannot read origin/ to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge_main_run:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
-    "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
-    "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
+    "merge_config:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
+    "merge_config:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
     "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
     "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
-    "merge:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
+    "merge_trees:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
 }
@@ -1711,6 +1712,9 @@ class _Reasons:
                     return self.alts(arg, mod, locs, d)
                 if expr.func.id in mod.stops:  # `Stop(text)` as a value: the text it carries
                     return self.alts(expr.args[0], mod, locs, d)
+            if _is_family_attr(expr.func) and expr.args and not expr.keywords and "merge" in self.world \
+                    and expr.func.attr in self.world["merge"].stops:  # a family file's `_m.Stop(text)` as a value: the text it carries
+                return self.alts(expr.args[0], mod, locs, d)
             return self._call(expr, mod, locs, d, None)
         return None
 
@@ -2278,27 +2282,67 @@ def _names_read_outside(world, owner):
     return names
 
 
+class _Links:
+    """What the readers of one world share. merge.py and its family files (decision merge-split-by-family) call each other's
+    defs, so a def's references, its binds and its standing as a helper are read over every module, not over its own alone."""
+
+    def __init__(self):
+        self.refs = {}  # id(def) -> the references the reader can follow
+        self.hidden = set()  # id(def) of each def with a reference it cannot follow
+        self.binds = {}  # (id(def), parameter) -> the defs that callers pass for it
+        self.helpers = {}  # id(def) -> the def, for each helper
+        self.reader = {}  # id(def) -> the _Helpers of the def's own module
+
+
+def _all_helpers(world, reasons):
+    """-> {module name: _Helpers}. Every module's references are read before any def is called a helper: a def of a family
+    file may have no caller but merge.py."""
+    links = _Links()
+    readers = {name: _Helpers(mod, reasons, links) for name, mod in world.items()}
+    for reader in readers.values():
+        reader.read_references()
+    for name, reader in readers.items():
+        unseen = _names_read_outside(world, name)
+        if "merge" in world:  # a reader of `merge.<name>` reads the family def that merge.py rebinds there
+            outside = _names_read_outside(world, "merge")
+            unseen |= {orig for bound, (src, orig) in world["merge"].family_rebinds.items() if src == name and bound in outside}
+        reader.settle(unseen)
+    return readers
+
+
 class _Helpers:
     """The Stop helpers of one module, read from the code. A helper is a def, not a method, whose Stop message
     reaches one of its parameters, and whose every reference the reader can follow: a call of it, or a call's
     argument for a parameter that the callee only calls. The helper's own message is no site. Each call of it
-    is one, read with the call's arguments. A parameter that a caller binds to a helper is called the same way."""
+    is one, read with the call's arguments, in whichever module of the merge tool the call sits. A parameter that
+    a caller binds to a helper is called the same way."""
 
-    def __init__(self, mod, reasons, unseen):
-        self.mod, self.reasons = mod, reasons
+    def __init__(self, mod, reasons, links):
+        self.mod, self.reasons, self.links = mod, reasons, links
         self.defs = [n for n in ast.walk(mod.tree) if isinstance(n, ast.FunctionDef)]
         self.own_defs = {id(d): {c.name: c for c in _own(d) if isinstance(c, ast.FunctionDef)} for d in self.defs}
-        self.refs, self.hidden, self.binds = {}, set(), {}
-        for name in {d.name for d in self.defs} & set(mod.name_loads):
+        links.reader.update((id(d), self) for d in self.defs)
+
+    def read_references(self):
+        """Read each load of a name that may be a def: a def of this module, a name merge.py rebinds, or a family file's `_m.<name>`."""
+        mod = self.mod
+        for name in ({d.name for d in self.defs} | set(mod.family_rebinds)) & set(mod.name_loads):
             for ref in mod.name_loads[name]:
                 self._reference(ref)
-        self.helpers = {}
+        if "_m" in mod.name_loads:
+            for node in ast.walk(mod.tree):
+                if _is_family_attr(node) and isinstance(node.ctx, ast.Load):
+                    self._reference(node)
+
+    def settle(self, unseen):
+        """Name the helpers and the printers of this module, once every module's references are read."""
+        mod, links = self.mod, self.links
         for d in self.defs:
-            if (self.refs.get(id(d)) and id(d) not in self.hidden and d.name not in unseen
+            if (links.refs.get(id(d)) and id(d) not in links.hidden and d.name not in unseen
                     and not isinstance(mod.parents.get(id(d)), ast.ClassDef) and self._reaches(d)):
-                self.helpers[id(d)] = d
+                links.helpers[id(d)] = d
         self.printers = {}  # id(def) -> the parameters whose values its output prints
-        candidates = [d for d in self.defs if self.refs.get(id(d)) and id(d) not in self.hidden
+        candidates = [d for d in self.defs if links.refs.get(id(d)) and id(d) not in links.hidden
                       and d.name not in unseen and not isinstance(mod.parents.get(id(d)), ast.ClassDef)]
         grown = True
         while grown:  # a parameter passed on to a printer is printed too, so a pass can add names to another def
@@ -2310,17 +2354,23 @@ class _Helpers:
                     self.printers[id(d)] = new
                     grown = True
 
-    def lexical(self, name, node):
-        """The def `name` refers to at `node`: the nearest enclosing def that binds it, else a module-level def."""
+    def _inner(self, name, node):
+        """(True, def) for the nearest enclosing def that binds `name` at `node`: the def it names, or None for a variable.
+        (False, None) when no enclosing def binds it, so the name is the module's."""
         cur = self.mod.parents.get(id(node))
         while cur is not None:
             if isinstance(cur, ast.FunctionDef):
                 if name in self.own_defs[id(cur)]:
-                    return self.own_defs[id(cur)][name]
+                    return True, self.own_defs[id(cur)][name]
                 if name in self.reasons.locals_of(cur, self.mod):  # a variable of this def shadows an outer def
-                    return None
+                    return True, None
             cur = self.mod.parents.get(id(cur))
-        return self.mod.defs.get(name)
+        return False, None
+
+    def lexical(self, name, node):
+        """The def `name` refers to at `node`: the nearest enclosing def that binds it, else a module-level def."""
+        bound, found = self._inner(name, node)
+        return found if bound else self.mod.defs.get(name)
 
     def messages(self, d):
         """The message expressions that `d` prints in its own scope: the Stop messages it raises or returns, and the
@@ -2341,54 +2391,58 @@ class _Helpers:
         return bool(uses) and all(isinstance(cmod.parents.get(id(n)), ast.Call)
                                   and cmod.parents[id(n)].func is n for n in uses)
 
-    def _callee(self, call):
-        """(module, def) that a call of a plain name runs: a def of this module, or the family def that merge.py's rebind
-        names (decision merge-split-by-family). A callback passed to a family def is read there, so its calls reach here."""
-        lex = self.lexical(call.func.id, call)
-        if lex is not None or call.func.id not in self.mod.family_rebinds:
-            return self.mod, lex
-        found = self.reasons._function(call.func.id, self.mod)
+    def _resolve(self, ref):
+        """(module, def) that `ref` names: a def of this module, the family def that merge.py's rebind names, or, for a family
+        file's `_m.<name>`, the def merge.py gives that name (decision merge-split-by-family). The def is None when none is read."""
+        found = None
+        if _is_family_attr(ref):
+            merge = self.reasons.world.get("merge")
+            found = self.reasons._function(ref.attr, merge) if merge is not None else None
+        elif isinstance(ref, ast.Name):
+            bound, inner = self._inner(ref.id, ref)
+            if bound or ref.id not in self.mod.family_rebinds:
+                return self.mod, inner if bound else self.mod.defs.get(ref.id)
+            found = self.reasons._function(ref.id, self.mod)
         return found if found is not None else (self.mod, None)
 
     def _reference(self, ref):
         """Classify one read of a name that may be a def: a call of it, or an argument that binds it to a
         parameter the callee only calls. Any other read hides the def from the reader."""
-        target = self.lexical(ref.id, ref)
+        _, target = self._resolve(ref)
         if target is None:
             return
         parent = self.mod.parents.get(id(ref))
         call = self.mod.parents.get(id(parent)) if isinstance(parent, ast.keyword) else parent
         if isinstance(parent, ast.Call) and parent.func is ref:
             ok = True
-        elif isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-            cmod, callee = self._callee(call)
+        elif isinstance(call, ast.Call):
+            cmod, callee = self._resolve(call.func)
             param = next((p for p, arg in _call_args(call, callee) if arg is ref), None) if callee else None
             ok = param is not None and self._called_only(callee, param, cmod)
             if ok:
-                self.binds.setdefault((id(callee), param), {})[id(target)] = target
+                self.links.binds.setdefault((id(callee), param), {})[id(target)] = target
         else:
             ok = False
         if ok:
-            self.refs[id(target)] = self.refs.get(id(target), 0) + 1
+            self.links.refs[id(target)] = self.links.refs.get(id(target), 0) + 1
         else:
-            self.hidden.add(id(target))
+            self.links.hidden.add(id(target))
 
     def targets(self, call, fdef):
         """The helpers that a call prints a Stop of: the def it names, or the helpers a caller binds to the
         parameter it calls."""
-        if not isinstance(call.func, ast.Name):
+        helpers = self.links.helpers
+        _, named = self._resolve(call.func)
+        if named is not None:
+            return [named] if id(named) in helpers else []
+        if fdef is None or not isinstance(call.func, ast.Name) or call.func.id not in _param_names(fdef):
             return []
-        lex = self.lexical(call.func.id, call)
-        if lex is not None:
-            return [lex] if id(lex) in self.helpers else []
-        if fdef is None or call.func.id not in _param_names(fdef):
-            return []
-        return [h for h in self.binds.get((id(fdef), call.func.id), {}).values() if id(h) in self.helpers]
+        return [h for h in self.links.binds.get((id(fdef), call.func.id), {}).values() if id(h) in helpers]
 
     def transparent(self, msg, fdef, locs):
         """A helper's own message that reaches its parameters: each call of the helper is read instead. `msg` is the
         Stop message or the reason of a refuse print at the site, and None or NO_REASON when there is none."""
-        if fdef is None or id(fdef) not in self.helpers or not isinstance(msg, ast.AST):
+        if fdef is None or id(fdef) not in self.links.helpers or not isinstance(msg, ast.AST):
             return False
         return bool(_params_reaching(msg, set(_param_names(fdef)), locs))
 
@@ -2407,13 +2461,14 @@ class _Helpers:
     def instance_rows(self, h, call, locs, homes):
         """(status, spellings) for each message of helper `h` that reaches its parameters, read with this call's
         arguments. An argument whose text is not read leaves that text unknown, and the message is judged on
-        the text it has."""
+        the text it has. The message is read in the helper's own module, and each argument in the caller's."""
+        home = self.links.reader[id(h)]
         params = set(_param_names(h))
-        hlocs = self.reasons.locals_of(h, self.mod)
+        hlocs = self.reasons.locals_of(h, home.mod)
         starred = any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords)
         pairs = [] if starred else _call_args(call, h)
         rows = []
-        for msg in self.messages(h):
+        for msg in home.messages(h):
             reach = _params_reaching(msg, params, hlocs)
             if not reach:
                 continue
@@ -2427,7 +2482,7 @@ class _Helpers:
                 if texts is None and name in reach:
                     unknown.append(arg)
             fallback = ", ".join(_unparse(a) for a in unknown) or _unparse(msg)
-            rows.append(_judge(self.reasons.alts(msg, self.mod, flocs), homes, fallback))
+            rows.append(_judge(self.reasons.alts(msg, home.mod, flocs), homes, fallback))
         return rows
 
     def _printed_params(self, d):
@@ -2507,13 +2562,14 @@ def refusal_status(sources, homes, scope, guards=None):
         if "_m" in mod.name_loads:  # a family file reads merge.py's names through `_m` (decision merge-split-by-family)
             mod.stops = _stop_classes(mod, family)
     reasons = _Reasons(world)
+    readers = _all_helpers(world, reasons)
     statuses, unattributed = {}, []
     guards = scope if guards is None else guards
     for mod in world.values():
         if mod.name not in scope:
             continue
         qualified = _qualified_names(mod.tree)
-        helpers = _Helpers(mod, reasons, _names_read_outside(world, mod.name))
+        helpers = readers[mod.name]
         scopes = [(mod.tree, {}, "<module>", None)] + [(n, reasons.locals_of(n, mod), qualified.get(id(n), n.name), n)
                                                        for n in ast.walk(mod.tree) if isinstance(n, ast.FunctionDef)]
         for node, locs, func, fdef in scopes:
@@ -3518,6 +3574,19 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
                          "a value the family gives, read through merge.py's rebind, is read as its text")
 
+    # Named failure: merge.py's prove prints str() of the stop that a records helper returns. The helper moved to a family file, which returns
+    # `_m.Stop(...)`. The scan read no text there, so a cited refusal read as unread.
+    STOP_REBIND = FAIL + '_rc = load_family("merge/merge_records.py")\nstale = _rc.stale\n'
+    STOP_FAMILY = 'def stale(what):\n    return _m.Stop(f"{what}: run it again")\n'
+
+    def test_the_text_of_a_stop_a_family_def_returns_is_read(self):
+        for text, want in (("the claim is stale", "no cite"), ("the claim is stale (decision alpha)", "cited")):
+            with self.subTest(text=text):
+                src = body_src('    fail(str(stale("%s")))\n' % text, self.STOP_REBIND)
+                self.assertEqual(status_of(src, "merge:go", extra={"merge_records": self.STOP_FAMILY}, module="merge"), [want, want],
+                                 "the text of a `_m.Stop(...)` that a family def returns is read through merge.py's rebind, at the call of "
+                                 "the family def and at the fail that prints it, as in one file")
+
     def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
         # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
         # so fail is no hidden helper, and its calls in merge.py are read with their text.
@@ -3526,6 +3595,47 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": 'def enqueue_step(b, fail):\n    fail("see decision alpha")\n'},
                                    module="merge"), ["no cite"],
                          "a nested def that merge.py passes to a family def is read at its own calls in merge.py, as a helper of go")
+
+    # Named failure: push_branch and load_config moved to family files. merge.py's calls of them were then no refusal sites, so a
+    # caller could drop its cite and the ratchet stayed green, with one exempt key on the helper that covered every caller.
+    PUSH_REBIND = '_hl = load_family("merge/merge_heal.py")\npush = _hl.push\n'
+    PUSH_FAMILY = 'def push(b, cite=""):\n    if b:\n        raise _m.Stop("the push was refused" + cite)\n'
+
+    def _statuses(self, **sources):
+        statuses, _ = refusal_status(sources, HOMES, set(sources))
+        return {rid: [status for _, status, _ in rows] for rid, rows in statuses.items()}
+
+    def test_each_call_of_a_family_helper_through_its_rebind_is_a_site(self):
+        src = body_src('    push(b, cite=" (decision alpha)")\n    push(b)\n', self.PUSH_REBIND)
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge:go": ["cited", "no cite"]},
+                         "each call merge.py makes of a family's helper is its own site, and the helper's message is none")
+
+    def test_a_call_of_a_helper_through_m_in_a_family_file_is_a_site(self):
+        for name, extra in (("a sibling family's helper", {"merge_heal": self.PUSH_FAMILY}), ("merge.py's own helper", {})):
+            with self.subTest(helper=name):
+                own = self.PUSH_REBIND if extra else self.PUSH_FAMILY.replace("_m.Stop", "Stop")
+                caller = 'def claim(b):\n    _m.push(b, cite=" (decision alpha)")\n    _m.push(b)\n'
+                self.assertEqual(self._statuses(merge=body_src("    pass\n", own), merge_records=caller, **extra),
+                                 {"merge_records:claim": ["cited", "no cite"]}, "a family file's `_m.push(...)` is a site of the family file")
+
+    def test_a_family_def_that_calls_a_helper_merge_passes_it_is_a_site(self):
+        rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
+        src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n', rebind)
+        for text, want in (("no home named", "no cite"), ("see decision alpha", "cited")):
+            with self.subTest(text=text):
+                family = 'def enqueue_step(b, fail):\n    fail("%s")\n' % text
+                self.assertEqual(self._statuses(merge=src, merge_queue=family), {"merge_queue:enqueue_step": [want]},
+                                 "the family's call of the fail that merge.py passes is a site, read with the family's text")
+
+    def test_a_family_helper_that_merge_reads_without_a_call_keeps_its_own_site(self):
+        src = body_src('    push(b, cite=" (decision alpha)")\n', self.PUSH_REBIND) + "TABLE = [push]\n"
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge_heal:push": ["no cite"]},
+                         "the scan cannot follow a read that is no call, so the helper's own message stays the site")
+
+    def test_a_local_name_that_shadows_a_family_helper_is_no_site(self):
+        src = body_src('    push(b)\n', self.PUSH_REBIND) + "def other(push):\n    push(1)\n"
+        self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge:go": ["no cite"]},
+                         "a parameter named like the rebind is not the family's helper")
 
 
 class RefusePrintTests(unittest.TestCase):
@@ -3731,7 +3841,7 @@ class RefusePrintTests(unittest.TestCase):
         self.assertEqual(status_of(src, "guard:main"), ["cited"])
 
 
-RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # the rule anchor that report_guard's block reasons end with
+RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # a rule anchor that a joined reason's tail may name
 UNCITED_BLOCK = '{"decision": "block", "reason": "held, see decision beta, don\'t # or /* or //"}'
 CITED_BLOCK = '{"decision": "block", "reason": "held, see decision alpha, don\'t # or /* or //"}'
 UNCITED_TERNARY = '{"decision": "block", "reason": "held, see decision beta"} if hold else None'
@@ -4099,23 +4209,42 @@ def main(call):
 """
 AUTHOR_ROW = '{AUTHOR: ("test-author-scope", AUTHOR_REASON)'
 
+A, B = "hooks/guard_a.py", "hooks/guard_b.py"
+
+
+def family(index=(), ids=(), before="", after=""):
+    """A family module: its header's `Rule index:` section lists `index`, one entry each (none: no section), and hit() refuses
+    under each of `ids`. `before` and `after` are header text on each side of the section."""
+    head = "The guard's x family: x.\n" + before
+    if index:
+        head += "\nRule index:\n\n" + "".join("  %s  deny. x.\n" % entry for entry in index) + "\nMistake: none.\n"
+    body = "".join('    refuse(call, "deny", "%s", REASON, "")\n' % rule for rule in ids)
+    return '"""' + head + after + '"""\n\n\ndef hit(call):\n    pass\n' + body
+
+
+# Family A lists and emits r-a; family B holds no rule.
+FAMILIES_AT_BASE = {A: family(["r-a"], ["r-a"]), B: family()}
+
 
 class DispatcherRuleTests(unittest.TestCase):
-    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, and every
-    rule id in it is a string literal, the `code, why` table excepted. Each case runs the CLI on a git repo of its own, one change per case."""
+    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, every
+    rule id in it is a string literal (the `code, why` table excepted), and a rule id a family module gains is listed in that module's
+    `Rule index:` and in no other family's, unless that family emits it too. Each case runs the CLI on a git repo of its own."""
 
-    def repo(self, lane=None, main=None):
-        """(root, fork sha): DISPATCHER committed on main, then `lane` on a branch off it. `main`, when given, moves main past the fork."""
+    def repo(self, lane=None, main=None, base=None):
+        """(root, fork sha): DISPATCHER and the files of `base` committed on main, then `lane` on a branch off it: a text for
+        hooks/guard.py, or {path: text}. `main`, when given, moves main past the fork."""
         root = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "repo")
         self.addCleanup(shutil.rmtree, os.path.dirname(root), True)
-        _, fork = git_fixture.make_repo(root, {"hooks/guard.py": DISPATCHER})
+        _, fork = git_fixture.make_repo(root, dict({"hooks/guard.py": DISPATCHER}, **(base or {})))
         git_fixture.git(root, "checkout", "-q", "-b", "lane")
         for branch, text in (("lane", lane), ("main", main)):
             if text is None:
                 continue
             git_fixture.git(root, "checkout", "-q", branch)
-            git_fixture.put(root, {"hooks/guard.py": text})
-            git_fixture.git(root, "commit", "-q", "-am", branch)
+            git_fixture.put(root, {"hooks/guard.py": text} if isinstance(text, str) else text)
+            git_fixture.git(root, "add", "-A")
+            git_fixture.git(root, "commit", "-q", "-m", branch)
         git_fixture.git(root, "checkout", "-q", "lane")
         return root, fork
 
@@ -4135,14 +4264,14 @@ class DispatcherRuleTests(unittest.TestCase):
         return self.lane("    refuse(tool, \"deny\", code, why, matched)\n",
                          "    refuse(tool, \"deny\", code, why, matched)\n    %s\n" % body)
 
-    def assert_refused(self, lane, want):
+    def assert_refused(self, lane, want, base=None):
         """Exit 1 with one problem line, which holds `want`."""
-        code, lines, err = self.check(self.repo(lane)[0])
+        code, lines, err = self.check(self.repo(lane, base=base)[0])
         self.assertEqual((code, lines[:1], len(lines)), (1, ["rule_audit: FAIL"], 2), "not one refusal: %r %r" % (lines, err))
         self.assertIn(want, lines[1], "the refusal does not name the defect")
 
-    def assert_passes(self, lane, main=None):
-        root, fork = self.repo(lane, main)
+    def assert_passes(self, lane, main=None, base=None):
+        root, fork = self.repo(lane, main, base)
         code, lines, err = self.check(root)
         self.assertEqual((code, lines), (0, ["rule_audit: OK. hooks/guard.py gains no rule id since %s." % fork[:12]]),
                          "the change was not passed: %r" % err)
@@ -4206,7 +4335,7 @@ class DispatcherRuleTests(unittest.TestCase):
         self.assert_passes(self.added("return None"), main=main)
 
     def test_one_run_starts_git_twice_and_writes_no_file(self):
-        root, _ = self.repo(self.added("return None"))
+        root, _ = self.repo(self.added("return None"), base=FAMILIES_AT_BASE)
         outside = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, outside, True)
         trace, temp = os.path.join(outside, "trace"), os.path.join(outside, "temp")
@@ -4228,6 +4357,51 @@ class DispatcherRuleTests(unittest.TestCase):
         self.assertEqual(len(os.listdir(trace)), 2, "the check does not start git exactly twice")
         self.assertEqual(snapshot(), before, "the check wrote into the repo")
         self.assertEqual(os.listdir(temp), [], "the check wrote a temp file")
+
+    def test_a_family_id_that_another_index_lists_fails(self):
+        want = "hooks/guard_b.py gains the rule id `%s`, but the `Rule index:` of hooks/guard_a.py lists it"
+        for name, base, lane, rule in (
+                ("this module has no line", {A: family(["moved"]), B: family()}, {B: family(ids=["moved"])}, "moved"),
+                ("a move that leaves the old line", FAMILIES_AT_BASE, {A: family(["r-a"]), B: family(["r-a"], ["r-a"])}, "r-a")):
+            with self.subTest(name):
+                self.assert_refused(lane, want % rule, base)
+
+    def test_a_family_id_with_no_index_line_fails(self):
+        stray = "\n  fresh  is named here.\n"
+        want = "hooks/%s gains the rule id `fresh`, but its `Rule index:` header section has no line"
+        for name, module, text in (
+                ("no line anywhere", "guard_b.py", family(ids=["fresh"])),
+                ("header text before the section", "guard_b.py", family(["other"], ["fresh"], before=stray)),
+                ("header text after the section", "guard_b.py", family(["other"], ["fresh"], after=stray)),
+                ("a string that is not the header", "guard_b.py", family(ids=["fresh"]) + 'T = """\nRule index:\n\n  fresh  x.\n"""\n'),
+                ("a new module with no index", "guard_c.py", family(ids=["fresh"]))):
+            with self.subTest(name):
+                self.assert_refused({"hooks/" + module: text}, want % module, FAMILIES_AT_BASE)
+
+    def test_a_rule_moved_out_of_guard_py_with_no_line_fails(self):
+        lane = {"hooks/guard.py": self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""),
+                B: family(ids=["shared-tree"])}
+        self.assert_refused(lane, "hooks/guard_b.py gains the rule id `shared-tree`, but its `Rule index:`", FAMILIES_AT_BASE)
+
+    def test_an_f_string_rule_id_in_a_family_module_fails(self):
+        lane = {B: family() + '    refuse(call, "deny", f"rule-{call}", REASON, "")\n'}
+        self.assert_refused(lane, "hooks/guard_b.py:7: refuse() takes an f-string rule id", FAMILIES_AT_BASE)
+
+    def test_a_family_id_placed_right_passes(self):
+        moved_out = self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', "")
+        legacy = {B: family(ids=["legacy"])}
+        for name, base, lane in (
+                ("a listed new id, beside quotes and comment openers", FAMILIES_AT_BASE,
+                 {B: family(["other  don't # // /*", "fresh"], ["fresh"])}),
+                ("a move that carries its line", FAMILIES_AT_BASE, {A: family(), B: family(["r-a"], ["r-a"])}),
+                ("a move out of guard.py with a line", FAMILIES_AT_BASE,
+                 {"hooks/guard.py": moved_out, B: family(["shared-tree"], ["shared-tree"])}),
+                ("an old unlisted id in an edited module", legacy, {B: legacy[B] + "# edit\n"}),
+                ("a shared id that both list and emit", FAMILIES_AT_BASE, {B: family(["r-a"], ["r-a"])}),
+                ("one entry that names two ids", FAMILIES_AT_BASE, {B: family(["one-id, two-id"], ["one-id", "two-id"])}),
+                ("a new module with an index", FAMILIES_AT_BASE, {"hooks/guard_c.py": family(["fresh"], ["fresh"])})):
+            with self.subTest(name):
+                self.assert_passes(lane, base=base)
 
 
 if __name__ == "__main__":

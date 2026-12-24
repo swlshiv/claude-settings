@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the start-call brake
 (load_hit), the running-agent and lane-session brakes, the background-lint brake, the load readings, and the cleanup
 form that the owed compaction audit lets through while a full disk refuses the audit spawn.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -37,8 +38,9 @@ from shared_names import LANE_TAG
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
 # under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
-# "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
-# running-agent call (decision machine-load-brake, "Cloud sessions").
+# "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy memory,
+# busy disk and every running-agent call. A cloud start and a cloud heavy shell command are also judged on the CPU, by the
+# "cloud" row of hooks/limits.json (decision machine-load-brake, "Cloud sessions").
 # SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL). The session-board
 # mod calls load_hit with it from its own tool.call handler, for start_session and start_lane (mods/session-board/hooks/
 # lib.mjs START_LOAD_PY). The audit after the call does not read load.
@@ -79,9 +81,10 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 
 
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
-# decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
+# cloud 4.0, owner 15:50 CST Dec 23 2026; decision machine-load-brake). The one home of the CPU limits and of what each caller does
+# when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the busy share of CPU
 # time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
 # value above 1 as a backstop. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
@@ -94,16 +97,38 @@ CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alo
 CPU_NO_ACTION = "none"
 CPU_PUSH_OFFER = "Push and let GitHub CI run it, or wait."   # the line a wait or a refusal on the CPU gives for a run the web CI can do (owner, 17:05 CST Dec 10 2026)
 CPU_TURBO_OFFER = "To raise the limit, type `brake turbo 8h`."
+# A cloud session hears no turbo offer (it reads no mode), and its push offer says what a push needs there.
+CPU_CLOUD_PUSH_NOTE = " (this needs an open pull request: a push alone starts no CI run)"
 CPU_POLL_S = 30.0         # time-pinned-ok: only how soon a waiting run sees the load fall; it bounds and refuses nothing
 CPU_SAY_EVERY_S = 300.0   # time-pinned-ok: only how often a waiting run prints a line a person reads
 LOAD_BRAKE_RULE = WAIT_RULE  # the rule id the owner's `override load-brake` names; the wait's row and its lift carry it
 WAIT_DECISION, WAIT_TOOL = "wait", "wait_for_cpu"  # the guard.log decision and tool of a wait's own row
 
 
-def read_load_per_cpu():
-    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average)."""
+CGROUP_CPU_MAX = "/sys/fs/cgroup/cpu.max"   # cgroup v2: "<quota> <period>" in microseconds, the quota "max" when there is none
+
+
+def _cloud_cpus():
+    """The CPUs a cloud session may use: the smaller of its affinity set and its cgroup quota. A cloud host can report far more CPUs
+    than the session gets, which would make its load per CPU read low. A part that cannot be read bounds nothing."""
     try:
-        return os.getloadavg()[1] / (os.cpu_count() or 1)
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    try:
+        with open(CGROUP_CPU_MAX, encoding="ascii") as handle:
+            quota, period = handle.read().split()
+        share = int(quota) / int(period)
+    except (OSError, ValueError, ZeroDivisionError):
+        return cpus
+    return min(cpus, share) if share > 0 else cpus
+
+
+def read_load_per_cpu():
+    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). A cloud session divides
+    by the CPUs it may use (_cloud_cpus)."""
+    try:
+        return os.getloadavg()[1] / (_cloud_cpus() if is_cloud() else os.cpu_count() or 1)
     except (AttributeError, OSError):
         return None
 
@@ -148,8 +173,14 @@ def read_busy_fraction(window_s, sample=None, sleep=time.sleep, platform=None):
         return None
 
 
+def cpu_platform(platform=None):
+    """The platform key whose CPU row judges this session: `platform` when one is given, else "cloud" in a cloud session, else
+    sys.platform. A cloud host reports linux, and it takes no linux row."""
+    return platform or ("cloud" if is_cloud() else sys.platform)
+
+
 def _is_windows(platform):
-    return (platform or sys.platform) == "win32"
+    return cpu_platform(platform) == "win32"
 
 
 def _cpu_reader(platform):
@@ -174,8 +205,9 @@ def _cpu_text(per_cpu, platform):
 def _cpu_row(base, platform):
     """The value of the CPU row `base` for `platform`, or None. A win32 row above 1 is refused: its reading is a busy share
     (0 to 1), so a number such as a load per CPU's 4.0 would never be reached and the brake would never hold."""
-    value = limits.platform_limit(base, platform or sys.platform)
-    if (platform or sys.platform) == "win32" and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1:
+    where = cpu_platform(platform)
+    value = limits.platform_limit(base, where)
+    if where == "win32" and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1:
         return None
     return value
 
@@ -221,7 +253,7 @@ def mode_note(mode):
 def _mode_limit(base, platform, mode):
     """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row (_cpu_row: a win32 row
     above 1 is none too). A normal mode, and a mode with no factor row, give the base limit itself."""
-    where = platform or sys.platform
+    where = cpu_platform(platform)
     normal = _cpu_row(base, where)
     if normal is None:
         return None
@@ -232,7 +264,7 @@ def _mode_limit(base, platform, mode):
 
 
 def cpu_limit(platform=None, mode=None):
-    """The reading at which the CPU is over, for `platform` (this machine's sys.platform when none is given) and `mode` (the brake
+    """The reading at which the CPU is over, for `platform` (this session's cpu_platform when none is given) and `mode` (the brake
     mode in force when none is given: brake_mode): a load per CPU on darwin, a busy share 0 to 1 on win32. None when that platform
     has no row, or a win32 row above 1."""
     return _mode_limit(CPU_LIMIT_BASE, platform, mode)
@@ -277,11 +309,21 @@ def judge_cpu(per_cpu, caller, platform=None) -> dict:
     return _judge(per_cpu, limit, caller, mode)
 
 
+def push_note():
+    """What a push needs in a cloud session, for a text that offers the CI run; else ""."""
+    return CPU_CLOUD_PUSH_NOTE if is_cloud() else ""
+
+
+def push_offer():
+    """CPU_PUSH_OFFER, with push_note."""
+    return CPU_PUSH_OFFER.replace("run it", "run it" + push_note())
+
+
 class CpuWaitTimeout(Exception):
     """wait_for_cpu ran past its `limit_s` with the CPU still over. `per_cpu` is the last reading."""
 
     def __init__(self, per_cpu, mode=MODE_NORMAL, platform=None):
-        super().__init__("the CPU is over the load brake's limit (%s%s). %s" % (_cpu_text(per_cpu, platform), mode_note(mode), CPU_PUSH_OFFER))
+        super().__init__("the CPU is over the load brake's limit (%s%s). %s" % (_cpu_text(per_cpu, platform), mode_note(mode), push_offer()))
         self.per_cpu = per_cpu
 
 
@@ -346,7 +388,7 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
             return None
 
     def tell(text):
-        offer = CPU_PUSH_OFFER + ("" if judged["mode"] == "turbo" else " " + CPU_TURBO_OFFER)
+        offer = push_offer() + ("" if judged["mode"] == "turbo" or is_cloud() else " " + CPU_TURBO_OFFER)
         text += ". " + offer + " " + override_offer()
         _wait_row(text)
         say(text)
@@ -369,8 +411,8 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            tell("still waiting: the CPU is over the load brake's limit (%s%s), %.0f s so far"
-                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), now - start))
+            tell("still waiting: the CPU is over the load brake's limit (%s%s), %s has waited %.0f s so far"
+                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), caller, now - start))
 
 
 def override_offer():
@@ -581,7 +623,7 @@ def lint_load_hit() -> tuple:
 def load_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when the machine's load refuses this start call, else ("", ""). The one
     read of the call: a failed read or an unread value counts as normal. A cloud session is braked at a full disk
-    or at memory over its Full point: busy never refuses its start."""
+    or at memory over its Full point; of the busy readings only the CPU refuses its start."""
     if lint_start_hit_of(tool, tool_input):
         return lint_load_hit()
     if tool not in START_TOOLS:
@@ -612,8 +654,6 @@ def load_hit(tool: str, tool_input) -> tuple:
     if full:
         disk_tripped = any(t.startswith("disk") for t in full)
         return (LOAD_FULL_CLOUD_REASON if cloud and disk_tripped else LOAD_FULL_REASON) % ", ".join(full), ", ".join(full)
-    if cloud:
-        return "", ""
     # An Agent or Task call that leaves run_in_background out or sets it false passes busy. Any other present value
     # is a background request. A session start has no such field, and no ruling covers it at busy.
     if tool == SESSION_TOOL or (tool in SPAWN_TOOLS and (
@@ -621,11 +661,11 @@ def load_hit(tool: str, tool_input) -> tuple:
         return "", ""
     per_cpu, cpu_limit_now = _load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit")
     cpu_over = judge_reading(reading, "agent")["cpu"] == "over"
-    busy_point = memory_point(MEMORY_BUSY_ROW)
+    busy_point = None if cloud else memory_point(MEMORY_BUSY_ROW)
     busy = [t for t in (memory is not None and busy_point is not None and memory > busy_point and "memory %.1f%% in use" % memory,
                         cpu_over and "CPU load %.1f per CPU over 5 minutes, limit %.1f%s"
                         % (per_cpu, cpu_limit_now, mode_note(reading.get("brake_mode"))),
-                        disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
+                        not cloud and disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
     if busy:
         # The remedy matches the reading: load drops by waiting, disk space comes back only when it is freed.
         waits = [t for t in busy if not t.startswith("disk")]
@@ -643,14 +683,63 @@ def load_hit(tool: str, tool_input) -> tuple:
 # so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
 # carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
-                         "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
+                           "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
+                           "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+
+
+def _runs_a_substitution(text: str) -> bool:
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
+    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    reader and shlex would take for its end, so it is never read."""
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            at += 1
+        elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
+            return True
+        elif char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        at += 1
+    return bool(quote)
+
+
+def last_commit_call(tool: str, tool_input) -> bool:
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
+    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):
+        return False
+    ends = []
+    segments = [s for s in split_segments(command, ends) if s.strip()]
+    if not segments or "|" in ends:
+        return False
+    for segment in segments:
+        lexer = shlex.shlex(segment, posix=True, punctuation_chars=True)
+        lexer.whitespace_split, lexer.commenters = True, ""
+        try:
+            words = list(lexer)
+        except ValueError:
+            return False
+        if any(word and not word.strip("();<>|&") for word in words):   # an operator split_segments does not cut on
+            return False
+        at = 1
+        while words[at:at + 1] == ["-C"]:
+            at += 2
+        if words[:1] != ["git"] or words[at:at + 1] not in (["add"], ["commit"]):
+            return False
+    return True
 
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
     per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
-    start call, which load_hit reads."""
+    start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
         return "", ""
@@ -659,7 +748,11 @@ def running_agent_hit(payload, tool: str) -> tuple:
     except Exception:
         return "", ""
     full = load_full(reading) + cpu_full(reading)
-    return (LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)) if full else ("", "")
+    if not full:
+        return "", ""
+    if last_commit_call(tool, payload.get("tool_input")):
+        return "", ""
+    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
 LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "
@@ -725,16 +818,16 @@ def load_full(reading, disk_only=False) -> list:
 # foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
 # limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
 # never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait` or sets `COMPILE_QUEUE_WAIT_S`, and then runs the
-# command, so it is the remedy. A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
-LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
+# command, so it is the remedy (a lint or an idle sim hold runs at once: `needs_no_slot`). A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
+LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it%s, or wait for the load to drop, then retry. Or run it through "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it (a lint, or a sim hold with no build or test after `--`, runs at once); a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
 # A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
 # remedy is to push and let CI run it there, but only when every heavy part of the call is such a run (CHECK_COMMANDS names
 # the matched text; `--lint` and `--plan` are never heavy). Any other heavy part gets the compile-queue remedy (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
-LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web, "
+LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web%s, "
                           "or wait for the load to drop, then retry. "
                           "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
@@ -763,8 +856,8 @@ def queue_required_here() -> bool:
 
 
 def _shell_segments(tool, tool_input):
-    """The segments of a local shell call, else [] (a cloud host is Linux: no CPU row and no queue)."""
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():
+    """The segments of a shell call, else []."""
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict):
         return []
     return split_segments(strip_heredoc_bodies(tool_input.get("command") or ""))
 
@@ -773,6 +866,8 @@ def queue_required_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a build or a test where the compile queue is required, else ("", ""). A cloud
     session, CI, a missing launcher and a host with no queue require none. It reads no load. Never raises."""
     try:
+        if is_cloud():
+            return "", ""
         required = queue_required_hits(_shell_segments(tool, tool_input))
         if required and queue_required_here():
             return LOAD_QUEUE_REQUIRED_REASON % required[0], required[0]
@@ -800,7 +895,7 @@ def cpu_shell_hit(tool: str, tool_input) -> tuple:
                                                                     mode_note(reading.get("brake_mode")))
     except Exception:
         return "", ""
-    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy), text
+    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy, push_note()), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call

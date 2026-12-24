@@ -1,7 +1,7 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
-# In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume says if the recorded worktree is gone, and to retake a held hat. Names the clone to cd to from the live pin. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
+# In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch, or says it could not.
+# With no git tree, prints the role and self lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE, or says it could not. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -51,10 +51,28 @@ source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\(
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge prints no lane list. A session tagged cs-build:batch-runner, and no other, runs get_session after each merge on the lane of each pull request it merged in one message and archives those lanes in the next message (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
+    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge prints no lane list. A session that merges or closes a pull request of a lane runs get_session on that lane in one message and archives it in the next message, never its own session (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) that may not merge its own reviewed pull request leaves the merge to the session that started it, or to a local session.'
   fi
 }
 
+# A cloud Bash call does not get the PATH line install.sh writes to an rc file. Claude Code runs CLAUDE_ENV_FILE before
+# each Bash command, so the line goes there, before any exit below. First on PATH, as in a local session: the shims
+# bin/rm, bin/mail and bin/gh then run ahead of any system rm, mail and gh. The leading newline covers a file with no final one. Cost per cloud start: one grep, and
+# one append the first time. command printf: the write goes to a file, so the stdout count must not take it.
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  path_line='export PATH="$HOME/.claude/bin:$PATH"'
+  grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { command printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null \
+    || printf '%s\n' 'cloud PATH: could not write CLAUDE_ENV_FILE, so call an installed tool as ~/.claude/bin/<tool>'
+fi
+
+# self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
+# the session role line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
+# Cost: one builtin printf per start; no process, no file.
+self_line() {
+  printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, pass get_session no session_id for your own record. send_message never takes "self". Copy your own id from get_session, never from memory.'
+}
+
+command -v git >/dev/null 2>&1 || self_line
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
@@ -148,7 +166,7 @@ fetch_memo=""
 # The one typed copy of HATS in hooks/lease.py (the shell cannot import it). The test
 # test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS keeps it equal. A lease/* glob is not used: compile cells
 # hold flat leases (lease/compile-...) that a glob would fetch.
-fetch_hats="coordinator triage consultant batch-runner"
+fetch_hats="coordinator triage consultant"
 fetch_reported=""
 fetch_target=""
 fetch_remote_read=""
@@ -300,6 +318,7 @@ case "$ss_rp" in
     ;;
 esac
 ptr_store=""
+[ -n "$toplevel" ] || self_line
 [ -n "$toplevel" ] || { tier_line; exit 0; }
 
 # One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
@@ -322,6 +341,7 @@ n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d 
 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
+self_line
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the
@@ -373,18 +393,25 @@ fi
 # refs/remotes/origin/lease/<hat> refs that bounded_fetch fetched; no row prints one line that says so. Status is the
 # record's, not live: a hook cannot call list_sessions (see tier_line). The roster rows are cut to a share of the stdout
 # cap (hooks/own_session.py roster-lines).
-# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs) plus the origin url
+# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs; a resume reads them
+# once more, for the held-hat lines) plus the origin url
 # read; no network of its own beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
 # The hat lease refs the roster reads arrive with bounded_fetch's one ls-remote and fetch, so that refresh runs here, before the
 # roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
 # and fetch_target would be lost with the subshell.
+ro_fresh=""
 if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
-  bounded_fetch "$toplevel" "$top_store"
+  bounded_fetch "$toplevel" "$top_store" && ro_fresh=1
 fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
-    ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" $((ss_parts + 1)) 2>/dev/null)
+    # A resume also passes the session id, so the same start prints the "you hold" lines, only when the refresh above
+    # succeeded: stale refs can name a hat since given back. A compaction's lines are swlshiv_precompaction.py
+    # --reorient's, so this hook passes none then.
+    set -- roster-lines "$toplevel" $((ss_parts + 1))
+    [ "$source" = "resume" ] && [ -n "$ro_fresh" ] && set -- "$@" "$session_id"
+    ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" "$@" 2>/dev/null)
     [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
     ss_parts=$((ss_parts - 1))
   fi
@@ -668,9 +695,28 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' sett
   #
   # CLAUDE_SETTINGS_FETCH_TIMEOUT overrides the 2 second bound, for tests.
   #
-  # A clone install.sh made (claude-settings.cloudMirror) is refreshed by install.sh in the same
-  # session start, so a behind count on it is a false alarm. The check skips it.
+  # A clone install.sh made (claude-settings.cloudMirror) is depth 1, so a behind count across its shallow edge is
+  # false, and at startup and resume install.sh refreshes it anyway. The check skips it.
   cloud_mirror=$(cd "$d" 2>/dev/null && git config --get claude-settings.cloudMirror 2>/dev/null)
+  # No refresh hook runs on compact, clear or fork, and hooks/stale_install.py reinstalls on the next prompt only
+  # once the mirror's followed ref has moved. So fetch that one ref at --depth 1. bounded_fetch names no depth, and
+  # would pull the history into this shallow clone. A mirror with no origin/stable follows main.
+  if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" = "true" ]; then
+    case $source in
+      compact|clear|fork)
+        mirror_ref=main
+        if [ "${CLAUDE_SETTINGS_REF:-stable}" != main ] && (cd "$d" 2>/dev/null && git rev-parse --verify -q refs/remotes/origin/stable >/dev/null 2>&1); then
+          mirror_ref=stable
+        fi
+        if ! bounded_git "$d" /dev/null fetch --quiet --no-tags --depth 1 origin "+refs/heads/$mirror_ref:refs/remotes/origin/$mirror_ref" \
+           && ! fetch_was_reported "$d"; then
+          printf 'claude-settings: cannot check %s against origin/%s, the fetch did not run; freshness unknown\n' \
+            "$d" "$mirror_ref"
+          fetch_mark_reported "$d"
+        fi
+        ;;
+    esac
+  fi
   if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" != "true" ]; then
     if bounded_fetch "$d" "$ptr_store"; then
       # The pin follows origin/stable (decision merge-reinstalls-from-main); a clone with no origin/stable is
@@ -760,14 +806,19 @@ if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] &&
   fi
 fi
 
-# More than AGENT_WORKTREE_LIMIT `.claude/worktrees/agent-*` worktrees: one notice with the count
+# More than AGENT_WORKTREE_LIMIT agent worktrees (`.claude/worktrees/agent-*`, and a workflow agent's
+# `wf_<run>-<n>`): one notice with the count.
+# The name pattern below is a named copy (decision `copied-lists-fail`) of the names that janitor/sweep.py
+# `_is_agent_worktree` and `WF_TREE_NAME_RE` take. A pointer cannot work: a shell script cannot import the
+# Python pattern. `SessionStartAgentTreeNameTests.test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees`
+# in hooks/test_session_start.py keeps the two equal.
 # Agent end and the janitor remove finished ones; this says when they
 # pile up anyway. Counted with grep from the one worktree listing read above (wl_out). A failed read is
 # reported as unknown, never as a count of zero.
 AGENT_WORKTREE_LIMIT=50
 if [ -n "$wl_out" ]; then
   if [ "$wl_ok" = 1 ]; then
-    aw_count=$(grep -c '^worktree .*/\.claude/worktrees/agent-[^/]*$' "$wl_out" 2>/dev/null)
+    aw_count=$(grep -E -c '^worktree .*/\.claude/worktrees/(agent-[^/]*|wf_[0-9a-f]+-[0-9a-f]+-[0-9]+)$' "$wl_out" 2>/dev/null)
     if [ -n "$aw_count" ] && [ "$aw_count" -gt "$AGENT_WORKTREE_LIMIT" ] 2>/dev/null; then
       printf 'checkout %s: %s agent worktrees exist, more than %s; remove the finished ones\n' \
         "$toplevel" "$aw_count" "$AGENT_WORKTREE_LIMIT"

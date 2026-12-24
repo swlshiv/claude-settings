@@ -57,6 +57,8 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import tracked_tree  # noqa: E402  copy_closure: the hook and the modules it imports (testing/tracked_tree.py)
 import stale_install  # noqa: E402  the hook under test: its CAUSE_MAX is the cut the cases pin
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py); HERE is on the path when run as a script
 from git_bash import find_git_bash  # noqa: E402  the Git Bash the hook runs the installer with (hooks/git_bash.py)
@@ -698,15 +700,10 @@ def linked_pin(name, behind_by=0):
 
 
 def hook_copy(folder):
-    """Copies the hook under test and its helpers into folder/hooks, as a checkout of this commit holds them. The copy
-    is the product code, so the link below has a real file to reach; no test file is copied. limits.py and limits.json
-    come too: the hook reads its installer bound from the limits row when it runs (install_timeout)."""
-    os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
-    for name in ("stale_install.py", "_nowindow.py", "limits.py", "limits.json", "shared_names.py", "git_bash.py"):
-        source = os.path.join(HERE, name)
-        if name == "shared_names.py" and not os.path.exists(source):
-            continue  # the one home of the names the pin and the guard share; copied once it is in the tree
-        shutil.copyfile(source, os.path.join(folder, "hooks", name))
+    """Copies the hook under test and each module it imports into folder/hooks, as a checkout of this commit holds them. The copy
+    is the product code, so the link below has a real file to reach; no test file is copied. limits.json is read, never imported:
+    the hook reads its installer bound from the limits row when it runs (install_timeout)."""
+    tracked_tree.copy_closure(folder, ["hooks/stale_install.py"], ["hooks"], data=["hooks/limits.json"], root=REPO)
 
 
 def pin_clone(name):
@@ -2261,6 +2258,73 @@ class InstallBound(unittest.TestCase):
                 got = self.bound(env_extra={OVERRIDE_ENV: value})
                 self.assertEqual(got, want, "the override %s=%r gives the installer a bound of %r s, not the %s row's %r s"
                                  % (OVERRIDE_ENV, value, got, INSTALL_ROW, want))
+
+
+class HungReads(unittest.TestCase):
+    """The hook's local git reads stop on the hook's silence window, not on a total for each read, and the first hung
+    read ends them (decision hang-stop). Each case runs the reads in its own process, so no state carries over."""
+
+    CHILD = """import json, os, sys
+sys.path.insert(0, %r)
+import silent_child
+import stale_install
+options = json.loads(sys.argv[2])
+with silent_child.silent_child(stale_install._nowindow, lambda argv: argv[0] == "git", then_run=True,
+                               **options) as reached:
+    reads = [stale_install.git_out(sys.argv[1], "rev-parse", "--git-dir") for _ in range(int(sys.argv[3]))]
+print(json.dumps([reads, len(reached)]))
+"""
+
+    def reads(self, count, **options):
+        """(what each of `count` reads returned, the number of git starts) with git held by testing/silent_child.py."""
+        repo = os.path.join(ROOT, "hung-reads-" + self._testMethodName)
+        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True, timeout=60)
+        done = subprocess.run([sys.executable, "-c", self.CHILD % os.path.join(REPO, "testing"), repo,
+                               json.dumps(options), str(count)], cwd=HERE, capture_output=True, text=True,
+                              timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the reads raised: %s" % done.stderr.strip()[-300:])
+        return json.loads(done.stdout)
+
+    def test_a_read_slower_than_the_old_total_still_answers(self):
+        reads, starts = self.reads(1, delay=11, window=None)  # past the old 10 s total, far under the window
+        self.assertEqual((reads, starts), ([".git\n"], 1), "a read that was slow but answered was cut on total time")
+
+    def test_the_first_hung_read_ends_the_reads(self):
+        reads, starts = self.reads(2)  # each git is silent well past the short window, then answers
+        self.assertEqual(reads, [None, None], "a silent git was not stopped at the hang window: %r" % (reads,))
+        self.assertEqual(starts, 1, "%d git starts, though the first one hung" % starts)
+
+
+class HungAncestry(unittest.TestCase):
+    """A hung ancestry read ends the git reads of the prompt, and the prompt still refreshes the pin or says so (decision hang-stop)."""
+
+    CHILD = """import json, sys
+sys.path[:0] = [%r, %r]
+import silent_child
+import stale_install
+seen = []
+def picks(argv):
+    if argv[0] != "git" or not (seen or "merge-base" in argv):
+        return False
+    seen.append(True)  # this read and every later git stay silent, so a second start shows
+    return True
+with silent_child.silent_child(stale_install._nowindow, picks) as reached:
+    lines = stale_install.check()
+print(json.dumps([lines, len(reached)]))
+"""
+
+    def test_a_hung_ancestry_read_is_not_silent_about_a_stale_pin(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        done = subprocess.run([sys.executable, "-c", self.CHILD % (HERE, os.path.join(REPO, "testing"))], cwd=fx.home,
+                              env=fx.hook_env(cloud=False), capture_output=True, text=True, timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the check raised: %s" % done.stderr.strip()[-300:])
+        lines, starts = json.loads(done.stdout.splitlines()[-1])
+        self.assertGreaterEqual(starts, 1, "scope: no ancestry read started, so none hung")
+        self.assertEqual(starts, 1, "%d git reads started on the silent git, though the first one hung" % starts)
+        self.assertTrue(lines or refresh_runs(fx), "a stale pin at %s behind %s got no refresh and no line" % (old[:SHORT], new[:SHORT]))
 
 
 class HookFile(unittest.TestCase):

@@ -2,87 +2,64 @@
 
 ## The ruling
 
-The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted. Waiting-page item 1046 (what text it reads), waiting-page item 1045 (when it acts) and the build step `keep-going-stop-check` are combined and remolded as one concept (owner's words in the consultant's chat on Windows, relayed by the consultant at 10:16 CST Dec 10: 09:15 CST, "feel like all of this should combine and be remolded as one concept"; 09:44 CST, "you could've started ubilding it and ask later if its enforced vs log after the fact no?"; earlier, "I have more or less granted agreeing have't I?").
+There is one keep-going check: the reply judge, `hooks/reply_judge.py`, under its rule `parallelism-keep-going`. No word list runs beside it.
+
+- Owner, typed in chat at about 23:39 CST Dec 21 2026: "i think skipping here is a mistake" (the judge was told to skip `Unstarted:` and Next lines).
+- Owner, same time: "weird it sounds like we accidentally buitl two systmes in parallel", and "step one is ensure a merge occurs i dont want two setups".
+- Owner, same time: "ya true that + forced check ins etc" (the check needs a way to wake an idle session).
+- Owner, 09:15 CST Dec 10 2026, in the consultant's chat, relayed: "feel like all of this should combine and be remolded as one concept".
 
 Kind: process
-Home: lint/report_guard.py
+Home: hooks/reply_judge.py
 
-## 1. Rule served and incidents
+## Rule served and incidents
 
-- The keep-going rule, `parallelism-keep-going` (CLAUDE.md): a session does not end its turn with queued work it could start. `lint/rule_mechanisms.json` lists it `unmechanized`, with the reason that the owner deferred a Stop check until the gap repeated (step c59, the keep-going rule's first build step, Oct 26).
-- Incident, Dec 1 09:11 CST: the report's Next and Unstarted lines promised queued work. The turn ended with no agent or job, and nothing ran for two days.
-- Incident, Dec 3 to Dec 5: the Sim Manager session left PR C, an owner-asked build, unstarted for 32 hours behind its own builds (owner, 02:02 CST Dec 5). The repeat of the gap is what the deferral waited for.
+- The keep-going rule, `parallelism-keep-going` (CLAUDE.md): a session does not end its turn with queued work it could start.
+- Dec 1 09:11 CST: a report's Next and Unstarted lines promised queued work. The turn ended with no agent or job, and nothing ran for two days.
+- Dec 3 to Dec 5: the Sim Manager session left an owner-asked build unstarted for 32 hours behind its own builds (owner, 02:02 CST Dec 5).
 - Owner, 12:23 CST Dec 3: "the rule exists but its bad that its not mechanized".
-- Sources: `roadmap/data/steps/keep-going-stop-check.json` (ref roadmap); `lint/rule_mechanisms.json` (ref main).
 
-## 2. Chosen design
+## Design
 
-- Waiting-page item 1046 closed on option b, saved 20:05 CST Dec 7: "Also read Next lines that use future verbs." The options were a (read only the Unstarted line), b, and c (a model reads the report at Stop).
-- The item names b's cost: "False alarms on almost every report."
-- The existing Unstarted check (`unstarted_problem` in `lint/report_guard.py` on main) reads the Unstarted line, but only on a turn where a builder spawned. The new check adds a word list over the Next item. The draft exempts a Next line that names an allowed wait; that exemption is not ruled (below).
-- The word list is built on the draft branch only, not on main (section 7).
-- Open, not ruled: which future verbs count, and whether a Next line that names its wait is exempt. The owner said he decides later (Dec 8, 17:50 CST).
-- Sources: `roadmap/rulings/own-1046-b-also-next-lines.json` (ref roadmap); `waiting/items/keep-going-text-read.json` and `waiting/answers/keep-going-text-read.json` (ref roadmap).
+- The judge reads each `Next` and `Unstarted:` line and judges each item on its own. It flags a session that ends its turn with work it could start now and no real wait. It also flags a wait that names nothing. The wording is `INSTRUCTIONS_NEW`.
+- The words replaced the log-only word list `keep-going-next-lines` in `lint/report_guard.py`, which could not tell a real stall from a real wait. It answered waiting-page item 1046 (option b, Dec 7, read Next lines with future verbs); the Dec 21 words replace that pick.
+- A model reads meaning, so it judges "I start it next turn" against "waits for PR #N" where a word list cannot.
+- One model call per Stop, the call the judge already makes. No new process, file or timer.
+- The judge never refuses (decision `reply-judge-samples-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
+- The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which covers the report's shape. It does not judge a stall.
 
-## 3. Why not a model judge
+## Wake
 
-- The reply judge, `hooks/reply_judge.py` (decision `reply-judge-samples-never-refuses`), makes one call per reply, on its row (`agent-model-cap`). It prints a note for each finding and never refuses (owner ruling 2026-10-13 11:33 CDT; decision `reply-judge-samples-never-refuses`). Its waiting rule, `parallelism-keep-going`, reads a different thing from this check: whether a reply says it waits and names no event, not whether the report leaves queued work unstarted. The two stay separate checks (the Dec 10 ruling above covers the Stop report check in `lint/report_guard.py` only); each record points to the other.
-- Its newer-rules prompt, `INSTRUCTIONS_NEW`, says: "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home." A Next line that promises future work is such a line, so the judge is told never to flag this gap (`hooks/reply_judge.py:235`).
-- A model check that refuses would hold each Stop. Item 1046 reports 4,450 Haiku judge calls at Stop, Dec 5 15:44 to Dec 6 20:50 CST: median 3.4 s, p90 10.8 s, max 57.3 s. The dollar cost per call is unmeasured.
-- The reply judge timed out 16 times in 6 hours on Dec 3, on the owner's Windows PC. The count is not kept in the repo.
-- The word list is code: one pattern pass over the reply the report guard already holds. It makes no model call.
-- Word lists fail both ways (item 1046 note). Item 1046's examples for the existing Unstarted parser: "starts after the load brake clears and then lands" is refused wrongly, since "lands" reads as a wait on a merge; "is ready and will start next turn" passes. The draft's phrase list ("will start", "next turn") would log the second one. The check logs only, so nothing is refused today.
+A keep-going finding wakes an idle session. The judge's Stop entry is `asyncRewake`, so exit 2 wakes the session with the note on stderr. Every other finding stays a note. The wake is no refusal: the reply already stands, and the wake text says it is a model's note, not from the owner, and that the report is not sent again.
 
-## 4. Now: log only
+The wake text also asks for a check-in. A session whose wait is not for the owner, with nothing set to wake it, first sets one one-time check-in. This answers "forced check ins" in the owner's words above. He did not say what he meant, so the reading is the session's pick after a refuter, Dec 23 2026. The Stop check `hooks/stall_watch.py --stop` already forces one for an unwatched CI run and a long agent. For a wait that only the reply's prose names, a check-in that code forces needs a new long-lived process, a word list beside the judge, or a second wake path. The session counted its own Mac's transcripts, 04:20 to about 09:00 CST Dec 23 2026, about 1,500 stops of 37 sessions. At most 28 waits had nothing set to end them, and none stayed stuck. With no stall seen, nothing larger than this sentence is built.
 
-- The roles lane started the text reading as logging only. It writes one guard.log line per Stop with a hit, and never changes the Stop verdict.
-- Owner words, relayed by the Windows consultant on Dec 8: "leave it log only for now maybe?" (13:50 CST) and "i mean it could've started on it right the question was just enforcing or logging?" (14:51 CST).
-- Log only is not an owner ruling. The ruling `own-keep-going-one-concept` (roadmap, 09:25 CST Dec 10) says log only is the consultant's pick, not the owner's (option e of item 1045). The interim basis is the owner's Dec 8 words above; he decides later (Dec 8, 17:50 CST). Waiting-page item 1045 (when the check acts) is open. Its recommendation is c.
-- Option e, log only, was added to item 1045 in its reply of Dec 9 (15:24 CST), in case it is the owner's pick. Section 5 lists the options.
-- Sources: `roadmap/data/steps/keep-going-stop-check.json`, `roadmap/rulings/own-keep-going-one-concept.json` and `waiting/items/keep-going-refuse-unstarted.json` (ref roadmap).
+A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.py`). Else it stays a note, and its guard.log line starts `held <why>:`. A wake's line starts `woke:`.
 
-## 5. Later: the options of waiting-page item 1045
+- The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
+- The Stop input's `background_tasks` and `session_crons` are both there and empty.
+- No prompt or wake reached the transcript after the hook started.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the last 2 MB of the transcript, the finding holds.
 
-The owner picks later (his words, Dec 8: he decides later). The log's counts would inform it; the count that would inform it is how often the rule's lines appear: the `keep-going-next-lines` noted count in the plain summary.
+Limits:
 
-- a. Refuse only when nothing of the session runs. Gain: fewer refusals during a batch. Lose: the idle coordinator may pass at every Stop while builds run.
-- b. Refuse any Unstarted item with no allowed reason, running work or not. Gain: catches the idle coordinator at its first Stop; simpler and cheaper. Lose: more refusals in the middle of a batch.
-- c. Refuse only a repeat: the same item with no allowed reason at two Stops in a row. Gain: no false alarm for an item that is simply next in line; the idle session is caught at its second Stop. Lose: one idle turn passes first, and a session that rewords the item slips through. Recommended.
-- d. Remind, never refuse: one line in the session's next prompt. Gain: no refusal and no stuck session; the cheapest. Lose: the session can ignore the line, and the rule stays unmechanized.
-- e. Log only: count it and change nothing at Stop. Gain: no refusal, and the counts come before a rule. Lose: sessions can still end with queued work, and the count must be asked for.
-- Waiting-page item 1047 (whether a typed owner override lifts the refusal) is answered b, saved 20:40 CST Dec 6: a typed override lifts it. That applies once the check refuses.
+- A wake is freed only by a prompt the app marks as typed or sent by a session. A terminal or cloud session whose prompts carry no mark is not woken.
+- A Stop that follows another hook's refusal is not judged (`stop_hook_active`), so a turn with a refused report gets no wake.
+- Any background task or check-in holds the wake, a `mail wait` included.
+- Whether a running CI watcher is listed in `background_tasks` is unmeasured.
+- The check-in is asked for, not forced. Only the session can set one, and no code checks that it did. A session that the judge does not flag is not asked.
 
-## 6. Log line and reader
+Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.
 
-- Rule `keep-going-next-lines`: one guard.log line per Stop with a hit, decision `noted`, matched field = the first hit line. Written with `guard_core.log_line` and appended with `guard_core.append_log_line`. No new file and no process. Cost: at most one line per Stop.
-- The draft's reader line is wrong. It says `lint/guard_log_report.py --rule keep-going-next-lines`. On main, `--rule` narrows only with `--between START END` or `--outcomes`. Alone, it is ignored, and the plain summary prints every rule.
-- What is true on main:
-  - `python3 lint/guard_log_report.py --between START END --rule keep-going-next-lines` prints the rule's lines in a window. Times need a UTC offset.
-  - `python3 lint/guard_log_report.py --days all` prints one row per rule with its noted count.
-  - `--outcomes` does not count noted lines. It counts refusals and outcome claims only.
+Cost: a wake is a model turn, and no new prompt frees a second one. A check-in that the wake asks for is one more turn when it fires. A Stop with a keep-going finding reads the transcript; a Stop with any finding writes a note file that the next prompt reads and removes. No new process or timer.
 
-## 7. The draft
+In the guard.log, keep-going findings were about one judge call in a hundred on the afternoon of Dec 22 2026, which bounds how often a session is woken.
 
-- Draft branch `keep-going-next-lines-log`, head `ad6e5d776f`: 2 commits ahead of main, 283 behind at the first read (the count moves). Files: `lint/report_guard.py` (+49), `lint/test_report_guard.py` (+140, -3).
-- Merge: the REST compare gives no merge verdict. A local `git merge-tree` of the draft into main is clean.
-- Flaw (a): only the first hit is logged (`hits[0]`). A second future-verb line in the same Next item writes no line.
-- Flaw (b): the tests replay no real incident. They use made-up Next lines, such as "will start the merge pass next turn". Neither Dec 1 nor Dec 3 to Dec 5 is replayed.
-- Flaw (c): the reader line is wrong (section 6).
-- Flaw (d): the draft fixes two points the owner has not decided: the verb list (`KEEP_GOING_PHRASES`) and the wait exemption. Both are provisional.
-- Flaw (e): the test file changes the helper `verdict()` of the `UnstartedItemsTests` class: it gains a `config` argument and now calls the new `run_stop()`, which also returns stderr. It still returns the same decision value. Every existing test in that class runs through the change.
-- Behaviour, not a defect: the log call runs after the `stop_hook_active` return. A Stop that re-enters after a block writes no line.
+Review, the session's pick after a refuter: after ten `woke:` lines in the guard.log, judge each by hand. Four or more wrong turns the wake back into a note. Step `keep-going-wake-review` holds it. The reader is the owner, who asks a session for that review. Each line names the long or short prompt.
 
-## 8. The lane that holds the step
-
-- The step note and the open-work ledger row (commit `fa06ae28cc`) name the lane: "Roles lane (moved from the busy lane worker by the Sim Manager, 10:11 CST Dec 5)".
-- The Roles lane acted on the step after that move. Its Dec 6 18:32 CST mail, forwarded by the Windows Sim Manager, opened waiting-page items 1045 to 1047. It started the logging build on Dec 8 (section 4).
-- The sources conflict. The step note's lane line says Roles lane. The same note's later text (Windows' audit, Dec 10) says the Roles lane never held the step. The note also shows the Roles lane sending the Dec 6 mail and starting the Dec 8 logging build.
-- The owner granted that the wrong roadmap lane is corrected (ruling `own-keep-going-one-concept`, roadmap). This record does not choose the right name. This record proposes that the roadmap's owner session applies it; this record does not edit the roadmap branch.
-- This lane wrote this record on Dec 10. The step note (roadmap, updated 16:28 CST Dec 10) says draft PR 4591, branch `keep-going-log-final`, builds log only.
+Known before the merge: on past stops, about two flags in five were wrong, before any hold. No hold reads an owner's pause, so only the wake text covers a paused session.
 
 ## Sources
 
-- `docs/decisions/reply-judge-samples-never-refuses.md`, `hooks/reply_judge.py`, `lint/rule_mechanisms.json`, `lint/guard_log_report.py`, `lint/report_guard.py` (ref main)
-- `roadmap/data/steps/keep-going-stop-check.json`, `roadmap/rulings/own-1046-b-also-next-lines.json`, `waiting/items/` and `waiting/answers/` files for `keep-going-refuse-unstarted`, `keep-going-text-read` and `keep-going-no-override` (ref roadmap)
-- `lint/report_guard.py`, `lint/test_report_guard.py` (ref keep-going-next-lines-log, the draft)
-- `ledger/claude-settings-open-work.md` (commit fa06ae28cc)
+- `hooks/reply_judge.py`, `lint/report_guard.py`, `docs/decisions/reply-judge-samples-never-refuses.md`
+- `roadmap/data/steps/keep-going-stop-check.json` and `roadmap/rulings/own-1046-b-also-next-lines.json` (ref roadmap)

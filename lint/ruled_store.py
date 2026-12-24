@@ -33,10 +33,11 @@ scope with one `git log --diff-merges=first-parent` over the store folder, filte
 only what it adds to the store ref's main line. A pure rename (same text, new name) is not a change to an entry whose file was already old; a rename with edits is. A failed log, or a shallow repo (its log ends early), reads unknown,
 like an unreadable store; `check` then names the cause in its unknown line.
 
-Cost: this module keeps no process and writes no file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
+Cost: this module keeps no process. A git start through _git stops on a hang and writes the hang stop's temp files
+(hooks/_nowindow.py); it writes no other file. ruled_entries starts two read-only git processes
 (one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
 starts that one cat-file --batch, and none for no names. Neither batch has a timeout. tree_data_texts starts no process.
-step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
+step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
@@ -51,21 +52,20 @@ An unchecked entry (`supersedes_none` starts with "unread": triage has not read 
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
 lifted_guards skip it, even when it lists a guard ref.
 """
+import contextlib
 import json
 import os
 import posixpath
 import re
 import shlex
-import signal
 import subprocess
 import sys
-import threading
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 # A caller that already put hooks/ on the path (report_guard puts a stamped guard.d copy first) keeps its order: this
 # module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs. The limits
-# module takes the same fallback, but only when a path list is cut (_command_line_limit): a hook that imports this
+# module takes the same fallback, but only when a path list is cut (_path_batches): a hook that imports this
 # module through question_form must load with no limits module.
 HOOKS = os.path.join(HERE, "..", "hooks")
 try:
@@ -88,12 +88,11 @@ SCOPE_KEYS = ("visibility", "repos")
 SESSION_ENTRIES = 5  # entry lines after the header; with the header and the command line, at most 7 of the 8 allowed
 RULING_CUT = 100
 REF_CUT = 80
-GIT_TIMEOUT = 30
+# What git prints for a folder that is no repository, or has no such ref or step folder. git words a `.git` file that
+# points nowhere in one of the first two ways, by version.
+NO_STEPS_STDERR = (b"not a git repository", b"gitfile does not point to a valid repository", b"Not a valid object name")
 # The two step-read states that mean git gave no answer at all.
 TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
-# The row for the most characters one Windows command line holds, NUL included. It is read when a non-empty path list
-# is cut, never at import: a hook or a fixture tree whose limits file holds one row imports this module and cuts none.
-COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
@@ -117,12 +116,32 @@ REF_LINE = re.compile(r"^[^:]+:" + re.escape(STORE_DIR) + r"([^:/]+)\.json:(.*)$
 SHA = re.compile(r"[0-9a-f]{40}")  # a full commit id: the only commit a read may be held for, since a ref can move
 
 
+def _window():
+    """The silence that ends one git start: hooks/git_reads.py `silence_window`, the hook's window unless the caller set one.
+    The default stop where git_reads is not there (a fixture tree)."""
+    try:
+        import git_reads
+    except ImportError:
+        return _nowindow.hang_seconds_default()
+    return git_reads.silence_window()
+
+
+def _outside_hook():
+    """The bound of a `check` or `list` run, which is no hook: its reads stop on a hang at the default."""
+    try:
+        import git_reads
+    except ImportError:
+        return contextlib.nullcontext()
+    return git_reads.reads_bounded(hang=_nowindow.hang_seconds_default())
+
+
 def _git(repo_dir, args, text=None):
-    """(exit code, stdout bytes) of one git start in repo_dir. The code is None when git cannot start or times out."""
+    """(exit code, stdout bytes) of one git start in repo_dir, stopped only on a hang. The code is None when git cannot start
+    or is stopped."""
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
         done = _nowindow.run(["git", "-C", repo_dir] + list(args), input=text, capture_output=True, env=env,
-                             timeout=GIT_TIMEOUT)
+                             hang=_window())
     except (OSError, subprocess.SubprocessError, ValueError):
         return None, b""
     return done.returncode, done.stdout
@@ -261,7 +280,6 @@ def store_commit(repo_dir, ref=None):
 
 ABSENT = "absent"  # a path state: the commit's tree does not list the path
 UNREADABLE = "unreadable"  # a path state: git cannot say, or the tree lists the path and its blob is lost
-LS_TREE_ARG_CHARS = 20000  # the pathspec text one ls-tree start takes: under the 32,767 characters of a Windows command line
 
 
 def states_at_commit(repo_dir, commit, paths, failed=None):
@@ -275,12 +293,9 @@ def states_at_commit(repo_dir, commit, paths, failed=None):
     states = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
     left = [path for path in paths if path not in states]
     # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
-    while left:
-        chunk, size = [], 0
-        while left and (not chunk or size + len(left[0]) < LS_TREE_ARG_CHARS):
-            size += len(left[0]) + 1
-            chunk.append(left.pop(0))
-        code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + chunk)
+    ls_tree = ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"]
+    for chunk in _path_batches(repo_dir, ls_tree, left):
+        code, out = _git(repo_dir, ls_tree + chunk)
         if code != 0 and failed is not None:
             failed.append(True)
         listed = {name.decode("utf-8", "replace") for name in out.split(b"\0") if name}
@@ -309,35 +324,15 @@ def is_shallow(repo_dir):
     return {b"true": True, b"false": False}.get(out.strip())
 
 
-def _command_line_limit():
-    """The command-line limit row's value, from hooks/limits.json through hooks/limits.py."""
-    try:
-        import limits  # the one home of the outsiders' numbers
-    except ImportError:
-        sys.path.append(HOOKS)
-        import limits  # noqa: E402
-    return limits.limit(COMMAND_LINE_LIMIT_ROW)
-
-
 def _path_batches(repo_dir, args, paths):
     """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under the command-line limit
-    (row COMMAND_LINE_LIMIT_ROW). git status takes no pathspec file, so a long list cannot ride on stdin. The count is
-    the exact Windows command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit
-    includes the terminating NUL, so a line of at most limit - 1 characters fits. A path too long to fit alone still
-    gets its own batch: git fails on it, as one call always did."""
-    limit = _command_line_limit()
-    used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
-    batches, batch = [], []
-    for path in paths:
-        cost = 1 + len(subprocess.list2cmdline([path]))  # the space before the argument, then the argument
-        if batch and used + cost >= limit:
-            batches.append(batch)
-            batch, used = [], len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
-        batch.append(path)
-        used += cost
-    if batch:
-        batches.append(batch)
-    return batches
+    (hooks/cmdline_chunks.py). git status takes no pathspec file, so a long list cannot ride on stdin."""
+    try:
+        import cmdline_chunks  # the one home of the cut; read when a list is cut, never at import
+    except ImportError:
+        sys.path.append(HOOKS)
+        import cmdline_chunks  # noqa: E402
+    return cmdline_chunks.chunks(["git", "-C", repo_dir] + list(args), paths)
 
 
 def last_commit_touching(repo_dir, ref, paths):
@@ -661,7 +656,9 @@ def session_lines(repo_dir, printed="", share=1):
 
 
 def _list(repo_dir):
-    for entry in sorted(open_entries(ruled_entries(repo_dir), repo_dir), key=entry_instant, reverse=True):
+    with _outside_hook():
+        opened = open_entries(ruled_entries(repo_dir), repo_dir)
+    for entry in sorted(opened, key=entry_instant, reverse=True):
         print("%s  %s" % (entry.get("id", "?"), entry.get("at", "?")))
         print("  ruling: %s" % _norm(str(entry.get("ruling", ""))))
         print("  supersedes: %s" % supersedes_text(entry))
@@ -858,19 +855,6 @@ def ruling_file_count(repo_dir, ref):
     return sum(name.endswith(b".json") for name in listing.split(b"\0")) if code == 0 else 0
 
 
-def _tree_names(body, hash_size):
-    """(name, hex sha) for each file entry of a raw git tree object: no subtree and no gitlink."""
-    out, pos = [], 0
-    while pos < len(body):
-        end = body.index(b"\0", pos)
-        mode, _, name = body[pos:end].partition(b" ")
-        sha = body[end + 1:end + 1 + hash_size]
-        pos = end + 1 + hash_size
-        if mode not in (b"40000", b"160000"):  # a subtree or a submodule is no file
-            out.append((name.decode("utf-8", "replace"), sha.hex()))
-    return out
-
-
 def record_refs(repo_dir):
     """((origin ref, local ref), None) for the record branch of repo_dir (lint/layout.py record_branch), or
     ((), "unreadable: <why>") when its key is no branch name or the layout files cannot be read. Starts no git and does
@@ -936,17 +920,15 @@ def step_slug(path):
     return posixpath.splitext(posixpath.basename(path))[0]
 
 
-def step_records(repo_dir, timeout=GIT_TIMEOUT):
+def step_records(repo_dir):
     """(records, state, bad): {slug: parsed JSON object} for each `*.json` file in STEP_DIR at
-    `refs/remotes/origin/<record branch>` (lint/layout.py record_branch), through ONE `git cat-file --batch` process.
-    `bad` names each step file that is no JSON object or is not UTF-8; it is left out of `records`. state is "ok",
-    "absent" (no repo, no such ref, or no steps folder on it) or "unreadable: <why>" (git failed, stalled or answered
-    oddly, the record branch key is no branch name, or the layout files cannot be read). Never falls back to a local
-    branch and never fetches. `timeout` bounds the whole read, from the git start to the last answer: a timer ends git
-    and every process below it (hooks/_nowindow.py kill_tree) when the read has not finished by then, and the read ends
-    as "unreadable: git timed out". The tree kill reaches a child that holds git's pipes, so no read waits past
-    `timeout` for it."""
-    files, state = _read_step_bytes(repo_dir, timeout)
+    `refs/remotes/origin/<record branch>` (lint/layout.py record_branch), through two git starts: the tree (`ls-tree`),
+    then the blobs by id (`cat-file --batch`). `bad` names each step file that is no JSON object or is not UTF-8; it is
+    left out of `records`. state is "ok", "absent" (no repo, no such ref, or no steps folder on it) or
+    "unreadable: <why>" (git failed, hung or answered oddly, the record branch key is no branch name, or the layout
+    files cannot be read). Never falls back to a local branch and never fetches. Each start stops only on a hang
+    (_window), with no total time, and a hung one ends the read as TIMED_OUT."""
+    files, state = _read_step_bytes(repo_dir)
     if state != "ok":
         return {}, state, []
     records, bad = {}, []
@@ -962,80 +944,62 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
     return records, "ok", bad
 
 
-def step_texts(repo_dir, timeout=GIT_TIMEOUT):
-    """({git path: text}, state): the raw view of the files `step_records` reads, from the same one process, with the
-    same state and timeout. Each key is STEP_DIR plus the file name (`roadmap/data/steps/<slug>.json`), so a caller
-    never spells the folder. The text is decoded with errors="replace", so a file that is not UTF-8 or does not parse
-    still comes back, for a check that scans a broken file as text."""
-    files, state = _read_step_bytes(repo_dir, timeout)
+def step_texts(repo_dir):
+    """({git path: text}, state): the raw view of the files `step_records` reads, from the same two starts, with the
+    same state. Each key is STEP_DIR plus the file name (`roadmap/data/steps/<slug>.json`), so a caller never spells the
+    folder. The text is decoded with errors="replace", so a file that is not UTF-8 or does not parse still comes back,
+    for a check that scans a broken file as text."""
+    files, state = _read_step_bytes(repo_dir)
     if state != "ok":
         return {}, state
     return {STEP_DIR + name: raw.decode("utf-8", "replace") for name, raw in files.items()}, "ok"
 
 
-def _read_step_bytes(repo_dir, timeout):
+def _step_git(repo_dir, args, text=None):
+    """(finished git, "") for one start of the step read, or (None, state) when git gave no answer. It goes through
+    git_reads._git, so a temp file that cannot be made (a full disk) leaves the read on pipes. LC_ALL=C: the caller
+    matches stderr."""
+    import git_reads
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    why = []
+    done = git_reads._git(repo_dir, *args, stdin=text, env=dict(env, LC_ALL="C"), why=why, hang=_window(), binary=True)
+    if done is not None:
+        return done, ""
+    if isinstance(why[0], (git_reads.Hung, subprocess.TimeoutExpired)):
+        return None, TIMED_OUT
+    return None, NOT_STARTED if isinstance(why[0], OSError) else "unreadable: " + type(why[0]).__name__
+
+
+def _read_step_bytes(repo_dir):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
     refs, why = record_refs(repo_dir)
     if why:
         return {}, why
-    ref = refs[0]
-    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
-        proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-    except OSError:
-        return {}, NOT_STARTED
-    fired = threading.Event()
-
-    def cut_off():
-        fired.set()
-        # git's own children (a lazy fetch) hold its pipes: ending git alone leaves the read blocked
-        _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
-
-    deadline = threading.Timer(timeout, cut_off)
-    deadline.daemon = True
-    deadline.start()
-    try:
-        result = _read_step_files(proc, ref, timeout)
-    finally:
-        deadline.cancel()
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                pipe.close()
-            except Exception:
-                pass
-    return ({}, TIMED_OUT) if fired.is_set() else result
-
-
-def _read_step_files(proc, ref, timeout):
-    """The answer of _read_step_bytes from the started `git cat-file --batch` process `proc`. A kill from outside ends
-    each read early; _read_step_bytes then answers for the timeout."""
-    try:
-        try:
-            proc.stdin.write(("%s:%s\n" % (ref, STEP_DIR.rstrip("/"))).encode())
-            proc.stdin.flush()
-        except BrokenPipeError:
-            # git exited before it read the request; its stderr says why.
-            proc.wait(timeout=timeout)
-            if b"not a git repository" in proc.stderr.read(4096):
+        # --full-tree: else ls-tree narrows the listing to repo_dir's own folder.
+        done, why = _step_git(repo_dir, ["ls-tree", "--full-tree", "-z", "%s:%s" % (refs[0], STEP_DIR.rstrip("/"))])
+        if why:
+            return {}, why
+        if done.returncode != 0:
+            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
+            if any(words in done.stderr for words in NO_STEPS_STDERR):
                 return {}, "absent"
-            return {}, "unreadable: git exited early"
-        head = proc.stdout.readline().split()
-        if len(head) == 2 and head[1] == b"missing":
-            return {}, "absent"
-        if not head and b"not a git repository" in proc.stderr.read():
-            return {}, "absent"  # a folder with a .git entry that is no repository holds no roadmap
-        if len(head) != 3 or head[1] != b"tree":
             return {}, "unreadable: git gave no tree"
-        body = proc.stdout.read(int(head[2]))
-        proc.stdout.read(1)
-        entries = [(n, s) for n, s in _tree_names(body, len(head[0]) // 2) if n.endswith(".json")]
-        out, _ = proc.communicate("".join(s + "\n" for _, s in entries).encode(), timeout=timeout)
-        files, pos = {}, 0
+        entries = []
+        for row in done.stdout.split(b"\0"):
+            meta, _, raw_name = row.partition(b"\t")
+            name = raw_name.decode("utf-8", "replace")
+            if meta.split()[1:2] == [b"blob"] and name.endswith(".json"):  # a subtree or a submodule is no file
+                entries.append((name, meta.split()[2]))
+        if not entries:
+            return {}, "ok"
+        done, why = _step_git(repo_dir, ["cat-file", "--batch"], b"".join(sha + b"\n" for _, sha in entries))
+        if why:
+            return {}, why
+        if done.returncode != 0:
+            return {}, "unreadable: git cat-file exit %d" % done.returncode
+        out, files, pos = done.stdout, {}, 0
         for name, _sha in entries:
             nl = out.index(b"\n", pos)
             head = out[pos:nl].split()
@@ -1194,11 +1158,13 @@ def check_store(repo_dir):
     `steps` list, every listed step) is done on origin's record branch. A step file that is missing or unreadable is not done.
     [] when the store is clean or absent, and also when it is unreadable: a caller that must tell the two apart uses
     _check_state, as _check does."""
-    return _check_state(repo_dir)[0]
+    with _outside_hook():
+        return _check_state(repo_dir)[0]
 
 
 def _check(repo_dir):
-    problems, state, cause = _check_state(repo_dir)
+    with _outside_hook():
+        problems, state, cause = _check_state(repo_dir)
     for problem in problems:
         print(problem)
     if state == "unreadable":
@@ -1230,4 +1196,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

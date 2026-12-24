@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time (`pace_numbers.py` `main`). It prints two lines:
+The pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript once the merge lands (`pace_numbers.py` `main`, which the merge tool calls). It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]
@@ -17,15 +17,22 @@ Owner, 00:50 CST Nov 25 2026, on the pace line "minutes with no lane running: un
 
 Git, GitHub and guard.log hold no agent start or end, so numbers two and three had no source there. The session transcript holds each Agent or Task spawn and each task notice, with its time.
 
-## Numbers one and four
+## Who reads the numbers
 
-The rule reads all four at report time, from git, GitHub, guard.log and the session transcript.
+The merge tool reads all four once the merge lands. It prints one line per number, each starting `pace: ` (`merge/merge_pace.py` `pace_lines`, called from `after_lock` in `merge/merge.py`). `after_lock` is the shared end of both landing paths: the merge call, and the after-merge `--confirm` of a pull request the queue merged. The session copies the lines into its report and runs no command.
 
-- Number one: wall-clock from the first lane commit to the merge. It reads git and GitHub. The rule gives no command for it, and this record gives none.
-- Number four: brake refusals with their readings: the `load-brake` lines in guard.log whose time falls between the first lane commit and the merge. Command: `python3 ~/.claude/lint/guard_log_report.py --between START END --rule load-brake`. `--between` takes two aware ISO 8601 times. `--rule` keeps one rule id.
-- Numbers two and three: `python3 ~/.claude/lint/pace_numbers.py --transcript <session transcript> --between START END`, over the window of number one. It prints both lines, or `unknown: <reason>`.
-- In a cloud session, number four reads `n/a (cloud)`, never 0. The reader prints that line (`lint/guard_log_report.py`, its cloud check; `lint/test_guard_log_report.py`, `CLOUD_NA`). A 0 would claim a reading that was never taken.
-- A number reads "unknown" only when a reader prints `unknown:` with its reason.
+Owner, 13:16 CST Dec 22, 2026, on sessions that wrote "unknown, because I did not run the pace reader": "there needs to be some sorta hook/judge that's able to quickly allow math command to run and be inserted as the log". Approved at 13:19 CST: "yes approved fix this".
+
+Owner, Dec 22, 2026, on a wall-clock line that ended when the queue built the merge commit: "Fix it".
+
+- The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the pull request's `merged_at`, when GitHub landed it. A merge of main into the lane adds no earlier start: main's commits sit under the base tip. The merge commit's git date is never the end: under a merge queue it is when the queue built the commit (PR 5415, the pull request that showed this: 18:20 CST printed, landed 19:12 CST). No call is added: the direct merge takes `merged_at` from the read after its merge call (`merge/merge_host.py` `merge`), and `--confirm` on a queue-merged pull request from its first read.
+- Number one: the wall-clock span, both ends in US Central.
+- Numbers two and three: `lint/pace_numbers.py` `main` over the session transcript. The session is `CLAUDE_CODE_SESSION_ID`, and the transcript is its chat file with the latest record (`hooks/swlshiv_precompaction.py` `find_transcript`). A session that moved into a worktree has a copy in each project folder, and the one written last can be stale.
+- Number four: the `load-brake` refusals in guard.log inside the window, with their readings (`lint/guard_log_report.py` `window`). In a cloud session it reads `n/a (cloud)`, never 0. A 0 would claim a reading that was never taken.
+- A number reads "unknown" only when the reader prints `unknown:` with its reason. With no base tip or no `merged_at`, one line says all four are unknown. A reader fault prints one `unknown:` line and never moves the merge's exit code.
+- For a merge the tool did not land, the readers still run by hand: `python3 ~/.claude/lint/pace_numbers.py --transcript <session transcript> --between START END`, and `python3 ~/.claude/lint/guard_log_report.py --between START END --rule load-brake`.
+
+Pick, not ruled: the window starts at the committer time, not the author time. A rebase keeps an old author time, so the committer time is when the lane's work landed on its branch.
 
 ## What counts as a span
 
@@ -64,7 +71,7 @@ These are the consultant session's picks. No owner ruling covers them.
 
 ## Cost
 
-Cost, for all four numbers: a python start per command run, on demand, at report time, once per merge (numbers two and three: `pace_numbers.py`, pinned by `lint/test_pace_numbers.py`; number four: `guard_log_report.py`, pinned by `lint/test_guard_log_report.py`). Number one has no reader. Reads: git, GitHub, guard.log and the session transcript, once per merge. No file is written. It adds no log, watcher or timer. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
+Cost per landed merge: one local git read through `merge.git`, one read of the session transcript, one of guard.log, and, when the session has two or more copies, one read from the end of each, all inside the merge tool's own process (not pinned: no test counts the reads). No other process starts. No file is written. It adds no log, watcher or timer, and nothing runs at any other time. `merge/test_merge_pace.py` pins that `after_lock` prints the lines once per landed merge, and none when it lands nothing. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
 
 ## Checks
 

@@ -179,6 +179,10 @@ BRIEF_MARKERS = (
 # the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
+# The login for the owner of a session folder's github.com origin (lowercase keys). The compassdc org and the fallback
+# account take the fallback login; the swlshiv org and the default account take the default login.
+GH_LOGIN_BY_OWNER = {"compassdc": GH_FALLBACK_LOGIN, GH_FALLBACK_LOGIN: GH_FALLBACK_LOGIN,
+                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN}
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
@@ -200,11 +204,15 @@ WIDENING_DEFINITION = (
 )
 TEMPLATE_DIR = "skills/waiting-page"
 
+# The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
+# (ruling own-eliminate-batch-runner).
+LEAVE_THE_MERGE = "Leave the merge to the session that started you, or to a local session."
+
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
 # the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
+# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
 # session carries LANE_TAG.
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
@@ -449,7 +457,7 @@ def relay_line_re() -> "re.Pattern[str]":
 
 
 def merge_role_file() -> str:
-    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
+    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge_role.py role_path and by the guard, which
     loads the merge tool for the lane role only when this file exists."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
 
@@ -457,3 +465,13 @@ def merge_role_file() -> str:
 # hooks/guard_stream.py).
 MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
                               "--what-if"))
+
+
+def judge_note_path(session_id: object) -> "str | None":
+    """Where the reply judge saves a note for a session's next prompt (hooks/reply_judge.py writes, hooks/local_time.py
+    reads), or None with no session id."""
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    import hashlib
+    return os.path.join(config_dir(), STATE_DIR_NAME, "reply-judge-notes",
+                        hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest())

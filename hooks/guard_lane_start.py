@@ -3,8 +3,9 @@
 guard.py is the only entry point. The family holds `owner_names_family` and `owner_names_model` (the one reader of an
 owner-typed model word), and the lane-start combiner: `lane_start_hits` collects each lane-start rule a create_session call
 breaks, `lane_start_text` words the refusal and `refuse_lane_start` files it, with `LANE_START_COUNT`. judge() in guard.py,
-bin/lane-start and hooks/start_check.py read them through `guard`. Each rule it calls stays in its own module. The rule
-index stays in guard.py's header.
+bin/lane-start and hooks/start_check.py read them through `guard`. Each rule it calls stays in its own module.
+This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 

@@ -320,6 +320,30 @@ def merged_batch(where: str, base: str):
     return {"base": base, "names": names, "tips": tips}
 
 
+def _unmerged_heads(where: str, entries, base: str):
+    """The HEADs of ENTRIES (`parse_worktree_list`) that hold a commit BASE lacks, from ONE `rev-list`, or
+    None when the read failed. A HEAD git no longer has is not in the set, so its tree is judged by its own reads."""
+    heads = sorted({e["head"] for e in entries if e.get("head") and e["head"].strip("0")})
+    if not heads:
+        return set()
+    answer = git_reads._git(where, "rev-list", "--ignore-missing", "--stdin", stdin=git_reads.rev_input(heads, [base]))
+    if answer is None or answer.returncode != 0:
+        return None
+    return set(answer.stdout.split()).intersection(heads)
+
+
+def _is_linked_worktree(path: str) -> bool:
+    """True when PATH's own git directory is not the clone's common one, read from files with no git process. False for a
+    primary checkout and for a layout the files do not give: the caller then asks git (`_is_primary_checkout`)."""
+    common = git_reads._common_dir_from_files(path)
+    try:
+        named = git_reads._first_line(os.path.join(path, ".git"))  # a primary checkout's `.git` folder raises here
+    except (OSError, UnicodeDecodeError):
+        return False
+    own = os.path.realpath(os.path.join(path, named[len("gitdir: "):].strip()))
+    return common is not None and os.path.normcase(own) != os.path.normcase(common)
+
+
 def _short_branch_ref(ref: str) -> str:
     prefix = "refs/heads/"
     return ref[len(prefix):] if ref.startswith(prefix) else ref
@@ -439,7 +463,11 @@ def _is_primary_checkout(entry_path: str):
     return own == common
 
 
-AGENT_LOCK_RE = re.compile(r"^claude agent agent-[\w-]+ \(pid (\d+)(?: start (.+))?\)$")
+# Claude Code names an agent's worktree `agent-<id>` for an Agent tool agent and `wf_<run>-<n>` for a
+# workflow agent, and its lock holds the same name. The `wf_` form has one home, here.
+WF_TREE_NAME_RE = re.compile(r"wf_[0-9a-f]+-[0-9a-f]+-\d+")
+AGENT_LOCK_RE = re.compile(r"^claude agent (?:agent-[\w-]+|" + WF_TREE_NAME_RE.pattern
+                           + r") \(pid (\d+)(?: start (.+))?\)$")
 
 
 def _ticks_lock_stale(pid: int, ticks: int):
@@ -469,6 +497,7 @@ def stale_agent_lock_verdict(reason: str):
     `claude agent agent-<id> (pid N start <ticks>)` (S is clock ticks since boot; Linux only,
     `_ticks_lock_stale`), and `claude agent agent-<id> (pid N)` with no start time. N is the HOST
     claude process, not the agent.
+    A workflow agent's lock is the same three forms with `wf_<run>-<n>` for `agent-<id>`.
     A lock goes when N is dead; with a start time, also when N is alive with another start time (pid
     reuse). LIMIT: with no start time there is no pid-reuse check, so a dead host whose pid a live
     process now holds keeps its lock. False when the holder still runs, or the reason is any other
@@ -568,6 +597,13 @@ def _common_dir_key(path: str):
     return os.path.normcase(common.stdout.strip())
 
 
+def _session_end_bound(seconds):
+    """The `git_reads` bound arguments of a read whose SessionEnd run keeps a total-time limit of `seconds`. That run, inside
+    `reads_bounded` with no argument, and a copy with no hang check have no default stop. Every other run names no bound,
+    so its read stops on a hang (decision hang-stop)."""
+    return {"timeout": seconds} if git_reads._default_bound() == (None, None) else {}
+
+
 def _live_remote_heads(path: str):
     """The SHAs of every head the repository's remotes list NOW (`git ls-remote --heads`, which
     moves no ref; the run's own `fetch --prune` is `_fetch_prune`), or None when any read failed.
@@ -587,25 +623,13 @@ def _live_remote_heads(path: str):
         shas = None
     else:
         for remote in remotes.stdout.split():
-            try:  # prompts off: an unattended run never waits on a login window
-                listed = _nowindow.run(
-                    ["git", "-C", path, "ls-remote", "--heads", remote], capture_output=True,
-                    text=True, encoding="utf-8", errors="replace", timeout=10,
-                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
-            except Exception:
-                listed = None
-            if listed is None or listed.returncode != 0:
+            listed = git_reads.ls_remote_heads(path, remote)
+            if listed is None:
                 shas = None
                 break
-            shas.update(line.split("\t", 1)[0] for line in listed.stdout.splitlines() if "\t" in line)
+            shas.update(listed)
     if shas:
-        try:
-            held = _nowindow.run(
-                ["git", "-C", path, "cat-file", "--batch-check"],
-                input="".join(sha + "\n" for sha in sorted(shas)),
-                capture_output=True, text=True, timeout=10)
-        except Exception:
-            held = None
+        held = git_reads._git(path, "cat-file", "--batch-check", stdin="".join(sha + "\n" for sha in sorted(shas)))
         if held is None or held.returncode != 0:
             shas = None
         else:
@@ -624,15 +648,11 @@ def _unpushed_among(path: str, heads, live):
         return set()
     if not live:  # no remote head at all: nothing is pushed, and no walk is needed to say so
         return set(heads)
-    try:
-        answer = _nowindow.run(
-            ["git", "-C", path, "rev-list", "--stdin"],
-            input="".join(h + "\n" for h in heads) + "--not\n" + "".join(
-                sha + "\n" for sha in sorted(live)),
-            capture_output=True, text=True, timeout=30)
-    except Exception:
-        return None
-    if answer.returncode != 0:
+    answer = git_reads._git(
+        path, "rev-list", "--stdin",
+        stdin="".join(h + "\n" for h in heads) + "--not\n" + "".join(sha + "\n" for sha in sorted(live)),
+        **_session_end_bound(30))
+    if answer is None or answer.returncode != 0:
         return None
     named = set(answer.stdout.split())
     return {h for h in heads if h in named}
@@ -712,14 +732,19 @@ def worktree_idle_seconds(path: str, now=None):
     return (time.time() if now is None else now) - newest
 
 
+UNMERGED_REASON = "unmerged: HEAD has a commit the default branch lacks"
+
+
 def _merged_read(where: str, path: str, batch=None):
     """True when HEAD in PATH holds no commit the default branch lacks, by ancestry or by patch
     (docs/decisions/a-branch-is-redundant-by-patch-not-by-ancestry.md). False when it holds one. None
     when git could not tell. HEAD is read in the worktree itself, never in WHERE. One home: the
     strict keep and the unpushed keep both ask it. BATCH (`merged_batch`) holds the commits that
     are in the default branch: a HEAD in it is merged with no further read. Any other HEAD is
-    asked of git as before (ancestry, then patch), and the default branch is read once."""
-    if batch is not None:
+    asked of git as before (ancestry, then patch), and the default branch is read once. A BATCH of
+    only `{"patch": False}` holds no commits and asks for ancestry alone (agent end)."""
+    patch = (batch or {}).get("patch", True)
+    if batch is not None and patch:
         head = git_reads._git(path, "rev-parse", "HEAD")
         if head is None or head.returncode != 0 or not head.stdout.strip():
             return None
@@ -731,7 +756,7 @@ def _merged_read(where: str, path: str, batch=None):
     if base is None:
         return None
     merged = git_reads.branch_is_ancestor(path, base, "HEAD")
-    if merged is False:
+    if merged is False and patch:
         merged = git_reads.branch_cherry_empty(path, base, "HEAD")
     return merged
 
@@ -748,13 +773,13 @@ def _strict_keep(where: str, path: str, idle, batch=None, fast=False):
     if not merged:
         if fast:
             return {"path": path, "action": "keep",
-                    "reason": "unmerged: HEAD has a commit the default branch lacks"}
+                    "reason": UNMERGED_REASON}
         if idle is None:
             return {"path": path, "action": "keep", "reason": "unreadable-subject"}
         if idle >= STRICT_UNMERGED_IDLE_SECONDS:
             return None
         return {"path": path, "action": "keep",
-                "reason": "unmerged: HEAD has a commit the default branch lacks"}
+                "reason": UNMERGED_REASON}
     if idle is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if idle < STRICT_IDLE_SECONDS:
@@ -767,16 +792,18 @@ AGENT_IDLE_SECONDS = 4 * 60 * 60  # a finished agent's tree needs 4 hours of qui
 
 
 def _is_agent_worktree(where: str, path: str) -> bool:
-    """True when PATH is `<WHERE>/.claude/worktrees/agent-*`, directly under that folder."""
+    """True when PATH is an agent's worktree: `<WHERE>/.claude/worktrees/agent-*` or
+    `wf_<run>-<n>`, directly under that folder."""
     def norm(p):
         return os.path.normcase(os.path.realpath(p))
     parent, name = os.path.split(norm(path))
-    return parent == norm(os.path.join(where, ".claude", "worktrees")) and name.startswith("agent-")
+    return (parent == norm(os.path.join(where, ".claude", "worktrees"))
+            and (name.startswith("agent-") or WF_TREE_NAME_RE.fullmatch(name) is not None))
 
 
 def _agent_rule_keep(kept: dict, idle):
     """The agent rule (when-a-worktree-may-be-removed). It ADDS removals to the older unattended
-    rulings and never narrows them. The caller runs it for a tree under `.claude/worktrees/agent-*`
+    rulings and never narrows them. The caller runs it for an agent's tree (`_is_agent_worktree`)
     that those rulings keep (KEPT is their decision), after the clean, lock, session and
     live-ls-remote reads passed. Returns a keep decision, or None when the tree may go: idle 4
     hours, and HEAD on a remote-tracking ref (`git branch -r --contains`). A keep that came from
@@ -903,7 +930,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     """Return one decision dict: {"path", "action": "reap"|"keep", "reason"}. Strict by default: a
     worktree also needs to be merged and idle 1 hour, so a stale installed job fails safe.
     ATTENDED (a person's run) skips those two keeps. AGENT_RULE (on by default) lets a clean,
-    fully pushed tree under `.claude/worktrees/agent-*` go after 4 idle hours even when those two
+    fully pushed agent's tree (`_is_agent_worktree`) go after 4 idle hours even when those two
     keeps hold it. BATCH (`merged_batch`) is the one read that says which commits are in the
     default branch. FAST reads no remote and no push state: the tree goes only when its HEAD is
     in the default branch (and idle 1 hour, unless attended), and with no BATCH nothing is
@@ -1035,7 +1062,7 @@ AGENT_END_IDLE_SECONDS = 30 * 60
 
 
 def decide_agent_end_worktree(where: str, entry: dict, min_idle=None):
-    """The keep-or-reap decision for one `.claude/worktrees/agent-*` tree at agent end. MIN_IDLE is
+    """The keep-or-reap decision for one agent's tree (`_is_agent_worktree`) at agent end. MIN_IDLE is
     the seconds of git quiet the tree needs (None: none). Idle is read first, or taken from
     ENTRY["idle"] when the caller read it: `git status` can rewrite the index and make every tree
     look active. ENTRY["finished"] says the caller proved the agent finished
@@ -1044,7 +1071,8 @@ def decide_agent_end_worktree(where: str, entry: dict, min_idle=None):
     that is not proven the agent's own keeps the tree. The rest is
     `decide_worktree` with the person's run flag, which skips its merged and idle keeps and keeps
     the clean, lock, session, live-ls-remote and process checks. Then HEAD must be on a
-    remote-tracking ref. Any failed read keeps. A tree an earlier remove left half done
+    remote-tracking ref. It runs no patch read (`git cherry`), so a squash-merged tree on no remote
+    head waits for the full sweep. Any failed read keeps. A tree an earlier remove left half done
     (`_restore_cut_short`) gets its deleted tracked files back first, when no lock, session or
     process holds it, so it can be decided again."""
     path = entry["path"]
@@ -1056,7 +1084,7 @@ def decide_agent_end_worktree(where: str, entry: dict, min_idle=None):
             return {"path": path, "action": "keep",
                     "reason": "recently-active: git activity %d minutes ago" % (idle // 60)}
     _restore_cut_short(where, entry)
-    decision = decide_worktree(where, entry, attended=True, own_lock_rule=False,
+    decision = decide_worktree(where, entry, attended=True, own_lock_rule=False, batch={"patch": False},
                                finished_host_lock=bool(entry.get("finished")))
     if decision["action"] != "reap":
         return decision
@@ -4326,18 +4354,17 @@ def _fetch_prune(root: str) -> bool:
     """`git fetch --prune --no-tags` in ROOT, so the pushed and merged reads see the remote as it
     is now: its current default branch, and no tracking ref for a head deleted there. It moves
     only remote-tracking refs, so a preview runs it too. True when it succeeded. A failed fetch
-    does not stop the run: the reads that follow keep each tree they cannot settle. The timeout is
-    10 s, or the time left to the run's deadline when that is less."""
+    does not stop the run: the reads that follow keep each tree they cannot settle. It stops on a
+    hang. In the SessionEnd run the limit is 10 s, or the time left to the run's deadline when that is less."""
     if _fetch_throttled(root):
         return True  # fetched within the window: the remote-tracking refs are fresh enough
     left = 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
     if left <= 0:
         return False
-    try:  # prompts off: an unattended run never waits on a login window
-        done = _nowindow.run(
-            ["git", "-C", root, "fetch", "--prune", "--no-tags"], capture_output=True, timeout=left,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
-    except Exception:
+    done = git_reads._git(  # prompts off: an unattended run never waits on a login window
+        root, "fetch", "--prune", "--no-tags",
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
+    if done is None:
         return False
     if done.returncode == 0:
         _record_fetch(root)
@@ -4448,7 +4475,19 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             entry = dict(entry, archive_dirty=True)
         return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
 
-    judged = _oldest_idle_first(entries) if mode in ("full", "fast") else []
+    to_judge = entries
+    if mode == "fast" and not _past_deadline():
+        # A fast sweep removes only a tree whose HEAD is in the default branch. One read finds every other tree, and
+        # each is kept here. `decide_worktree` would run `git cherry` on it, which reads every commit the default
+        # branch gained since.
+        # A read that failed proves no tree is in it, so every linked tree is kept.
+        unmerged = _unmerged_heads(root, entries, base)
+        early = [e for e in entries if (unmerged is None or e.get("head") in unmerged) and _is_linked_worktree(e["path"])]
+        why = "unreadable-subject" if unmerged is None else UNMERGED_REASON
+        result["worktrees"] += [{"path": e["path"], "action": "keep", "reason": why} for e in early]
+        kept_early = {e["path"] for e in early}
+        to_judge = [e for e in entries if e["path"] not in kept_early]
+    judged = _oldest_idle_first(to_judge) if mode in ("full", "fast") else []
     if judged and mode == "full" and not _past_deadline():
         prime_pushed(root, judged)
     for entry, decision in zip(judged, _pmap(judge, judged, confirm)):
@@ -4960,6 +4999,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 if __name__ == "__main__":
     # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
     with git_reads.reads_bounded(**bound):
         sys.exit(main())

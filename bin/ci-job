@@ -83,7 +83,7 @@
 # in CI. The action prints one line: FAIL when a step fails (under --lint a probe's exit 1 and exit 2 both read FAIL, since CI is red on both; under --step exit 2 reads unknown, and the step's output prints under the line), else
 # unknown when a step is unknown, else PASS. A step whose env needs the PR body (github.event.pull_request.body) is unknown, since this
 # runner has no PR body: an action with such a step reads unknown after its other steps ran, and a FAIL of those still wins. The real
-# actions/claude-md-cites runs its four steps here (restates, aligned, facts, supersede), each a probe command; its aligned step reads the PR body from
+# actions/claude-md-cites runs its six steps here (restates, aligned, facts, supersede, slugs, hookpaths), each a probe command; its aligned step reads the PR body from
 # the PR_BODY env, which the caller sets. Cost: one bin/verdict and one shell per step, in order on the main thread, never in the worker pool; one
 # `git rev-parse` of the base per run with a base.
 # A remote `uses: <owner>/claude-settings/actions/<name>@<ref>` that is no ste-lint, code-check or zizmor (claude-md-cites and silent-undo are such) runs under --lint by the same read,
@@ -168,8 +168,7 @@
 # Cost: one process per CI step (bin/verdict and the CI step's shell), one log file; no timer, no lasting process. Under
 # --lint each install CI step adds its processes, plus network and disk only when a job has one; a pip install writes to the active Python.
 # With N above 1, --lint adds one thread per worker, one temp folder, and one log file per lint CI step run, all deleted when ci-job ends, except a log whose copy into $VERDICT_LOG failed (then the folder stays)
-# (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows a time limit
-# the caller of merge sets (SH_TIMEOUT) ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent).
+# (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR, and it may leave verdict children running).
 # merge's lane lint sets no time limit of its own: a silent step is ended by the hang stop (decision hang-stop). A step is also ended when a
 # drive falls under the stop floor (verdict's disk stop, exit 28 and its DISK line; decision machine-load-brake). Each `not run` line,
 # the summary and each CI step's `start: <name>` line on stderr (before it runs, so a caller sees which CI step is running)
@@ -942,7 +941,7 @@ def tree_key(top):
         if real and os.path.isfile(real):
             shutil.copyfile(real, index)
         kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "GIT_INDEX_FILE": index},
-                  timeout=120, stdin=subprocess.DEVNULL)
+                  hang=_nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
         if _nowindow.run(["git", "add", "-A"], **kw).returncode == 0:
             done = _nowindow.run(["git", "write-tree"], **kw)
             if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", done.stdout.strip()):
@@ -1036,7 +1035,8 @@ def local_python_version():
         found = shutil.which("python3")
         if found:
             try:
-                done = _nowindow.run([found, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                done = _nowindow.run([found, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                     hang=_nowindow.hang_seconds_default())
                 m = re.search(r"(\d+\.\d+(?:\.\d+)?)", done.stdout + done.stderr)
                 LOCAL_PYTHON["version"] = m.group(1) if m else None
             except (OSError, subprocess.SubprocessError):
@@ -1203,7 +1203,7 @@ def carry_delta(top, a_head, a_tree, b_tree):
 def carry_delta_read(top, a_head, a_tree, b_tree):
     """The memo entry of one delta: its picked suites (None: nothing may carry), its changed paths, and its scope flags once they are read."""
     entry = {"picked": None, "changed": None, "flags": None}
-    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=120)
+    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     try:
         if _nowindow.run(["git", "merge-base", "--is-ancestor", a_head, "HEAD"], **kw).returncode != 0:  # HEAD, not a sha: the ancestor read is no two-tree read
             return entry

@@ -2,7 +2,8 @@
 # The shared push-skip action's fixture suite. Static: action.yml is a composite with one decide step, which runs push-skip.py
 # from the action path, is not continue-on-error, and reads WORKFLOW from inputs.workflow. Pinned: the script runs from a copy
 # that holds only what it loads: actions/push-skip (the script and its action), lint/ (all_jobs_passed_rules.py and the readers it
-# imports), hooks/shared_names.py (all_jobs_passed_rules.py imports the repo owner from it), .github/scripts/nightly-skip.py (the API
+# imports), hooks/shared_names.py (all_jobs_passed_rules.py imports the repo owner from it), hooks/utf8_streams.py (the two scripts switch
+# their streams through it), .github/scripts/nightly-skip.py (the API
 # reader push-skip.py loads by path) and this repo's checks.yml. That checks.yml is a decoy: a pinned child must never read it.
 # hooks/required_check.py is not copied: no module the pinned run loads imports it.
 # The calling workspace holds the child's checks.yml, CHILD_GOOD from lint/test_all_jobs_passed.py. api_get answers canned
@@ -35,7 +36,7 @@ grep -qF 'WORKFLOW: ${{ inputs.workflow }}' "$action" && ok "static: WORKFLOW is
 pin="$work/pin"; caller="$work/caller"
 mkdir -p "$pin/actions" "$pin/.github/scripts" "$pin/.github/workflows" "$caller/.github/workflows"
 cp -r "$here" "$pin/actions/push-skip" && cp -r "$root/lint" "$pin/lint" \
-  && mkdir -p "$pin/hooks" && cp "$root/hooks/shared_names.py" "$pin/hooks/" \
+  && mkdir -p "$pin/hooks" && cp "$root/hooks/shared_names.py" "$root/hooks/utf8_streams.py" "$pin/hooks/" \
   && cp "$root/.github/scripts/nightly-skip.py" "$pin/.github/scripts/" && cp "$root/.github/workflows/checks.yml" "$pin/.github/workflows/checks.yml" \
   || { echo "FAIL - pin: the copy of the action and its readers failed"; exit 1; }
 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import test_all_jobs_passed as t; sys.stdout.write(t.CHILD_GOOD)' "$root/lint" \
@@ -92,8 +93,8 @@ qreadback=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import a
   || no "fixture: the queue caller's scope-skips map reads back as $qreadback, wanted ['checks-hooks']"
 
 # The scope-skips proof, on a literal map: the mapped caller is CHILD_GOOD with a scope-skips input that names lint, one of its own suite
-# jobs. No macOS job is named, so these cases do not depend on the macOS jobs. The step is spelled $/actions/all-jobs-passed, the spelling
-# the rules reader matches (ALL_JOBS_PASSED_USES in lint/all_jobs_passed_rules.py); a child's pinned spelling reads as no map.
+# jobs. No macOS job is named, so these cases do not depend on the macOS jobs. The step keeps a child's pinned spelling, which the
+# rules reader reads (scope_skips_raw in lint/all_jobs_passed_rules.py).
 mapped="$work/mapped_caller"
 mkdir -p "$mapped/.github/workflows"
 cat > "$work/mapped.py" <<'PY'
@@ -103,7 +104,7 @@ import test_all_jobs_passed as t
 anchor = "          needs: ${{ toJSON(needs) }} # every job above\n"
 pinned_uses = "swlshiv/claude-settings/actions/all-jobs-passed@" + t.CHILD_PIN
 assert t.CHILD_GOOD.count(anchor) == 1 and t.CHILD_GOOD.count(pinned_uses) == 1, "the all-jobs-passed step changed: the map must follow it"
-text = t.CHILD_GOOD.replace(pinned_uses, "$/actions/all-jobs-passed").replace(anchor, anchor + "          scope-skips: '{\"lint\": [\"code\"]}'\n", 1)
+text = t.CHILD_GOOD.replace(anchor, anchor + "          scope-skips: '{\"lint\": [\"code\"]}'\n", 1)
 sys.stdout.write(text)
 PY
 python3 -I "$work/mapped.py" "$root/lint" > "$mapped/.github/workflows/checks.yml" \

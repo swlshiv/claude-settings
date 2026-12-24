@@ -1,10 +1,15 @@
 # Messaging pull requests
 
+Refuter: refuter claude-opus-5-6, 2026-12-23, revise
+The named rows are fixed. Verdicts against main are checked in part (run a108df1e02a19f035).
+
 Every pull request in swlshiv/claude-settings that touches session messaging, so each one stays referenceable. Messaging covers the git mailbox, the `mail wait` doorbell, SendMessage and send_message guards, the roster and session ids, read receipts, relays, and page and CI wakes (concept `messaging`).
 
-Refuter: refuter opus, 2026-12-17, revise (run ad2ef3930afb0dab8)
+The refuter read the list at 9d12a5c8640 and said revise. The 2026-12-17 refuter review covered an earlier version.
 
-Built 2026-12-06 by the messaging lane. Updated 2026-12-17: the Status section is new. The tables below keep their 2026-12-06 verdicts, except where a row says it is now carried by a PR. States come from the GitHub REST API. Candidates came from git history on main for the messaging files, a title and branch sweep of all PRs, and file lists for each unmerged one. Each unmerged PR was read against main a8fe8d5ff1 to 2312e1b6c2 and given one verdict:
+Date columns, one meaning each: a verdict table's Date is the PR's creation date (UTC). The Merged table's Merged column is the merge date (UTC). The Status tables' Merged and Closed columns give the time in CST.
+
+Built 2026-12-06 by the messaging lane. Updated 2026-12-17 and 2026-12-23. The tables below keep their 2026-12-06 verdicts, except where a row names a later verdict and its reason. States come from the GitHub REST API, read 2026-12-23 at 17:01 CST. Candidates came from git history on main for the messaging files, a title and branch sweep of all PRs, and file lists for each unmerged one. Each unmerged PR was read against main a8fe8d5ff1 to 2312e1b6c2 and given one verdict:
 
 - **Revive:** still wanted and not on main.
 - **Landed:** main already does it, through another PR.
@@ -12,52 +17,55 @@ Built 2026-12-06 by the messaging lane. Updated 2026-12-17: the Status section i
 - **Unknown:** needs an owner ruling or a fact not on record.
 - **Hold:** still wanted, but waits on a named owner ruling. Its PR is a draft and is not merged.
 
-An "Off-area" reason marks a PR pulled in because it touches a shared file; it is not about messaging. #4438 merged on 2026-12-09 (19:04 CST). Its title is "Record the plan to move the waiting page off Claude artifacts", so it records the plan, not the move. This update did not read whether the move landed. A page-wake PR marked moot under #4438 may not be needed once the move lands.
+An "Off-area" reason marks a PR pulled in because it touches a shared file; it is not about messaging. #4438 merged on 2026-12-09 (19:04 CST). Its title is "Record the plan to move the waiting page off Claude artifacts", so it records the plan, not the move. The 2026-12-23 update did not measure whether the move landed (unmeasured). A page-wake PR marked moot under #4438 may not be needed once the move lands.
 
-Counts at the 2026-12-06 sweep, not re-counted: 358 PRs. 177 merged; of the 181 unmerged: 49 revive, 24 landed, 108 drop, 0 unknown. Open drafts at the sweep: #3270, #3578. On 2026-12-17 both are still open drafts (REST).
+Counts at the 2026-12-06 sweep, not re-counted: 358 PRs. 177 merged; of the 181 unmerged: 49 revive, 24 landed, 108 drop, 0 unknown. Open drafts at the sweep: #3270, #3578. Both are closed without merge now: #3578 on 2026-12-21 14:59 CST, #3270 on 2026-12-23 15:46 CST (REST; see Status).
 
-## Status on 2026-12-17
+## Status on 2026-12-23
 
-Read from the GitHub REST API on 2026-12-17. Times are CST. Read times are given where they matter. Each PR number is glossed where it first appears in this section. Rows in the tables below marked "Now carried by" or "Revival" point here.
+Read from the GitHub REST API on 2026-12-23. Times are CST; REST gives UTC, so CST is UTC minus 6 hours. Read times are given where they matter. Each PR number is glossed where it first appears in this section. Rows in the tables below marked "Now carried by" or "Revival" point here.
 
 ### Landed on main
 
 | PR | Merged | Title | What it does |
 |---|---|---|---|
 | #4949 | 2026-12-17 02:34 CST | Narrow the push-report debt: a push to a draft PR now starts a watch | Records only. It narrows debt `push-report-before-checks`. A push to an open draft PR starts a watch, through main's draft watch. A push to a ready PR or to main starts no watch, by design. The debt stays open until the owner retires it. It replaces the port of #4606, the push-report revival, to main. See Dropped. |
+| #5122 | 2026-12-20 03:25 CST | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | Replaces #4996. Its body lists the ten lane PRs it carries: #4947, #4960, #4963, #4969, #4973, #4974, #4977, #4978, #4982, #4983. Its file list adds decision `mailbox-core-waits`. The verdict changes for #1673, #2122, #2280, #2932, #3006, #3218 and #3484 come from it (see Landed through another PR). |
+| #5151 | 2026-12-20 13:26 CST | Relay grants carry the owner's exact words; one send guard checks them (port of #4619) | Ports #4619 to main. A send whose first line is a `Grant:` line must quote words from the sender's feedback log. |
+| #5155 | 2026-12-20 18:43 CST | The send reader reads a written body; what stays unreadable is refused (port of #4689) | Ports #4689 to main, as merge commit 101bbd0aab0 (per #4689's close note). A `mail send` whose body stays unreadable is refused. |
 
-### Open at 2026-12-19: integration PR 4996
+### Integration PR 4996, closed
 
-PR 4996, "Messaging super PR: send guards, notification markup check and debts (merges ten PRs)", is an integration PR. It joins ten lane PRs into one. It covers the messaging work that is not mailbox-specific.
+PR 4996, "Messaging super PR: send guards, notification markup check and debts (merges ten PRs)", was an integration PR. It joined ten lane PRs into one. It covered the messaging work that is not mailbox-specific.
 
-- State at 2026-12-19 14:37 CST: open, a draft again, head `msg-super` at 58b16d3de7. At 2026-12-17 12:40 CST it was not a draft, mergeable and clean, at 1fc9933d75, with 131 commits (99 not merges, 32 merges).
-- CI state: unknown. Not read in this update.
+- At 2026-12-17 12:40 CST it was not a draft, mergeable and clean, at 1fc9933d75, with 131 commits (99 not merges, 32 merges). At 2026-12-19 14:37 CST it was open, a draft again, head `msg-super` at 58b16d3de7.
+- It closed without merge at 2026-12-19 21:55 CST (REST). PR 5122 replaced it and merged to main at 2026-12-20 03:25 CST (REST).
 - owner, 2026-12-17 08:52 CST (relayed by the messaging lane): merge the messaging PRs that are not mailbox-specific into one PR, close the old ones, and take it through a green ready run to the queue.
-- It adds decision `mailbox-core-waits`. The decision is not on main yet.
-- This ledger lists PR 4996 as open. The owner's grouping put it under landed. The difference is noted here, not resolved.
+- Decision `mailbox-core-waits` came with PR 5122. It is on main now (REST file list; `origin/main` holds the file).
 
-The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is the one home for the list. All ten closed without a merge at 2026-12-17 09:00 CST (REST).
+The ten lane PRs are listed in PR 5122's body, the one home for the list. All ten closed without a merge at 2026-12-17 09:00 CST (REST). PR 5122 carries them to main.
 
 ### Dropped since 2026-12-06
 
 | PR | Closed | Title (REST) | Why, and what was done instead |
 |---|---|---|---|
-| #4611 | 2026-12-17 00:05 CST, not merged | Revive the CI alarm wake: every cap end on main wakes the batch runner (group 4) | Its cap-end alarm fires on a job that ends at its time cap. owner, 2026-12-13 23:30 CST: remove all time caps. That change is PR #4854 (Run every CI step under the hang shell and remove every time cap). PR #4854 was still an open draft on 2026-12-17, so the caps stay on main until it lands. If PR #4854 stalls, this drop needs a re-read. Its close note says main already reads cancelled or timed-out jobs as not red, and reruns failed jobs once (`full-run-alarm.yml`). Not carried: the `!cancelled()` guard on the never-started flag step, and the single home for the cap reader. |
+| #4611 | 2026-12-17 00:05 CST, not merged | Revive the CI alarm wake: every cap end on main wakes the batch runner (group 4) | Its cap-end alarm fires on a job that ends at its time cap. owner, 2026-12-13 23:30 CST: remove all time caps. That change is PR #4854 (Run every CI step under the hang shell and remove every time cap). PR #4854 merged 2026-12-20 06:41 CST (REST). Its title says it removes every time cap; that is unmeasured on main. Its close note says main already reads cancelled or timed-out jobs as not red, and reruns failed jobs once (`full-run-alarm.yml`). Not carried: the `!cancelled()` guard on the never-started flag step, and the single home for the cap reader. |
 | #4688 | 2026-12-17 00:01 CST, not merged | Delete the push report's path-filter reader (group 4 follow-up b) | Its close note: the push report is not ported to main. Main's draft watch already starts a watch on a push to an open draft PR, so deleting the reader has no job on main. The debt narrowed in #4949 instead. |
 | Port of #4606 to main | PR number unknown: this update read none | The brief named it "send guard push-report tests." PR #4606's REST title is "Revive the push report: a report after a push names the head's CI state (group 4)." #4606 merged 2026-12-11 21:11 CST into the old messaging branch only. | Stopped. PR 4949's body says the port was stopped under owner, 2026-12-11 18:53 CST: check main for overlap before a push. Main's draft watch does most of that job. Instead, PR 4949 narrowed the debt. |
+| #4996 | 2026-12-19 21:55 CST, not merged | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | Replaced by #5122, merged 2026-12-20 03:25 CST. Its body says the first commit of #4996 held `Red-run: none` with no `Case:` line, which no later commit could clear. |
+| #4614 | 2026-12-20 12:36 CST, not merged | Refuse a send naming a commit, PR or record that does not exist, on SendMessage and mail send (revives #2913) | Owner's pick on waiting card 1115, option a, 2026-12-20 12:36 CST: drop the made-up-reference check from the messaging revival. Head kept on `archive/msg-refs-resolve`. |
+| #2913 | n/a: verdict only | Guard: message refs judge a PR word apart from its number | Verdict changed from Revive to Drop by the owner's pick on card 1115 (see #4614). |
+| #3270 | 2026-12-23 15:46 CST, not merged | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | Owner's grant, 2026-12-23 15:45 CST: "verify and then yes tag/close". Checked: the export-on-Send trigger is not on main, and base #3212 closed unmerged. Head kept on `archive/page-one-store-send-export`. Verdict changed from Revive to Drop. |
+| #3578 | 2026-12-21 14:59 CST, not merged | waiting-page: list asks with no reply at wake (revives #2699) | Closed on the owner's grant of 2026-12-21 14:5x CST (per its close note). Its step open-asks-listed-at-wake is done on the record branch; main's stale_pages.py has no --asks. Verdict changed from Revive to Drop. |
 
-### Still to port
+### Old branch ports
 
-| PR | State at 2026-12-17 | Title (REST) | Gloss |
-|---|---|---|---|
-| #4619 | Merged 2026-12-11 08:32 CST into the old messaging branch only. Not on main. | Relay grants carry the owner's exact words; one send guard checks them (revives #3038, #3040) | Relayed grants keep the owner's exact words. One send guard checks them. |
-| #4689 | Open draft, base is the old messaging branch. Not on main. | Read a body the same command writes; refuse a mail send body that stays unreadable (relay check) | Reads a body the way its command writes it. Refuses a mail send whose body stays unreadable. |
-| #4614 | Open draft, base is the old messaging branch. Not on main. Not one of PR 4996's ten. | Refuse a send naming a commit, PR or record that does not exist, on SendMessage and mail send (revives #2913) | Revives #2913, the message refs guard. Its group waits on the owner. The roadmap step records the owner's pick (own-1104-a). |
+#4619 and #4689 were merged or closed on the old messaging branch `claude/messaging-final-plan-76209d` (REST base). Their content reached main through PR 5151 and PR 5155 (see Landed on main). PR 4614 closed without merge (see Dropped).
 
 ### Old ledger PR
 
 - PR 4442, "List every messaging pull request with a verdict", is the old ledger PR. It was a draft on main with merge conflicts, from the old messaging branch `claude/messaging-final-plan-76209d` (REST, 2026-12-17 12:40 CST). It is closed.
-- This ledger replaces it. It is closed with a pointer to #5082. The old branch is copied to `archive/messaging-final-plan-76209d`; the old branch itself stays until the ports of #4619 and #4689 are done.
+- This ledger replaces it. It is closed with a pointer to #5082. The old branch is copied to `archive/messaging-final-plan-76209d`. The old branch still exists on origin (REST, 2026-12-23). Its two ports have landed or closed (see Old branch ports), so it holds no open port.
 
 ### Held: group 1, the mailbox core
 
@@ -65,9 +73,9 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
-- It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`).
+- It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`). #5082 is still an open draft on 2026-12-23 (REST).
 - That branch holds `mail status`, the cloud route and the guard part (row #3211, step `mail-guards-read-send-message`): the feedback and report guards count a `mail send`, read through the send reader that PR 5122 put on main.
-- owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, in PR 4996, holds the owner's words. It is not on main yet.
+- owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, which came with PR 5122, holds what the owner ruled. It is on main now.
 
 ## Revive: messaging
 
@@ -75,43 +83,27 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 |---|---|---|---|
 | #1502 | 2026-11-12 | Report guard: a report after a push names the head's CI state | Report after a push names the head's CI state; debt push-report-before-checks; stack tip #2167. Now carried by #4606 (old branch only; port to main stopped; see Status) |
 | #1585 | 2026-11-19 | push report: a failed branch read or an unnamed head reads unknown | Push-report stack: a failed read says "unknown"; carried by #2167. Now carried by #4606 (old branch only; see Status) |
-| #1673 | 2026-11-12 | A send that forecasts a check's verdict needs its run or a cite | Refuse a send that forecasts a check verdict with no run (mail send too); step verdict-claim-needs-run |
-| #2122 | 2026-11-12 | A lane messages its agents by name, never by bare id | Refuse a lane's SendMessage by bare agent id; step agent-name-on-spawn |
 | #2129 | 2026-11-19 | Push report: first-push head, path filters, lagging PR, CI-only rewrite | Push-report stack; carried by #2167. Now carried by #4606 (old branch only; see Status) |
 | #2167 | 2026-11-19 | Read a workflow's path filters toward a wait when their form is unclear | Tip of the push-report stack; round 3 PASS; debt push-report-before-checks. Now carried by #4606 (old branch only; see Status) |
-| #2280 | 2026-11-12 | Refuse fake notification markup in the last reply | Stop check refuses self-written task-notification markup; step no-self-written-notification |
 | #2688 | 2026-11-15 | Trial brief questions-reach-page cites triage by role, not a session id | Trial brief questions-reach-page.md names a session id (r22, own-819-b); needs a rewrite |
 | #2875 | 2026-11-19 | One wake for a CI alarm on a push to main | ci-alarm comments on the merged PR, no issue (R53); carried by #2920. Revival #4611 closed unmerged 2026-12-17, dropped (see Status) |
 | #2890 | 2026-11-15 | Cloud-to-cloud messages go through the mailbox (mailbox-all-messages) | Cloud to cloud by mail send; ruling mailbox-replaces-send-message; step mailbox-all-messages, n23. Now carried by #4607 (group 1, HOLD; see Status) |
-| #2913 | 2026-11-19 | Guard: message refs judge a PR word apart from its number | Refuse a send naming a commit, PR or record that does not exist (mail send too); step send-message-refs-resolve |
 | #2920 | 2026-11-19 | CI alarm: every cap end on main wakes the batch runner | A cap-end run wakes the batch runner, no issue (R53); round 3 PASS; cherry-pick. Revival #4611 closed unmerged 2026-12-17, dropped (see Status) |
-| #2932 | 2026-11-19 | A coordinator's pick cites a ruling before send_message carries it | A coordinator pick cites a ruling or "no ruling found" (mail send too); ruling r51; step pick-ack-past-ruling |
-| #2955 | 2026-11-19 | Each waiting-page item names who wakes (page-wakes-and-relays, item 2) | R18 point 2: item wakes list names who to wake; step page-wakes-and-relays |
-| #3006 | 2026-11-19 | One home per answer: the Stop guard keeps options off chat once the page has the question (page-wakes-and-relays, item 3) | R18 point 3: Stop guard keeps options off chat once the page has the question |
-| #3038 | 2026-11-19 | A relayed grant carries the owner's exact words; the sender's guard checks them (page-wakes-and-relays, item 5) | R18 point 5: guard relay-grant-words checks a relayed Grant: line's exact words. Now carried by #4619 (old branch only; still to port; see Status) |
-| #3040 | 2026-11-19 | Debts from the relay-grant-words review (step page-wakes-and-relays, item 5) | Two debts from #3038's review; rides with #3038. Now carried by #4619 (old branch only; still to port; see Status) |
+| #3040 | 2026-11-19 | Debts from the relay-grant-words review (step page-wakes-and-relays, item 5) | Two debts from #3038's review; rides with #3038. The rule is on main through #5151 (2026-12-20 13:26 CST). Whether these two debts are on main is unmeasured. |
 | #3100 | 2026-11-19 | session-messages: line 6 says the true status now | Fix the session-messages.md status line; step session-messages-status-line |
 | #3137 | 2026-11-19 | mail status: a sender reads whether its message was taken | mail status &lt;id> read receipt; ruling mail-read-receipt; step mail-read-receipt, n23. Now carried by #4607 (group 1, HOLD; see Status) |
 | #3211 | 2026-11-19 | The feedback guard counts a mail send as a send (mail-guards-read-send-message) | Feedback guard counts mail send as a send; step mail-guards-read-send-message, n23. Now carried by #4607 (group 1, HOLD; see Status) |
-| #3218 | 2026-11-15 | The feedback guard counts a repeated heading with the same time and quote as one message (step inbox-dup-heading-merge) | Feedback guard counts a repeated heading as one message; ruling own-749-a; step inbox-dup-heading-merge |
-| #3484 | 2026-11-19 | message-time-from-clock: read header stamps with no separator | Read header time stamps with no separator or in brackets (mail send too); step message-time-from-clock |
 
 ## Revive: page wakes, moot if #4438 lands
 
-#4438 merged on 2026-12-09 as a plan record. This update did not read whether its move landed, so these rows keep their 2026-12-06 verdicts.
+#4438 merged on 2026-12-09 as a plan record. The 2026-12-23 update did not measure whether its move landed (unmeasured), so these rows keep their 2026-12-06 verdicts.
 
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
-| #1784 | 2026-11-19 | Match the page writer label by its id, so the export check fires for the real writer | Pick-guard compares the raw writer label; moot if #4438 lands |
-| #2047 | 2026-11-12 | Read the page writer from the waiting page's own meta | Read the page writer only from the waiting page's meta; moot if #4438 lands |
-| #2055 | 2026-11-15 | Take the export check's page writer only from the exported page | export_check takes the writer only from the waiting page; moot if #4438 lands |
-| #2827 | 2026-11-19 | The writer's wake runs the open-asks end check on a fresh asks save (step open-asks-listed-at-wake, wiring) | --asks wiring into the writer's wake; step open-asks-listed-at-wake; pair with #3578; moot if #4438 lands |
+| #2827 | 2026-11-19 | The writer's wake runs the open-asks end check on a fresh asks save (step open-asks-listed-at-wake, wiring) | Verdict open: no owner ruling on record. The page writer now comes from the triage lease (#4256 and #4408, merged on main), so this wiring may be moot. Closed unmerged (2026-11-19, REST). |
 | #2927 | 2026-11-19 | Artifact guards 5/5: read Mac artifact calls in the feedback guard and page note | local_time.py page_note also reads Mac db_get of answers; step artifact-guard-matcher-names (artifact-specific) |
 | #2953 | 2026-11-19 | Only the page writer watches the waiting page (page-wakes-and-relays, item 1) | R18 point 1: only the page writer watches; step page-wakes-and-relays (artifact-specific) |
 | #2965 | 2026-11-15 | Page-form rule applies in every repo's page writer session (step page-feedback-to-template) | Page-form rule in any repo; step page-feedback-to-template; moot if #4438 lands |
-| #3205 | 2026-11-15 | The waiting page draws an item's `wakes` (stacked on #2955; page-wakes-and-relays, item 2) | R18 point 2 on page.html: draw an item's wakes list; needs #2955 (artifact-specific) |
-| #3270 | 2026-11-13 | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | A Send wakes the writer, which exports the git copy (own-757-a); base closed; moot if #4438 lands |
-| #3578 | 2026-11-16 | waiting-page: list asks with no reply at wake (revives #2699) | --asks flag in stale_pages.py; pair with #2827; moot if #4438 lands |
 
 ## Revive: off-area
 
@@ -122,7 +114,6 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 | #1589 | 2026-11-12 | Gloss record ids in decisions and name each linked debt | Off-area: gloss sweep of record-id cites; step records-gloss-link-sweep |
 | #1705 | 2026-11-12 | Model-name report guard skips code spans and reads each agent's served model | Off-area: mask code spans in the Done model-name check |
 | #1751 | 2026-11-13 | Review records carry a tool-only stamp; a PASS record needs lane-lint | Off-area: tool-only Stamp on review records; step review-record-provenance |
-| #1908 | 2026-11-09 | A reviewer spawn names its pull request, so each round's record can post | Off-area: guard review-needs-pr; step record-after-each-round |
 | #1919 | 2026-11-12 | Model-name report guard reads a full model id in Done as its short name | Off-area: read a full model id in Done as its short name; step report-guard-role-default-model |
 | #2031 | 2026-11-12 | A task-notification wake starts a spawn window only after a landed turn | Off-area: the Unstarted-check window admits a task-notification; re-cut with #2010 |
 | #2050 | 2026-11-12 | A ruling cite with its time passes the narration check's date pattern | Off-area: DatedText exempts an owner time cite; cherry-pick |
@@ -139,6 +130,14 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
+| #1673 | 2026-11-12 | A send that forecasts a check's verdict needs its run or a cite | Ported to main by #4978, carried by #5122 (merged 2026-12-20 03:25 CST). Was Revive. Step verdict-claim-needs-run. |
+| #2122 | 2026-11-12 | A lane messages its agents by name, never by bare id | Ported by #4974, carried by #5122. Was Revive. Step agent-name-on-spawn. |
+| #3484 | 2026-11-19 | message-time-from-clock: read header stamps with no separator | Ported by #4974, carried by #5122. Was Revive. Step message-time-from-clock. |
+| #2280 | 2026-11-12 | Refuse fake notification markup in the last reply | Ported by #4960 (which revives #2280 and #3218), carried by #5122. Was Revive. Step no-self-written-notification. |
+| #3218 | 2026-11-15 | The feedback guard counts a repeated heading with the same time and quote as one message (step inbox-dup-heading-merge) | Ported by #4960, carried by #5122. Was Revive. Step inbox-dup-heading-merge. |
+| #2932 | 2026-11-19 | A coordinator's pick cites a ruling before send_message carries it | Ported by #4982, carried by #5122. Was Revive. Step pick-ack-past-ruling. |
+| #3006 | 2026-11-19 | One home per answer: the Stop guard keeps options off chat once the page has the question (page-wakes-and-relays, item 3) | Ported by #4947, carried by #5122. Was Revive. |
+| #3038 | 2026-11-19 | A relayed grant carries the owner's exact words; the sender's guard checks them (page-wakes-and-relays, item 5) | Ported by #4619 as #5151 (merged 2026-12-20 13:26 CST). Was Revive. |
 | #639 | 2026-10-28 | o13 lane A: gate becomes guard or check, try becomes round | Off-area: rename on main (#780, #792) |
 | #1061 | 2026-11-02 | Every refusal cites its rule: the cite check reaches judge hooks, merge.py and the guard-crash refusal | Off-area: on main via #1103 |
 | #1293 | 2026-11-06 | Allow the Relayed Grant act in auto mode (item 267) | Merged in #1300: "Relayed Grant" entry in settings.json |
@@ -163,6 +162,22 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 | #3076 | 2026-11-19 | The feedback inbox skips echoes of commands the owner ran | Merged in #3701: is_bash_input_echo |
 | #3084 | 2026-11-19 | Consultant role is placed in the side-session list and role lists (step consultant-role-placement) | On main: the consultant is named in the rules and roster |
 | #3691 | 2026-11-21 | Inbox counts claude-artifacts read-backs | Replaced by #3752, merged |
+| #4599 | 2026-12-10 | One reader for the text a send carries: SendMessage, send_message and mail send | Merged to the old branch only. Title matches #4963, which #5122 carries. Unchecked against main. |
+| #4615 | 2026-12-11 | A coordinator's pick cites a ruling or says no ruling found, on SendMessage and mail send (revives #2932) | Merged to the old branch only. Title matches #4982, which #5122 carries. Unchecked against main. |
+| #4616 | 2026-12-11 | Header time stamps with no separator or in brackets; a lane's SendMessage by bare agent id (revives #3484 and #2122) | Merged to the old branch only. Title matches #4974, which #5122 carries. Unchecked against main. |
+| #4618 | 2026-12-11 | A send that forecasts a check's verdict needs its run or a cite, on SendMessage and mail send (revives #1673) | Merged to the old branch only. Title matches #4978, which #5122 carries. Unchecked against main. |
+| #4619 | 2026-12-11 | Relay grants carry the owner's exact words; one send guard checks them (revives #3038, #3040) | Ported to main by #5151 (see Status). |
+| #4633 | 2026-12-11 | Messaging group 5: notification-markup Stop check and repeated-heading merge (revives #2280, #3218; replaces #4600) | Merged to the old branch only. Title matches #4960, which #5122 carries. Unchecked against main. |
+| #4689 | 2026-12-12 | Read a body the same command writes; refuse a mail send body that stays unreadable (relay check) | Ported to main by #5155 (see Status). |
+| #4960 | 2026-12-17 | Refuse self-written notification markup; count a repeated feedback heading once (port of #4633) | Carried to main by #5122 (its body lists it). |
+| #4963 | 2026-12-17 | Add one shared reader for the text of a send | Carried to main by #5122 (its body lists it). |
+| #4974 | 2026-12-17 | Port the stamp-form and bare agent id send guards onto main | Carried to main by #5122 (its body lists it). |
+| #4978 | 2026-12-17 | Port the verdict-claim send guard onto main | Carried to main by #5122 (its body lists it). |
+| #4982 | 2026-12-17 | Port the pick-cite send guard onto main | Carried to main by #5122 (its body lists it). |
+| #4602 | 2026-12-10 | Waiting page: calmer overview strip, a comment is not a sent answer, two Undos, Copy keeps typed text | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Its last comment: wrapped into #4847 (owner, 21:52 CST Dec 13). |
+| #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Replaced by #4776, which was wrapped into #4847. |
+| #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Its last comment: wrapped into #4847 (owner, 21:52 CST Dec 13). |
+| #4471 | 2026-12-07 | Mail: one message builder, and a host-less page address for the page writer | Landed through #4484 (merged 2026-12-08). The page writer adds its address with mail wait --also (bin/mail on main). Its message builder is on main too (hooks/mail.py, build_message). |
 
 ## Drop
 
@@ -276,14 +291,86 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 | #3599 | 2026-11-17 | Set page-writer key to triage 9 | Stale rotation; page-writer is now "none" |
 | #3635 | 2026-11-19 | Red cases for the role-limit guard on send_message | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): test-only cases for a guard never built |
 | #4130 | 2026-12-07 | Ready pass: read the clash first and hold a per-machine lock | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by commit e00a7877c5 (clash-first half); lock half dropped; tagged replaced and closed |
+| #4442 | 2026-12-06 | List every messaging pull request with a verdict | Replaced, not on main: this list is on messaging-pr-list, and #5584 (the draft that adds it to main) is open. |
+| #4517 | 2026-12-08 | Put the mail check bounds and the local_time hook timeout in the fixed-limits table | On main: hooks/limits.json has the mail-fetch-seconds and mail-grep-seconds rows (#4541, merged). |
+| #4600 | 2026-12-10 | Messaging group 5: notification-markup Stop check and repeated-heading merge (revives #2280, #3218) | On main: the repeated-heading merge is in hooks/feedback_guard.py (a heading repeated with the same stamp and quote is one message). The notification-markup rule is lint/report_guard.py, rule no-self-written-notification (#5122 carries #4960). |
+| #4613 | 2026-12-11 | A send that forecasts a check's verdict needs its run or a cite, on SendMessage and mail send (revives #1673) | On main: hooks/guard_send_verdict.py holds the verdict-claim rule (#4978, carried by #5122). |
+| #5227 | 2026-12-21 | One shared UTF-8 stream helper for every tool, with a check | On main: bin/mail imports utf8_streams, the one home (hooks/utf8_streams.py), from #5336. |
+| #2955 | 2026-11-19 | Each waiting-page item names who wakes (page-wakes-and-relays, item 2) | Drop: superseded by the owner ruling of 17:36 CST Dec 6 (docs/decisions/questions-go-to-owner.md, line 34, on main). Its close note of 2026-12-11 says so. |
+| #3205 | 2026-11-15 | The waiting page draws an item's `wakes` (stacked on #2955; page-wakes-and-relays, item 2) | Drop: closed by triage under the owner's stale-drafts rulings (R45 part 2). It needed #2955, which is dropped. |
+| #1908 | 2026-11-09 | A reviewer spawn names its pull request, so each round's record can post | Drop: replaced by #2364, which also closed unmerged (2026-11-12, REST). #2364 has no close note; its last comment is a review record. |
+| #1784 | 2026-11-19 | Match the page writer label by its id, so the export check fires for the real writer | Drop: its replacement #3197 is dropped. The triage lease decides the page writer (#4256 and #4408, merged on main). Closed unmerged; its last comment is a review record. |
+| #2047 | 2026-11-12 | Read the page writer from the waiting page's own meta | Drop: the page writer comes from the triage lease (#4256 and #4408, merged on main). Closed unmerged; its last comment is a review record. |
+| #2055 | 2026-11-15 | Take the export check's page writer only from the exported page | Drop: closed by triage under the owner's stale-drafts rulings (R45 part 2). The page writer comes from the triage lease (#4256 and #4408, merged on main). |
+| #4684 | 2026-12-12 | Plan: lane-message scope check (step route-reads-lane-scopes) | Dropped: closed by its lane because another lane had the work (owner, 2026-12-13: another lane is already working this out). The plan is on branch claude/route-lane-scopes-050314, not on main. docs/plans/coordinator-role.md line 27 on main still lists route-reads-lane-scopes as open: stale. |
+| #5580 | 2026-12-23 | Record the working cloud ready mark and the cloud CI wake | Replaced by #5588 (open draft). #5588 covers the ready mark, the CI wake and the closed debt, and holds this pull request's note. |
+| #4444 | 2026-12-06 | Hold an idle lane while its merge is inside the CI wake watch window | Owner ruled on 2026-12-06 16:34 CST (relayed) that the idle-lane time hold is not built. The code stays on archive/idle-lanes-hold-window. |
+| #5480 | 2026-12-23 | Let the phone page send picks, asks, read marks, Undo and Withdraw | Replaced by #5502 (merged 2026-12-23 14:39 UTC, same change). Closed unmerged. |
+| #3197 | 2026-11-13 | Page writer label matched as a whole id token (replaces #1784) | Drop: replaced by #4256 and #4408 (the triage lease decides the page writer, both merged on main). Closed under owner ruling own-1070-a (page item 1070, 20:14 CST Dec 7). |
 
 ## Merged
 
-Swept to 2026-12-06, plus #4949 (added 2026-12-17). Other merges to main from 2026-12-06 to 2026-12-17 were not swept, so this table is not complete for that window. #4484, the shared builder that #4607 is rebuilt on, is one candidate. It was not read.
+Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out PRs that touch only the page, and CI-wake PRs that touch no messaging path, so this table may still miss some. Dates in this table are UTC. Owner, 2026-12-23 16:05 CST: the read-only half of the chat view is granted. #5579 merged to main under that grant (merge commit 98244440cc4).
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
+| #5579 | 2026-12-24 | Read-only chat view of the git mailbox on the page Worker (slice a) | chat-view |
+| #5575 | 2026-12-24 | A session can answer the session that messaged it | roster |
+| #5535 | 2026-12-23 | The hosted page stops showing a pick as sent once its mail is gone | receipt |
+| #5511 | 2026-12-23 | Phone Worker: GET /mail says whether a sent mail is open, taken or gone | receipt |
+| #5502 | 2026-12-23 | Let the phone page send picks, asks, read marks, Undo and Withdraw | waiting-page |
+| #5472 | 2026-12-23 | Cite the git mailbox facts in the chat view section | chat-view |
+| #5420 | 2026-12-23 | intercom: pick recipients and send from the pane | intercom |
+| #5413 | 2026-12-23 | Take kind undo at the Worker's POST /send | mailbox |
+| #5402 | 2026-12-23 | Wake the session when the merge queue drops a PR | ci-wake |
+| #5348 | 2026-12-22 | Add the phone Worker's undo route | mailbox |
+| #5343 | 2026-12-22 | Let the Worker send route write an ask | mailbox |
+| #5336 | 2026-12-22 | One shared UTF-8 stream helper for every tool, with a check | mailbox |
+| #5316 | 2026-12-22 | Waiting page: reply from a row of the New replies strip | waiting-page |
+| #5290 | 2026-12-23 | Draft the chat view plan (not granted) | chat-view |
+| #5388 | 2026-12-22 | Waiting-page Worker: read the store fresh, mail before view | page-wake |
+| #5382 | 2026-12-22 | Mail take applies the phone's undo, withdraw and unwithdraw | mailbox |
+| #5363 | 2026-12-22 | Capture: mail take writes a phone answer into the store first | mailbox |
+| #5297 | 2026-12-22 | Mailbox tests: listing cases no longer depend on the mail time limits | mailbox |
+| #5284 | 2026-12-22 | session-board: /intercom pane, and messages read as the owner | intercom |
+| #5230 | 2026-12-21 | Relay check reads every copy of a sender chat in several project folders | relay |
+| #5229 | 2026-12-21 | Relay sender guard judges every lead the receiver refuses | relay |
+| #5226 | 2026-12-21 | Fix wording nits in the label-wrapper debt and the send-text notes | sendmessage-guard |
+| #5212 | 2026-12-21 | A session judges itself a lane by its checkout, beside its tags (slice 4, part 1) | sendmessage-guard |
+| #5206 | 2026-12-21 | Add code cites to six send reader records | sendmessage-guard |
+| #5163 | 2026-12-20 | A forwarded send is not judged as a typed time | sendmessage-guard |
+| #5155 | 2026-12-21 | The send reader reads a written body; what stays unreadable is refused (port of #4689) | sendmessage-guard |
+| #5149 | 2026-12-20 | The guard refuses a header time typed by hand | sendmessage-guard |
+| #5122 | 2026-12-20 | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | sendmessage-guard |
+| #5151 | 2026-12-20 | Relay grants carry the owner's exact words; one send guard checks them (port of #4619) | relay |
+| #5098 | 2026-12-20 | Wake sessions on every finished CI run | ci-wake |
+| #5077 | 2026-12-20 | The clock fills the time marks in send calls | sendmessage-guard |
+| #5017 | 2026-12-20 | Count a relayed override only when its quote equals one whole owner record | relay |
+| #5064 | 2026-12-19 | session-board: /intercom groups sessions by repo and takes a to filter | intercom |
+| #5025 | 2026-12-19 | session-board: /intercom, one typed message to every local session | intercom |
 | #4949 | 2026-12-17 | Narrow the push-report debt: a push to a draft PR now starts a watch | ci-wake |
+| #4904 | 2026-12-17 | File a debt: start_session and SendMessage briefs skip the prior-work check | sendmessage-guard |
+| #4878 | 2026-12-23 | Record the debt: a mail waiter outlives an app restart on Windows | mailbox |
+| #4754 | 2026-12-13 | Notes from the roster-from-leases lane | roster |
+| #4694 | 2026-12-12 | Merge-queue wake: the watch wakes the session on a queue result (step merge-queue-one-day-trial-for-ev) | ci-wake |
+| #4654 | 2026-12-14 | A relayed (quoted) owner question reaches the page writer in the same turn | relay |
+| #4643 | 2026-12-13 | Roster derived from the hat leases | roster |
+| #4640 | 2026-12-12 | Feedback inbox Stop check: a page answer clears a queued page send | waiting-page |
+| #4634 | 2026-12-12 | Debt: a session cannot read a peer's tags | roster |
+| #4625 | 2026-12-13 | Question path: a queued send clears on a reply or a fired check-in plus escalation | sendmessage-guard |
+| #4622 | 2026-12-11 | Notes: open findings from the message-guards PRs | sendmessage-guard |
+| #4607 | 2026-12-11 | Revive the mailbox core: mail status, cloud route by mail send, feedback guard counts mail send | mailbox (old branch only; group 1, HOLD, rebuilt in #5082) |
+| #4603 | 2026-12-11 | Worker slice 1: mail message builder and the Send route (not deployed) | mailbox |
+| #4590 | 2026-12-11 | A Stop check refuses a reply over one line on a relay turn | relay |
+| #4574 | 2026-12-10 | Waiting page: new question card, reply thread, a Send per card | waiting-page |
+| #4558 | 2026-12-09 | Fix the known review nits of the mail and local_time limit rows | mailbox |
+| #4541 | 2026-12-09 | Put the mail check bounds and the local_time hook timeout in the fixed-limits table | mailbox |
+| #4526 | 2026-12-11 | A queued send clears on the target's reply or a fired check-in plus one escalation | sendmessage-guard |
+| #4508 | 2026-12-08 | Mail check: 10 s bounds, skip the failing Windows credential helper, 60 s hook timeout | mailbox |
+| #4495 | 2026-12-07 | Waiting page: tell the home step's lane of an answer, and record the send | waiting-page |
+| #4484 | 2026-12-08 | Mail: one message builder, and mail wait --also for the page writer's address | mailbox |
+| #4484 | 2026-12-08 | Mail: one message builder, and mail wait --also for the page writer's address | mailbox |
+| #4450 | 2026-12-10 | One remedy line names every send tool in the feedback guard's three refusals | sendmessage-guard |
 | #4431 | 2026-12-06 | File three notes on the CI wake merge watch review | notes |
 | #4420 | 2026-12-06 | Watch the push run of a merge commit and wake on a new break | ci-wake |
 | #4408 | 2026-12-06 | Records: the page writer is whoever holds the triage lease | page-wake |
@@ -461,4 +548,14 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17). Other merges to main from 20
 | #419 | 2026-10-14 | Batch oct14f: win-defects, hook-catalog | ci-wake |
 | #417 | 2026-10-14 | Batch oct14c: judge scope, judge context, stash pathspec, prompt on stdin, skills refresh | sendmessage-guard |
 | #410 | 2026-10-14 | Batch oct13n: hook wave 2, stall gap, wsl record fix | ci-wake |
+
+## Open on 2026-12-23
+
+Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creation dates, in UTC. A row with no verdict has not been read against main yet.
+
+| PR | Date | Title | Verdict reason |
+|---|---|---|---|
+| #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Hold. See Status. |
+| #5592 | 2026-12-24 | Note: chat view page review nits | Open draft (reopened 19:02 CST). Its note is not on main. Its slice, #5579, merged to main. No verdict yet. |
+| #5588 | 2026-12-23 | The records say what is proven about cloud sessions | No verdict yet. Carries #5580's ready mark, CI wake and closed debt. |
 

@@ -9,18 +9,32 @@ picked suite needs to run, and for the flags of the steps a change to checks.yml
 import ast
 import collections
 import difflib
+import json
 import os
 import re
 import sys
 from itertools import combinations
 
-# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`,
-# `checks-4` and `checks-5`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
-# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs)
-# and the guard progress beat suite (checks-guard-progress).
-# lint/test_windows_split.py checks that each suite runs in one of them.
-CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-4", "checks-5", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
+MERGE_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github/stamp.json")
 
+
+def lint_family(path):
+    """merge.lintJobs of the stamp at `path`, the one home of the lint family's job names. No stamp (a copy that holds lint/ and no
+    .github/) and a stamp with no list both name the one job `checks`. A stamp that is not JSON raises."""
+    if not os.path.exists(path):
+        return ("checks",)
+    with open(path, encoding="utf-8") as f:
+        jobs = json.load(f).get("merge", {}).get("lintJobs")
+    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
+
+
+# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and on,
+# read from the stamp), the hooks/ suites (LINUX_HOOK_JOBS), the other suites (checks-rest and checks-rest-2), the
+# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
+# the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
+# lint/test_windows_split.py checks that each suite runs in one of them.
+LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4")
+CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 
 def job_re(name):
     """The pattern of one job: group 1 is the text from its `  name:` line to the next job line. `name` is a regex."""
@@ -706,4 +720,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

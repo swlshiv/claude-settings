@@ -14,7 +14,7 @@ Coordinator, 2026-11-07 12:33 CST: the proposal is accepted as written (the owne
 
 The intake rule:
 
-- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so.
+- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so. That role is retired (ruling `own-eliminate-batch-runner`), and no role takes hand-ins now.
 - A PR joins a batch only through its review record (owner ruling 113 a, waiting-page item 113 a, 2026-11-01 04:26 CST; decision `pr-review-record`).
 
 Later coordinator rulings, Nov 7:
@@ -53,7 +53,7 @@ Failure points, each with its evidence:
 
 ## How it works
 
-One ledger. Home: `merge/merge.py`. It extends `merge --reviewed`. It adds no tool.
+One ledger. Home: `merge/merge_pr_ledger.py`. It extends `merge --reviewed`, which stays in `merge/merge.py`. It adds no tool.
 
 Each open PR gets exactly one next act. The tool reads it from GitHub alone. The first match wins:
 
@@ -72,7 +72,7 @@ The first match wins, in this order. A held or unparseable record matches no rec
 
 The ledger reads no pull request's CI state. A batch line is a done record for the live head. `merge --lane-lint` checks the join. A PR's own run checks the merge, and a batch's integration PR run checks the batch. Its CI-side reads are main's runs, judged per workflow, for the main-red hold.
 
-Only the two batch acts have an age limit, in one constant, `PR_STATE_AGE_HOURS` in merge/merge.py. Batch and batch run are 24 h, an unmeasured first guess at one batch cycle (coordinator pick A, 12:33 CST Nov 7). Every other act has no limit: lane round 1 to 4, fix verifier, fresh full review, lane lint, `waits on` and blocked on #N. Owner pick a on item 572 (ruling `own-572-a-ledger-by-age-only`, 23:10 CST Nov 15) retired the 72 h numbers of the lane acts: a stalled review is flagged only by an age measured from the review records. Step `pr-ledger-round-ages` holds that measure. A hold still goes red when it has no page item or debt, and blocked on #N is red while #N is red. A batch act over its limit is red.
+Only the two batch acts have an age limit, in one constant, `PR_STATE_AGE_HOURS` in merge/merge_pr_ledger.py. Batch and batch run are 24 h, an unmeasured first guess at one batch cycle (coordinator pick A, 12:33 CST Nov 7). Every other act has no limit: lane round 1 to 4, fix verifier, fresh full review, lane lint, `waits on` and blocked on #N. Owner pick a on item 572 (ruling `own-572-a-ledger-by-age-only`, 23:10 CST Nov 15) retired the 72 h numbers of the lane acts: a stalled review is flagged only by an age measured from the review records. Step `pr-ledger-round-ages` holds that measure. A hold still goes red when it has no page item or debt, and blocked on #N is red while #N is red. A batch act over its limit is red.
 
 A main-red hold shows on each batch line it holds.
 
@@ -97,14 +97,13 @@ Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 
 
 Readers:
 
-- Batch runner, at each wake. It reads the ready PRs from the ledger and takes one only as the intake rule above sets. The ledger replaces its private list.
 - Triage, at each roadmap publish, from part 3b. `skills/roadmap/build.py` prints a `stalled pr:` line for each red PR. The line is red, like a stalled step. From part 4, the Stop hook in `lint/report_guard.py` holds triage until each line is disposed. Triage disposes a `stalled pr:` line the way it disposes a stalled step (decision `stalled-steps`): it gives the PR a next act, or names it under Input Needed, which escalates it to the coordinator.
-- Coordinator and batch runner reports carry the two numbers.
+- Coordinator reports carry the two numbers.
 - Lane side, part 2: `lint/report_guard.py` refuses a lane's final report that claims a round PASS with no review record for the live head.
 
 Build order. Part 3b starts only after part 1 merges. This record sets no other order.
 
-1. The ledger in `merge/merge.py`. Lane `pr-state-is-on-the-pr` builds it. Its labels cover held, parked, replaced and batch. Its sweep is this ledger read.
+1. The ledger in `merge/merge_pr_ledger.py`. Lane `pr-state-is-on-the-pr` builds it. Its labels cover held, parked, replaced and batch. Its sweep is this ledger read.
 2. The lane check in `lint/report_guard.py`.
 3a. Ready and stalled steps get one next act in `skills/roadmap/build.py`, plus a ready count. Branch `ready-steps-next-act`.
 3b. After part 1 merges: `merge/merge.py` adds `--reviewed --json` and makes the stale-record act match this record. A held record on an old head falls through to the label rules, as above; part 1 tests stale first, so 3b fixes that order. The publisher runs it inside the read it already makes and passes the result in the live file. `skills/roadmap/build.py` shows each PR's next act and prints the `stalled pr:` line; it starts no process.
@@ -155,7 +154,7 @@ Known gap: a closed pull request whose only pointer predates the date floor read
 Per rule `outcomes-mechanize-rules`:
 
 - Process starts: one `gh api` call per read, and git starts for the checkout, a fetch of main, and reads of the config and main's workflow files (`git ls-tree` and `git show`). The git count grows with the number of workflow files and is not measured. Files written: none. Timers: none. Logs: none.
-- How often: at each batch runner wake. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
+- How often: at each `merge --reviewed` call. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
 - Reads per `merge --reviewed` run, all from GitHub:
   - the open-PR list, and the repo's comments since the oldest open PR (one list each);
   - one `issues/<n>/events` list for each PR that reaches the hold rule with the `batch` label, or with a hold label and a valid `Waits on:` line;
@@ -172,11 +171,12 @@ Per rule `outcomes-mechanize-rules`:
 - Batch runner 8 activity from 2026-11-06 15:15 CST to 2026-11-07 05:00 CST: unknown.
 - The q_max PRs were not sampled.
 - A `review_ready` lane stays live (14:40 ruling), so its draft hides from the draft row. Unknown whether part 3b's `stalled pr:` line covers it.
-- Dated by: a change to how the batch runner reads its queue, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
+- Dated by: a change to how the queue is read, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
 
 Kind: build
 Plan: docs/decisions/pr-ledger.md#the-ruling (all)
 Plan: docs/decisions/pr-ledger.md#how-it-works (all)
+Home: merge/merge_pr_ledger.py
 Home: merge/merge.py
 Home: merge/merge_audit_prs.py
 Home: lint/report_guard.py

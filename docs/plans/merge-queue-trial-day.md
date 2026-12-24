@@ -32,8 +32,9 @@ Five merges are on main:
 
 ## Cloud path
 
-- owner, 2026-12-12 13:53 CST: cloud sessions stay out, leave the merge to a local session, and never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge`. Before that ruling, the 22:32 CST Dec 11 grant's bar on auto-merge arming bound only the lane that wrote the ruleset, so undo step 1 may find armed PRs.
-- Cloud merges stay out for now. No ruling says when that ends. See decision `merge-needs-current-base`, the owner's 13:53 CST Dec 12 line.
+- owner, 2026-12-12 13:53 CST: never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge`. Before that ruling, the 22:32 CST Dec 11 grant's bar on auto-merge arming bound only the lane that wrote the ruleset, so undo step 1 may find armed PRs.
+- owner, 2026-12-21 17:15 CST: cloud sessions may merge (commit b5b88f55c19).
+- In the code: `merge N --confirm` in a cloud session arms the pull request itself, by REST, after every merge check (`Host.cloud_enqueue`). A green pull request joins the queue at once. No session arms by hand.
 
 ## Open notes, not fixed
 

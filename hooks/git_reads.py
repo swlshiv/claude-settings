@@ -10,6 +10,7 @@ library only, plus `_nowindow` and `shared_names`, and it imports no guard modul
 """
 import calendar
 import contextlib
+import functools
 import json
 import os
 import re
@@ -45,6 +46,8 @@ def _until_hang(args, hang, env):
 def _temp_file_failed(done):
     """True when the hang stop's temp file may have failed the read, not git: a 128 with no `fatal:` line, or a full disk."""
     err = done.stderr or ""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
     return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
 
 
@@ -78,12 +81,22 @@ def _default_bound():
     return None, None
 
 
-def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True):
+def silence_window():
+    """The `hang=` for a read that a caller starts itself with `_nowindow.run`: what `reads_bounded` set, else the hook's
+    silence window, else (no hang check, or no row) the default stop. None, no stop, on an install with no _nowindow."""
+    if _nowindow is subprocess:
+        return None
+    hang = _default_bound()[1]
+    return _nowindow.hang_seconds_default() if hang is None else hang
+
+
+def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True, binary=False):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
+    `binary=True`: `stdin`, stdout and stderr are bytes.
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped.
     The hang stop writes to temp files. The read runs on pipes instead where one cannot be made (a full disk) or there is no
     bin/verdict, and once more on pipes where `_temp_file_failed`. A pipe read takes `timeout`, else the 10 s cap, else
@@ -100,6 +113,8 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     if env is not None:
         extra["env"] = env
     def read(timeout, extra):  # one call for both reads, so a mutant of it reaches both
+        if binary:
+            return _nowindow.run(["git", "-C", where, *args], capture_output=True, timeout=timeout, **extra)
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
@@ -110,7 +125,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
             verdict = getattr(_nowindow, "VERDICT_PATH", None)
             if verdict is None or os.path.isfile(verdict):
                 try:
-                    if named and stdin is None:
+                    if named and stdin is None and not binary:
                         got = _until_hang(["git", "-C", where, *args], hang, env)
                     else:
                         got = read(None, {**extra, "hang": hang})  # no time limit
@@ -136,21 +151,38 @@ def rev_input(revs, excluded=()):
     return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
 
 
+FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
+FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
+
+
+def retry_lock_loss(args, run):
+    """-> run(), a tuple (exit code, *output texts) of the git call whose words are `args`. A fetch that fails with "cannot lock ref" (another session
+    fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
+    repeat. Any other failure, and a second lock loss, return as they are. The one home of that retry.
+    Cost: none on a run that loses no lock; else one more `git fetch` start and one pause."""
+    result = run()
+    if args[:1] == ("fetch",) and result[0] and FETCH_LOCK_LOSS in "".join(result[1:]):
+        time.sleep(FETCH_LOCK_PAUSE)
+        result = run()
+    return result
+
+
 # Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
 _FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenance")
 _GIT_USAGE_EXIT = 129
 
 
-def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, hang=None) -> bool:
+def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, hang=None, branches=()) -> bool:
     """True when `git fetch --quiet <remote>` ran in `where` and succeeded: the remote's tracking refs now match the
     remote. The fetch writes tracking refs only (no tags, no FETCH_HEAD, no gc). A git older than 2.29 refuses those
     flags with a usage error, and the fetch then runs once more without them. A prompt is switched off, so a remote that
     wants a login fails at once, not at a stop. `prune` also deletes the tracking refs of branches the remote no
     longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or stopped
-    fetch is False. `timeout` and `hang` are `_git`'s."""
+    fetch is False. `timeout` and `hang` are `_git`'s. `branches` names the only branches to fetch; none named fetches
+    what the remote is configured for."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     for flags in (_FETCH_QUIET_FLAGS, ()):
-        done = _git(where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote, env=env, timeout=timeout, hang=hang)
+        done = _git(where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote, *branches, env=env, timeout=timeout, hang=hang)
         if done is None:
             return False
         if done.returncode != _GIT_USAGE_EXIT:
@@ -606,7 +638,7 @@ def _inside_work_tree(where: str):
 
 def porcelain(where: str, pathspecs=(), ignored: bool = False):
     """Return the lines of `git status --porcelain`, or None when it cannot be read."""
-    args = ["status", "--porcelain"]
+    args = ["--no-optional-locks", "status", "--porcelain"]  # a read must not refresh (rewrite) the index
     if ignored:
         args.append("--ignored")
     if pathspecs:
@@ -727,6 +759,13 @@ def origin_slug(url):
     if name.endswith(".git"):
         name = name[:-4]
     return "%s/%s" % (owner, name) if owner and name else None
+
+
+@functools.lru_cache(maxsize=None)
+def checkout_repo(root):
+    """github_repo(root), read once per process. A guard process judges one call, and both the lane repo-tag rule and
+    the lane hits block ask for the calling checkout's repo, so the second ask starts no second git."""
+    return github_repo(root)
 
 
 def github_repo(root, extras=_READ_EXTRAS, hang=None):

@@ -82,6 +82,7 @@ import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from 
 from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
@@ -1087,6 +1088,8 @@ class LintBase(Job):
                     "hooks/_nowindow.py", "lint/code_check_standard.json"):
             os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # the narration check switches its streams through hooks/utf8_streams.py
+        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         if origin:
@@ -1413,12 +1416,12 @@ class RealChecks(unittest.TestCase):
         sys.path.insert(0, HERE)
         from workflow_steps import job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks")))
-        done = subprocess.run([sys.executable, CI_JOB, "checks", "--plan", "--base", "origin/main"],
+            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+        done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one
         self.assertEqual(len(lines), want, done.stdout + done.stderr)
-        self.assertGreater(want, 50)
+        self.assertGreater(want, 30)
         self.assertTrue(any(ln.startswith("would run") and "STE lint" in ln for ln in lines), done.stdout)
         multi = [ln for ln in lines if "Opt-in CI template fixture suites" in ln]
         self.assertEqual(len(multi), 1, done.stdout)
@@ -1931,10 +1934,10 @@ class NotRunLines(Job):
     def test_a_failure_only_step_is_not_run_and_never_unknown(self):
         # The red-job wake step (`if: failure()`, a local action) runs only after a red job. A green local lint run
         # never reaches it, so it reads `not run`, not `unknown` (decision ci-wait-reads-run-status).
-        wake = step("Wake the batch runner (red job)", uses="$/actions/ci-done-comment",
+        wake = step("Wake the watching session (red job)", uses="$/actions/ci-done-comment",
                     **{"if": "${{ failure() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"})
         rc, lines, out = self.run_job(self.DEGEN[2], wake, args=("--lint",))
-        self.assertEqual(by_step(lines)["Wake the batch runner (red job)"], "not run", out)
+        self.assertEqual(by_step(lines)["Wake the watching session (red job)"], "not run", out)
         self.assertEqual(rc, 0, out)
 
     def test_plan_under_lint_prints_the_same_not_run_lines_with_would_run_counts(self):
@@ -3091,12 +3094,14 @@ class Shallow(Job):
         self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
-def checks_step(name, job="checks"):
-    """The step of this name in `job` of checks.yml (the checks job by default), as text, so a pin is read from the workflow, never copied."""
+def checks_step(name, job="checks", prefix=False):
+    """The step of this name in `job` of checks.yml (the checks job by default), as text, so a pin is read from the workflow, never copied.
+    With prefix, the first step whose name starts with `name`: for a shard step, whose name ends in the shard count."""
     sys.path.insert(0, HERE)
     from workflow_steps import job_block, step_blocks, step_key
     with open(CHECKS, encoding="utf-8") as f:
-        return next(st for st in step_blocks(job_block(f.read(), job)) if step_key(st, "name") == name) + "\n"
+        return next(st for st in step_blocks(job_block(f.read(), job))
+                    if (str(step_key(st, "name")).startswith(name) if prefix else step_key(st, "name") == name)) + "\n"
 
 
 # Windows names the tool pipx.exe, so a PATH folder that holds that file goes too.
@@ -3138,6 +3143,8 @@ class LintTools(Job):
         shutil.copyfile(os.path.join(CHECKOUT, "lint", "code_check_standard.json"),
                         os.path.join(self.root, "lint", "code_check_standard.json"))
         shutil.copyfile(os.path.join(CHECKOUT, "ruff.toml"), os.path.join(self.root, "ruff.toml"))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # code_check.py switches its streams through hooks/utf8_streams.py, beside actions/ in a pinned checkout
+        shutil.copyfile(os.path.join(CHECKOUT, "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
 
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
@@ -3523,7 +3530,8 @@ class CodeCheckFromCopiedInstall(Job):
         log = self.read_log()
         self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
-        for probe in ("restates", "aligned", "facts", "supersede"):  # each of the action's four steps reached its probe
+        # copy-of: lint/compliance_probes.py: the action runs a subset of GROUPS, and each name must print its own line, so a renamed group fails here
+        for probe in ("restates", "aligned", "facts", "supersede", "slugs", "hookpaths"):  # each of the six steps reached its probe
             self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
 
     def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
@@ -4685,6 +4693,11 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                 for name in ("check-a", "check-b"):
                     self.assertEqual(state_of(lines, name), "PASS (cached)", "%s did not print PASS (cached) on the rerun\n%s" % (name, out))
                 self.assertEqual(rc, 0, "a rerun where every step is cached must exit 0, not %d\n%s" % (rc, out))
+        with self.subTest("a silent git write-tree is stopped on a hang, so the tree has no key"):
+            mod = load_ci_job()
+            with silent_child(mod._nowindow, lambda argv: argv[:2] == ["git", "write-tree"], "a" * 40 + "\n") as reached:
+                self.assertIsNone(mod.tree_key(self.root), "a silent `git write-tree` was not stopped on a hang: its late key was read")
+            self.assertTrue(reached, "tree_key started no `git write-tree`")
 
     # Named failure: cache_key reads the head message in the locale's codec, so UTF-8 bytes that cp1252 cannot decode (C4 81 here)
     # raise UnicodeDecodeError before any step runs. On Linux the locale is UTF-8, so this passes on the old code too.
@@ -5907,7 +5920,7 @@ class ScopeLint(Job):
     PARK_SUITE = ("skills/waiting-page/test_skill_park_relay.py", "open('ran-park-relay.txt', 'w').close()\n")
     NODE_SUITE = ("lint/test_scanner_traps.mjs",  # a node suite with no *_UNDER_TEST default, so only a change to its own file reaches it
                   "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-scanner-traps.txt', '');\n")
-    INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of 3)", job="checks-install-checkout")  # gated on code
+    INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of ", job="checks-install-checkout", prefix=True)  # gated on code
     STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
     PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
     NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
@@ -6286,7 +6299,7 @@ class LintListedSuites(Job):
     NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
     BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
     OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
-    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-2:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
+    REAL_LISTED = ("checks-9:Opt-in CI template fixture suites", "checks-10:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
                    "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
 
     def job_call(self, *steps, **keys):
@@ -6662,6 +6675,12 @@ class LintPythonPin(Job):
         named = self.both_versions(out, "3.11", "3.15")
         self.assertEqual(len(named), 1, "expected one line naming 3.11 and 3.15 and the word interpreter, found %d\n%s" % (len(named), out))
         self.assertEqual(rc, 0, out)
+        with self.subTest("a silent python3 --version is stopped on a hang and reads as unknown"):
+            mod = load_ci_job()  # a fresh module: the version is read once per module
+            with mock.patch.object(mod.shutil, "which", return_value=sys.executable), \
+                    silent_child(mod._nowindow, lambda argv: argv[-1] == "--version", "Python 3.15.0\n") as reached:
+                self.assertIsNone(mod.local_python_version(), "a silent `python3 --version` was not stopped on a hang: its late answer was read")
+            self.assertTrue(reached, "local_python_version started no `python3 --version`")
 
     def test_plan_prints_the_line_and_starts_no_interpreter_more_than_once(self):
         """Red now: --plan with the same setup prints no line, so it does not match the run's one line. The plan must also run no lint
@@ -6793,6 +6812,12 @@ class CarryUnmappedDelta(unittest.TestCase):
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+        with self.subTest("a silent git diff is stopped on a hang and carries nothing"):
+            import _nowindow
+            with silent_child(_nowindow, lambda argv: argv[:2] == ["git", "diff"], "lib/tidy.py\0") as reached:
+                picked = self.carried(MAPPED_FLAGS)
+            self.assertIsNone(picked, "a silent `git diff` was not stopped on a hang: its late answer was read")
+            self.assertTrue(reached, "carry_delta_read started no `git diff`")
 
 
 class ProgramNamed(unittest.TestCase):

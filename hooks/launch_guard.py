@@ -105,6 +105,11 @@ def main():
     path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "guard.py")
     root = os.path.dirname(os.path.dirname(path))
     code = cached_code(path, root)
+    try:  # after cached_code, so the helper loads from the checked-hash cache: a start compiles nothing it cached
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+        utf8_streams.force_utf8_streams()
+    except Exception:
+        pass  # this launcher judges nothing and fails safe; guard.py switches its own streams again
     if code is None:
         with open(path, "rb") as handle:
             code = compile(handle.read(), path, "exec")

@@ -56,7 +56,7 @@ role_offences.
 
 Env shapes: every check runs twice, under two shapes that the host never sets: both remote variables
 unset, and CLAUDE_CODE_REMOTE=true with a session id. The branches that read them (is_cloud,
-remote_session_id, and the trust-card check under a session id) run only under the shape that reaches them.
+remote_session_id) run only under the shape that reaches them.
 Each shape also runs the session-root checks once more with the root pin unset.
 
 Fixtures: CHECKOUT is a plain folder. PAGE_CHECKOUT is a repository root (a .git folder) whose extras file
@@ -151,6 +151,7 @@ HOST_PATH = os.environ["PATH"]   # sweep_proof runs the sweep on it; the fuzz ru
 os.environ["CLAUDE_CONFIG_DIR"] = CONFIG
 os.environ["PATH"] = NO_TOOLS
 os.environ[ROOT_ENV] = ROOT_PID
+os.environ["CLAUDE_CODE_SHELL"] = "/bin/zsh"   # zsh-var-modifier returns at once in any other shell, unfuzzed
 
 import guard  # noqa: E402  the global PreToolUse guard (hooks/guard.py)
 import guard_core  # noqa: E402  the shared code the guard and its families import
@@ -364,7 +365,7 @@ def value_for(fn, name, param, rng, text, env, state):
     if fn.__name__ == "too_big_estimate" and name == "result":   # the (before, after) pair judge_handoff_write passes it
         return rng.choice(((None, text), (text, text)))
     if name == "call":   # the FamilyCall run_family_hits passes; a shell entry runs for shell tools only
-        shell_only = fn.__name__ in ("shell_hit", "last_shell_hit")
+        shell_only = fn.__name__ in ("shell_hit", "last_shell_hit", "first_shell_hit")
         tool = env.tool if not shell_only or env.tool in SHELL_TOOLS else rng.choice(SHELL_TOOLS)
         payload = dict(state("payload"), tool_name=tool)
         raw = text if shell_only else None

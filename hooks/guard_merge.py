@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
-    is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
+    dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, LEAVE_THE_MERGE, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -151,13 +151,6 @@ def merge_tool_target(tool: str, tool_input: dict):
 
 MERGE_VALUE_FLAGS = {"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject",
                      "--match-head-commit", "-A", "--author-email"}
-# Seconds for the WHOLE read, shared: Host.head_read makes 4 `gh` REST calls (5 with a branch selector, 1 more run-list read when the check runs link more than one run; a settled head adds the
-# protection read, none with a pinned list) that split this one
-# deadline (merge.py's shared_deadline), each getting whatever of it the earlier calls left. The shared deadline bounds a
-# hung `gh` to this one budget (pinned in test_guard.py), so a merge with a dead `gh` is refused fast instead of waiting out
-# each call. From a Linux cloud session, REST calls take 0.3-0.7 s. Windows REST is unmeasured, so the
-# budget covers 5 calls at the 3.5 s a GraphQL call took there under load (17.5 s). The guard hook's own timeout is the `command-hook-timeout` row in hooks/limits.json.
-MERGE_READ_TIMEOUT = 25
 MERGE_TOOL_REL = os.path.join("merge", "merge.py")
 
 
@@ -223,7 +216,7 @@ def merge_module():
             spec = importlib.util.spec_from_file_location("merge_tool", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            module.SH_TIMEOUT = MERGE_READ_TIMEOUT
+            getattr(module, "enter_hook", lambda: None)()  # a tool with no switch is a stand-in or an older copy
             _MERGE_MODULE.append(module)
             return module
         except (Exception, SystemExit):  # a tool that exits at import is unloadable too, never a pass
@@ -400,10 +393,23 @@ def undrafted_pr_create(segment: str) -> bool:
 # command word, so quoted text and heredoc bodies never fire. The caller applies it only when is_cloud().
 GH_WRITE_CLOUD_REASON = (
     "Rule (GitHub): in a cloud session a pull request write, an issue write and an API write made with gh are "
-    "refused. A GitHub write goes through the GitHub MCP tools, and the merge tool merges. "
+    "refused; the one exception is a REST call that opens a draft pull request. A GitHub write goes through the GitHub "
+    "MCP tools, and the merge tool merges. "
     "Remedy: open a draft PR with mcp__github__create_pull_request, comment with mcp__github__add_issue_comment, "
     "edit or close with mcp__github__update_pull_request or mcp__github__issue_write, review with "
-    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. "
+    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. A session without those tools "
+    "asks a session on the owner's computer. "
+    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
+)
+GH_CREATE_CLOUD_REASON = (
+    "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
+    "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
+    "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
+    "draft is true. The body file or JSON file exists before the call runs. The route, method, field names, draft, "
+    "body and input file are written out: no stdin, substitution or variable, even one the same call sets. Another "
+    "value may hold one, inside double quotes. After a directory change that may not run, a file takes its absolute "
+    "path. "
+    "mcp__github__create_pull_request with draft true does the same. "
     "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
 )
 GH_WRITE_VERBS = {"pr": ("create", "merge", "comment", "edit", "close", "review", "ready"),
@@ -412,6 +418,7 @@ GH_API_WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
 # `gh api` flags whose next token is data, never a flag.
 GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview",
                       "--hostname", "-R", "--repo"}
+GH_API_BOOL_FLAGS = ("-i", "--include", "--paginate", "--silent", "--slurp", "--verbose")
 
 
 # `gh api` flags that add a field or a request body, so a call with no method is a POST. The long forms and the short
@@ -419,12 +426,14 @@ GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cac
 GH_API_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
 
 
-def gh_api_parts(args):
+def gh_api_parts(args, values=None):
     """(method, fields, route, repo) of a `gh api` call's tokens after `api`, or None for help. `method` is the last method
     flag, upper case, "" when none; `fields` is True when a field or input flag is present; `route` is the first token that
     is no flag and no flag's value, else None; `repo` is the -R or --repo value, else "". gh reads a call with fields and no
     method as a POST, so a caller that needs the effective method reads `method or ("POST" if fields else "GET")`. Every flag
-    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route."""
+    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route.
+    `values`, a list, gets one ("raw", "typed" or "input", value) pair for each field or input flag, in call order, and
+    ("odd", token) for each token this reader does not know."""
     method, fields, route, repo, index = "", False, None, "", 0
     while index < len(args):
         arg = args[index]
@@ -434,6 +443,8 @@ def gh_api_parts(args):
             index += taken
             continue
         index += 1
+        while arg.startswith("-i") and len(arg) > 2:   # `-iF x` is `-i -F x`
+            arg = "-" + arg[2:]
         if arg in ("-h", "--help"):
             return None   # help writes and cancels nothing
         if arg in ("-X", "--method"):
@@ -447,12 +458,25 @@ def gh_api_parts(args):
             index += 1
         elif arg in GH_API_FIELD_FLAGS:
             fields = True
+            if values is not None:
+                values.append((_gh_field_kind(arg), args[index] if index < len(args) else ""))
             index += 1
         elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg.startswith(("--field=", "--raw-field=", "--input=")):
             fields = True
+            if values is not None:
+                flag, value = (arg.split("=", 1) if arg.startswith("--")
+                               else (arg[:2], arg[3:] if arg[2] == "=" else arg[2:]))
+                values.append((_gh_field_kind(flag), value))
         elif route is None and not arg.startswith("-"):
             route = arg
+        elif values is not None and not (arg in GH_API_BOOL_FLAGS or arg[:2] in GH_API_VALUE_FLAGS
+                                         or arg.split("=", 1)[0] in GH_API_VALUE_FLAGS):
+            values.append(("odd", arg))
     return method, fields, route, repo
+
+
+def _gh_field_kind(flag: str) -> str:
+    return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
 def _gh_api_write(args) -> str:
@@ -463,29 +487,279 @@ def _gh_api_write(args) -> str:
         return ""
     method, fields = parts[0], parts[1]
     if method:
-        return "api " + method if method in GH_API_WRITE_METHODS else ""
+        unread = any(mark in method for mark in ("$", "`", _GH_UNREAD))
+        return "api " + method.replace(_GH_UNREAD, "$") if unread or method in GH_API_WRITE_METHODS else ""
     return "api with fields" if fields else ""
 
 
-def gh_write_of(segment: str) -> str:
-    """The label of a gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
-    merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
-    a write method, or with a field or input flag and no method."""
-    tokens = segment_tokens(segment) or []
-    script = inline_script(tokens) if tokens else ""
-    if script:
-        for part in split_segments(script):
-            label = gh_write_of(part) if part.strip() else ""
+# The one write allowed: a POST that opens a draft pull request. `GH_PULLS_ROUTE` finds a create, `GH_PULLS_PLAIN`
+# holds the route names the allowed form takes.
+GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
+GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
+# What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
+_GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
+# A field name bash and gh read one way: a brace word such as `{x=1,-Fdraft=false}` is no such name.
+_GH_FIELD_NAME = re.compile(r"[A-Za-z_]+")
+
+
+def _gh_expansion(segment: str) -> bool:
+    """True when the segment holds a `$` expansion or a backtick outside single quotes."""
+    return any(quote not in ("'", "$'") and _GH_EXPANDS.match(segment, index)
+               for index, _char, quote in walk_quotes(segment))
+
+
+# What stands where an expansion inside double quotes was. It stays one word, and its value is unknown.
+_GH_UNREAD = "\x01"
+# `"$@"` and `"${a[@]}"` give many words from inside double quotes, and `${!x}` may name either.
+_GH_SPLITS = re.compile(r"\$@|\$\{[^}]*@|\$\{!")
+
+
+def _gh_mark(segment: str):
+    """(`segment` with each double-quoted expansion marked unread, True when an expansion may add words to the call)."""
+    chars, loose = list(segment), False
+    for index, _char, quote in walk_quotes(segment):
+        if quote in ("'", "$'") or not _GH_EXPANDS.match(segment, index):
+            continue
+        if quote == '"' and not _GH_SPLITS.match(segment, index):
+            chars[index] = _GH_UNREAD
+        else:
+            loose = True
+    return "".join(chars), loose
+
+
+def _gh_only_reads(segment: str) -> bool:
+    """True when the segment changes no file it names: a plain `NAME=value`, a read command, or `git add` and the git
+    reads. A redirect onto the file is read by `shell_write_hit`. An expansion may run anything, so it is no read."""
+    from guard_checkout import READ_ONLY_COMMAND_WORDS, READ_ONLY_GIT_WORDS  # a later family, read at call time
+    from guard_env import ENV_EXISTENCE_COMMANDS
+    if _gh_expansion(segment):
+        return False
+    tokens = segment_tokens(strip_redirections(segment)) or []
+    if tokens and all(ASSIGNMENT.match(token) for token in tokens):
+        return True
+    git = git_call_of(segment)
+    if git:
+        return git[0] in READ_ONLY_GIT_WORDS + ("add",) and not any(arg.startswith("--output") for arg in git[1])
+    index = resolve_command(tokens) if tokens else None
+    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS + ("wc",)
+
+
+def _gh_call_file(name: str, what: str, folder, call):
+    """(text, "") of a file the create reads, else (None, why). `call` is (raw command, cwd, earlier segments). A file
+    that an earlier segment names, or that the command writes, may change before gh reads it. `what` names the file by
+    its flag: no reason names a path or another word of the call (rule git-remedy-never-names-target)."""
+    import guard_cite  # later families, read at call time: the one reader of a message file
+    import guard_env
+    from guard_frozen import shell_write_hit
+    raw, cwd, earlier = call
+    if name.startswith("~"):
+        return None, "%s starts at a home folder the call may change, so give its absolute path" % what
+    if name == "-":
+        return None, "%s is stdin" % what
+    if not name or guard_env.is_env(name):
+        return None, "%s is unnamed or an environment file, which the guard does not open" % what
+    given = os.path.basename(name)
+    if not os.path.isabs(name):
+        folder = folder() if folder else None
+        if folder is None:
+            return None, "the folder of %s cannot be told, so give its absolute path" % what
+    path = os.path.realpath(_absolute(name, folder))
+    if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
+        return None, "%s does not exist as a plain file" % what
+    named = [part for part in earlier if not _gh_only_reads(part)]
+    if (any(spelled in part for part in named for spelled in (given, os.path.basename(path)))
+            or shell_write_hit(raw, cwd, lambda p, c: os.path.realpath(_absolute(p, c)) == path, follow_cd=True)):
+        return None, "this call may write %s" % what
+    text = guard_cite._read_message(path)
+    return (None, "%s cannot be read" % what) if text is None else (text, "")
+
+
+def _gh_draft_create(values, folder, call) -> str:
+    """"" when the field and input flags of a POST to the pulls route open a draft whose body passes, else why not.
+    Without --input the fields are the body of the request; with it the file is, and the fields go to the query string."""
+    if any(kind == "odd" for kind, _value in values):
+        return "it holds a flag or a word the guard does not know"
+    fields = [(kind,) + value.partition("=")[::2] for kind, value in values if kind != "input"]
+    for _kind, key, _value in fields:
+        if key == "issue" or not _GH_FIELD_NAME.fullmatch(key):
+            return "a field name is not a plain name, or is the one that converts an issue"
+    drafts = [(kind, value) for kind, key, value in fields if key == "draft"]
+    inputs = [value for kind, value in values if kind == "input"]
+    judged = inputs + [value for _kind, key, value in fields if key in ("draft", "body")]
+    if any(_GH_UNREAD in value for value in judged):
+        return "a variable or a substitution stands in the draft field, the body or the input file"
+    if inputs and fields:
+        return "--input takes the whole body, and a field beside it goes to the query string, so pass --input alone"
+    if not inputs and drafts[-1:] != [("typed", "true")]:
+        return "draft is not true as a typed field (-F draft=true)"
+    bodies = []
+    if inputs:
+        text, why = _gh_call_file(inputs[-1], "the `--input` file", folder, call)
+        if why:
+            return why
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            return "the `--input` file is not JSON"
+        if not isinstance(data, dict) or data.get("draft") is not True or "issue" in data:
+            return "the `--input` file does not set draft true for a new pull request"
+        bodies.append(data.get("body"))
+    else:
+        found = [(kind, value) for kind, key, value in fields if key == "body"]
+        # gh sets every raw field before any typed one, so the last in the call and the one gh sends may differ.
+        # Both are judged.
+        for kind, value in dict.fromkeys(found[-1:] + sorted(found, key=lambda pair: pair[0])[-1:]):
+            if kind == "typed" and value.startswith("@"):
+                value, why = _gh_call_file(value[1:], "the file after `body=@`", folder, call)
+                if why:
+                    return why
+            bodies.append(value)
+    if any(isinstance(body, str) and _blank_body(body) for body in bodies):
+        return "the body is blank (decision blank-pr-body-refused)"
+    line = own_session.own_session_line()
+    if line and not (bodies and all(own_session.own_session_link(body) for body in bodies)):
+        return "the body does not name this session, so add the line `%s` (decision pr-create-session-link)" % line
+    return ""
+
+
+def _gh_is_create(args) -> bool:
+    """True when the `gh api` tokens after `api` read as a POST to a pulls route."""
+    parts = gh_api_parts(args)
+    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST"
+                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+
+
+def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
+    """The label of a refused create, else "". `args`, `loose` and `segment` are the create as written, with no
+    variable read, so a value bash may set another way never reads as known."""
+    values = []
+    route = gh_api_parts(args, values)[2]
+    run = _gh_run_write(segment, call)
+    if run:
+        return run   # the write a substitution runs is refused as that write, wherever it stands
+    if loose:
+        why = "a variable or a substitution outside double quotes may add words"
+    elif not GH_PULLS_PLAIN.fullmatch(route):
+        why = "the route is not repos/<owner>/<repo>/pulls with plain owner and repo names"
+    elif any(basename(token) == "xargs" for token in segment_tokens(segment) or []):
+        why = "a wrapper adds words the guard cannot read"
+    else:
+        why = _gh_draft_create(values, folder, call)
+    if why and _gh_expansion(segment):   # a substitution with its own quotes and spaces is read as several words
+        why += "; write the value out, or put the text in a file and pass `-F body=@<file>`"
+    return "api create, " + why if why else ""
+
+
+def _gh_run_write(segment: str, call) -> str:
+    """The label of a gh write that a substitution of the create's segment runs, read as its own command, else "".
+    A `sh -c` script's substitutions reach no other reader."""
+    from guard_env import _substitutions  # a later family, read at call time: the one cut of substitutions
+    texts, too_deep = _substitutions(segment)
+    if too_deep:
+        return "api create, its substitutions nest too deep to read"
+    raw, cwd, earlier = call
+    for text, _in_message in texts[:-1]:
+        parts = split_segments(text)
+        for number, part in enumerate(parts):
+            label = gh_write_of(segment_with_vars(parts, number), raw, cwd, None, list(earlier) + parts[:number],
+                                part) if part.strip() else ""
             if label:
                 return label
+    return ""
+
+
+def _gh_dir_unsure(segment: str) -> bool:
+    """True when the segment may move the shell in a way the folder walk does not follow."""
+    tokens = segment_tokens(segment.strip().lstrip("({ ")) or []
+    return (segment.lstrip().startswith("{") or bool(re.match(r"\s*[\w.:-]+\s*\(\s*\)", segment))
+            or bool(tokens) and tokens[0] in ("case", "function", "eval", "source", "."))
+
+
+def gh_folders(segments, base, ends):
+    """`at(number)`: the folder `segments[number]` surely runs in, else None. `base` gives the folder the first one
+    runs in, or None. The walk runs at the first ask and once, so a call that reads no relative file pays nothing."""
+    walked = []
+
+    def at(number):
+        if not walked:
+            start = base()
+            walked.extend(dirs_before_segments(segments, start, ends) if start else [(None, False)] * len(segments))
+        here, maybe = walked[number]
+        return None if maybe or any(_gh_dir_unsure(part) for part in segments[:number]) else here
+
+    return at
+
+
+def gh_cloud_reason(label: str) -> str:
+    """The refusal text for a label of gh_write_of."""
+    if label.startswith(("pr create", "api create")):
+        cause = label.partition(", ")[2]
+        line = own_session.own_session_line()
+        body = " The body holds the line `%s` on its own line." % line if line else ""
+        return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
+    return GH_WRITE_CLOUD_REASON
+
+
+def _gh_unclosed(segment: str) -> str:
+    """`segment` without redirections, and without each `)` that closes a subshell or substitution an earlier
+    segment opened, which would else stick to the last word."""
+    text = strip_redirections(segment).rstrip()
+    extra = sum((char == ")") - (char == "(") for _at, char, quote in walk_quotes(text) if not quote)
+    while extra > 0 and text.endswith(")"):
+        text, extra = text[:-1].rstrip(), extra - 1
+    return text
+
+
+def _gh_read(segment: str):
+    """(tokens after `gh`, or None; True when an expansion may add words) of one segment."""
+    marked, loose = _gh_mark(_gh_unclosed(segment))
+    rest = gh_call_of(marked)
+    return (None if not rest or "-h" in rest or "--help" in rest else rest), loose
+
+
+def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=(), written=None) -> str:
+    """The label of a refused gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
+    merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
+    a write method, or with a field or input flag and no method. A draft create by the pulls route passes
+    (`_gh_draft_create`). `segment` has its variables read, and `written` is the same segment as the command holds
+    it (None: the same text; "": the command holds no such text). A write is refused from either reading, and a create
+    passes only on `written`. `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this
+    segment runs in (None when unknown) and `earlier` the texts that run ahead of it."""
+    if written is None:
+        written = segment
+    scripts = []
+    for text in (written, segment):
+        tokens = segment_tokens(text) or []
+        scripts.append(inline_script(tokens) if tokens else "")
+    if any(scripts):
+        for index, script in enumerate(scripts):
+            if not script or index and script == scripts[0]:
+                continue
+            parts = split_segments(script)
+            for number, part in enumerate(parts):
+                if not part.strip():
+                    continue
+                moved = any(_gh_dir_unsure(one) or re.match(r"[\s({]*(cd|pushd|popd)\b", one) for one in parts[:number])
+                label = gh_write_of(segment_with_vars(parts, number), raw or segment, cwd, None if moved else folder,
+                                    list(earlier) + parts[:number], "" if index else part)
+                if label:
+                    return label
         return ""
-    rest = gh_call_of(segment)
-    if not rest or "-h" in rest or "--help" in rest:
-        return ""
-    if rest[0] == "api":
-        return _gh_api_write(rest[1:])
-    if len(rest) > 1 and rest[1] in GH_WRITE_VERBS.get(rest[0], ()):
-        return rest[0] + " " + rest[1]
+    rest, _loose = _gh_read(segment)
+    own, loose = _gh_read(written)
+    if own and own[0] == "api" and _gh_is_create(own[1:]):
+        return _gh_create_judged(own[1:], loose, _gh_unclosed(written), folder, (raw or segment, cwd, earlier))
+    if rest and rest[0] == "api" and _gh_is_create(rest[1:]):
+        return "api create, the gh words, the route and the method are not written out in the command"
+    for read in (rest, own):
+        if not read:
+            continue
+        if read[0] == "api":
+            label = _gh_api_write(read[1:])
+            if label:
+                return label
+        elif len(read) > 1 and read[1] in GH_WRITE_VERBS.get(read[0], ()):
+            return read[0] + " " + read[1]
     return ""
 
 
@@ -496,12 +770,12 @@ def gh_write_of(segment: str) -> str:
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
 # process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
 # the page read and the worktree's removal) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py), else from the first read, so a passing call ends
-# under the hook's kill, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
+# under the hook's kill, which a guard that runs past lets the call through. No part of it is held back: no read starts with less than one full
+# hang stop left (ready_start_needs), and the merge tool bounds the worktree's removal by what is left.
 # A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
 # rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
-READY_PAGE_CLEANUP_SECONDS = 10  # merge/merge_ready_pass.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here  # time-pinned-ok: the tool's own removal budget, a copy of the number in merge/merge_ready_pass.py, never an outsider's limit
 READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
 READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
@@ -547,19 +821,53 @@ def ready_budget_left() -> float:
 
 
 def ready_head_reserve() -> float:
-    """Seconds the agent scan keeps back for the mark rule's head read: limits row ready-mark-head-read. A row that cannot be read
+    """Seconds the agent scan keeps back for the mark rule's head read: the read's own time (limits row ready-mark-head-read)
+    on top of what the start rule asks for before each of its reads (ready_start_needs). A reserve that cannot be worked out
     is the whole budget, so the scan opens no agent file and an agent-only pass is refused (it fails closed)."""
     try:
         import limits  # lazy: the one home of the fixed limits, read only by a ready mark's scan
-        return float(limits.limit("ready-mark-head-read"))
-    except Exception:  # a missing or malformed row, or a malformed file
+        return float(limits.limit("ready-mark-head-read")) + ready_start_needs()
+    except Exception:  # a missing or malformed row or file, or a bin/verdict that will not load
         return ready_hook_budget() or 0.0
 
 
-def ready_read_cause(error: Exception, seconds: float) -> str:
-    """The one cause text of a ready read that raised."""
+def ready_start_needs() -> float:
+    """Seconds one full hang stop takes: the silence window, then bin/verdict's tick and TERM grace. 0 where no hang check runs or
+    the stop is off, since the deadline is then the only stop."""
+    window = git_reads.silence_window()
+    nowindow = git_reads._nowindow  # silence_window is None where it has none
+    if not window or not os.path.isfile(nowindow.VERDICT_PATH):
+        return 0.0
+    verdict = nowindow.load_verdict()
+    return window + verdict.hang_tick(window) + verdict.TERM_GRACE
+
+
+def ready_cause_read_fits() -> bool:
+    """True when the reads that name a stale merge tool may run after a failed read: what is left of the budget covers one full
+    hang stop. An unreadable budget spent nothing, so they run."""
+    if ready_hook_budget() is None:
+        return True
+    try:
+        return ready_budget_left() >= max(1, ready_start_needs())
+    except Exception:  # the plain unknown reason then stands
+        return False
+
+
+def start_rule(module, needs):
+    """The merge tool's start_rule, so each read inside a ready mark's deadline asks for `needs` seconds too."""
+    return getattr(module, "start_rule", lambda _: contextlib.nullcontext())(needs)
+
+
+class HungCause(str):
+    """The cause text of a read that a stop ended. A loop of reads ends on the first."""
+
+
+def read_cause(error: Exception) -> str:
+    """The one cause text of a read that raised."""
+    if getattr(error, "not_started", False):
+        return READY_BUDGET_OUT_CAUSE % (ready_hook_budget() or 0.0)
     if isinstance(error, subprocess.TimeoutExpired):  # its text names the resolved program path
-        return "a read timed out after %d s" % seconds
+        return HungCause("a read timed out after %d s" % error.timeout)
     return " ".join(str(error).split()) or type(error).__name__
 
 
@@ -630,16 +938,17 @@ def ready_page_read(selector: str, repo: str, where: str):
     budget = ready_hook_budget()
     if budget is None:
         return "unknown", READY_BUDGET_UNREAD_CAUSE
-    seconds = ready_budget_left() - READY_PAGE_CLEANUP_SECONDS
-    if seconds < 1:
-        return "unknown", READY_BUDGET_OUT_CAUSE % budget
     try:
-        with module.shared_deadline(seconds):
+        needs = ready_start_needs()
+        seconds = ready_budget_left()
+        if seconds < max(1, needs):
+            return "unknown", READY_BUDGET_OUT_CAUSE % budget
+        with module.shared_deadline(seconds), start_rule(module, needs):
             host = module.Host(repo=repo or None, cwd=where)
             number = host.pr_number(selector)
             state = module.ready_page_state(where, number, host)
     except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: all unread
-        return "unknown", ready_read_cause(e, seconds)
+        return "unknown", read_cause(e)
     return state, str(number)
 
 
@@ -662,7 +971,7 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
             remedy = merge_module().stale_page_remedy(int(detail))
             return READY_PAGE_STALE_REASON % (detail, remedy), "ready on a stale page #" + detail
         if state == "unknown":
-            behind = merge_tool_behind_followed_ref()
+            behind = merge_tool_behind_followed_ref() if ready_cause_read_fits() else ""
             cause = cap_safe(detail, 200)
             reason = READY_PAGE_BEHIND_REASON % (cause, behind) if behind else READY_PAGE_UNKNOWN_REASON % cause
             return reason, "ready, page read unknown"
@@ -680,10 +989,9 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
 # Cost: only a call that holds a `git push` reads GitHub, and only in a repo that uses the merge tool. Per such
 # push: one open-pull-request list read (a draft, no pull request or another branch ends there), and, when a ready pull request
 # holds the branch, one read of its head's check runs. Each read pages by 100 (host.pages: one gh call per 100 items), so a
-# repo with 100 open pull requests or fewer, and a head with 100 check runs or fewer, costs two gh calls; one deadline each
-# read. No other tool call reads anything.
+# repo with 100 open pull requests or fewer, and a head with 100 check runs or fewer, costs two gh calls. The reads share no
+# deadline: each gh call stops only on the hook's silence window (decision hang-stop). No other tool call reads anything.
 READY_PUSH_RED = ("failure", "timed_out", "startup_failure")  # a check run conclusion that is a red job; cancelled and skipped are not
-READY_PUSH_LIST_SECONDS = 10  # the list read's share of the hook's budget; head_read keeps its own MERGE_READ_TIMEOUT
 READY_PUSH_REASON = (
     "Rule (Git, one CI run per pull request): this push goes to the branch of #%s, a ready pull request whose CI run is %s. "
     "A push cancels that run, and the merge needs the run to finish on this head. "
@@ -726,14 +1034,15 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
     pulls = {}  # where -> (host, open pull requests) or the failure text: one read per folder
     warning = None
     pin_warning = None  # an unknown pin string is reported, and never loosens the judgment
+    hung = False  # the first hung read ends the reads of this call: the rest of the pushes are unchecked
     for segment in split_segments(stripped):
-        if merge_tool_args(segment) is not None:
+        if hung or merge_tool_args(segment) is not None:
             continue
         for args, where, overrides in _push_calls(segment, stripped, cwd):
             if not where or read_verb("push", args) or not uses_merge_tool(where):
                 continue
             branches, archive_only = _ready_push_branches(args, where, overrides)
-            if archive_only or runs_no_ci(where):  # a repo that runs no CI has no run to cancel
+            if hung or archive_only or runs_no_ci(where):  # a repo that runs no CI has no run to cancel
                 continue
             if where not in pulls:
                 pulls[where] = _ready_push_pulls(where)
@@ -742,6 +1051,7 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
                     pin_warning = READY_PUSH_PIN_WARNING % pin.reason()
             host, rows = pulls[where]
             if host is None:
+                hung = isinstance(rows, HungCause)
                 if warning is None:
                     warning = ("warn", READY_PUSH_WARNING % cap_safe(rows, 120), "")
                 continue
@@ -752,6 +1062,9 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
                     if verdict == "unknown":
                         if warning is None:
                             warning = ("warn", READY_PUSH_WARNING % cap_safe(detail, 120), "")
+                        if isinstance(detail, HungCause):
+                            hung = True
+                            break
                     elif verdict != "red":
                         state = "running or queued" if verdict == "pending" else "finished green"
                         return "deny", READY_PUSH_REASON % (number, state, ready_push_remedy(number, verdict)), "push to ready #%d" % number
@@ -769,13 +1082,10 @@ def _ready_push_pulls(where: str, repo: str = ""):
     pinned = pinned_required(where)
     required = "protection" if isinstance(pinned, UnknownPin) else pinned or "protection"  # an unread pin judges the push as on main: the list read needs no pin, and ready_push_hit reports the string
     try:
-        with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
-            return host, host.open_prs()
-    except subprocess.TimeoutExpired:  # its text names the resolved program path
-        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
-    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
-        return None, " ".join(str(e).split()) or type(e).__name__
+        host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
+        return host, host.open_prs()
+    except Exception as e:  # a hang, a Stop, a missing gh, malformed JSON: all unread
+        return None, read_cause(e)
 
 
 def _ready_push_run_id(row):
@@ -789,12 +1099,9 @@ def _ready_push_run(host, number: int, head: str):
     in the run that carries the rollup job (any run, when none carries it; the push may fix it, even while the run goes on), "pending" for any other state, including no job reported yet, and
     "unknown" with the cause when the read cannot run."""
     try:
-        with merge_module().shared_deadline(MERGE_READ_TIMEOUT):
-            rows = host.pages(f"commits/{head}/check-runs", "check_runs")
-    except subprocess.TimeoutExpired:  # its text names the resolved program path
-        return "unknown", "a read timed out after %d s" % MERGE_READ_TIMEOUT
-    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
-        return "unknown", " ".join(str(e).split()) or type(e).__name__
+        rows = host.pages(f"commits/{head}/check-runs", "check_runs")
+    except Exception as e:  # a hang, a Stop, a missing gh, malformed JSON: all unread
+        return "unknown", read_cause(e)
     gating = {_ready_push_run_id(r) for r in rows if r.get("name") == REQUIRED_CHECK}  # the run that carries the rollup job
     counted = [r for r in rows if _ready_push_run_id(r) in gating] if gating else rows  # another run's red row, or a row with no run link, is not the gating run's
     if any(r.get("status") == "completed" and r.get("conclusion") in READY_PUSH_RED for r in counted):
@@ -817,7 +1124,7 @@ def _ready_push_run(host, number: int, head: str):
 # Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not main or master. Then, in a repo that uses the merge
 # tool and runs CI, or in the repo `-R` names: local git reads (the folder's current branch, the default-branch lookup, the ref's tracking commit), one
 # open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), and one run-list read per matched
-# pull request head, so two gh calls for the one pull request a ref names. Each gh read has its own 10 s deadline. No timer, no process left running.
+# pull request head, so two gh calls for the one pull request a ref names. Each gh read stops only on a hang, and the first hung one ends them. No timer, no process left running.
 DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
 DISPATCH_REPO_NAME = re.compile(r"^(?:https?://)?(?:[^/\s]+/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?$")  # OWNER/NAME, HOST/OWNER/NAME or a URL
 DISPATCH_BRANCH_READS = {  # the two refs read as the folder's current branch, and the git read that answers each
@@ -898,12 +1205,9 @@ def _dispatch_matches(where: str, ref: str, rows):
 def _dispatch_run_shown(host, head: str):
     """(True or False, "") when the head's run list says whether it shows a run, of any status, else (None, why) when the read cannot run."""
     try:
-        with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
-            runs = host.runs(head)
-    except subprocess.TimeoutExpired:  # its text names the resolved program path
-        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
-    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
-        return None, " ".join(str(e).split()) or type(e).__name__
+        runs = host.runs(head)
+    except Exception as e:  # a hang, a Stop, a missing gh, malformed JSON: all unread
+        return None, read_cause(e)
     return bool(runs), ""
 
 
@@ -1019,7 +1323,10 @@ def dispatch_hit(call):
         return
     pulls = {}  # (folder, repo) -> (host, open pull requests) or the failure text: one list read per folder and repo
     warning = None
+    hung = False  # the first hung read ends the reads of this call
     for segment in split_segments(stripped):
+        if hung:
+            break
         rest = None if merge_tool_args(segment) is not None else gh_call_of(segment)
         found = _dispatch_call(rest) if rest else None
         if not found or not found[0]:
@@ -1040,6 +1347,7 @@ def dispatch_hit(call):
             pulls[where, repo] = _ready_push_pulls(where, repo)
         host, rows = pulls[where, repo]
         if host is None:
+            hung = isinstance(rows, HungCause)
             warning = warning or DISPATCH_PR_HEAD_WARNING % ("pull request list", cap_safe(rows, 120))
             continue
         for number, head in _dispatch_matches(where, ref, rows):
@@ -1048,6 +1356,9 @@ def dispatch_hit(call):
                 guard_core.refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
             elif shown is None:
                 warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
+                if isinstance(why, HungCause):
+                    hung = True
+                    break
     if warning:
         print(warning, file=sys.stderr)
 
@@ -2744,11 +3055,10 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 
 
 # ---- merge --role: the role is read from this session's own get_session record
-ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
-LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
+ROLE_TIERS = ("lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
-# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
+# copy-of: merge/merge_role.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
@@ -2756,10 +3066,9 @@ LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge 
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
-    "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
+    "Only a lane records a role. The merge tool reads any other right to merge by itself. "
     "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
-    "name that step with --step, then retry; or post the review log on the PR for your branch and, once the review passes, message the active batch runner "
-    "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
+    "name that step with --step, then retry; or post the review log on the PR for your branch. Once the review passes: " + LEAVE_THE_MERGE + " "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
 
@@ -2962,18 +3271,15 @@ def _lane_branch_proves(step, root):
 
 
 def _lease_names_for(role: str):
-    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
-    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
-    ruling 96b), none for any other role. The confirm lease arm reads the standing role's names (ruling 992a), since merge.py judges all four."""
-    if role == LEASE_BATCH:
-        return (LEASE_BATCH,)
-    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
+    """The lease names whose live hold by this session proves the merge role `role`: any lease of STANDING_HOLDERS for the standing role
+    (ruling 96b), none for any other role. The confirm lease arm reads the standing role's names (ruling 992a)."""
+    return STANDING_HOLDERS if role == STANDING_ROLE else ()
 
 
 def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
-    Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
+    Only the lane role is recorded now (ruling 992a): a standing session's role is the hat lease it holds, which merge/merge.py
     reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its checkout (ruling
     own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in LANE_MERGE_REPO
     (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
@@ -3009,8 +3315,7 @@ REPO_REASON = (
     "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a claude-settings checkout, "
     "or a checkout whose origin holds a live hat lease of this session (the lease tool takes it by hand). A tag of the session's record proves nothing. "
     "If this session is a lane: be on its lane branch `lane/<slug>` in the checkout the merge acts in (create it when it does not exist, else switch to it), then retry. "
-    "Otherwise hand the pull request to a batch runner "
-    "(list_sessions, tag cs-build:batch-runner). "
+    "Otherwise: " + LEAVE_THE_MERGE + " "
     "(decision merge-confirm-repo, a cloud merge acts only from a checkout that proves the session)"
 )
 
@@ -3076,7 +3381,7 @@ def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "
     else one parse; the lane arm adds one origin read and one `symbolic-ref` (and one small read of the lane role file when the call names no --role), and the lease arm one lease read.
     `transcript` is kept for the callers' signature.
 
-    A local session is not judged here: its confirm is judged by the merge tool, from the batch-runner lease the session holds
+    A local session is not judged here, and the merge tool reads no merge role for it
     (merge.py read_merge_record).
 
     A redirection (`2>&1`, `> run.log`) belongs to the shell, not to the merge tool, so the parser reads the segment without them
@@ -3135,7 +3440,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
                 step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
             if own_id and _lane_branch_proves(step, target):
                 continue
-            # The lease arm: a live lease of any standing hat or of the batch runner that this session holds on the origin of the target checkout proves the
+            # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the
             # confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
             if own_id and _lease_proves(_lease_names_for(STANDING_ROLE), own_id, _checkout_top(target)):
                 continue
@@ -3148,7 +3453,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
 LANE_READY_REASON = (
     "merge-role-proof: this session's own record is a claude-settings lane's. A lane marks only its own pull request ready, once, "
     "through the merge tool: the tool's role flag with its own step, then the pull request number and the ready flag, on a pull request whose head is that step's branch. "
-    "Any other ready mark waits for the batch runner (list_sessions, tag cs-build:batch-runner, same cs-repo). "
+    "A lane makes no other ready mark. " + LEAVE_THE_MERGE + " "
     "(decision session-tiers, a session's role decides which merge acts it may run)"  # glossary-ok: session-tiers is the decision's file name
 )
 
@@ -3156,7 +3461,7 @@ LANE_READY_REASON = (
 def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the tags of its own newest get_session record, or the checkout `folder`
     shows it) runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
-    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A batch runner, a lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
+    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
     session with no readable record are not judged here: the repo proof
     (repo_proof_hit) still judges each. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
     than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, one transcript read when a ready flag is found,
@@ -3193,8 +3498,7 @@ def _lane_ready_own_pr(segment: str) -> bool:
         module = merge_module()
         if module is None:
             return False
-        with module.shared_deadline(MERGE_READ_TIMEOUT):
-            info = module.Host(repo=LANE_MERGE_REPO).pr(int(flags.pr))
+        info = module.Host(repo=LANE_MERGE_REPO).pr(int(flags.pr))
         return info["branch"] in lane_head_refs(flags.step)
     except Exception:
         return False
@@ -3212,12 +3516,11 @@ def _own_step_lease_held(root) -> bool:
         return True
 
 
-def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool:
+def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
     """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
-    The branch is `lane/<x>`, unless this session holds the batch runner's lease (_lease_proves: a batch runner is no lane); or the lane role file's step proves by
+    The branch is `lane/<x>`; or the lane role file's step proves by
     _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
-    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a `lane/` branch adds
-    one batch lease read; a lease read adds one `ls-remote`. A lease read that fails is True."""
+    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a lease read adds one `ls-remote`. A lease read that fails is True."""
     try:
         root, repo = _lease_checkout(folder)   # the one reader of a checkout and its origin: it raises when git cannot name the origin
     except Exception:
@@ -3227,7 +3530,7 @@ def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool
     if not repo or repo.lower() != LANE_MERGE_REPO.lower():
         return False
     branch = _lane_branch_of(root) or ""
-    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
+    if branch.startswith(LANE_BRANCH_PREFIX):
         return True
     # The role file exists only in a session that was given a lane role; without it the merge tool's load (a heavy import) would find no step.
     module = merge_module() if os.path.isfile(merge_role_file()) else None
@@ -3253,7 +3556,7 @@ def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = Tr
         return False
     if tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags):
         return True
-    return bool(folder) and _checkout_is_lane(folder, own_id, read_lease)
+    return bool(folder) and _checkout_is_lane(folder, read_lease)
 
 
 _AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
@@ -3334,8 +3637,8 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "")
 # pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but builds no records page: it stands for nothing.
 # Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, the merge
 # tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
-# The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time (limits row ready-mark-head-read). A head read that raises, or finds
-# under 1 s of the budget left, refuses as unknown (decision guard-hooks-fail-closed).
+# The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time plus what the start rule asks for. A head read that raises, or finds
+# less of the budget left than one full hang stop (ready_start_needs), refuses as unknown (decision guard-hooks-fail-closed).
 # A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
 READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_UNKNOWN_REASON = (
@@ -3555,7 +3858,7 @@ def _ready_bg_note(unread: dict, number: str) -> str:
 
 def _ready_mark_unknown(number: str, cause: str):
     """(reason, matched) of a head read that could not run: the one refusal of an unread head, with the stale-install remedy when it fits."""
-    behind = merge_tool_behind_followed_ref()
+    behind = merge_tool_behind_followed_ref() if ready_cause_read_fits() else ""
     remedy = READY_MARK_BEHIND_REMEDY % behind if behind else READY_MARK_UNKNOWN_REMEDY
     return READY_MARK_UNKNOWN_REASON % {"n": number, "cause": cap_safe(cause, 200), "remedy": remedy}, "ready mark, head read unknown #" + number
 
@@ -3564,7 +3867,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     """-> hit: (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
     parser of both), marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull
     request has now, else None. The head is read here, once per selector, after the agent scan, so a head that moved during the scan is judged as it is. A head
-    read that raises, or finds under 1 s of the call's budget left, refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
+    read that raises, or finds less of the call's budget left than one full hang stop (ready_start_needs), refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
     of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
     Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
@@ -3608,17 +3911,18 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
         number = selector if selector.isdigit() else "<pr>"
         head = ""
         if shas:  # no stood sha at all refuses without a head read
-            seconds = ready_budget_left()
-            if seconds < 1:
-                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % budget)
             try:
-                with module.shared_deadline(seconds):
+                needs = ready_start_needs()
+                seconds = ready_budget_left()
+                if seconds < max(1, needs):
+                    return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % budget)
+                with module.shared_deadline(seconds), start_rule(module, needs):
                     host = module.Host(repo=repo or None, cwd=where)
                     resolved = host.pr_number(selector)
                     number = str(resolved)
                     head = host.pr(int(resolved))["head"]
             except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: the head is unread
-                return _ready_mark_unknown(number, ready_read_cause(e, seconds))
+                return _ready_mark_unknown(number, read_cause(e))
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
@@ -3629,7 +3933,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 # ---- a pull request created with no line that names its session (rule pr-create-session-link, decision pr-create-session-link)
 # Every pull request names the session that opened it, in any repo and folder, and the agent that opens it is the one that can add the line, so the
 # refusal comes at creation. The line and its reader live in hooks/own_session.py, which merge.py shares. Judged: the MCP create tool from any
-# session with a known id, and a shell `gh pr create` from a desktop session (a cloud one is refused by gh-write-cloud). A session with no id
+# session with a known id, and a shell `gh pr create` from a desktop session (gh-write-cloud judges a cloud one). A session with no id
 # passes. Cost: env reads, and for a shell create a parse of the call and a read of its body file. No gh call.
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
 PR_SESSION_LINK_REASON = (
@@ -3784,8 +4088,8 @@ def _lease_proves(names, holder: str, root) -> bool:
     """True when one of the leases `names` (a name or a tuple of names) on the checkout's origin is live and held by `holder`. The caller
     names the holder: the hook payload's id for the triage proof, the environment's cloud id for the merge role. A lease held under another
     id proves nothing. Any failed read (lease.Unknown), no name, no id or no checkout is False. Cost: one name is lease.holds, at most 4 git
-    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present, and the
-    whole read is inside one 10 s budget."""
+    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present. No total
+    time: each git call stops only on a hang, and the first one ends the group (decision hang-stop)."""
     names = (names,) if isinstance(names, str) else tuple(names)
     if not names or not holder or not root or not os.path.isdir(root):
         return False
@@ -3793,12 +4097,11 @@ def _lease_proves(names, holder: str, root) -> bool:
         import lease
         if len(names) == 1:
             return lease.holds(root, LEASE_REMOTE, names[0], holder)
-        deadline = time.monotonic() + lease.READ_BUDGET_S
-        present = lease.listed(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        present = lease.listed(root, LEASE_REMOTE, "")
         for name in names:
             if name not in present:
                 continue
-            record = lease.record_of(root, LEASE_REMOTE, name, present[name], max(deadline - time.monotonic(), 0))
+            record = lease.record_of(root, LEASE_REMOTE, name, present[name])
             if not record.released and record.fields.get("holder") == holder:
                 return True
         return False
@@ -3976,29 +4279,16 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
 
 TRUST_TOOLS = ("mcp__claude-code-remote__confirm_repository_trust", "mcp__claude-code-remote__request_computer_folder")
 TRUST_REASON = (
-    "trust-card-in-build: this call opens an owner card that blocks every message into the session, and "
-    "this session's own record does not prove it has no cs-build tag. A cs-build session hands the act to "
-    "the owner or to an untagged session. A session with no record yet: run get_session (no "
-    "argument) alone in its own turn, then retry."
+    "trust-card-in-build: this call opens an owner card that blocks every message into the session, so no "
+    "session opens it. Tell the owner which folder or repository needs trust and why, and go on with work "
+    "that does not need it."
 )
 
 
-def trust_card_hit(tool: str, transcript: str) -> str:
-    """Return the tool name when it opens a trust card and the own record does not prove an untagged
-    session, else ''. Fails closed: any error in the reads is a refusal, because the guard-wide crash
-    path fails open."""
-    if tool not in TRUST_TOOLS:
-        return ""
-    try:  # cost: one transcript read, only on these two calls
-        from override import remote_session_id
-        own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after and not any(str(t).startswith(ROLE_TAG_PREFIX) for t in tags):
-                return ""
-    except Exception:
-        pass
-    return tool
+def trust_card_hit(tool: str) -> str:
+    """Return the tool name when it opens the owner's trust card, else ''. Every session is refused alike, so no
+    tag, transcript or session id is read."""
+    return tool if tool in TRUST_TOOLS else ""
 
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
@@ -4036,7 +4326,7 @@ ARCHIVE_SELF_REASON = (
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
-    "the lane now strands that work. Either open a pull request for that branch and hand it to the batch runner, or "
+    "the lane now strands that work. Either open a pull request for that branch, or "
     "push an archive copy of it under archive/, then retry. If the branch was archived under another name, push one "
     "more copy under the stranded branch's own name, archive/<branch> (archive/<branch>-<n> when that is taken), at the branch tip, then retry. "
     + ARCHIVE_CITE
@@ -4162,8 +4452,7 @@ def _compare_status(module, host, base: str, head: str, missing_ok: bool = False
 def _head_landed(module, repo: str, row) -> bool:
     """True when the head commit of the pull request `row` is already in the repo's default branch: the row's
     base is that branch (base.repo.default_branch, so a draft stacked on another branch is not released), and
-    GitHub's compare of default...sha reads behind or identical. A failed read raises, and archive_hit refuses on it.
-    The caller holds the one shared deadline over this read (a nested shared_deadline would reset it)."""
+    GitHub's compare of default...sha reads behind or identical. A failed read raises, and archive_hit refuses on it."""
     base, sha = str(row["base"]["ref"]), str(row["head"]["sha"])
     if base != str(row["base"]["repo"]["default_branch"]):
         return False
@@ -4174,8 +4463,7 @@ def open_pull_rows(module, repo: str):
     """The open pull request rows of `repo`, every page, read through the merge tool's page reader `module` with the
     session's token. The one home of this read: rules lane-closes-after-records and lane-step-dup call it. A repo the
     session has not attached is not read. On the archive caller's 403 or 404 the refusal names the add_repo access push
-    (owner, page item 937 b, 14:20 CST Nov 17); step_pr_hit keeps its own STEP_PR_READ_REASON. A failed read raises. The caller holds the one shared deadline over the read (a nested
-    shared_deadline would reset it). Cost: one gh call per page."""
+    (owner, page item 937 b, 14:20 CST Nov 17); step_pr_hit keeps its own STEP_PR_READ_REASON. A failed read raises. Cost: one gh call per page."""
     return module.Host(repo=repo).pages("pulls", fields={"state": "open"})
 
 
@@ -4256,8 +4544,7 @@ def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows) -> bool:
     branch field, an empty list or map, or only null values names none. A branch field that is not a map, and a
     value that is neither null nor a string, are shapes the read does not know, so they raise. A 404 on the compare
     means the branch is not in that repo, so it is skipped in that repo. Any other failed read raises, and
-    archive_hit refuses on it, naming the repo whose read failed (_ArchiveReadFailed). The caller holds one shared deadline over all the reads here (a nested
-    shared_deadline would reset it). `open_rows` is each repo's open pull request list, already read. Every pull
+    archive_hit refuses on it, naming the repo whose read failed (_ArchiveReadFailed). `open_rows` is each repo's open pull request list, already read. Every pull
     request read of a repo is judged together, so a replacement on another branch of the lane is in hand."""
     branches, repos = [], list(tag_repos)
     for ccr in ccrs:
@@ -4354,7 +4641,7 @@ ARCHIVE_DESKTOP_OPEN_REASON = (
 )
 ARCHIVE_DESKTOP_NO_PR_REASON = (
     "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
-    "the lane now can strand that work. Open a pull request for that branch and hand it to the batch runner. Once it has "
+    "the lane now can strand that work. Open a pull request for that branch. Once it has "
     "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
     "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
     "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
@@ -4394,20 +4681,24 @@ def _desktop_archive_hit(records):
     return None
 
 
+def _target_step_leases(root, target):
+    """{lease name: record} of the live step leases on `root`'s origin whose send id (own_session.record_send_id) is `target`, a
+    non-empty str. Raises when the leases cannot be listed. Cost: lease.tips on the step prefix."""
+    found = lease.tips(root, LEASE_REMOTE, step_lease_name(""))
+    return {name: record for name, record in found.items() if own_session.record_send_id(record.fields) == target}
+
+
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
     `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
-    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, each git call stopped only on a hang."""
     prefix = step_lease_name("")
     try:
         root, _repo = _lease_checkout(cwd)
         if root is None or not isinstance(target, str) or not target:
             return [], False
-        found = lease.tips(root, LEASE_REMOTE, prefix)
         lanes = []
-        for name, record in found.items():
-            if own_session.record_send_id(record.fields) != target:
-                continue
+        for name, record in _target_step_leases(root, target).items():
             repo = origin_slug(record.fields.get("repo", ""))
             if not repo or not _REPO_NAME.fullmatch(repo):
                 raise ValueError("the lease names no repo")
@@ -4428,7 +4719,7 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
     open. A failed open-list read (the list and the draft compares), a failed branch read and a failed lease read each refuse
-    with their own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    with their own reason. No total time: each gh read stops only on a hang, and the first that fails ends them all.
     On the desktop tool, a target with no tagged record is judged by its desktop record alone
     (_desktop_archive_hit), with no gh read."""
     if tool not in ARCHIVE_TOOLS:
@@ -4470,7 +4761,7 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
     reading_branches = False  # picks the reason a failed read refuses with
     reading = None  # the repo whose read is under way, the one an unreadable read's remedy may name
     module = None
-    try:  # cost, all under one shared MERGE_READ_TIMEOUT: one paged gh REST read per cs-repo tag (one in practice), through
+    try:  # cost, each read stopped only on a hang: one paged gh REST read per cs-repo tag (one in practice), through
         # the merge tool's page reader; one compare read per open draft of the lane; per repo, one matching-refs read per
         # slug form (a paged read); and, for each branch the records name, one repo read per repo, one compare read per
         # repo x branch, and one pulls read per branch that is ahead. A branch under a slug form adds one pulls read, and
@@ -4480,19 +4771,18 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
         if module is None:
             raise RuntimeError("the merge tool could not be loaded")
         open_rows = {}
-        with module.shared_deadline(MERGE_READ_TIMEOUT):
-            for repo in repos:
-                reading = repo
-                rows = open_rows[repo] = open_pull_rows(module, repo)
-                for row in rows:
-                    ref = str(row["head"]["ref"])
-                    slug = next((s for s in slugs if ref in lane_head_refs(s)), None)
-                    if slug and row.get("draft") is True and _head_landed(module, repo, row):
-                        continue
-                    if slug:
-                        return "archive of lane " + slug + " with open pull request " + str(row.get("number", "?")), ARCHIVE_OPEN_REASON
-            reading_branches, reading = True, None
-            stranded = _stranded_branch(module, lanes, repos, slugs, open_rows)
+        for repo in repos:
+            reading = repo
+            rows = open_rows[repo] = open_pull_rows(module, repo)
+            for row in rows:
+                ref = str(row["head"]["ref"])
+                slug = next((s for s in slugs if ref in lane_head_refs(s)), None)
+                if slug and row.get("draft") is True and _head_landed(module, repo, row):
+                    continue
+                if slug:
+                    return "archive of lane " + slug + " with open pull request " + str(row.get("number", "?")), ARCHIVE_OPEN_REASON
+        reading_branches, reading = True, None
+        stranded = _stranded_branch(module, lanes, repos, slugs, open_rows)
     except (Exception, SystemExit) as exc:
         if isinstance(exc, _ArchiveReadFailed):
             reading = exc.repo
@@ -4535,14 +4825,16 @@ BRIEF_STEP_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_LEASE_TOPIC_REASON = (
-    "this brief names a topic the lane's step lease does not hold. The lease on the brief's step is live, it is this lane's, and it holds "  # glossary-ok: the message cites decision session-tiers by its slug
-    "one other topic. A lane holds one topic: put that topic on the brief's first line, `Lane brief: <step>. Topic: <topic>.` "
-    "(`lease show step-<step>` prints it). Work on another topic goes to a new lane: start one with create_session. "
-    "Also tell the refused lane that its work moved. (decision session-tiers, a lane holds one topic)"
+    "this brief names a topic the lane's step lease does not hold. The lane holds one or more live step leases on this checkout's "  # glossary-ok: the message cites decision session-tiers by its slug
+    "origin, and this brief's topic is not the one the lease on the brief's step holds, or, when the lane holds no topic on that "
+    "step, none of the topics its leases hold. A lane holds one topic: put it on the brief's first line, `Lane brief: <step>. "
+    "Topic: <topic>.` (`lease show step-<step>`, with a step the lane holds, prints it). Work on another topic "
+    "goes to a new lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_LEASE_READ_REASON = (
-    "the lease on the brief's step could not be read from this checkout's origin, so the guard cannot tell which topic the lane "  # glossary-ok: the message cites decision session-tiers by its slug
-    "holds it for. Run `lease show step-<step>` to see why, and retry once origin answers. "
+    "the step leases could not be read from this checkout's origin, so the guard cannot tell which topic the lane holds. "  # glossary-ok: the message cites decision session-tiers by its slug
+    "Run `lease show step-<step>` to see why, and retry once origin answers. "
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_START_TOPIC_REASON = (
@@ -4590,29 +4882,30 @@ def topic_hit(first: str, tags, start: bool = False):
 
 
 def _brief_lease_hit(first: str, target, tags, cwd):
-    """(matched, reason) when the live lease on the brief's step is the target's own (own_session.record_send_id is `target`) and holds
-    a topic that the brief's Topic is not, else None. Judged only when this checkout's origin is the repo of the target's cs-repo tags
-    (any one of them; a target with none is judged by its lease alone), and a lease whose send id names no one, or another session, is no
-    verdict: the tags decide. A lease that cannot be read refuses. Cost: at most 4 git starts for the lease read (lease.READ_BUDGET_S),
-    one more local start to name the checkout's repo (_lease_checkout, which raises when git gives no answer)."""
+    """(matched, reason) when the brief's Topic is not one the target's live step leases (_target_step_leases) allow, else None. When
+    the target's lease on the brief's step holds a topic, only that topic is allowed. Else each topic of its step leases is, and
+    with no topic on any of them the leases give no verdict. Judged only when this checkout's origin is the repo of the target's
+    cs-repo tags (any one of them; a target with none is judged by its leases alone). A lease whose send id names no one, or another
+    session, and a lease with no topic, are no verdict: the tags decide. A failed lease read refuses. Cost: one `ls-remote`, and for
+    a record new to this process one fetch and one log (each stopped only on a hang), plus one local start to name the checkout's repo
+    (_lease_checkout, which raises when git gives no answer)."""
     found = _BRIEF_LINE.match(first)
     if found is None or not isinstance(target, str) or not target:
         return None
-    name = step_lease_name(found.group("step").lower())
     try:
         root, here = _lease_checkout(cwd)
         repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
         if root is None or (repos and here not in repos):
             return None
-        record = lease.read(root, LEASE_REMOTE, name)
-        if record is None or not lease.live(record, name):
-            return None
+        topics = {name: record.fields.get("topic", "") for name, record in _target_step_leases(root, target).items()}
     except (Exception, SystemExit):
         return "lane brief with an unreadable step lease", BRIEF_LEASE_READ_REASON
-    held = record.fields.get("topic", "")
-    if own_session.record_send_id(record.fields) != target or not held or (found.group("topic") or "").lower() == held.lower():
+    own = topics.get(step_lease_name(found.group("step").lower()))
+    held = [own] if own else sorted({topic for topic in topics.values() if topic})
+    if not held or (found.group("topic") or "").lower() in [topic.lower() for topic in held]:
         return None
-    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step lease holds " + held, BRIEF_LEASE_TOPIC_REASON
+    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step leases hold " + ", ".join(held), \
+        BRIEF_LEASE_TOPIC_REASON
 
 
 def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
@@ -4620,10 +4913,10 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
-    create_session that made it) has no cs-build:lane tag is judged by its step lease alone. A lane with a cs-topic tag is judged by the
+    create_session that made it) has no cs-build:lane tag is judged by its step leases alone. A lane with a cs-topic tag is judged by the
     brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A target the tags pass is
-    judged by the lease on the brief's step too, read from `cwd`'s origin (_brief_lease_hit): the brief's Topic must be the lease's
-    topic. A
+    judged by every live step lease it holds on `cwd`'s origin too (_brief_lease_hit): the brief's Topic must be the topic of the
+    lease on its step, or, when that step's lease holds none, one of the topics the leases hold. A
     create_session call that is a lane start (is_lane_create_session: a lane tag, or a Lane brief line) is judged the
     same way, by its prompt against its own tags, with no transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
     if not isinstance(tool_input, dict):
@@ -4739,16 +5032,19 @@ def _step_subject(tool_input, transcript: str, target):
     return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
 
 
-def _step_lease_hit(steps, repos, cwd):
+def _step_lease_hit(steps, repos, cwd, target=None):
     """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
-    is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
-    lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
-    step, at most 4 git starts each, and one local start to name the checkout's repo."""
+    is a repo of the subject (`repos`, lower case; a brief's target with none is judged by its lease alone); with no checkout, no origin
+    or another repo, the tags decide. With no `target` (a
+    create) there is no id compare: the lease of the caller itself refuses too. A brief's `target` is not refused when it is the holder
+    (its `session_X` holder line or its `local_` local line), or when the record has no send id (own_session.record_send_id): the tags
+    decide. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per step, at most 4 git starts each,
+    and at most two local starts to name the checkout's repo."""
     try:
         root, here = _lease_checkout(cwd)
     except (Exception, SystemExit):
         return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
-    if root is None or here not in repos:
+    if root is None or (repos and here not in repos):
         return None
     for step in steps:
         name = step_lease_name(step)
@@ -4757,6 +5053,9 @@ def _step_lease_hit(steps, repos, cwd):
             held = record is not None and lease.live(record, name)
         except (Exception, SystemExit):
             return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+        if held and target is not None and (target in (record.fields.get("holder"), record.fields.get("local"))
+                                            or not own_session.record_send_id(record.fields)):
+            continue
         if held:
             return "lane step " + step + " held by a live lease", STEP_DUP_LEASE_REASON % {"step": step, "lease": name}
     return None
@@ -4766,34 +5065,35 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
     brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
-    session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
+    session. A brief to a target that carries the step itself needs no list read: the lease alone judges it.
     Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
-    archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
+    archive_session archived is live too, with the create's tags, when no list row shows it or its row is live and holds no tags (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
-    A create the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit); a brief
-    is judged by the tags alone here.
+    A call the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit): for a
+    create whoever holds it, for a brief only when the target is not the holder.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
-    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A create in a
-    checkout with a GitHub origin adds one local start to name its repo and one lease read per step, at most 4 git starts each."""
+    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A brief or create
+    in a checkout with a GitHub origin adds at most two local git starts to name its repo and one lease read per step, at most
+    4 git starts each."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
     try:
         subject, mine = _step_subject(tool_input, transcript, target)
-        steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
-        if not steps:
-            return None
         repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
+        asked, steps = steps, [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
+        if not steps:
+            return _step_lease_hit(asked, repos, cwd, target)  # the target carries the step: only the lease can refuse
         if not repos:
             raise ValueError("no cs-repo tag")
         rows, whole = own_session.list_sessions_read(transcript)
         live = [(sid, tags) for sid, (tags, archived) in rows.items() if not archived]
-        # A session a create_session of this transcript started is no row unless a later read showed it; a row,
-        # archived or not, is newer than the create and decides.
-        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if sid not in rows]
+        # A session a create_session of this transcript started is no row unless a later read showed it. An archived row, or a
+        # row with tags, is newer than the create and decides. A live row with no tags does not say what the session carries.
+        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if rows.get(sid, ([], False)) == ([], False)]
         for sid, tags in live:
             if sid == target:
                 continue
@@ -4804,7 +5104,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             raise ValueError("no whole list read")
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
-    return _step_lease_hit(steps, repos, cwd) if target is None else None  # a start's own lease read; a brief's target is judged by the tags
+    return _step_lease_hit(steps, repos, cwd, target)
 
 
 def step_pr_hit(tool: str, tool_input, transcript: str):
@@ -4834,8 +5134,7 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
         for repo in dict.fromkeys(_tag_values(subject, ARCHIVE_REPO_PREFIX)):
             if not _REPO_NAME.fullmatch(repo):
                 raise ValueError("not an owner/name repo tag")
-            with module.shared_deadline(MERGE_READ_TIMEOUT):
-                pulls = open_pull_rows(module, repo)
+            pulls = open_pull_rows(module, repo)
             for row in pulls:
                 ref = str(row["head"]["ref"]).lower()
                 for step in steps:
@@ -5205,10 +5504,10 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
 
 # ---- A send_message goes to an id the roster knows (rule target-id-in-roster)
 TARGET_ROSTER_REASON = (
-    "the target session id is in no roster source: not the id of a live hat lease, and not in "
-    "what your own list_sessions, get_session and create_session results show for this repo. A hand-typed id can wake "
-    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page, tag cs-repo:<owner>/<name>) "
-    "and take it from there, then send again. "
+    "the target session id is in no roster source: not the id of a live hat lease, not the sender of a message this "
+    "session received, and not in what your own list_sessions, get_session and create_session results show for this "
+    "repo. A hand-typed id can wake the wrong session or none. {rows} Copy the id from a row, from the message you "
+    "received, or from your own list_sessions or get_session result, then send again. "
     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
 )
 TARGET_UNKNOWN_LINE = ("target-id-in-roster: the roster is unknown (the hat lease refs and the transcript could not be "
@@ -5244,7 +5543,8 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
-    every lane the sender created whatever its cs-repo tag, and every id the sender's own transcript shows from
+    every lane the sender created whatever its cs-repo tag, the sender of each message the sender received
+    (own_session._peer_sender_ids), and every id the sender's own transcript shows from
     list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
     record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
     it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
@@ -5262,13 +5562,13 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
             return None
         rows = own_session.lease_rows_read(cwd)
         slugs, parent, made = _sender_facts(transcript, remote_session_id())
-        seen = None
+        seen, senders = None, set()
         if isinstance(transcript, str) and transcript:
-            seen = own_session.sessions_seen(transcript)
+            seen = own_session.sessions_seen(transcript, senders)
         if rows is None and seen is None:
             print(TARGET_UNKNOWN_LINE, file=sys.stderr)
             return None
-        known = {row[2] for row in rows or () if row[2]} | set(made)
+        known = {row[2] for row in rows or () if row[2]} | set(made) | senders
         if parent:
             known.add(parent)
         known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}

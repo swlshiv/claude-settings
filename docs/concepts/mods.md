@@ -4,7 +4,6 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 
 ## Members
 
-- record: decision-watch-mod-limits
 - record: session-board-mod-limits
 - record: desktop-statusline-mod-limits
 - record: plain-diff-mod-limits

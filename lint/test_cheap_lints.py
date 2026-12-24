@@ -31,6 +31,9 @@ CodeCheckReady and TimePinnedReady read their steps of checks.yml and the repo's
 checks.yml. The checks job's records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
 without the real action.
 """
+import ast
+import contextlib
+import io
 import json
 import os
 import re
@@ -52,6 +55,9 @@ PROBES = os.path.join(ROOT, "lint", "compliance_probes.py")  # the probe whose l
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and of the pattern that reads its line
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+sys.path.insert(0, os.path.join(ROOT, "testing"))
+import silent_child as hang_child  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
 
 WORKFLOW = """\
@@ -269,6 +275,16 @@ def run_repo(repo, case, script, args=(), body=None, gh=("none", None), extra_en
     return done.returncode, done.stdout.splitlines()
 
 
+def cheap_functions():
+    """bin/cheap-lints' own functions, run in this process: its source without the closing `sys.exit(main(...))`."""
+    with open(CHEAP, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.Expr) and ast.unparse(n).startswith("sys.exit("))]
+    names = {"__name__": "cheap_lints", "__file__": CHEAP}
+    exec(compile(tree, CHEAP, "exec"), names)
+    return names
+
+
 def run_cheap(text, args=()):
     """Run this checkout's bin/cheap-lints in a fresh fixture repo whose stamp.json is `text`."""
     return run_in(new_case(), text, CHEAP, args)
@@ -365,6 +381,11 @@ class CheapLints(unittest.TestCase):
                 want = 0 if args else 1
                 self.assertEqual(len(gh_calls(case)), want, "gh was read %d times, want %d: the plain run reads the open pull request once, "
                                  "--diff not at all: %r" % (len(gh_calls(case)), want, gh_calls(case)))
+        said = io.StringIO()
+        with hang_child.silent_child(_nowindow, lambda argv: "lines" in argv) as reached, contextlib.redirect_stdout(said):
+            cheap_functions()["print_owed_lines"](_nowindow, ROOT, ROOT, "main")
+        self.assertTrue(reached, "scope: the lines probe was not started")
+        self.assertIn("not read owed Rules checked lines", said.getvalue(), "a silent lines probe was waited out, not stopped on a hang")
 
     def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
         moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
@@ -465,6 +486,12 @@ class RecordsBodyRead(unittest.TestCase):
                     self.assertNotIn("unknown", not_run[0], "the not-run line for %s says unknown, though no read failed: %r" % (label, not_run[0]))
                 self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
                 self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
+        repo = make_fixture(new_case(), config_text(["Pass one", RECORDS_STEP]))  # on a branch, so the gh read is reached
+        with hang_child.silent_child(_nowindow, lambda argv: argv[1:3] == ["pr", "list"], '[{"body": "x"}]') as reached:
+            body, why = cheap_functions()["open_pr_body"](_nowindow, repo)
+        self.assertTrue(reached, "scope: no `gh pr list` start was picked")
+        self.assertTrue(body is None, "a silent `gh pr list` was waited out, not stopped on a hang")
+        self.assertIn("unknown: the open pull request could not be read", why)
 
     def test_a_git_that_cannot_start_for_the_branch_read_is_unknown_and_not_a_detached_head(self):  # red on the old code: the branch read takes the error for a detached HEAD
         """The branch read of open_pr_body is one git start. When git cannot start, the not-run line says unknown and never a detached HEAD, and
@@ -491,6 +518,11 @@ class RecordsBodyRead(unittest.TestCase):
         self.assertNotIn("detached HEAD", not_run[0], "a git that cannot start reads as a detached HEAD: %r" % not_run[0])
         self.assertIn("(unknown: ", not_run[0], "the not-run line for a git that cannot start does not say unknown: %r" % not_run[0])
         self.assertEqual(gh_calls(case), [], "gh was read after git could not start the branch read: %r" % gh_calls(case))
+        with hang_child.silent_child(_nowindow, lambda argv: "--show-current" in argv) as reached:
+            body, why = cheap_functions()["open_pr_body"](_nowindow, repo)
+        self.assertTrue(reached, "scope: no `git branch --show-current` start was picked")
+        self.assertTrue(body is None and why.startswith("unknown: git could not be run"),
+                        "a silent branch read was not stopped on a hang and read as unknown: %r" % why)
 
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
@@ -525,7 +557,7 @@ class DiffFlag(unittest.TestCase):
         A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
         reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
-        new_rows = ("Glossary homes and avoided names", "Cost line pins", CODE_CHECK, RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
+        new_rows = ("Glossary homes and avoided names", "checks-9:Cost line pins", CODE_CHECK, RECORDS_STEP, "checks-9:Decisions on a concept page", TIME_PINNED)
         rows = real_diff_rows()
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's --diff rows (readyChecks less readyDiffSkip) do not hold %r: a --diff run cannot run that check" % name)
@@ -638,15 +670,22 @@ class DiffFlag(unittest.TestCase):
     def test_diff_over_the_cpu_limit_runs_no_row_and_exits_two(self):
         """The brake's own reading: at or over the CPU limit, --diff runs no row, prints its unknown line and exits 2, since the draft
         run on GitHub runs the rows. The load stand-in reads 5.0 per CPU against a limit of 4.0. The list names the records step and gh
-        would answer a body, yet the brake refuses before any read, so gh is not called."""
-        case = new_case()
-        repo = make_fixture(case, config_text(DIFF_READY + [RECORDS_STEP], diff=DIFF_ROWS + [RECORDS_STEP]))
-        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT), extra_env={"CHEAP_LOAD": "5.0"})
-        self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
-        self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
-        self.assertTrue(any(line.startswith("unknown cheap-lints --diff: the Mac is over the load brake's limit") for line in lines),
-                        "no `unknown cheap-lints --diff: the Mac is over the load brake's limit` line: %r" % lines)
-        self.assertEqual(gh_calls(case), [], "--diff over the CPU limit read GitHub: %r" % gh_calls(case))
+        would answer a body, yet the brake refuses before any read, so gh is not called. A cloud session is named as one, and its line
+        says that a push alone starts no CI run; a local line says neither."""
+        for remote, host, needs_pr in (("", "the Mac", False), ("true", "this cloud session", True)):
+            with self.subTest(remote=remote):
+                case = new_case()
+                repo = make_fixture(case, config_text(DIFF_READY + [RECORDS_STEP], diff=DIFF_ROWS + [RECORDS_STEP]))
+                rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT),
+                                     extra_env={"CHEAP_LOAD": "5.0", "CLAUDE_CODE_REMOTE": remote})
+                self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
+                self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
+                opening = "unknown cheap-lints --diff: %s is over the load brake's limit" % host
+                busy = [line for line in lines if line.startswith(opening)]
+                self.assertEqual(len(busy), 1, "not one `%s` line: %r" % (opening, lines))
+                self.assertEqual("open pull request" in busy[0], needs_pr,
+                                 "the open pull request words are wrong for CLAUDE_CODE_REMOTE=%r: %r" % (remote, busy[0]))
+                self.assertEqual(gh_calls(case), [], "--diff over the CPU limit read GitHub: %r" % gh_calls(case))
 
     def test_diff_under_the_cpu_limit_runs_its_rows(self):  # the control: the same fixture at a quiet load runs its rows
         case = new_case()
@@ -1119,7 +1158,7 @@ CODE_CHECK = "Code check"
 REAL_CHECKS = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 REAL_CONFIG = os.path.join(ROOT, ".github", "stamp.json")
 # What the step reads from the tree: its action, the tool table and the ruff config (the set LintTools in lint/test_ci_job.py copies).
-CODE_FILES = ("actions/code-check", "lint/code_check_standard.json", "ruff.toml")
+CODE_FILES = ("actions/code-check", "hooks/utf8_streams.py", "lint/code_check_standard.json", "ruff.toml")  # hooks/utf8_streams.py: code_check.py switches its streams through it
 CODE_BASE = "def check():\n    return 1\n"  # origin/main's a.py: clean
 CODE_CLEAN = "def check():\n    return 1\n\n\ndef other():\n    return 2\n"  # a lane's a.py that adds a second, differently named def
 CODE_DUPLICATE = "def check():\n    return 1\n\n\ndef check():\n    return 2\n"  # ruff's F811: a function defined twice
@@ -1339,26 +1378,26 @@ class CodeCheckReady(unittest.TestCase):
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
 
 
-# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-3). The entry names its job; the bare name is the step's.
-TIME_PINNED = "checks-3:Time-pinned new-finding check"
+# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-11). The entry names its job; the bare name is the step's.
+TIME_PINNED = "checks-11:Time-pinned new-finding check"
 TIME_PINNED_STEP = "Time-pinned new-finding check"
 # What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
 # the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
 # with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
 TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                     "hooks/_nowindow.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+                     "hooks/_nowindow.py", "hooks/utf8_streams.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
 TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 
 
 def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
-    """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
-    job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
+    """A fixture repo for the checks-11 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
+    job checks-11 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
     readyChecks entries that this fixture's steps name, in the repo's own order, then `extra_checks`. `fixture_steps` are names of WORKFLOW's
     steps, added to job checks after the records stub. -> the repo path."""
     workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
                 + records_stub() + "".join(fixture_step(name) for name in fixture_steps)
-                + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+                + "  checks-11:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-11"))
     ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
     repo = make_fixture(case, ready_json, workflow=workflow)
     for rel in TIME_PINNED_FILES:

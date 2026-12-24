@@ -28,6 +28,8 @@ HOOKS = os.path.realpath(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(0, LINT)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import layout  # noqa: E402  the one home of the layout reader and of the account variable's name (lint/layout.py)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "testing"))
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 TEMPLATE = os.path.join(HERE, "page.html")
 with open(TEMPLATE, encoding="utf-8") as f:
@@ -1060,6 +1062,15 @@ class Stale(unittest.TestCase):
                     r = self.items_run(page, items, env)
                     self.assert_page_word(r, word, code)
                     self.assert_wait_line(r, 154, RUN, "unknown")
+        with self.subTest(gh="is silent and is stopped on a hang"):
+            with mock.patch.object(sys, "path", [HERE, os.path.join(HERE, "..", "..", "hooks")] + sys.path):
+                import _nowindow
+                import stale_pages
+                with silent_child(_nowindow, lambda argv: argv[1:3] == ["run", "view"], RUN_DONE[1]) as reached:
+                    with self.assertRaisesRegex(ValueError, "gh did not run",
+                                                msg="a silent gh was not stopped on a hang: its late answer was read"):
+                        stale_pages.ask_gh(RUN_ARGV.split())
+            self.assertTrue(reached, "ask_gh started no gh")
 
     def test_without_items_gh_is_never_called(self):
         current, _ = self.current_and_behind()
@@ -5613,6 +5624,38 @@ class SessionLine(unittest.TestCase):
         self.roadmap(root, self.record(self.other_blob))  # origin/roadmap holds another blob: the wrong branch reads as other_blob
         self.roadmap(root, self.record(self.main_blob), branch="plans")
         self.assertEqual(load_stale_pages().read_record_stamp(root), self.main_blob, "the stamp was not read from origin/plans")  # glossary-ok: the page-built stamp of stale_pages.py
+        sys.path.append(os.path.join(HERE, "..", "..", "hooks"))
+        sys.path.append(os.path.join(HERE, "..", "..", "testing"))
+        import _nowindow
+        import limits
+        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+        mod = load_stale_pages()
+        good = json.dumps({"blob": self.main_blob})
+        page = "%s commit 1\nx\n%s blob 1\ny\n" % ("a" * 40, "b" * 40)
+        for verb, read, arg, answer in (("show", mod.read_record_stamp, root, good),  # glossary-ok: the page-built stamp of stale_pages.py
+                                        ("cat-file", mod.read_origin_main, self.main, page)):
+            with self.subTest(silent=verb):
+                with stand_in.silent_child(_nowindow, lambda argv: verb in argv, answer) as reached:
+                    got = read(arg)
+                self.assertTrue(reached, "scope: no `git %s` start was picked" % verb)
+                self.assertTrue(got is None, "a silent `git %s` was waited out, not stopped on a hang" % verb)
+        # The two windows: the session-start line runs in a hook, single-page mode's read of main's page does not.
+        in_hook = limits.limit("hook-read-silence-seconds")
+        outside = _nowindow.hang_seconds_default()
+        for label, call, verbs, window in (
+                ("session start", lambda: mod.session_line(root, self.main, url=URL % "sspage"), ("cat-file", "show"), in_hook),
+                ("single-page mode", lambda: mod.find_template(None), ("cat-file",), outside)):
+            with self.subTest(window=label):
+                real, seen = _nowindow.run, []
+
+                def run(argv, *args, **kwargs):
+                    seen.extend((verb, kwargs.get("hang"), kwargs.get("timeout")) for verb in verbs if verb in argv)
+                    return real(argv, *args, **kwargs)
+
+                with mock.patch.object(_nowindow, "run", run), mock.patch.object(mod, "checkout_of", return_value=self.main):
+                    call()
+                self.assertEqual(set(seen), {(verb, window, None) for verb in verbs},
+                                 "%s: (read, hang, total limit)" % label)
 
     def test_4_an_unreadable_record_branch_key_reads_as_no_stamp(self):  # glossary-ok: the page-built stamp of stale_pages.py
         root = self.root(record_branch="a..b")  # not a branch name

@@ -52,7 +52,6 @@ catcher suite: `CAUGHT`, `MISS` or `UNKNOWN` per defect. With `--base`, each id 
 with a family row also prints its `hooks/test_guard.py::<family>` lines beside the suites that import it.
 """
 
-import ast
 import contextlib
 import fnmatch
 import functools
@@ -2385,10 +2384,6 @@ MUTATIONS = [
      '    index = resolve_command(tokens)\n    if index is None or basename(tokens[index]) not in ("gh", "gh.exe"):\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      '    index = next((i for i, t in enumerate(tokens) if basename(t) in ("gh", "gh.exe")), None)\n    if index is None:\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      "guard", 'merge-checks: the words of a merge in an echo are no merge'),
-    ("merge-checks: the read has no time limit",
-     '            module.SH_TIMEOUT = MERGE_READ_TIMEOUT',
-     '            module.SH_TIMEOUT = None', "guard",
-     'merge-checks: a gh slower than the guard waits is unknown'),
     ("bare-merge: a stamp with a merge block reads as not using the merge tool",
      '"merge" in config', 'False', "guard",
      'bare-merge: gh pr merge in a repo with a merge block denies'),
@@ -3299,7 +3294,7 @@ MUTATIONS = [
     ("call judge spawn filter: an audit Explore on haiku is not judged",
      '    return not model or "haiku" in model',
      '    return not model',
-     "calljudge", "an audit Explore on haiku makes 1 model call"),
+     "calljudge", "control: an audit Explore on haiku makes 1 model call"),
     ("call judge spawn filter: an Explore with no model field is not judged",
      '    return not model or "haiku" in model',
      '    return "haiku" in model',
@@ -3458,14 +3453,21 @@ MUTATIONS = [
      "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
-    ("trust-card-in-build: a set_session_tags call on another session voids the own proof",
+    ("trust-card-in-build: the guard lets the trust card through",
+     '    return tool if tool in TRUST_TOOLS else ""', '    return ""', "guard",
+     "in a session whose record has no cs-build tag is refused"),
+    ("load-brake: a set_session_tags call on another session voids the lane record",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "after an untagged read and then a set_session_tags call on another session allows"),
-    ("trust-card-in-build: a set_session_tags call with no id list is ignored, so the proof stands",
+     "a lane session whose record is tagged on another session after it"),
+    ("load-brake: a set_session_tags call with no id list is ignored, so the lane record stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "after an untagged read and a set_session_tags call that names no sessions is refused"),
+     "a lane whose record is followed by a tag call that names no sessions"),
+    ("load-brake: a newer own record does not clear an earlier set_session_tags call",
+     '                            newest, tagged_after, newest_ccr = ccr["tags"], False, ccr',
+     '                            newest, newest_ccr = ccr["tags"], ccr', "guard",
+     "a lane whose record is read again after its own tag call"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -4387,6 +4389,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
+                              "holds a case of its rule",
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
@@ -4435,6 +4439,7 @@ def report_main(argv) -> int:
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
 # A failed or missing select runs every changed suite.
+# t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
@@ -4452,7 +4457,7 @@ import importlib, os, sys
 sys.path.insert(0, os.getcwd())
 from harness.tests.home import isolated_home
 name = sys.argv[1][:-3].replace('/', '.')
-group = name.startswith('harness.tests.t7.')
+group = name.startswith('harness.tests.t7.') or name == 'harness.tests.t7_box_map'
 with isolated_home():
     if group:
         t7 = importlib.import_module('harness.tests.t7_store_and_seams')
@@ -4463,6 +4468,8 @@ with isolated_home():
 passed = getattr(result, 'passed', None)
 if passed is not True and passed is not False:
     raise TypeError('run() returned no Result with a bool passed: %r' % (result,))
+for skip, reason in getattr(result, 'skips', ()):
+    print('%s: SKIPPED \u2014 %s' % (skip, reason))
 if not passed:
     print('FAIL: ' + name)
     print(result.detail)
@@ -4774,7 +4781,7 @@ def known_defects_main(argv) -> int:
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
-        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed" % args.list_path)
+        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed; a repository with no known defect commits an empty list []" % args.list_path)
         return 1
     try:
         with open(args.list_path, encoding="utf-8") as handle:
@@ -5316,9 +5323,10 @@ def _profile_of(item: str, root: str, cache: dict):
 
 
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
-# The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
-# (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
-# equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
+# The suites that read every path, whatever the diff picks: a queue run adds them to the list, and a records-only one leaves out those
+# of RECORD_FREE_SUITES. ci-scope.sh reads both literals by ast (its wrapper unions them into the padded list), so each stays one plain
+# tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps this one equal to the suites that list the repository's own files, so
+# a suite that reads a folder no import reaches is named here.
 WHOLE_TREE_SUITES = (
     "actions/code-check/test_action.py", "actions/ste-lint/test_action.py", "hooks/test_agent_brief.py",
     "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py",
@@ -5341,9 +5349,25 @@ WHOLE_TREE_SUITES = (
     "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
     "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
     "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
-    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_review_tally.py",
+    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
+    "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
+    "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
     "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
+)
+# The WHOLE_TREE_SUITES that no record under docs/ can turn red. testing/record_free.py keeps the list true, run daily by
+# .github/workflows/record-free.yml.
+RECORD_FREE_SUITES = (
+    "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py", "hooks/test_daily_note.py",
+    "hooks/test_judge_fail_alert.py", "hooks/test_mutate_ci.py", "hooks/test_mutate_shared.py",
+    "hooks/test_refresh_whole.py", "hooks/test_wrappers.py", "lint/test_check_comment_narration.py",
+    "lint/test_check_git_arg_lists.py", "lint/test_check_hook_stubs.py", "lint/test_check_mod_versions.py",
+    "lint/test_check_project_ops_roles.py", "lint/test_check_red_run.py", "lint/test_check_ruling_kind.py",
+    "lint/test_check_skill_model_rows.py", "lint/test_check_stable_readers.py", "lint/test_ci_job.py",
+    "lint/test_hang_shell.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py",
+    "lint/test_no_window_spawn.py", "lint/test_touched_tests.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "actions/ste-lint/test_action.py", "hooks/test_session_start.py", "lint/test_check_glossary.py",
+    "lint/test_check_python_floor.py", "lint/test_stale_cites.py",
 )
 
 
@@ -5779,7 +5803,7 @@ def mutation_parts(entry):
 
 # MUTATE_SINCE=<full sha> runs only the rows that the commit lacks, or lists with another row. A row is the same only when
 # the whole row matches, target and only_on included. The commit is read with git show and its text is parsed, never run:
-# the MUTATIONS table and each hooks/mutants/*.py ROWS list are read with ast.literal_eval, so no code from the base runs.
+# the MUTATIONS table and each hooks/mutants/*.py ROWS list are read with mutate_shared.literal_assign, so no code from the base runs.
 def _base_text(root, sha, rel):
     """The text of `rel` at commit `sha`. Raise ValueError when git cannot show it."""
     done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (sha, rel)], capture_output=True, encoding="utf-8",
@@ -5787,22 +5811,6 @@ def _base_text(root, sha, rel):
     if done.returncode != 0:
         raise ValueError("%s cannot be read at %s: %s" % (rel, sha, done.stderr.strip()))
     return done.stdout
-
-
-def _literal_assign(text, name, rel):
-    """The value of the module-level `name = <literal>` assignment in `text`. Raise ValueError when there is none,
-    the text does not parse, or the value is not a literal."""
-    try:
-        tree = ast.parse(text, filename=rel)
-    except SyntaxError as error:
-        raise ValueError("%s does not parse: %s" % (rel, error)) from error
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
-            try:
-                return ast.literal_eval(node.value)
-            except (ValueError, TypeError, SyntaxError) as error:
-                raise ValueError("%s: %s is not a literal (%s)" % (rel, name, error)) from error
-    raise ValueError("%s has no %s assignment" % (rel, name))
 
 
 def base_mutation_rows(sha):
@@ -5813,14 +5821,14 @@ def base_mutation_rows(sha):
         raise ValueError("%r is not a full commit sha" % sha)
     root = os.path.dirname(HERE)
     rel = "hooks/mutate_guard.py"
-    rows = list(_literal_assign(_base_text(root, sha, rel), "MUTATIONS", rel))
+    rows = list(mutate_shared.literal_assign(_base_text(root, sha, rel), "MUTATIONS", rel))
     listed = _nowindow.run(["git", "-C", root, "ls-tree", "-r", "--name-only", sha, "--", "hooks/mutants"],
                            capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
     if listed.returncode != 0:
         raise ValueError("hooks/mutants cannot be listed at %s: %s" % (sha, listed.stderr.strip()))
     for name in listed.stdout.splitlines():
         if name.endswith(".py") and posixpath.dirname(name) == "hooks/mutants":
-            rows.extend(_literal_assign(_base_text(root, sha, name), "ROWS", name))
+            rows.extend(mutate_shared.literal_assign(_base_text(root, sha, name), "ROWS", name, once=True))
     for row in rows:
         if not isinstance(row, tuple) or not 3 <= len(row) <= 6:
             raise ValueError("a row of %s is not a tuple of 3 to 6 fields: %r" % (sha, row))
@@ -5845,6 +5853,7 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("merge", "merge_prose_judge.py"),
                     os.path.join("merge", "merge_main_run.py"),
+                    os.path.join("merge", "merge_lock.py"),
                     os.path.join("merge", "merge_audit_prs.py"),
                     os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("merge", "merge_queue.py"),
@@ -5852,6 +5861,16 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_review_log.py"),
                     os.path.join("merge", "merge_review_read.py"),
                     os.path.join("merge", "merge_host.py"),
+                    os.path.join("merge", "merge_pr_ledger.py"),
+                    os.path.join("merge", "merge_pace.py"),
+                    os.path.join("merge", "merge_records.py"),
+                    os.path.join("merge", "merge_heal.py"),
+                    os.path.join("merge", "merge_trees.py"),
+                    os.path.join("merge", "merge_after_land.py"),
+                    os.path.join("merge", "merge_net.py"),
+                    os.path.join("merge", "merge_config.py"),
+                    os.path.join("merge", "merge_freeze.py"),
+                    os.path.join("merge", "merge_role.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
@@ -5956,6 +5975,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
+        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
+        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
@@ -5966,7 +5988,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
 
 
 def run_controls(sources, work: str, entries):
-    """Return {target: function} with one filtered control per target that has a mutation to run here.
+    """Return {target: function} with one control function per target that has a mutation to run here.
 
     A control is `run_suite` on the unmutated layout, built by `lay_out` with an identity mutation and
     filtered to one required case of that target's own mutations (`run_control`). It answers one question:
@@ -5978,9 +6000,12 @@ def run_controls(sources, work: str, entries):
     (`mutate_shared.control_verdict`). `work` is `main`'s folder, after `main` has laid the shared guard family,
     lint and guard reads in it.
 
-    Cost (rule outcomes-mechanize-rules): one filtered suite run and one temp tree per target per run, inside
-    the job cap. A filtered run takes seconds, as a mutant's first stage does. It writes no log and starts no
-    timer, thread or other long-lived process beyond the run's own pool."""
+    Cost (rule outcomes-mechanize-rules): one temp tree per target per run, inside the job cap, and one filtered
+    suite run per target, save the targets of ALONE_TARGETS. Such a target takes one filtered run for each distinct
+    required name among the entries given, one after another in one job slot. `main` gives every chosen entry and
+    `run_mutants` cuts the shard later, so each shard that holds one mutant of the target runs all its names. A
+    filtered run takes seconds, as a mutant's first stage does. It writes no log and starts no timer, thread or
+    other long-lived process beyond the run's own pool."""
     targets = []
     for entry in entries:
         _label, _old, _new, target, _required, only_on = mutation_parts(entry)
@@ -5994,13 +6019,23 @@ def control_name(target: str) -> str:
     return "clean layout of %s" % target
 
 
-def control_case(target: str, entries) -> str:
-    """The required case fragment a target's control runs: the first one among its mutations that run here."""
+# The targets whose suite picks a case by reading its functions (hooks/case_runner_test.py named_cases, or its own
+# names). A case that cannot run alone prints FAIL with its required name, which reads as KILLED, so each of their
+# required names must pass alone on the clean layout.
+ALONE_TARGETS = ("audit", "stall", "calljudge")
+
+
+def control_cases(target: str, entries) -> list:
+    """The required case fragments a target's control runs, each alone: the first one among its mutations that run
+    here, or each distinct one for a target of ALONE_TARGETS."""
+    names = []
     for entry in entries:
         _label, _old, _new, entry_target, required, only_on = mutation_parts(entry)
-        if entry_target == target and required and not mutate_shared.skip_reason(only_on):
-            return required
-    raise ValueError("no mutation of target %s has a required case to run here" % target)
+        if entry_target == target and required and not mutate_shared.skip_reason(only_on) and required not in names:
+            names.append(required)
+    if not names:
+        raise ValueError("no mutation of target %s has a required case to run here" % target)
+    return names if target in ALONE_TARGETS else names[:1]
 
 
 # The mutant folder (decision mutants-one-file-per-rule): each hooks/mutants/<rule-slug>.py adds its rows after the table.
@@ -6011,15 +6046,33 @@ MUTATIONS[:] = mutate_shared.assemble_mutations(MUTATIONS, MUTANT_FOLDER)
 
 
 def run_control(sources, work: str, target: str, entries=None):
-    """Run one filtered case of `target`'s suite on the unmutated layout. Return run_suite's result tuple.
-    `entries` defaults to MUTATIONS."""
+    """Run `target`'s suite on the unmutated layout, once for each name of `control_cases`, each with its own config
+    folder. Return run_suite's result tuple. `entries` defaults to MUTATIONS. For a target of ALONE_TARGETS the
+    result is red when any run is red, or when no case line names the run's required case; its red lines say which."""
     _path, suite, variable, _stem = TARGETS[target]
     name = control_name(target)
-    only = control_case(target, MUTATIONS if entries is None else entries)
+    names = control_cases(target, MUTATIONS if entries is None else entries)
     copy_path = lay_out(sources, work, target, name, "", "")
-    config_dir = os.path.join(work, "cfg_%s" % mutate_shared.safe_name(name))
-    os.makedirs(config_dir, exist_ok=True)
-    return run_suite(suite, variable, copy_path, config_dir, only)
+    config_root = os.path.join(work, "cfg_%s" % mutate_shared.safe_name(name))
+    if target not in ALONE_TARGETS:
+        os.makedirs(config_root, exist_ok=True)
+        return run_suite(suite, variable, copy_path, config_root, names[0])
+    failed, problems, ran, seen = 0, [], [], []
+    for index, only in enumerate(names):
+        config_dir = os.path.join(config_root, str(index))  # its own, so no run leaves state that helps the next
+        os.makedirs(config_dir, exist_ok=True)
+        code, red, lines, errors = run_suite(suite, variable, copy_path, config_dir, only)
+        ran += lines
+        if code == mutate_shared.TIMED_OUT:
+            return code, ["FAIL clean layout: %r alone timed out" % only] + red, ran, errors
+        named = any(only in line for line in lines)
+        if code == 0 and named:
+            continue
+        failed = failed or code or 1
+        problems.append("FAIL clean layout: %r alone %s" % (only, "is red" if named else "is named by no case line"))
+        problems += red
+        seen += errors
+    return failed, problems, ran, seen
 
 
 def run_mutant(sources, work: str, entry):
@@ -6230,4 +6283,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(cli(sys.argv[1:]))

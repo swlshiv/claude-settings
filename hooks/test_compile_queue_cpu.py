@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
 import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
@@ -239,6 +240,10 @@ class NoOpRunTest(CompileCpuCase):
 
     def test_queue_off_reads_ci_on_a_mac_host(self):
         self.check_queue_off_reads_var_first("CI")
+        module = load_queue_module()  # uname_s is not patched: its own read is under test
+        with silent_child(module._nowindow, lambda argv: argv == ["uname", "-s"], "Darwin\n") as reached:
+            self.assertEqual(module.uname_s(), "", "a silent `uname -s` was not stopped on a hang: its late answer was read")
+        self.assertTrue(reached, "uname_s started no `uname -s`")
 
     def test_queue_off_reads_github_actions_on_a_mac_host(self):
         self.check_queue_off_reads_var_first("GITHUB_ACTIONS")
@@ -562,6 +567,228 @@ class CpuWaitTest(CompileCpuCase):
                          "timeout" % proc.returncode)
 
 
+# Writes the marker STUB_MARKER names, so a case reads whether the command ran.
+MARK_SRC = "import os\nopen(os.environ['STUB_MARKER'], 'w').close()\n"
+# A stand-in for bin/verdict: the queue reads only the argv, so this one runs the rest of it and passes the exit code on.
+VERDICT_SRC = "import subprocess, sys\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n"
+BUSY_LOAD = "9.0"  # over the darwin row's 4.0: a run that judges the CPU waits out COMPILE_QUEUE_WAIT_S and never starts
+
+
+class NoSlotRunTest(CompileCpuCase):
+    """`compile-queue run -- [verdict] CMD` runs at once, with no CPU wait and no slot, when CMD is a lint or a hold, not a compile
+    (decision machine-load-brake). cheap-lints answers at once on --diff and waits by itself in the full form. `sim-test --hold`
+    takes no slot (bin/sim-test's header); --hold counts only among sim-test's own leading flags, and a hold whose command after
+    `--` is a build or a test the guard holds still waits and takes a slot. A command that only mentions either still waits, and the disk floor still refuses. cheap-lints, sim-test and verdict are stubs on this run's folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.config, "stubs")
+        os.mkdir(self.bin)
+        for name, src in (("cheap-lints", MARK_SRC), ("cheap-lints.cmd", MARK_SRC), ("sim-test", MARK_SRC), ("verdict", VERDICT_SRC)):
+            path = os.path.join(self.bin, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("#!%s\n%s" % (sys.executable, src))
+            os.chmod(path, 0o755)
+
+    def stub(self, name):
+        return os.path.join(self.bin, name)
+
+    def run_marked(self, cmd, per_cpu, **extra):
+        """`run -- CMD` under a darwin load of `per_cpu`, with the granted path set up. -> (process, whether a stub or CMD marked)."""
+        marker = os.path.join(self.config, "ran")
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(marker)
+        proc = self.run_queue([], cmd, COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                              COMPILE_SLOTS="3", STUB_MARKER=marker,
+                              PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), **extra)
+        return proc, os.path.exists(marker)
+
+    def free_forms(self):
+        """The commands that are no compile: cheap-lints by script path, and on POSIX also both tools as executables."""
+        script = [sys.executable, self.stub("cheap-lints")]
+        forms = {"python on the script, --diff": script + ["--diff", "main"], "python on the script, the full form": script}
+        if os.name != "nt":
+            forms.update({"the bare word, --diff": ["cheap-lints", "--diff", "main"],
+                          "the bare word, the full form": ["cheap-lints"],
+                          "a path to it": [self.stub("cheap-lints"), "--diff", "main"],
+                          "cheap-lints.cmd": [self.stub("cheap-lints.cmd"), "--diff", "main"],
+                          "through verdict": ["verdict", "cheap-lints", "--diff", "main"],
+                          "through a path to verdict": [self.stub("verdict"), self.stub("cheap-lints"), "--diff", "main"],
+                          "sim-test --hold": ["sim-test", "--hold"],
+                          "sim-test --hold with its flags and a command": [self.stub("sim-test"), "--device", "pro", "--hold",
+                                                                           "--for", "60", "--", "true"],
+                          "sim-test with --hold after --for": ["sim-test", "--for", "60", "--hold"],
+                          "sim-test --hold with a command that only names a build": ["sim-test", "--hold", "--", "echo", "swift test"],
+                          "sim-test --hold through verdict": ["verdict", "sim-test", "--hold"]})
+        return forms
+
+    def held_build_forms(self):
+        """A hold whose command after `--` the guard holds as heavy (hooks/guard_stream.py cpu_heavy_hits). sim-test is the stub,
+        which marks and runs nothing after `--`. POSIX only, as the other executable forms."""
+        if os.name == "nt":
+            return {}
+        hold = ["sim-test", "--hold", "--"]
+        return {"a hold before swift test": hold + ["swift", "test"],
+                "a hold before make in sh -c": hold + ["sh", "-c", "make -j8"],
+                "a hold before xcodebuild build": hold + ["xcodebuild", "build"],
+                "a hold before pytest": hold + ["pytest", "-n", "8"],
+                "a hold with its flags before swift test": [self.stub("sim-test"), "--device", "pro", "--hold", "--for", "60",
+                                                            "--", "swift", "test"],
+                "a hold through verdict before swift test": ["verdict"] + hold + ["swift", "test"],
+                "a hold before swift test through verdict": hold + ["verdict", "swift", "test"]}
+
+    def test_a_lint_or_a_hold_runs_with_no_cpu_wait(self):
+        for form, cmd in self.free_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, BUSY_LOAD)
+                self.assertTrue(ran, "%s: waited for the CPU and did not run: %s" % (form, proc.stderr.strip()))
+                self.assert_exit(proc, 0)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "only the granted path takes a slot; Linux takes the skip path")
+    def test_a_lint_or_a_hold_takes_no_slot(self):
+        for form, cmd in self.free_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, QUIET_LOAD)
+                self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
+                fields = self.last_run(form)
+                self.assertEqual(fields.get("slot"), "-", "%s: took a slot (slot=%s)" % (form, fields.get("slot")))
+                self.assertEqual(fields.get("kind"), "noslot", "%s: a free run is logged kind=%s, not noslot" % (form, fields.get("kind")))
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "only the granted path takes a slot; Linux takes the skip path")
+    def test_a_hold_before_a_build_takes_a_slot(self):
+        for form, cmd in self.held_build_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, QUIET_LOAD)
+                self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
+                slot = self.last_run(form).get("slot")
+                self.assertNotEqual(slot, "-", "%s: the build after the hold ran with no slot" % form)
+
+    def test_control_a_compile_or_a_mere_mention_still_waits(self):
+        mark = [sys.executable, "-c", MARK_SRC]
+        forms = {"an argument": mark + ["cheap-lints"],
+                 "a quoted text": [sys.executable, "-c", MARK_SRC + "# cheap-lints --diff main\n"],
+                 "sim-test --hold as arguments": mark + ["sim-test", "--hold"]}
+        if os.name != "nt":
+            forms.update({"an argument after verdict": ["verdict"] + mark + ["cheap-lints", "--diff"],
+                          "cheap-lints, then more, in sh -c": ["sh", "-c", "cheap-lints; %s -c %s"
+                                                               % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))],
+                          "an echoed text in sh -c": ["sh", "-c", "echo '# cheap-lints'; %s -c %s"
+                                                      % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))],
+                          "sim-test with no --hold": ["sim-test", "test", "-scheme", "App"],
+                          "sim-test with a device and no --hold": [self.stub("sim-test"), "--device", "pro"],
+                          "sim-test through verdict with no --hold": ["verdict", "sim-test"],
+                          "--hold among xcodebuild's arguments": ["sim-test", "-scheme", "App", "--hold"],
+                          "--hold after --": ["sim-test", "--", "--hold"],
+                          "sim-test --hold, then more, in sh -c": ["sh", "-c", "sim-test --hold; %s -c %s"
+                                                                   % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))]})
+        forms.update(self.held_build_forms())
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, BUSY_LOAD)
+                self.assertFalse(ran, "%s: the command ran over the CPU limit, as if it were a lint or a hold" % form)
+                self.assert_exit(proc, 1)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "the take's disk refusal is on the granted path")
+    def test_control_a_full_disk_still_refuses_cheap_lints(self):
+        marker = os.path.join(self.config, "ran")
+        env = clean_env(self.config, COMPILE_SLOTS="3", COMPILE_QUEUE_CPUS="4", STUB_MARKER=marker,
+                        **disk_floor.stand_in_env([(4.0, 100.0)], (), None))
+        env.pop(disk_floor.NEST_ENV, None)
+        forms = {"cheap-lints": [sys.executable, self.stub("cheap-lints"), "--diff", "main"]}
+        if os.name != "nt":
+            forms["a sim-test hold"] = [self.stub("sim-test"), "--hold"]
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                proc = subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                                      stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+                self.assertFalse(os.path.exists(marker), "%s ran on a full disk: the queue's disk floor was skipped" % form)
+                self.assert_exit(proc, 2)
+
+
+# A cloud queued run in a child process, with the OS reads faked: CPU_TEST_LOADS is the 5-minute load of 4 CPUs at each read (the
+# last repeats, null is unreadable), CPU_TEST_LIMITS the limits file, and the poll is short so a case waits on no real interval.
+CLOUD_LAUNCHER = """
+import json, os, sys
+sys.path.insert(0, %r)
+import limits
+limits.limits_path = lambda: os.environ["CPU_TEST_LIMITS"]
+loads = json.loads(os.environ["CPU_TEST_LOADS"])
+
+
+def loadavg():
+    load = loads.pop(0) if len(loads) > 1 else loads[0]
+    if load is None:
+        raise OSError("no load average")
+    return (load, load, load)
+
+
+os.getloadavg = loadavg
+os.cpu_count = lambda: 4
+os.sched_getaffinity = lambda pid: {0, 1, 2, 3}
+import compile_queue
+compile_queue.GIT_POLL_S = 0.05
+sys.exit(compile_queue.main(sys.argv[1:]))
+""" % HERE
+
+
+class CloudCpuWaitTest(CompileCpuCase):
+    """A queued run in a cloud session waits for the CPU by the row load-per-cpu-cloud and takes no slot (owner, 00:09 CST Dec 23
+    2026; decision machine-load-brake). The mechanism cases inject a row of 3.0; the shipped cases read hooks/limits.json as it is,
+    at the owner's 4.0 (15:50 CST Dec 23 2026, "C then"). The two env stand-ins are emptied, so the run takes the brake's own
+    reading and platform."""
+
+    def cloud_run(self, loads, cloud_row=True):
+        """-> (the process, whether the command ran), for a cloud run that reads `loads` in order. `cloud_row`: True injects the
+        3.0 row, False leaves no cloud row, "shipped" keeps the file's own."""
+        with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as handle:
+            rows = json.load(handle)["rows"]
+        if cloud_row != "shipped":
+            rows = [row for row in rows if row.get("platform") != "cloud"]
+        if cloud_row is True:
+            darwin = next(row for row in rows if row["id"] == "load-per-cpu-darwin")
+            rows.append(dict(darwin, id="load-per-cpu-cloud", platform="cloud", value=3.0))
+        limits_file = os.path.join(self.config, "limits.json")
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump({"rows": rows}, handle)
+        marker = os.path.join(self.config, "ran")
+        env = clean_env(self.config, CLAUDE_CODE_REMOTE="true", COMPILE_QUEUE_LOAD_PER_CPU="", COMPILE_QUEUE_PLATFORM="",
+                        COMPILE_QUEUE_WAIT_S="30", CPU_TEST_LIMITS=limits_file, CPU_TEST_LOADS=json.dumps(loads))
+        proc = subprocess.run([sys.executable, "-c", CLOUD_LAUNCHER, "run", "--", sys.executable, "-c",
+                               "import sys; open(sys.argv[1], 'w').close()", marker], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        return proc, os.path.exists(marker)
+
+    def assert_ran_at_once(self, proc, ran):
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run: %s" % proc.stderr.strip())
+        self.assertNotIn("waiting:", proc.stderr, "the cloud run waited for the CPU")
+
+    def test_a_cloud_run_waits_over_the_cloud_row_and_takes_no_slot(self):
+        proc, ran = self.cloud_run([14.0, 2.0])  # 3.5 per CPU, then 0.5
+        self.assertIn("waiting:", proc.stderr, "the cloud run did not wait at 3.5 per CPU over the cloud row of 3.0")
+        self.assertIn("open pull request", proc.stderr, "the cloud waiting line's push offer names no open pull request")
+        self.assertNotIn("brake turbo", proc.stderr, "the cloud waiting line offers brake turbo")
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run after the load fell: %s" % proc.stderr.strip())
+        fields = self.last_run("cloud wait")
+        self.assertEqual((fields.get("kind"), fields.get("slot")), ("skip", "-"), "a cloud run took a slot: %s" % fields)
+
+    def test_a_cloud_run_waits_at_the_shipped_cloud_row(self):
+        proc, ran = self.cloud_run([16.0, 2.0], cloud_row="shipped")  # 4.0 per CPU, then 0.5
+        self.assertIn("waiting:", proc.stderr, "the cloud run did not wait at 4.0 per CPU, the shipped cloud row")
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run after the load fell: %s" % proc.stderr.strip())
+
+    def test_control_a_cloud_run_under_the_shipped_cloud_row_runs_at_once(self):
+        self.assert_ran_at_once(*self.cloud_run([15.6], cloud_row="shipped"))  # 3.9 per CPU
+
+    def test_control_a_cloud_run_with_no_cloud_row_never_waits(self):
+        self.assert_ran_at_once(*self.cloud_run([14.0, 2.0], cloud_row=False))
+
+    def test_control_a_cloud_run_with_an_unreadable_load_never_waits(self):
+        self.assert_ran_at_once(*self.cloud_run([None]))
+
+
 # The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
 # guard.log row stamps all read it, so no case reads the real date.
 SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
@@ -738,6 +965,8 @@ class SharedCpuWaitTest(CpuWaitHarness):
         self.assertTrue(slept, "scope: the wait did not sleep at 4.1 per CPU over 320 s")
         self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
                          % (len(said), said))
+        self.assertIn("so far", said[1], "the 5-minute line does not say how long the wait is so far: %s" % said[1])
+        self.assertRegex(said[1].split("so far")[0], r"\blint\b", "the 5-minute line does not name its caller, lint: %s" % said[1])
 
     def test_a_platform_with_no_row_never_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0, platform="linux")

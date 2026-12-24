@@ -17,7 +17,7 @@ Before you name a new file, function, record or term, check `GLOSSARY.md` beside
 
 One home per shared piece (`building-one-home-per-capability`). Before you build a component,
 style, helper, test step or skill that more than one place uses, search for its home in this
-repo and in claude-settings. Add a variant to the home: a parameter, a modifier class, a
+repo and in claude-settings. Where the repo has `docs/map/homes.md`, read that page first. Add a variant to the home: a parameter, a modifier class, a
 custom property, a style or a fixture option. A copy needs a stated reason in your commit
 message. The design record `ux-house-rules` (section `ux-variant-extends-home` of docs/design/layout.md) and `agents/test-author.md` show each form.
 
@@ -41,8 +41,8 @@ any test config beyond one parent's version, and any mutation test. Those go to 
 A refused act is reported to the orchestrator, never re-spelled to get past the guard (for example a command word built from pieces).
 
 A test is a claim, not law. When your change breaks one, sort the failure into one class.
-(a) The subject still holds, and only its route changed. Re-point the check. Show it red,
-then green. (b) The failure found a real defect. Fix the code. (c) The rule may be stale.
+(a) The subject still holds, and only its route changed. Report it for the test-author
+to re-point, red then green. (b) The failure found a real defect. Fix the code. (c) The rule may be stale.
 STOP. Bring the owner the record id, its gloss, and the stale sentence. Name the outcome it
 protected and what protects it now. Propose a fix. Wait for their grant.
 (d) An owner ruling in your brief or the repo's records already ruled this behaviour out. Do not ask
@@ -62,7 +62,7 @@ the check you build, and `bin/cheap-lints --diff`. Run a whole test file locally
 mutation test targets, report it to the orchestrator. Never run a mutation test. CI runs the mutation test, `hooks/mutate_guard.py`. A reviewer makes an ad hoc mutant with `~/.claude/bin/red-run <head sha> --replace <path> <old> <new> -- <test command>`.
 Run PowerShell with the PowerShell tool, never powershell.exe from Bash (agent-powershell-tool).
 
-After your last commit and before you report, run `~/.claude/bin/cheap-lints --diff <the PR's base>` in your worktree: the base the PR targets (a stacked PR's base is not main). It runs every check in `merge.readyChecks` of `.github/stamp.json` except the rows `merge.readyDiffSkip` names, each of which has its reason there. The full form, `cheap-lints` with no `--diff`, is refused to an agent (rule agent-full-lint). Fix each `fail` in your own files and commit again. Report a `fail` in a test file to the orchestrator. Report an `unknown` as unknown. It is no hand-off proof: `merge --lane-lint` stays that.
+After your last commit and before you report, run `~/.claude/bin/cheap-lints --diff <the PR's base>` in your worktree: the base the PR targets (a stacked PR's base is not main). It runs every check in `merge.readyChecks` of `.github/stamp.json` except the rows `merge.readyDiffSkip` names, each of which has its reason there. The full form, `cheap-lints` with no `--diff`, is refused to an agent (rule agent-full-lint). Fix each `fail` in your own files and commit again. Report a `fail` in a test file to the orchestrator. Report an `unknown` as unknown. It is no hand-off proof: a green CI run of the head is, or, with no merge queue and on a computer, `merge --lane-lint` (decision `cloud-lint-goes-to-ci`).
 
 When your commit is in, report at once. Never wait on a CI run, a pull request check, or
 another agent. The orchestrator reads the run. A command that only waits, such as `gh run
