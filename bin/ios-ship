@@ -188,6 +188,9 @@ scrub_ipas() {
 tf_kill() { [[ -z $STEP_PID ]] || kill "$STEP_PID" 2>/dev/null; }
 
 tf_cleanup() {
+  # Only the tool's own process cleans up: a forked child keeps the traps until it resets them, and a TERM in that window
+  # would delete the copies, .ipa files and scratch dir in use. $$ is the tool's pid in the child too.
+  [[ $(exec /bin/sh -c 'echo $PPID') == "$$" ]] || return 0
   drop_copies
   scrub_ipas
   [[ -z $SCRATCH ]] || rm -rf "$SCRATCH"
