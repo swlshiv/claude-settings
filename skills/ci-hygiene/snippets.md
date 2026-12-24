@@ -55,6 +55,9 @@ jobs:
     outputs:
       slow: ${{ steps.d.outputs.slow }}
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {fetch-depth: 0, persist-credentials: false}
       - id: d
@@ -73,6 +76,9 @@ jobs:
     needs: detect
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - name: Slow check
         if: ${{ needs.detect.outputs.slow == 'true' }}   # the scope skip sits on the CI step
         run: echo "run the slow check here"
@@ -150,7 +156,8 @@ defaults:
 - A Windows job's line starts `python`, not `python3`.
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
 - No job or step sets `timeout-minutes`.
-- GitHub downloads the repo of every `uses:` of a job before its first step. A job with a `run:` step and no
+- GitHub downloads the repo of every `uses:` of a job before its first step. That this holds for a step that
+  `if: false` skips is unmeasured (decision `hang-stop`). A job with a `run:` step and no
   claude-settings `uses:` at `@stable` adds this step:
 
 ```yaml
@@ -159,7 +166,10 @@ defaults:
         uses: swlshiv/claude-settings/actions/push-skip@stable
 ```
 
-The `ci` probe's `hang-stop` item reads all of this. It does not read composite actions.
+- A composite action takes no default. Each of its `run:` steps names the line in its own `shell:`, with `bash` or
+  `pwsh` before `{0}`.
+
+The `ci` probe's `hang-stop` item reads each workflow and each local action that a job uses.
 
 ## 5a. Skip every job on a draft
 
@@ -177,6 +187,9 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x
@@ -193,7 +206,7 @@ jobs:
           needs: ${{ toJSON(needs) }}
 ```
 
-Each `run:` step in these child templates runs under the line of "Hang stop in a child repo", above.
+Each `run:` step in this file's child templates runs under the line of "Hang stop in a child repo", above.
 
 A skipped `needs` job skips the job that needs it, so `if:` on `shards` stays: a draft skips both.
 The rollup needs `always()`. Without it, GitHub skips the rollup when a needed job fails, and a
@@ -243,6 +256,9 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - run: echo "queue-deferred - this head runs its full checks in the merge queue"
   all-jobs-passed:
     needs: [scope, static, shards]
@@ -485,6 +501,9 @@ a step-level skip still starts a runner.
     needs: scope
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - name: Shell suite
@@ -571,6 +590,9 @@ section 19).
       fail-fast: false  # one red shard does not cancel the others
       matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x; this and npm ci are Node's: use your language's setup and install

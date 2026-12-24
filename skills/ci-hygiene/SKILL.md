@@ -458,9 +458,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4. <!-- hand:ci-run-groups -->
 7. Does no job or step set `timeout-minutes`, and does each `run:` step run under a hang-shell line
-   (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads the workflows. It does not read composite
-   actions, so also run `grep -n -E "^[[:space:]]*timeout-minutes:" actions/*/action.yml`: any hit is a
-   finding. <!-- probe:ci -->
+   (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
+   that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and the
    claude-settings actions `all-jobs-passed` (decision `all-jobs-passed-pins-stable`), `queue-scope`
    (`snippets.md`) and `pages` (compliance-check `probes.md`, Records page), which pin `@stable`? Run
@@ -502,3 +501,5 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
     no clock. If a job's commands changed since those runs, say what the change adds. A longest job
     with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
+20. Does a remote reusable workflow that a job calls, or a tracked action that no job uses, keep item 7? Read
+    its jobs or steps. n/a with neither. <!-- hand:ci-hang-unread n/a -->
