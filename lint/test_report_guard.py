@@ -7352,7 +7352,9 @@ class UICopyLintTests(unittest.TestCase):
         for path, text, line in (
                 ("a.swift", '// In order to draw.\nText("In order to save, press it.")\n', 2),
                 ("a.astro", '---\nconst a = "in order to";\n---\n<p>In order to save, press it.</p>\n', 4),
-                ("a.strings", '/* In order to draw. */\n"in order to key" = "Save";\n"k" = "In order to go.";\n', 3)):
+                ("a.strings", '/* In order to draw. */\n"in order to key" = "Save";\n"k" = "In order to go.";\n', 3),
+                ("format.swift", 'Text(String(format: "In order to see %d items\u2026", n))\n', 1),
+                ("case.swift", 'switch kind {\ncase .format: "In order to save, press it."\n}\n', 2)):
             with self.subTest(path):
                 self.assertEqual(self.at(path, text), [("STE011", line)])
         catalog = ('{"sourceLanguage": "en", "strings": {"greet": {"comment": "Shown prior to sign in.",\n'
@@ -7373,6 +7375,9 @@ class UICopyLintTests(unittest.TestCase):
                            ("NSLog", 'NSLog("In order to save.")'),
                            ("os_log", 'os_log("In order to save.")'),
                            ("fatalError", 'fatalError("In order to save.")'),
+                           ("Logger().error", 'Logger().error("In order to save.")'),
+                           ("Log.error", 'Log.error("In order to save.")'),
+                           ("assertionFailure", 'assertionFailure("In order to save.")'),
                            ("translator comment", 'NSLocalizedString("Save", comment: "Shown in order to save")'),
                            ("placeholder", 'Text("In order \\(x) to save.")')):
             with self.subTest(name):
@@ -7390,6 +7395,36 @@ class UICopyLintTests(unittest.TestCase):
                 ("string inside an interpolation", 'Text("Saved \\(name("in order to go")) now")\n', [1, 2])):
             with self.subTest(name):
                 self.assertEqual(self.at("a.swift", text + after), [("STE011", line) for line in lines])
+        with self.subTest("comment opener in a regex literal"):
+            try:
+                found = self.at("a.swift", "let slash = /\\/*/\n" + after)
+            except ValueError:
+                pass  # the file is reported unread
+            else:
+                self.assertEqual(found, [("STE011", 2)])
+
+    def test_astro_braces_and_strings_files_read_openers_and_quotes_as_text(self):
+        # The control line holds the one finding. Code or a comment read as text, or text read as a comment, changes the list.
+        control = "<p>In order to go.</p>\n"
+        for name, text, line in (
+                ("comment openers in strings in braces", '<a>{"// x" + "/* y"}</a>\n', 2),
+                ("closing brace in a string in braces", '<a>{"}" + "in order to"}</a>\n', 2),
+                ("lone quote in text in braces", "<a>{ok && <b>Don't stop</b>}</a>\n", 2),
+                ("lone quote in a comment in braces", "<a>{x /* don't } in order to */}</a>\n", 2),
+                ("multi-line template literal in braces", '<a>{`one }\nin order to\n// two /* ${"}"} `}</a>\n', 4)):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.astro", text + control), [("STE011", line)])
+        control = '"k" = "In order to go.";\n'
+        for name, text, lines in (
+                ("comment openers in a value", '"a" = "In order to type // or /* here.";\n', [1, 2]),
+                ("lone quote in a comment", '// a 5" screen\n/* don\'t */\n', [3]),
+                ("multi-line value", '"a" = "One\n// two\n/* three";\n', [4])):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.strings", text + control), [("STE011", line) for line in lines])
+
+    def test_astro_front_matter_template_literal_holding_a_rule_line_is_code(self):
+        text = "---\nconst a = `\n---\nin order to go\n`;\n---\n<p>In order to go.</p>\n"
+        self.assertEqual(self.at("a.astro", text), [("STE011", 7)])
 
     def test_90_generic_and_comparison_are_not_jsx(self):
         text = ("function f<T>(a: Array<T>) { return a.length < 3 && b > 1; }\n"

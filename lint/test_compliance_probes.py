@@ -428,6 +428,36 @@ class Design(unittest.TestCase):
                 self.assertTrue(out.startswith("design: unknown"), out)
                 self.assertNotEqual(code, 0, out)
 
+    # A line of the group output that says a kind of text is not read.
+    UNREAD = r"(?i)not read|unread|no reader|reads no"
+
+    def test_ui_copy_names_each_kind_of_text_it_does_not_read(self):
+        for name, rel, text, kind in (
+                ("text in a .tsx variable", "web/A.tsx",
+                 'const label = "In order to save.";\nexport const A = () => <p>{label}</p>;\n', r"(?i)variable"),
+                ("a Vue script", "web/A.vue",
+                 '<script>\nconst label = "In order to save."\n</script>\n<template><p>{{ label }}</p></template>\n', r"(?i)vue\b.*script|<script>"),
+                ("a one-word Swift string", "ios/B.swift", 'Text("Utilize")\n', r"(?i)(one|single)[- ]word"),
+                ("a storyboard", "ios/Main.storyboard", '<label text="In order to save."/>\n', r"(?i)storyboard")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                said = [line for line in out.splitlines() if re.search(self.UNREAD, line)]
+                self.assertTrue([line for line in said if re.search(kind, line)], "no row names %s as unread:\n%s" % (name, out))
+
+    def test_ui_copy_reads_or_names_plist_usage_strings_and_key_only_catalog_entries(self):
+        for name, rel, text, told in (
+                ("an Info.plist usage string", "ios/Info.plist",
+                 '<?xml version="1.0"?>\n<plist version="1.0"><dict><key>NSCameraUsageDescription</key>\n'
+                 '<string>In order to scan, allow the camera.</string></dict></plist>\n', r"\.plist|(?i:usage (description|string))"),
+                ("a key-only .xcstrings entry", "ios/Localizable.xcstrings",
+                 '{"sourceLanguage": "en", "strings": {"In order to save, press it.": {}}}\n',
+                 r"ui copy: gap - .*\.xcstrings|(?i:\bkeys?\b)")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                self.assertRegex(out, told)
+
     def test_ui_copy_reads_app_screen_files_only(self):
         for rel in ("docs/mock.html", ".mockups/a.html", "ios/AppTests/Fake.swift", "web/App.test.tsx", "gen/Skip.swift"):
             text = {".swift": self.BAD_SWIFT, ".html": self.BAD_PAGE,
