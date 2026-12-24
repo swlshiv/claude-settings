@@ -354,7 +354,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers ArtifactComments: %r" % matchers)
 
     def test_guard_matcher_covers_trust_card_tools(self):
-        # Rule trust-card-in-build refuses these two calls in a cs-build session, so the first guard.py
+        # Rule trust-card-in-build refuses these two calls in every session, so the first guard.py
         # matcher must fire on both full tool names.
         matcher = guard_matchers()[0]
         for tool in ("mcp__claude-code-remote__confirm_repository_trust",
