@@ -6469,6 +6469,20 @@ class _BareOriginReads:
                     "done\nexit 0\n" % (branch, body))
         os.chmod(path, 0o755)
 
+    def push_elsewhere(self, repo):
+        """A second bare copy of REPO's origin, for a push URL that is not the fetch URL. Returns
+        `(key, url)`: `archive_refs(key)` reads the copy, and URL is its path."""
+        key = repo.rstrip("/\\") + "-push"
+        url = self.bare(key)
+        made = run_vcs(repo, "clone", "-q", "--bare", self.bare(repo), url)
+        require(made.returncode == 0, "bare copy of origin failed: %s" % made.stderr.strip())
+        require(self.archive_refs(key) == [], "the copy already holds an archive ref")
+        return key, url
+
+    def git_config(self, repo, *args):
+        done = run_vcs(repo, "config", *args)
+        require(done.returncode == 0, "git config %r failed: %s" % (args, done.stderr.strip()))
+
 
 class _AgentEndFixture(unittest.TestCase):
     """Shared fixture for the agent-end worktree cases below. Real repo with a bare remote, real
@@ -7345,6 +7359,71 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         self.assert_own_left(own)
         self.assertTrue(self.row_for_tree(own).get("notArchived"),
                         "the own row does not say why nothing was pushed: %r" % self.row_for_tree(own))
+
+    def assert_not_archived(self, path, why, row=None):
+        """ROW is the own tree's row of an in-process run; default, the one the last hook run logged."""
+        row = row or self.row_for_tree(path)
+        self.assertIsNotNone(row, "the hook wrote no decision row for the own tree")
+        self.assertIn(why, str(row.get("notArchived")), "the own row does not say why: %r" % row)
+        self.assertEqual(self.archive_refs(self.primary), [], "a commit was pushed to origin")
+
+    def test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing(self):
+        own = self.add("dirtyun")
+        self.unpushed(own)
+        self.dirty(own)
+        self.assertTrue(guard.porcelain(own), "no dirty edit")
+        self.fire("dirtyun", own)
+        self.assert_own_left(own)
+        self.assert_not_archived(own, "uncommitted changes")
+
+    def test_agent_end_unreadable_read_says_why_and_pushes_nothing(self):
+        own = self.add("blind")
+        self.unpushed(own)
+        # AT: the argument that names the tree. SPARED: the reads of the own tree that answer before the hook's
+        # own gate reaches the archive (it asks for live sessions once, ahead of `archive_own_tree`).
+        arms = (("git status could not be read", sweep.git_reads, "porcelain", 0, 0),
+                ("live sessions could not be read", sweep.git_reads, "worktree_live_session", 0, 1),
+                ("merged could not be read", sweep, "_merged_read", 1, 0))
+        for why, module, name, at, spared in arms:
+            real, asked, failed = getattr(module, name), [], []
+
+            def unreadable(*args, **kwargs):
+                if _norm_path(args[at]) == _norm_path(own):
+                    asked.append(True)
+                    if len(asked) > spared:
+                        failed.append(True)
+                        return None
+                return real(*args, **kwargs)
+
+            with self.subTest(read=name):
+                with mock.patch.object(module, name, unreadable):
+                    record = self.run_in_process("blind", own)
+                self.assertTrue(failed, "scope: the own tree never asked %s" % name)
+                rows = [r for r in record.get("worktrees") or [] if _norm_path(r["path"]) == _norm_path(own)]
+                self.assertEqual(len(rows), 1, "no decision row for the own tree: %r" % record)
+                self.assert_not_archived(own, why, rows[0])
+        self.fire("blind", own)  # control: with every read answering, this tree is archived
+        self.assertEqual(self.archive_sha(self.primary, "lane-blind"), self.head(own), self.reason_for(own))
+
+    def test_agent_end_split_push_url_pushes_nothing_to_either(self):
+        own = self.add("split")
+        self.unpushed(own)
+        other, url = self.push_elsewhere(self.primary)
+        fetch = self.bare(self.primary)
+        arms = (("pushurl", ("remote.origin.pushurl", url)),
+                ("pushInsteadOf", ("url.%s.pushInsteadOf" % url, fetch)))
+        for arm, (key, value) in arms:
+            with self.subTest(arm=arm):
+                self.git_config(self.primary, key, value)
+                pushed_to = run_vcs(own, "remote", "get-url", "--push", "origin").stdout.strip()
+                require(pushed_to == url, "%s did not move the push URL: %r" % (arm, pushed_to))
+                self.fire("split", own)
+                self.git_config(self.primary, "--unset", key)
+                self.assert_not_archived(own, "push URL")
+                self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.git_config(self.primary, "remote.origin.pushurl", fetch)  # allowed: the same URL, written out
+        self.fire("split", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-split"), self.head(own), self.reason_for(own))
 
     def test_agent_stop_keeps_its_own_clean_pushed_worktree(self):
         # The hook keeps the own tree at agent end. Stop and WorktreeRemove name no worktree to end.
@@ -11129,6 +11208,20 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertTrue(os.path.isfile(log), "no archive push was tried. Report: " + self.lines_about(out, "agent-p"))
         self.assertKept(tree, out)
         self.assertEqual(self.archive_refs(self.repo), [])
+
+    def test_split_push_url_keeps_the_unpushed_tree(self):
+        tree = self.agent("u", "local")
+        sha = self.head(tree)
+        other, url = self.push_elsewhere(self.repo)
+        self.git_config(self.repo, "remote.origin.pushurl", url)
+        out = self.run_sweep(5)
+        self.assertKept(tree, out)
+        self.assertIn("push URL", self.lines_about(out, "agent-u"))
+        self.assertEqual(self.archive_refs(self.repo), [], "a commit was pushed to the fetch URL")
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.git_config(self.repo, "--unset", "remote.origin.pushurl")
+        out = self.run_sweep(5)  # control: one URL, and the same tree is archived
+        self.assertArchived(tree, sha, out)
 
     def test_branch_on_origin_keeps_the_tree(self):
         tree = self.agent("o", "local")
@@ -15060,6 +15153,30 @@ class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
                         "the row for the kept tree does not say the push failed: %r" % line)
         self.expect_kept(keep, repo, "lane-c5", "refused push")
         self.expect_archived(control, repo, "lane-c5-ctl", "control: push to its own name lands")
+
+    def test_split_push_url_keeps_the_dirty_tree(self):
+        repo = self.repo("purl")
+        keep = self.tree(repo, "purl")
+        self.dirty(keep)
+        other, url = self.push_elsewhere(repo)
+        self.git_config(repo, "remote.origin.pushurl", url)
+        out = self.sweep([repo])
+        self.expect_kept(keep, repo, "lane-purl", "split push URL")
+        self.assertIn("push URL", self.row(out, keep) or "")
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.git_config(repo, "--unset", "remote.origin.pushurl")
+        self.sweep([repo])  # control: one URL, and the same tree is archived
+        self.expect_archived(keep, repo, "lane-purl", "control: one URL")
+
+    def test_remote_ref_of_a_read_stopped_on_a_hang_is_unknown(self):
+        repo = self.repo("hang")
+        ref, sha = "refs/heads/main", self.head(repo)
+        self.assertEqual(sweep._remote_ref(repo, ref), sha, "control: an answered read gives the sha")
+        stopped = (0, "%s\t%s\n" % (sha, ref), sweep._nowindow.HANG_WORDS)  # exit 0: only the stop says it
+        with mock.patch.object(sweep._nowindow, "run_until_hang", return_value=stopped) as read:
+            got = sweep._remote_ref(repo, ref)
+        self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
+        self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
 
     def test_6_failed_remote_read_back_keeps_the_tree(self):
         repo = self.repo("c6")
