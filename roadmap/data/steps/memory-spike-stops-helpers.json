@@ -1,0 +1,12 @@
+{
+  "id": "memory-spike-stops-helpers",
+  "title": "A short memory spike ends running helpers for good",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:03:20-06:00",
+  "why": "A two-second critical reading stopped two helpers and lost their proofs.",
+  "note": "Card 1335 asks the pick. Lane load-brake (local_9e33becf) builds it after its open pull requests. A refuter revised the options and added d.",
+  "source": "Messages from the load-brake lane, 01:57 and 02:01 CST Dec 24."
+}
