@@ -56,10 +56,14 @@ def steppr_create(name, expected, env_path, prompt=LANE_PROMPT, tags=STEPPR_TAGS
     lane start that passes the lane rules, so only this rule decides it (`effort` is the field a case breaks, or none).
     `rule` is the rule a refusal names, and `prefix` leads the case name: the Prior work cases below pass their own.
     `transcript` is the session's records (the empty step-dup read when None). An allow must print nothing."""
+    fields = lane_fields(tags, "dup-topic")
+    if "prompt" in fields:
+        first, _, rest = prompt.partition("\n")
+        prompt = first + "\n" + fields["prompt"] + "\n" + rest
     add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=CREATE_SESSION,
         cwd=NOGIT, transcript=transcript or role_path("stepdup-create-empty"), env=ROLE_ENV, silent=expected == "allow",
-        carries=carries, env_path=env_path, title="Lane dup-step: do the step", tags=list(tags), prompt=prompt,
-        effort=effort, model="sonnet", source_url=LANE_SOURCE_URL)
+        carries=carries, env_path=env_path, title="Lane dup-step: do the step", prompt=prompt, effort=effort, model="sonnet",
+        source_url=fields.get("source_url", LANE_SOURCE_URL))
 
 
 def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: ", transcript=None):

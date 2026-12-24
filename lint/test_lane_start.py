@@ -86,12 +86,13 @@ CALLER_ENV_READS = ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAU
                     "CLAUDE_PROJECT_DIR", "GIT_DIR", "GH_REPO", "GH_HOST", "GH_TOKEN", "GITHUB_TOKEN")
 
 
-def write_start_transcript(path, tags):
-    """A transcript of one create_session call with `tags` whose result names CARRIER_ID, one JSON line per message, as the
+def write_start_transcript(path, step, repo):
+    """A transcript of one create_session call for `step` in `repo`, by its brief line and source_url, whose result names CARRIER_ID, one JSON line per message, as the
     session writes it. The guard reads it for a session this one started on the step (lane-step-dup)."""
     lines = [
         {"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "start1", "name": CREATE_TOOL, "input": {"title": "a lane session", "tags": tags}}]}},
+            {"type": "tool_use", "id": "start1", "name": CREATE_TOOL, "input": {"title": "a lane session", "prompt": "Lane brief: %s. Topic: %s." % (step, TOPIC),
+                                                                  "source_url": "https://github.com/" + repo}}]}},
         {"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "start1",
              "content": [{"type": "text", "text": json.dumps({"id": CARRIER_ID})}]}]}},
@@ -402,7 +403,7 @@ class LaneStartHelper(unittest.TestCase):
     def carrier_transcript(self, step, repo=OWNER_REPO):
         """A transcript by which this session started one lane, CARRIER_ID, on `step` in `repo`."""
         path = os.path.join(self.work, "carrier-%s.jsonl" % step)
-        write_start_transcript(path, ["cs-build:lane", "cs-step:" + step, "cs-repo:" + repo])
+        write_start_transcript(path, step, repo)
         return path
 
     def test_a_transcript_with_a_live_lane_on_the_step_refuses_the_start_under_lane_step_dup(self):

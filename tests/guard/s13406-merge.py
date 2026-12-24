@@ -1090,15 +1090,31 @@ CREATE_SESSION = "mcp__claude-code-remote__create_session"
 ROLE_NEW = "session_ROLENEW01"  # the id a create_session call starts, and a send_message names
 
 
+def lane_fields(tags, topic=None):
+    """The `prompt` and `source_url` of a lane start that names what `tags` spell: the Lane brief line of the first cs-step
+    tag, with the Topic of the cs-topic tag or `topic`, and the URL of the first cs-repo tag. The guard reads a start by
+    these two, never by its tags. A key the tags do not name is left out."""
+    def first(prefix):
+        return next((tag[len(prefix):] for tag in tags or () if tag.startswith(prefix)), None)
+    fields, step, named = {}, first("cs-step:"), first("cs-topic:") or topic
+    if step:
+        fields["prompt"] = "Lane brief: %s." % step + (" Topic: %s." % named if named else "")
+    if first("cs-repo:"):
+        fields["source_url"] = "https://github.com/" + first("cs-repo:")
+    return fields
+
+
 def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None, brief_step=None, repo=None,
                      topic="arch-topic"):
     """One paired create_session call that starts `session` with `tags`. Its result names the new id: as
     JSON {`key`: ...} when `plain` is False, else as plain text. Each shape has its own fixture. `body`, when given,
     is the result text as it stands, for a shape the other options do not build. `tags` None sends no tags. `brief_step` adds a prompt
-    that is the Lane brief line of that step, and `repo`, an owner/name, adds its source_url."""
+    that is the Lane brief line of that step, and `repo`, an owner/name, adds its source_url; without them, both follow
+    what `tags` spell (lane_fields)."""
     call = {"title": "a lane session"}
     if tags is not None:
         call["tags"] = list(tags)
+        call.update(lane_fields(tags))
     if brief_step:
         call["prompt"] = lane_brief_line(brief_step, topic)
     if repo:
@@ -1256,6 +1272,7 @@ ROLE_LINES = {
     # lane has no cs-topic, so its cs-step tags alone judge a brief. The create shapes read the start of the lane.
     "step-topic-lane": role_started_lane("t1", STEP_TOPIC_TAGS),
     "step-old-lane": role_started_lane("t1", STEP_OLD_TAGS),
+    "step-line-colors-tag-icons": role_create_call("c1", STEP_TOPIC_TAGS, brief_step="colors-a", topic="colors"),
     "step-create-json": role_create_call("c1", STEP_TOPIC_TAGS),
     "step-create-text": role_create_call("c1", STEP_TOPIC_TAGS, plain=True),
     # A lane read, then the target's tags set after it: the record is stale until it is read again.

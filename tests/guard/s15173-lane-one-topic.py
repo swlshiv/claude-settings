@@ -89,9 +89,15 @@ step_allow("a brief for a new step on the lane's own topic is allowed: one lane,
            role_path("step-topic-lane-listed"), "Lane brief: icon-b. Topic: icons.")
 step_allow("a brief for the lane's own step on its own topic is allowed",
            role_path("step-topic-lane"), "Lane brief: icon-a. Topic: icons.")
-# Passes: an older lane with two cs-step tags and no topic is judged by its steps: the second step is one of them.
-step_allow("an older lane with two cs-step tags: a brief naming its second step is allowed",
-           role_path("step-old-lane"), "Lane brief: icon-b. Topic: icons.")
+# Refused: a start names one step, by its brief line. A second cs-step tag of an older start is not read.
+step_refuse("a brief naming the step of a second cs-step tag of the start call is refused: the brief line names one step",
+            role_path("step-old-lane"), "Lane brief: icon-b. Topic: icons.")
+# The start call's brief line names topic colors, and its leftover tags name icon-a on topic icons. The line decides.
+step_allow("a brief for topic colors to a lane whose start brief line says colors is allowed, though its leftover tag says icons",
+           role_path("step-line-colors-tag-icons"), "Lane brief: colors-a. Topic: colors.", target=ROLE_NEW)
+step_refuse("a brief for topic icons to a lane whose start brief line says colors is refused, though its leftover tag says icons",
+            role_path("step-line-colors-tag-icons"), "Lane brief: icon-a. Topic: icons.", target=ROLE_NEW,
+            carries=("names a topic",))
 # Passes: a lane that create_session started on topic icons, with a new step on that topic, in both result shapes.
 step_allow("a brief for a new step on topic icons to a lane that create_session started (JSON result) is allowed",
            role_path("step-create-json-listed"), "Lane brief: icon-b. Topic: icons.", target=ROLE_NEW)
@@ -156,6 +162,9 @@ LEASE_BRIEF_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
 LEASE_BRIEF_NOGIT_PATH = ARCHCLOSED
 LEASE_BRIEF_LINES = {
     "lease-old-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
+    # A start whose brief line names the step icon-b, for the briefs on that step that no lease judges.
+    "lease-old-lane-b": role_create_call("s0", LEASE_BRIEF_OLD_TAGS, session=LEASE_BRIEF_LANE, brief_step="icon-b",
+                                         topic="colors"),
     "lease-desk-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
     "lease-desk-other-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
     "lease-other-repo-lane": role_started_lane("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
@@ -294,9 +303,9 @@ lease_other_step("a brief on the topic its own step's lease holds is allowed whe
 lease_other_step("a brief on the lease's own step is allowed when the target's step lease holds no topic", "colors",
                  LEASE_BRIEF_NO_TOPIC, step="icon-a")
 lease_other_step("a brief on another step is allowed when the lease on the first step is another session's",
-                 "colors", LEASE_BRIEF_OTHER_HELD)
+                 "colors", LEASE_BRIEF_OTHER_HELD, transcript="lease-old-lane-b")
 lease_other_step("a brief on another step is allowed when the target's lease on the first step was given back",
-                 "colors", LEASE_BRIEF_GIVEN)
+                 "colors", LEASE_BRIEF_GIVEN, transcript="lease-old-lane-b")
 
 
 # =========================================================================== a header stamp matches the clock

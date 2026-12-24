@@ -185,14 +185,18 @@ lazy_fixture([role_path(name) for name in STEPDUP_LINES], write_stepdup_transcri
 
 
 def stepdup_create(name, expected, transcript, tags, prompt=LANE_PROMPT, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
-                   cwd=NOGIT):
+                   cwd=NOGIT, leftover=None):
     """A create_session the rule judges. The call is a lane start that passes the lane rules (its Grant line, effort,
     model and source), so only lane-step-dup decides it. An allow must print nothing. `cwd` is the checkout the start
-    runs in: a checkout with a lease on the step (section 13410's lt_lease_clone) is the lease arm's read."""
+    runs in: a checkout with a lease on the step (section 13410's lt_lease_clone) is the lease arm's read. `tags` spell
+    what the start names, which goes to its brief line and source_url (lane_fields); the call sends only `leftover` as tags."""
+    fields = lane_fields(tags, "dup-topic")
+    if prompt == LANE_PROMPT and "prompt" in fields:
+        prompt = LANE_GRANT + "\n" + fields["prompt"] + "\n" + LANE_PROMPT.partition("\n")[2]
     add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else STEPDUP_RULE, tool=CREATE_SESSION,
         cwd=cwd, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
-        env_path=env_path, title="Lane dup-step: do the step", tags=list(tags), prompt=prompt, effort=LANE_EFFORT_FIELD,
-        model="sonnet", source_url=LANE_SOURCE_URL)
+        env_path=env_path, title="Lane dup-step: do the step", prompt=prompt, effort=LANE_EFFORT_FIELD, model="sonnet",
+        source_url=fields.get("source_url", LANE_SOURCE_URL), **({"tags": list(leftover)} if leftover else {}))
 
 
 def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
@@ -260,10 +264,10 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a who
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-c is allowed when the live carrier holds only dup-step-a",
                "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-repo:o/r"])
-# Allowed: the start's cs-step tag names the step and its brief line names another. The tag wins, as it does on main.
-stepdup_create("a create_session tagged cs-step:dup-step-c with a brief line for dup-step-a is allowed when the live carrier holds only dup-step-a: the tag names the step",
-               "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-topic:dup-topic", "cs-repo:o/r"],
-               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF)
+# Refused: the brief line names the step, and a leftover cs-step tag that names another is not read.
+stepdup_create("a create_session with a brief line for dup-step-a and a leftover tag cs-step:dup-step-c is refused by the live carrier of dup-step-a: the brief line names the step",
+               "deny", role_path("stepdup-create-carrier"), ["cs-repo:o/r"], prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF,
+               leftover=["cs-build:lane", "cs-step:dup-step-c"], carries=STEPDUP_CARRIER)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier holds only dup-step-ab: a step id is exact",
                "allow", role_path("stepdup-create-near"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier is in another cs-repo",

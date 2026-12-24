@@ -77,7 +77,7 @@ def tgt_create(tool_id, tags, sid, line=False):
     """A create_session call with `tags`, and its result naming the new session `sid`: as JSON, or as the
     `Created session <id>` line when `line` is set."""
     body = "Created session " + sid if line else json.dumps({"id": sid})
-    return [role_use(tool_id, CREATE_SESSION, {"tags": tags}), role_result(tool_id, body)]
+    return [role_use(tool_id, CREATE_SESSION, {} if tags is None else {"tags": tags}), role_result(tool_id, body)]
 
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
@@ -159,6 +159,7 @@ TGT_LINES = {
     "get-same": TGT_OWN + tgt_get("g1", ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG]),
     "create-same": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LANE),
     "create-other": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_OTHER_TAG], ROSTER_LANE),
+    "create-untagged": TGT_OWN + tgt_create("c1", None, ROSTER_LANE),
     "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
     "create-local-line-same": TGT_OWN + tgt_create("c2", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LOCAL_LANE, line=True),
     # A sender whose own record names no repo, and a list row with no tags: every sighting counts for it.
@@ -232,6 +233,11 @@ tgt_send("target-id-in-roster: the parent id that the sender's own get_session n
 # A lane the sender created passes whatever cs-repo tag it carries: the create_session result is the sender's own sighting.
 tgt_send("target-id-in-roster: a lane the sender created, tagged with another repo's cs-repo, is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-other"), env=TGT_SELF_ENV)
+# A create with no tags and no brief line, such as a triage session's start, still names a session this one started.
+tgt_send("target-id-in-roster: a session the sender created with no tags is allowed, by a sender whose record names a repo",
+         "allow", ROSTER_LANE, transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: an id one character off a session created with no tags is refused", "deny", TGT_NEAR_LANE,
+         transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
 # roster source, is refused, as an unlisted cloud id is.
 tgt_send("target-id-in-roster: a local id that a hat lease names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)
