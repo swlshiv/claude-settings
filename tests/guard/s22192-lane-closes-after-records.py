@@ -471,16 +471,17 @@ def _load_own_session():
 
 
 def own_read_case(fixture, accept):
-    """A check: own_session_read, for the target ROLE_OTHER, reads the fixture's tags as one of `accept`. A raise
-    fails the check and names the raise, so one bad fixture never ends the run."""
+    """A check: own_session_ccr, for the target ROLE_OTHER, reads a record whose `tags` field is one of `accept` (None:
+    no record, or a record with none). The field is fixture data that tells which record was read. A raise fails the
+    check and names the raise, so one bad fixture never ends the run."""
     def check():
         try:
-            got = _load_own_session().own_session_read(role_path(fixture), ROLE_OTHER)[0]
+            got = (_load_own_session().own_session_ccr(role_path(fixture), ROLE_OTHER) or {}).get("tags")
         except Exception as error:
-            return False, "own_session_read(%s) raises %s: %s" % (fixture, type(error).__name__, error)
+            return False, "own_session_ccr(%s) raises %s: %s" % (fixture, type(error).__name__, error)
         if any(got == want for want in accept):
-            return True, "own_session_read reads %r" % (got,)
-        return False, "own_session_read reads %r from %s, want one of %r" % (got, fixture, accept)
+            return True, "own_session_ccr reads tags %r" % (got,)
+        return False, "own_session_ccr reads tags %r from %s, want one of %r" % (got, fixture, accept)
     return check
 
 

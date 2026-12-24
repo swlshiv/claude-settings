@@ -1784,11 +1784,10 @@ role_refuse("a batch-runner role inside bash -c is refused on a lane record", 'b
 # =========================================================================== 5e-2. the record branch's one writer
 #
 # Rule roadmap-one-writer, decision session-tiers. A `git push` that reaches the repo's record branch is
-# denied unless the session's own newest get_session record proves the cs-build:triage tag, and no
-# set_session_tags call follows that record. The record branch is lint/layout.py record_branch(root): the
-# extras key "record-branch", else "roadmap". The proof is read as merge-role-proof reads its tags
-# (_own_session_read, with the env id from ROLE_ENV). Incident (owner, Nov 1, about 17:30 CST): a lane
-# session committed and pushed step c203 to the roadmap branch while triage was the only writer.
+# denied unless the session holds the triage lease, or pushes its own lane's handoff file. No tag is read.
+# The record branch is lint/layout.py record_branch(root): the extras key "record-branch", else "roadmap".
+# Incident (owner, Nov 1, about 17:30 CST): a lane committed and pushed step c203 to the roadmap
+# branch while triage was the only writer.
 #
 # The pushes run from real checkouts, never from a folder with no repo: outside a repo the default branch is
 # unknown, so a forced push there asks instead of denying. PUSHFEAT sits on feat, RECROADMAP on roadmap,
