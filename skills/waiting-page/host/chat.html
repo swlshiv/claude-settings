@@ -144,6 +144,8 @@ h2:focus, #olderText:focus { outline: none; }
 /* The key field needs the room more than the text he has finished. */
 .box:has(.sendkey:not([hidden])) textarea { min-height: 44px; max-height: 5.5rem; }
 @media (max-height: 560px) { .box:is([data-held], :has(.fault:not([hidden]))) textarea { min-height: 44px; max-height: 5.5rem; } }
+/* On a short view what follows the thread would push the box up under the header, and typing would then scroll to the caret. */
+@media (max-height: 560px) { body[data-writing] .older { display: none; } }
 .box textarea[readonly] { background: var(--chip); color: var(--muted); resize: none; }
 .box [aria-invalid="true"] { border-color: var(--bad); }
 .fault { display: grid; gap: var(--space-1); max-width: 72ch; }
