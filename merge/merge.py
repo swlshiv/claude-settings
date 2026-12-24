@@ -863,10 +863,10 @@ def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
-    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
     try:
         import title_status
-        if title_status.desktop():
+        if title_status.rename_tool():
             when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when = "at the end of this turn, if this pull request is this session's work and no work is left, "

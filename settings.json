@@ -490,7 +490,7 @@
         ]
       },
       {
-        "matcher": "mcp__ccd_turn__wrap_up",
+        "matcher": "mcp__ccd_turn__wrap_up|WrapUp",
         "hooks": [
           {
             "type": "command",
