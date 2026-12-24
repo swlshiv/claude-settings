@@ -1438,6 +1438,66 @@ class BanchiSelftestTests(unittest.TestCase):
         self.assertEqual(row["status"], "OK", api("format_replay_row")(row))
 
 
+# Banchi's scripts/ self-tests, as the edited-tests action picks and runs them. LEFT_OUT names the ones the action
+# cannot run green on clean source; the profile's comment gives each reason.
+SELFTEST_PY = "scripts/holdings-selftest.py"
+SELFTEST_SH = "scripts/janitor-selftest.sh"
+# Files that look close to a suite and are none: another file loads each, or it is a module.
+NOT_SELFTESTS = ["scripts/docs_audit/selftest.py", "scripts/docs_audit/selftest_records.py", "scripts/status.py",
+                 "scripts/githooks/pre-commit"]
+LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/githooks-selftest.sh", "scripts/worktree-provision-selftest.sh"]
+SELFTEST_BODIES = {  # suite: (green text, red text)
+    SELFTEST_PY: ('print("  ok    a case")\n', 'import sys\nprint("  FAIL  a case")\nsys.exit(1)\n'),
+    SELFTEST_SH: ('echo "  ok    a case"\n', 'echo "  FAIL  a case"\nexit 1\n'),
+}
+
+
+def banchi_picks(paths):
+    """{part name: the suites it picks} for a change that edits `paths`, as the edited-tests action picks them
+    (mutate_shared.edited_suites on each part). A part that picks nothing is left out. No path here is one a
+    suite_filter reads, so no repository is needed."""
+    parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
+    files = {path: "M" for path in paths}
+    found = {name: mutate_shared.edited_suites(None, "HEAD", part, files) for name, part in parts.items()}
+    return {name: suites for name, suites in found.items() if suites}
+
+
+class BanchiScriptSelftestPickTests(unittest.TestCase):
+    """The banchi profile reads each runnable scripts/ self-test as a test file, for actions/touched-tests."""
+
+    def test_an_edited_selftest_is_picked_and_no_other_script(self):
+        others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
+                         sorted([SELFTEST_PY, SELFTEST_SH, *others]),
+                         "the banchi profile does not pick exactly the edited tests")
+        self.assertEqual((picks["ts"], picks["py"]), (others[:1], others[1:]), "the ts or py pick changed")
+
+    def test_a_selftest_part_mutates_no_product_file(self):
+        picked = banchi_picks([SELFTEST_PY, SELFTEST_SH])
+        self.assertTrue(picked, "no banchi part picks an edited self-test")
+        for name in picked:
+            for path in ("scripts/status.py", "server/send_routes.py", "app/src/a.ts", SELFTEST_PY, SELFTEST_SH):
+                with self.subTest(part=name, path=path):
+                    self.assertFalse(child_is_product(child_profile("banchi", name), name, path),
+                                     "the %s part mutates %s, which mutation-report would score again" % (name, path))
+
+    def test_a_red_selftest_fails_and_a_green_one_passes_through_its_part(self):
+        for suite, (green, red) in SELFTEST_BODIES.items():
+            names = list(banchi_picks([suite]))
+            self.assertEqual(len(names), 1, "%s is picked by %r, not by one part" % (suite, names))
+            part = banchi_part(names[0])
+            for wanted, body in (("pass", green), ("assert", red)):
+                with self.subTest(suite=suite, wanted=wanted):
+                    folder = os.path.join(fresh(), "banchi")
+                    put(folder, {suite: body})
+                    argv = [sys.executable if piece == "{deps}/venv/bin/python" else piece
+                            for piece in mutate_shared.suite_command(part, suite, "{deps}")]
+                    got = mutate_shared.run_suite_file(folder, suite, 60, argv=argv, cwd=folder,
+                                                       classify=mutate_shared.CLASSIFIERS[part["classify"]])[0]
+                    self.assertEqual(got, wanted, "%s read %s" % (suite, got))
+
+
 # The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
