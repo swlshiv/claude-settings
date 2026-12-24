@@ -326,6 +326,7 @@ def restart_remedies(h, n, last, head, earlier=()):
 
 REVIEW_SURVIVAL_UNKNOWN = "whether only clean merges of main follow the reviewed head is unknown"  # the why of a stale record whose clean-merge read could not run
 
+@_m.noting_hung_reads
 def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
     """-> (state, why) of the parsed record `rec` for the live head `live`: the one home of that read, for `merge --reviewed` (reviewed_read) and the
     lane Stop hook (lint/report_guard.py). It is review_state, except that a stale record whose live head is its Head plus clean merges of main

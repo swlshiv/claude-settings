@@ -1,0 +1,1 @@
+- ready-cause-read-fits-one-hang: `ready_cause_read_fits` covers one hang, not the reads that finish before it, so with just over one hang stop left, slow reads and then a hung one can pass the app's cut, and the ready mark goes through. It needs about 515 s already spent. Seen: 2026-12-23 x1

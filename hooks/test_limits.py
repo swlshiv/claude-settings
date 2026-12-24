@@ -325,6 +325,7 @@ MAIN_KINDS = {
     "judge-margin-send-busy": "owner-ruling",
     "judge-margin-send-wording": "owner-ruling",
     "judge-margin-spawn-check": "owner-ruling",
+    "load-per-cpu-cloud": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
     "load-per-cpu-light-factor-darwin": "owner-ruling",
