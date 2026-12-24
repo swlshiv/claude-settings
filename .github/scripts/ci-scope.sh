@@ -439,7 +439,7 @@ checks_guard_rule() {
 }
 checks_guard_rule
 # A diff that closes a debt also sets checks_guard when the debt's Retire at the base names the whole guard suite: the shards' pass is then
-# the Debt retire check's proof, in place of a serial run of the suite. A push runs no Debt retire check, so it is left out. closes() and
+# the Debt retire check's proof, in place of a run of the whole suite on one runner. A push runs no Debt retire check, so it is left out. closes() and
 # same_retire_rename() of lint/check_debt_retire.py say what a close is. A failed read exits non-zero, so it sets the flag and shows its
 # error. An empty range has every flag on already, and SCOPE_FILES mode reads no diff.
 if [ "${EVENT:-}" != push ] && [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ]; then

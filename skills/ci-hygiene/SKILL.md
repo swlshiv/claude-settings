@@ -283,8 +283,9 @@ any, bumps them is set per repo.
     (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
     A job that takes its proof from other jobs of the same run compares the tree those jobs tested with its own.
     In a merge queue run it never asks that the merged tree equal the pull request's. It asks that the merged
-    commit hold the pull request's head. A shard whose steps all skip still reads success, so the proof also
-    reads the flag that says the shards ran.
+    commit hold the pull request's head. That holds only where the queue merges by merge commit. A queue that squashes
+    or rebases makes new commits, so there the job does its own run. A shard whose steps all skip still reads success,
+    so the proof also reads the flag that says the shards ran.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
