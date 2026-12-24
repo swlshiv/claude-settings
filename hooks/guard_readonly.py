@@ -294,7 +294,7 @@ def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
     from guard_checkout import session_home_git_hit
     from guard_merge import gh_switches_branch
     command = strip_heredoc_bodies(command, shells_only=True, per_body=True)
-    verb = session_home_git_hit(command, where, foreign)
+    verb = session_home_git_hit(command, where, foreign, by_name=True)
     if verb:
         return "git " + verb
     # No named folder is foreign, so a hit here is a verb in a folder the text does not name.
@@ -306,7 +306,7 @@ def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
     for number, segment in enumerate(segments):
         bare = strip_redirections(segment)
         if gh_switches_branch(bare):
-            folder = dir_before_segment(segments, number, where, ends)
+            folder = dir_before_segment(segments, number, where, ends, by_name=True)
             if not folder:
                 return "gh pr checkout" + READONLY_UNKNOWN_FOLDER
             if foreign(folder, folder):
@@ -315,7 +315,7 @@ def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
         wrapped = inner_commands(tokens) if tokens else []
         if not wrapped:
             continue
-        here = dir_before_segment(segments, number, where, ends) or where
+        here = dir_before_segment(segments, number, where, ends, by_name=True) or where
         for text in wrapped:
             hit = _git_move_hit(text, here, foreign, depth + 1)
             if hit:

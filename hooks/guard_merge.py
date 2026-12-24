@@ -123,8 +123,10 @@ def gh_call_of(segment: str):
 
 
 def gh_switches_branch(segment: str) -> bool:
-    """True when the segment runs `gh pr checkout`, which switches the branch of the checkout it runs in."""
-    return (gh_call_of(segment) or [])[:2] == ["pr", "checkout"]
+    """True when the segment runs `gh pr checkout`, or `gh co` (gh's default alias for it), which switches the branch
+    of the checkout it runs in."""
+    words = gh_call_of(segment) or []
+    return words[:2] == ["pr", "checkout"] or words[:1] == ["co"]
 
 
 # ---- a merge made outside the merge tool
