@@ -264,8 +264,13 @@ def unittest_counts(output):
 
 def cites(pr_body):
     """{debt slug: run URL} from the `Retire-run: <slug> -- <url>` lines of the PR body's last paragraph. The last cite of a slug wins."""
+    return cite_lines(undo.last_paragraph(pr_body))
+
+
+def cite_lines(text):
+    """{debt slug: run URL} from every `Retire-run:` line of `text`. Only cites() says which lines count."""
     res = {}
-    for line in re.findall(r"^" + CITE + r":(.*)$", undo.last_paragraph(pr_body), re.I | re.M | re.ASCII):
+    for line in re.findall(r"^" + CITE + r":(.*)$", text, re.I | re.M | re.ASCII):
         m = CITE_LINE.match(line)
         if m:
             res[m.group(1)] = m.group(2)
@@ -341,15 +346,45 @@ def closes(wt, base_ref, head):
     return debt, closed, head, mb, tracked
 
 
-def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
-    """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
-    slug = os.path.basename(old)[:-3]
+def close_retire(wt, base_ref, head, mb, debt, old, new):
+    """The Retire text that judges the close of `old`, or SKIP when the rename is no close. Raises Unknown."""
     try:
         lines = records.show(wt, base_ref, old)  # the base tip's Retire, the one the base holds now
     except Unknown:
         lines = records.show(wt, mb, old)  # the base tip no longer holds the file: the fork point's
     text = retire_text(lines)
     if new != old and debt(new) and text == retire_text(records.show(wt, head, new)):
+        return SKIP
+    return text
+
+
+def owed_cites(wt, base_ref, head, pr_body):
+    """None when `head` closes no debt, else one refusal line for each closed debt whose Retire names no runnable check and whose cite
+    `pr_body` lacks. It runs no test and reads no run: check() judges the cited run. Raises Unknown."""
+    got = closes(wt, base_ref, head)
+    if not got:
+        return None
+    debt, closed, head, mb, tracked = got
+    counted, anywhere = cites(pr_body), cite_lines(pr_body)
+    owed = []
+    for old, new in closed:
+        slug = os.path.basename(old)[:-3]
+        text = close_retire(wt, base_ref, head, mb, debt, old, new)
+        if text is SKIP or slug in counted or spans(text, tracked):
+            continue
+        line = "`%s: %s -- <run URL>`" % (CITE, slug)
+        if slug in anywhere:
+            owed.append("debt %s: its `%s:` line stands outside the last paragraph of the PR body, so it does not count. Move %s to the body's last paragraph." % (slug, CITE, line))
+        else:
+            owed.append("debt %s closes with a Retire that names no runnable check, and the PR body cites no run for it. Add %s to the body's last paragraph." % (slug, line))
+    return owed
+
+
+def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
+    """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
+    slug = os.path.basename(old)[:-3]
+    text = close_retire(wt, base_ref, head, mb, debt, old, new)
+    if text is SKIP:
         return SKIP
     todo = spans(text, tracked)
     if todo:

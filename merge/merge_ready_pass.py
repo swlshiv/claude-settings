@@ -533,7 +533,7 @@ def head_has_draft_workflow(root, head):
     return bool(out.strip())
 
 def closes_a_debt(wt, base, info):
-    """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the pre-ready run then starts that debt's Retire test here, so run_ready_checks waits for the CPU, or the draft step says the merge queue run judges the close.
+    """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the pre-ready run then starts that debt's Retire test here, so run_ready_checks waits for the CPU.
     A read that cannot run is False: the debt check, here or in the merge queue run, then reads it again and says why."""
     try:
         debt = _m.load_debt_retire()
@@ -603,6 +603,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, before the ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
     A debt close is linted here (debt_check), except on the default base when the merge queue run judges it (queue_judges_close): then no Retire test runs here, and a head that closes a debt prints READY_CLOSE_QUEUED_LINE.
+    There, a close that owes a cite the PR body lacks (lint owed_cites) refuses before the ready rows. A read that cannot run prints one line and refuses nothing.
     On the default base, the head does not run again a row the draft run of `checks.yml` already ran on GitHub (draft_ready_read, run_ready_checks `covered`); a row it did not run or could not read runs here.
     A `checks` run of the head that is not finished refuses the step at once, on any load and any base, before any tree, CPU wait or ci-job run: GitHub runs the ready rows then, and the run cannot see this host's load, so this side stands down.
     A head with no `checks` run, and a failed read, run the rows here. With the run finished, only the rows it did not cover run here, after the CPU wait.
@@ -675,10 +676,23 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                 if checks:
                     covered = read_rows[0]
                     queued = queue_judges_close(host)
+                    owed = None
+                    if queued:  # read before the ready rows: a cite the queue run would miss is refused here, not after its wait
+                        try:
+                            debt = _m.load_debt_retire()
+                        except ImportError:
+                            debt = None
+                        if debt:
+                            try:
+                                owed = debt.owed_cites(wt, f"origin/{base}", info["head"], info.get("body") or "")
+                            except (debt.Unknown, OSError, _m.subprocess.SubprocessError) as e:
+                                _m.say(f"merge: unknown whether this head closes a debt that owes a cite ({' '.join(str(e).split())[:200]}); the merge queue run judges it.")
+                        if owed:
+                            raise _m.Stop("\n".join([*owed, f"#{n} stays a draft and nothing was pushed. Edit the PR body, then run this again. {_m.DEBT_CITE}"]))
                     passed = run_ready_checks(wt, n, base, checks, pre=pre, covered=covered, part="checks" if queued else None)  # the ci-job steps read the head's tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info
                     if queued:
                         _m.say(passed)
-                        if closes_a_debt(wt, base, info):
+                        if owed is not None:
                             _m.say(READY_CLOSE_QUEUED_LINE)
                 else:
                     _m.say(READY_UNCHECKED_FMT.format(n=n, sha=info["head"][:9]))  # the one line that names the head for the ready-mark guard
