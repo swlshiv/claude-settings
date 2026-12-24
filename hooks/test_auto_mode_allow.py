@@ -49,7 +49,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   request may be another session's, and names the merge with the head flag. It names no own-pull-request
   limit, body-link proof or head-ref proof. Its Never covers, read from its own capitalised sentence past the
   owner's lower-case quote, names each act in LANE_OWN_REFUSED: the draft, a failing or running head, an
-  approval or a review, the reason flags, `--express`, an admin or bypass merge, a force push, and the
+  approval or a review, the reason flag, an admin or bypass merge, a force push, and the
   permission, settings and override changes, and any other act. It names no other-lane limit (decision
   `auto-mode-owner-acts`).
 - The decision records in DECISION_RECORDS hold no sentence saying a lane or the coordinator never
@@ -149,9 +149,8 @@ RELAYED_SETTINGS_COVERS = (("one settings change", "one settings change"),
                            ("label names the settings file and entry", r"label.*?settings file.*?entry"),
                            ("settings.json", r"settings\.json"), ("exact title or key", r"\bexact\b"),
                            ("one entry per grant", "one entry"))
-# The reason flags that lift a merge check (merge/merge.py); each entry's Never covers names both.
-REASON_FLAGS_REFUSED = (("--base-red-ok", "--base-red-ok"),
-                        ("--undo-check-unknown-ok", "--undo-check-unknown-ok"))
+# The reason flag that lifts a merge check (merge/merge.py); each entry's Never covers names it.
+REASON_FLAGS_REFUSED = (("--base-red-ok", "--base-red-ok"),)
 MERGE_GO_REFUSED = (("a merge ask to any session", "a merge ask to any session"),)
 # The Covers text of the "Merge Review Record:" entry quotes each tool name and each command order, and names each record flag.
 MERGE_TOOL_NAMES = (("merge", "`merge`"), ("~/.claude/bin/merge", r"`~/\.claude/bin/merge`"))
@@ -159,7 +158,7 @@ MERGE_ORDERS = (("merge <pr> --review-record", r"`merge <pr> --review-record`"),
                 ("merge --review-record <pr>", r"`merge --review-record <pr>`"))
 MERGE_REVIEW_ONLY_READS = (("prints", r"\bprints\b"), ("posts nothing", "posts nothing"))
 # The flags the Covers text of the "Merge Review Record:" entry must never name, and its Never covers sentence must (decision `auto-mode-owner-acts`).
-MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok", "--undo-check-unknown-ok")
+MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok")
 # Each act the "Merge Review Record:" Never covers sentence must name: the refused flags, the other merge forms,
 # and a session whose checkout is not on a lane branch (decision `auto-mode-owner-acts`, ruling own-1052-a-rekey-allow-120-121).
 MERGE_REVIEW_REFUSED = tuple((flag, "`%s`" % flag) for flag in MERGE_REVIEW_NEVER_FLAGS) + (
@@ -255,9 +254,9 @@ INSTALLER_SCOPE = (("checkout of the repo", "checkout"), ("origin", "origin"),
 BATCH_RUNNER = r"(?i)batch[ -]runner"
 LANE_OWN = "Lane Own Merge:"
 # Each act the Lane Own Merge Never covers names: the draft, a failing or running head, an approval or a review,
-# the reason flags, `--express`, an admin or bypass merge, a force push, a permission or settings change, an override
+# the reason flag, an admin or bypass merge, a force push, a permission or settings change, an override
 # change, and any other act (decision `auto-mode-owner-acts`). The merge with no head is pinned by its own case.
-LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"), ("a draft", r"\ba draft\b"),
+LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("a draft", r"\ba draft\b"),
                                            ("a failing head", "a merge of a failing head"),
                                            ("a running head with no lane-lint PASS",
                                             "a merge of a running head with no lane-lint PASS"),
