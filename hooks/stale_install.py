@@ -168,15 +168,18 @@ def git_run(source, *args):
     if _read_hung:
         return None
     try:
-        stop = {}
-        if _nowindow is not subprocess:  # the stand-in module has no hang stop
-            import git_reads  # the one home of a hook read's silence window
-            stop["hang"] = git_reads.silence_window()
-        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True, **stop)
+        import git_reads  # the one home of a hook's git read and its stop
+        if _nowindow is subprocess:  # no hang stop on this install: the read takes git_reads' own bound
+            why = []
+            done = git_reads._git(source, *args, why=why)
+            _read_hung = bool(why) and isinstance(why[0], subprocess.TimeoutExpired)
+            return done
+        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True,
+                             hang=git_reads.silence_window())
     except subprocess.TimeoutExpired:  # _nowindow.ChildHung
         _read_hung = True
         return None
-    except OSError:
+    except (ImportError, OSError):  # ImportError: git_reads has not landed either; a hook never dies for it
         return None
 
 
