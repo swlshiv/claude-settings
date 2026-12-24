@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a9254a6db1f238c7738499effe487e1dc24d4792
+Built from commit 1faf51bba48eb53e9303ea1c910b65bd36795076
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -533,6 +533,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cannot-claim-object-past-comma` | On PR #2058 (branch cannot-claim-follow-up-4; main does not have this code yet), `_non_pr_object` reads the object from a 6-word window that runs past a comma, a parenthesis, "and" or "so". | [`docs/debts/cannot-claim-object-past-comma.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cannot-claim-object-past-comma.md) |
 | `cant-claim-design-talk` | A reply that talks about design, in a turn with no tool call, blocks as a cannot-claim with no try. | [`docs/debts/cant-claim-design-talk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-design-talk.md) |
 | `cant-claim-reachable-passes` | "I can't check whether the host is reachable." and "I can't verify whether the token works." pass with no try, because a `whether` clause reads as a fact. | [`docs/debts/cant-claim-reachable-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-reachable-passes.md) |
+| `card-comment-read-as-no-pick` | On the waiting page the owner can type a comment and tick no option. | [`docs/debts/card-comment-read-as-no-pick.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/card-comment-read-as-no-pick.md) |
 | `carried-head-red-case-unpinned` | No test case has a carried head that is red or cancelled under a green own run. | [`docs/debts/carried-head-red-case-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/carried-head-red-case-unpinned.md) |
 | `carry-source-words` | `SOURCE_RE` accepts only the words git, page and digest as the source of a Recovered item. | [`docs/debts/carry-source-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/carry-source-words.md) |
 | `case-new-mixed-folder-refused` | An honest zero-hit `bin/item-search --in lint` or `--in hooks` search over a mixed folder is refused by the case-new-searched guard. | [`docs/debts/case-new-mixed-folder-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/case-new-mixed-folder-refused.md) |
