@@ -390,6 +390,11 @@ writer adds the answer and its time to the item's `context`, and the writer clos
 written to `answers/`, so steps 2 to 4 of "Route and close" skip their delete.
 The writer also sets `lastAnswer` from the chat answer, with the time the owner gave it.
 
+- Page mail (from `page/`, kind `answer`, `ask`, `read` or `undo`): the writer takes one at a time,
+  in the order `mail read` lists it, and no sooner than 10 seconds after its `at`. The full command is
+  `mail take --addr repo/<owner>-<repo> <id> --store-branch <store branch>`: the take command that
+  `mail` prints omits `--store-branch`. Rerun a failed take with the same id until it prints `taken`
+  or `no open message`.
 - A session watches the page first (`ArtifactComments` action `watch` with the page URL) when it
   adds an item, takes the writer role, or inherits the writer role. A writer gets the URL from
   `meta/page`, or from the `Watch:` line of the project-ops role handoff

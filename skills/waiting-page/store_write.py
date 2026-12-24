@@ -14,6 +14,8 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask, or deletes an ask; no
 flag here reaches it.
 It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
+When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
+back out of the store by the undo rules.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
@@ -24,7 +26,9 @@ refused under live-branch, with no flag to lift it.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
-most. A capture adds one git log over the branch for the mail id. No timer, no process left running, no file left behind.
+most. A capture adds one git log over the branch for the mail id. An uncapture, run only by a take of a mail that is not
+there, is one fetch and one git log, and, when a capture is found, the doc reads, one git process per open mail and one
+push. No timer, no process left running, no file left behind.
 """
 import argparse
 import json
@@ -58,6 +62,8 @@ PUSHES = 3
 PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
+RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
+UNDONE_LINE = "Uncapture: "  # the commit message line that says which mail's capture was taken back
 
 
 class Refused(Exception):
@@ -300,14 +306,19 @@ def batch_commit(top, branch, read_tip, writes, tip):
     return commit(top, tip, read_docs(top, tip), writes)
 
 
-def newest_time(answer):
-    """The newest of an answer's `at` and messages[].at as epoch seconds, or None when it holds no readable time."""
+def newest_stamp(answer):
+    """(epoch seconds, text) of the newest of an answer's `at` and messages[].at, or (None, "") when none is readable."""
     if not isinstance(answer, dict):
-        return None
+        return None, ""
     messages = answer.get("messages")
     nodes = [answer, *(messages if isinstance(messages, list) else [])]
-    times = [stale_pages.parse_utc(node.get("at")) for node in nodes if isinstance(node, dict)]
-    return max((found for found in times if found is not None), default=None)
+    times = [(stale_pages.parse_utc(node.get("at")), node.get("at")) for node in nodes if isinstance(node, dict)]
+    return max((found for found in times if found[0] is not None), default=(None, ""))
+
+
+def newest_time(answer):
+    """The newest of an answer's `at` and messages[].at as epoch seconds, or None when it holds no readable time."""
+    return newest_stamp(answer)[0]
 
 
 def not_newer(record, held):
@@ -432,6 +443,8 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
                       % (ANSWERS, question_form.WAITING_ASKS))
     check_lease(top)
     line = MAIL_LINE + mid
+    record = "withdraw" if kind == "undo" and body.get("act") == "withdraw" else kind
+    trailer = line + ("\n%s%s %s" % (RECORD_LINE, record, target) if record in ("answer", "ask", "withdraw") else "")
 
     def build(tip):
         said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--format=%B%x00", tip])
@@ -439,7 +452,65 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
             return None
         docs = read_docs(top, tip)
         writes = captured_writes(docs, kind, target, body)
-        return commit(top, tip, docs, writes, line) if writes else None
+        return commit(top, tip, docs, writes, trailer) if writes else None
+
+    return write_store(top, branch, build)
+
+
+def withdraw_named(open_mail, coll, target, record):
+    """True when an open page `withdraw` mail names `record`. `open_mail` yields (sender, kind, text) per open mail."""
+    for sender, kind, text in open_mail:
+        try:
+            body = json.loads(text)
+        except ValueError:
+            continue
+        if (sender.startswith(PAGE_SENDER) and kind == "undo" and isinstance(body, dict) and undo_body(body)
+                and body.get("act") == "withdraw" and body["coll"] == coll and body.get("id") == target
+                and stale_pages.parse_utc(body["of"]) == newest_time(record)):
+            return True
+    return False
+
+
+def uncapture(branch, mid, addrs, open_mail):
+    """Take back what capture wrote for the page mail `mid`, which is in neither mail/ nor done/ under `addrs`: an answer
+    or an ask by an Undo, a withdraw by an unwithdraw (undo_writes). `open_mail(addr)` yields (sender, kind, text) of the
+    open mail there. -> the pushed sha, or None when there is nothing to write. A refusal raises Refused."""
+    top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
+    slug = mail.repo_slug(top)
+    addr = "repo/%s" % slug
+    if not slug or addr not in addrs:  # capture takes this address alone, so another's mail was never looked for
+        return None
+    check_branch(top, branch)
+    line, undone = MAIL_LINE + mid, UNDONE_LINE + mid
+
+    def build(tip):
+        said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--grep=" + undone,
+                                     "--format=%H%n%B%x00", tip])
+        found = None
+        for entry in said.split("\0"):
+            sha, _, message = entry.lstrip("\n").partition("\n")
+            lines = message.splitlines()
+            if undone in lines:
+                return None
+            if line in lines:
+                found = next(((sha, *row[len(RECORD_LINE):].split(" ", 1)) for row in lines if row.startswith(RECORD_LINE)),
+                             None)
+        if found is None:
+            return None
+        sha, record, target = found
+        coll = question_form.WAITING_ASKS if record == "ask" else ANSWERS
+        parent = read_docs(top, sha + "^")[coll].get(target)
+        captured = parent if record == "withdraw" else read_docs(top, sha)[coll].get(target)
+        if captured is None or withdraw_named(open_mail(addr), coll, target, captured):
+            return None
+        check_lease(top)
+        if record == "withdraw":
+            body = {"coll": coll, "act": "unwithdraw", "prior": captured, "of": None}
+        else:
+            body = {"coll": coll, "prior": None if record == "ask" else parent, "of": newest_stamp(captured)[1]}
+        docs = read_docs(top, tip)
+        writes = undo_writes(docs, target, body)
+        return commit(top, tip, docs, writes, undone) if writes else None
 
     return write_store(top, branch, build)
 
