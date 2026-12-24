@@ -1882,11 +1882,22 @@ class PrOwnerLease(tm.CloudSession):
         argv = ("7", "--ready") if route == "ready" else ("7", "--confirm", "--head", self.head(self.host.branch))
         if where == "cloud":
             self.lane_setup()
+            self.put_role("lane", step=self.host.branch)
             return self.run_main(*argv, **env)
         return self.run_main(*argv, **{**COMPUTER, **env})
 
-    def assert_refused_for_the_owner(self, where, route, **env):
-        """The run stopped before the mark-ready call, the lock, any push and the merge. -> stderr."""
+    def carry_lanes(self, *lanes, dropped=()):
+        """Make pull request 7 a batch integration PR whose freeze block carries `lanes`, each an open pull request; `dropped` are marked."""
+        branch = merge.integration_branch("x")
+        self.push_branch(branch)
+        self.host.branch = branch
+        self.host.body = "\n".join(merge.freeze_lines("x", {n: "%040x" % n for n in lanes}, dropped=dropped))
+        for n in lanes:
+            self.host.add_pr(n, "feat")
+        self.assertEqual(merge.members_of(self.host.pr(7), 7), [n for n in lanes if n not in dropped], "scope: #7 does not carry these lanes")
+
+    def assert_refused_for_the_owner(self, where, route, names=("pr-7",), **env):
+        """The run stopped before the mark-ready call, the lock, any push, comment or close and the merge, and names each lease of `names`. -> stderr."""
         refs, locks, acquire = self.refs(), [], self.lock.acquire
 
         def spy(*args, **kwargs):
@@ -1900,8 +1911,11 @@ class PrOwnerLease(tm.CloudSession):
         self.assertEqual(self.refs(), refs, "a refused run pushed")
         self.assertFalse(getattr(self.host, "merged", False), out + err)
         self.assertEqual(self.host.enqueued, [], "a refused run enqueued the head")
+        self.assertEqual(self.host.posted, [], "a refused run posted a comment")
+        self.assertEqual(self.host.state_sets, [], "a refused run closed a pull request")
         self.assertNotIn("Traceback", err)
-        self.assertIn("pr-7", err, "the refusal does not name the lease")
+        for name in names:
+            self.assertIn(name, err, "the refusal does not name the lease " + name)
         return err
 
     def assert_passes(self, where, route):
@@ -1912,9 +1926,9 @@ class PrOwnerLease(tm.CloudSession):
         else:
             self.assertTrue(getattr(self.host, "merged", False), out + err)
 
-    def record(self):
+    def record(self, name=PR_LEASE):
         import lease  # hooks/lease.py, on sys.path from the top of merge.py
-        return lease.read(self.co, "origin", PR_LEASE)
+        return lease.read(self.co, "origin", name)
 
     def put_lease(self, *lines):
         """lease/pr-7 on origin with a record of these lines, for a shape that take does not write."""
@@ -1933,6 +1947,17 @@ class PrOwnerLease(tm.CloudSession):
                 self.new_repos()
                 self.take_lease(PR_LEASE, holder=OTHER_CLOUD)
                 self.assert_refused_for_the_owner(where, route)
+        rows = (("one carried lane", ("pr-8",)), ("two carried lanes", ("pr-8", "pr-9")), ("its own and a carried lane's", ("pr-7", "pr-8")))
+        for where, route in WHERE_AND_ROUTE:
+            for label, held in rows:
+                with self.subTest(label, where=where, route=route):
+                    self.new_repos()
+                    self.carry_lanes(8, 9)
+                    for name in held:
+                        self.take_lease(name, holder=OTHER_CLOUD)
+                    err = self.assert_refused_for_the_owner(where, route, names=held)
+                    for name in held:
+                        self.assertIn("lease lift " + name, err, "the refusal does not print the command that lifts " + name)
 
     def test_another_sessions_lease_refuses_each_standing_role(self):
         import lease
@@ -1969,8 +1994,10 @@ class PrOwnerLease(tm.CloudSession):
         import lease
         real_git = lease._git
 
+        unread = [PR_LEASE]
+
         def failed_read(repo, args, *rest, **kwargs):
-            if args[0] == "ls-remote" and any("lease/" + PR_LEASE in word for word in args):
+            if args[0] == "ls-remote" and any("lease/" + unread[0] in word for word in args):
                 return 128, "", "fatal: the remote hung up"
             return real_git(repo, args, *rest, **kwargs)
         for route in ("ready", "confirm"):
@@ -1978,6 +2005,15 @@ class PrOwnerLease(tm.CloudSession):
                 self.new_repos()
                 with unittest.mock.patch.object(lease, "_git", failed_read):
                     err = self.assert_refused_for_the_owner("computer", route)
+                self.assertIn("UNKNOWN", err)
+                self.assertNotRegex(err, r"(?i)\bowns\b", "the refusal says `owns`: a lease has a holder, and the owner is the person")
+        unread[0] = "pr-8"
+        for where, route in WHERE_AND_ROUTE:
+            with self.subTest(where=where, route=route, read="a carried lane's ls-remote fails"):
+                self.new_repos()
+                self.carry_lanes(8)
+                with unittest.mock.patch.object(lease, "_git", failed_read):
+                    err = self.assert_refused_for_the_owner(where, route, names=("pr-8",))
                 self.assertIn("UNKNOWN", err)
         with self.subTest(read="an act on another host"):
             self.new_repos()
@@ -2003,7 +2039,10 @@ class PrOwnerLease(tm.CloudSession):
             with self.subTest(label):
                 self.new_repos()
                 take()
-                self.assertIn(want, self.assert_refused_for_the_owner("computer", "confirm"), "the refusal does not name the holder's id")
+                err = self.assert_refused_for_the_owner("computer", "confirm")
+                self.assertIn(want, err, "the refusal does not name the holder's id")
+                self.assertIn("lease lift pr-7", err, "the refusal does not print the command that lifts the lease")
+                self.assertNotRegex(err, r"(?i)\bowns\b|\bone owner\b", "the refusal calls the holder an owner, and the owner is the person")
         with self.subTest("a bare uuid and no local line"):
             self.new_repos()
             self.take_lease(PR_LEASE, holder=OTHER_UUID)
@@ -2030,6 +2069,20 @@ class PrOwnerLease(tm.CloudSession):
                     self.new_repos()
                     arrange()
                     self.assert_passes("computer", route)
+        carried = (
+            ("carried lanes with free leases", (8, 9), (), None, None),
+            ("this session's own lease on a carried lane", (8,), (), "pr-8", MY_UUID),
+            ("another's lease on a lane that is not carried", (8,), (), "pr-9", OTHER_CLOUD),
+            ("another's lease on a dropped lane", (8, 9), (9,), "pr-9", OTHER_CLOUD),
+        )
+        for label, lanes, dropped, name, holder in carried:
+            for route in ("ready", "confirm"):
+                with self.subTest(label, route=route):
+                    self.new_repos()
+                    self.carry_lanes(*lanes, dropped=dropped)
+                    if name:
+                        self.take_lease(name, holder=holder)
+                    self.assert_passes("computer", route)
 
     def test_a_cloud_sessions_own_lease_passes_and_ready_keeps_it(self):
         for route in ("ready", "confirm"):
@@ -2052,6 +2105,15 @@ class PrOwnerLease(tm.CloudSession):
                 take()
                 self.assert_passes(where, "confirm")
                 self.assertTrue(self.record().released, "the merge landed and this session's lease was not given back")
+        for where, holder in (("computer", MY_UUID), ("cloud", None)):
+            with self.subTest("a batch integration PR's leases", where=where):
+                self.new_repos()
+                self.carry_lanes(8, 9)
+                for name in ("pr-7", "pr-8", "pr-9"):
+                    self.take_lease(name, holder=holder)
+                self.assert_passes(where, "confirm")
+                for name in ("pr-7", "pr-8", "pr-9"):
+                    self.assertTrue(self.record(name).released, "the batch merge landed and this session's lease/%s was not given back" % name)
 
     def test_a_queue_merged_rerun_gives_back_this_sessions_lease_and_leaves_anothers(self):
         for holder, mine in ((MY_UUID, True), (OTHER_CLOUD, False)):
@@ -2089,6 +2151,19 @@ class PrOwnerLease(tm.CloudSession):
         self.assertFalse(self.head(), "the branch was not cut")
         self.assertEqual(len([line for line in (out + err).splitlines() if "pr-7" in line]), 1,
                          "want one line that says the lease was not given back:\n" + out + err)
+        with self.subTest("a carried lane's lease"):
+            self.new_repos()
+            self.carry_lanes(8)
+            for name in ("pr-7", "pr-8"):
+                self.take_lease(name, holder=MY_UUID)
+            hook = os.path.join(self.bare, "hooks", "update")
+            tm.put_lf(hook, '#!/bin/sh\n[ "$1" != refs/heads/lease/pr-8 ]\n')
+            os.chmod(hook, 0o755)
+            rc, out, err = self.attempt("computer", "confirm")
+            self.assertEqual(rc, 0, "a lane's give back that failed stopped a landed merge's run:\n" + out + err)
+            self.assertEqual(len([line for line in (out + err).splitlines() if "pr-8" in line]), 1,
+                             "want one line that says the lane's lease was not given back:\n" + out + err)
+            self.assertTrue(self.record().released, "the batch's own lease was not given back")
 
     # ---- cost
     def test_the_owner_check_reads_one_lease_with_one_git_start_when_there_is_none(self):
