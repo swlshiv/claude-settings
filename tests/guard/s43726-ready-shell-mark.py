@@ -4,10 +4,10 @@ FAMILY = "ready-mcp-mark-guard"
 # `ready-mcp-mark-guard`, the shell form. The rule that section 43724 pins for the MCP update tool also reads the shell
 # `gh pr ready` (Bash or PowerShell, without --undo): a ready mark is allowed only when this session's transcript shows a
 # `merge <pr> --ready` run that passed its ready checks on the pull request's current head. Both forms pass
-# ready_page_calls, the one parser of a ready mark, so a shell form counts as a mark exactly where records-page-ready counts it.
+# ready_page_calls, the one parser of a ready mark, so a shell form counts as a mark exactly where this rule counts it.
 #
-# THE FIXTURE. Section 43724's, unchanged: the records-page-ready repo, GHREADY_CURRENT (feat-current, whose records page
-# is current, so records-page-ready allows the mark and the verdict comes from this rule alone) and its RPM_* transcripts.
+# THE FIXTURE. Section 43724's, unchanged: the ready-mark repo, GHREADY_CURRENT (feat-current, so the
+# verdict comes from this rule alone) and its RPM_* transcripts.
 # This section builds no transcript. RPM_NO_PASS holds no pass, RPM_OLD_PASS a pass on feat-current^, RPM_PASS a pass on feat-current.
 #
 # SELECTOR. A shell selector may be a number, a branch or a URL. The rule resolves a non-numeric one through Host.pr_number
@@ -22,7 +22,7 @@ RSM_BRANCH = "feat-current"                     # the same pull request, named b
 
 
 def rsm_shell(name, command, expected, transcript, tool="Bash", carries=(), lacks=()):
-    """One shell call judged in the records-page repo, with the transcript the case names. A deny must name RPM_RULE."""
+    """One shell call judged in the ready-mark repo, with the transcript the case names. A deny must name RPM_RULE."""
     sh(RSM_PREFIX + name, command, expected, rule=RPM_RULE if expected == "deny" else None, tool=tool, cwd=RPR_REPO,
        env_path=_rpr_env(GHREADY_CURRENT), config=MERGECFG, transcript=transcript, carries=carries, lacks=lacks)
 

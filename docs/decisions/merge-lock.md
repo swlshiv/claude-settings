@@ -70,7 +70,7 @@ carries no such label. The code raises the exception named in each item.
 - Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
   released-commit push fails too.
 
-Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, the records index rebuilt at merge time). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
+Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, record numbers are claimed at merge and CI writes the index page). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 
 Known gaps. Four are in `docs/debts/notes.md`:
 
