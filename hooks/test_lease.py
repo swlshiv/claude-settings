@@ -60,6 +60,8 @@ BETA = "session_beta"
 CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")  # the caller variables lease reads: stripped per case
 HOST_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a desktop session's bare uuid: the holder a local session takes a hat as
 HOST_LOCAL_ID = "local_" + HOST_UUID  # the same session's local id, as the host gives it in CLAUDE_CODE_HOST_SESSION_ID
+CLI_UUID = "c4e8a1f7-2b39-4d06-9f5a-7e1c3b8d6a20"  # a CLAUDE_CODE_SESSION_ID that differs from the host's uuid, as the two can
+OTHER_UUID = "9a2f7d41-5c8e-4b13-a6d0-2e4f8b1c7d95"  # another session's bare uuid
 GIT_OPTS = ["-c", "gc.auto=0", "-c", "user.name=lease-test", "-c", "user.email=lease-test@localhost"]
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -414,7 +416,16 @@ class LeaseTakeTest(LeaseCase):
 
 class LeaseLocalLineTest(LeaseCase):
     """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
-    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was."""
+    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was. A take in another
+    session's name writes none: the line would let the caller still match a lease it handed over."""
+
+    def command_take(self, name, *holder_args):
+        """`lease take NAME` as a command, with its record read back. -> the record's fields."""
+        done = self.command("take", name, *holder_args)
+        self.assertEqual(done.returncode, 0, "control: the take did not exit 0: " + done.stdout + done.stderr)
+        record = lease.read(self.repo, "origin", name)
+        self.assertIsNotNone(record, "control: the take left no record")
+        return record.fields
 
     def test_a_take_with_a_valid_host_id_writes_it_as_a_local_line_and_keeps_the_holder(self):
         self.need()
@@ -425,6 +436,23 @@ class LeaseLocalLineTest(LeaseCase):
         self.assertEqual(record.fields.get("holder"), HOST_UUID, "control: the holder line is not the bare uuid the take named")
         self.assertEqual(record.fields.get("local"), HOST_LOCAL_ID,
                          "the take wrote no local line with the host's valid local id")
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        for name, args, holder in (("own-no-flag", (), CLI_UUID), ("own-bare", ("--holder", CLI_UUID), CLI_UUID),
+                                   ("own-local", ("--holder", HOST_LOCAL_ID), HOST_LOCAL_ID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, *args)
+                self.assertEqual(fields.get("holder"), holder, "control: the holder line is not the id the take was made under")
+                self.assertEqual(fields.get("local"), HOST_LOCAL_ID, "the caller's own take lost its local line")
+
+    def test_a_take_in_another_sessions_name_writes_no_local_line(self):
+        self.need()
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        for name, other in (("other-bare", OTHER_UUID), ("other-local", "local_" + OTHER_UUID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, "--holder", other)
+                self.assertEqual(fields.get("holder"), other, "control: the holder line is not the session the take named")
+                self.assertIsNone(fields.get("local"), "a take in another session's name stamped the caller's local line")
 
     def test_a_take_with_no_host_id_writes_no_local_line(self):
         self.need()
