@@ -1,0 +1,12 @@
+{
+ "id": "shared-screen-text-checker",
+ "title": "One checker reads screen text in every app repo",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T13:44:56-06:00",
+ "why": "Owner on page item 1338, 13:42 CST Dec 24: \"we realistically do need some osrt of shared front end screen checker conceptually\".",
+ "note": "Today lint/ste_lint.py extracts screen words from web files only; Swift counts only as a screen file (lint/ui_suffixes.py). Add a Swift reader to the same tool, run it in app repos, and have the strict compliance check grade it. Plan first; current guidance says not to build one, so name that in the plan. Page item 1338 stays open for how strict grades screens meanwhile.",
+ "source": "page answer on item strict-ui-text-grade"
+}
