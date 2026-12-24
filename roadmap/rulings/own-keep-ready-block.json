@@ -1,0 +1,11 @@
+{
+ "id": "own-keep-ready-block",
+ "at": "2026-12-24T16:30:00-06:00",
+ "title": "Keep the block on a ready mark before checks pass",
+ "ruling": "Owner, 16:30 CST Dec 24, typed in the grants-and-fences review chat (relayed by git mail 196fd9452af6), card 1369 option a: the merge tool and guard keep refusing a ready mark until the change's checks pass.",
+ "quote": "approved",
+ "source": "mail 196fd9452af6 from the grants-and-fences review, a relay; he quoted option a and typed approved",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
