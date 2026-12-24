@@ -1189,6 +1189,17 @@ class PendingRedRunsCase(Fixture):
         self.assertFalse(self.ran(BETA), "a reverted pending commit was run:\n" + out)
         self.assertProven(ALPHA, live, rc, out)
 
+    def test_a_pending_commit_taken_back_by_hand_is_not_run(self):
+        """A plain commit restores the base text, with no revert line: the test change is gone, so there is nothing to prove."""
+        self.start({BETA: "# old\n"})
+        self.pend(BETA)
+        self.commit("take the test back", {BETA: "# old\n"}, red="Red-run: none: the test goes back")
+        live = self.pend(ALPHA)
+        rc, out = self.prove()
+        self.assertTrue(self.ran(ALPHA), "scope: the live pending commit was not run:\n" + out)
+        self.assertFalse(self.ran(BETA), "a pending commit whose test change is gone was run:\n" + out)
+        self.assertProven(ALPHA, live, rc, out)
+
     def test_a_listed_file_that_a_ci_line_resolves_is_not_run(self):
         """The two-commit route stays for a file Linux cannot run: a resolved line is not run again."""
         self.start(listed=(BETA, OFF_LINUX))

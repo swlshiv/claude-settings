@@ -656,14 +656,16 @@ class Selector(SelectorBase):
             "lint/test_env.py", "lint/test_unnamed.py", "lint/test_win.py")
         checks = linux_checks([plain, heavy, setup, linux_setup]) + (
             f"      - run: MODE=1 python3 {env_led}\n  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {windows_only}\n")
-        files = {p: "x\n" for p in (plain, heavy, setup, linux_setup, env_led, unnamed, windows_only)}
+        product = "lint/check_alpha.py"  # a Linux job runs it, and it is no test file
+        checks = linux_checks([product]) + checks.split("    steps:\n", 1)[1]
+        files = {p: "x\n" for p in (plain, heavy, setup, linux_setup, env_led, unnamed, windows_only, product)}
         repo, _, _ = self.fixture(dict(files, **{".github/workflows/checks.yml": checks}))
         module = self.selector_module()
         self.assertTrue(callable(getattr(module, "linux_command", None)), "the selector has no linux_command")
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(repo)
         self.assertEqual(module.linux_command(plain), ("python3", None))
-        for path in (heavy, setup, linux_setup, env_led, unnamed, windows_only):
+        for path in (heavy, setup, linux_setup, env_led, unnamed, windows_only, product):
             with self.subTest(path=path):
                 command, why = module.linux_command(path)
                 self.assertIsNone(command, f"{path} has a Linux command, though the Linux leg cannot run it")
