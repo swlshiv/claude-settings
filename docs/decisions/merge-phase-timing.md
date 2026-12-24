@@ -10,7 +10,7 @@ Owner, 16:05 CST Dec 24 2026: "thats a gap on our concept of shared helpers, ple
 
 The phases, in the order a run reaches them:
 
-- `lock` (taking the base's merge lock), `main-run` (the base's required-check list, its merge-queue rule and its newest run), `open-head` (the worktree at the head), the silent-undo scan (it prints its own start and done lines), `head-checks` (reading the head's checks), `record-claim` (the claim commit and its push), `prove` (the fresh read of the base before the merge).
+- `lock` (taking the base's merge lock), `main-run` (the base's required-check list, its merge-queue rule and its newest run), `open-head` (the worktree at the head), the silent-undo scan (it prints its own start and done lines), `head-checks` (reading the head's checks), `record-claim` (the claim commit, its push and, with no required check, the wait for GitHub to show the head), `prove` (the fresh read of the base before the merge).
 - `enqueue-lock` on a queue base (the lock take, the queue read, the clash check and all of `enqueue_step` in `merge/merge_queue.py`: the enqueue call, the cancel of replaced runs and the lift note) or `merge-call` (the merge request). So `enqueue-lock` is longer than the lock hold; the `enqueue-lock-*` rows of `hooks/limits.json` cite the phase as it was on 2026-12-12, the lock take alone.
 - `after-merge-lock` (the wait only), `local-base` (the local base's fast-forward), `install` (afterMerge), `branch-delete`, `prose-judge`, `where-else`, `pace`, `safe-sweep`.
 
@@ -20,7 +20,7 @@ Why: run `merge 3377 --confirm` ran 28 min 35 s with no progress line after a 2 
 
 Measure over 5 merges before any redesign. This record changes no wait, no order and no verdict. A redesign of a slow phase is a new record, with its numbers.
 
-Cost: two printed lines a phase that runs. It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
+Cost: two printed lines a phase that runs, at most 30 for a run (`ConfirmPhases` pins it). It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
 
 Measured so far: two merges, in the reason above, and the three after-merge totals in the owner's line. Unmeasured: how long each phase takes.
 
