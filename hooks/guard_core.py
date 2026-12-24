@@ -2466,8 +2466,8 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     spawn_model is the model of the spawn the refusal is about. Only the Opus spawn refusal passes it (rule 9d); the model
     floor and the role row pass none, so a held model lifts neither (the guard judges the hold itself).
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
-    continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
-    group (the lane start's rules); any other outcome exits as before.
+    continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the later rules (the lane
+    start's rules, the load brake's); any other outcome exits as before. The caller then prints the lift notice.
     context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed()
