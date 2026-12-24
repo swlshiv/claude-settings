@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0082ccedb5613a121e3fd6c1985f42225e6f67ab
+Built from commit afd944343e5940366b39e396ccde08105f21c0bb
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -550,7 +550,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-wait-cap-misses-timers` | The guard refuses a CI check-in past the 55-minute cap only when it is `send_later`. | [`docs/debts/ci-wait-cap-misses-timers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-cap-misses-timers.md) |
 | `ci-wait-checkin-wrong-pr` | The Stop hook's CI-wait message named PR 4126's check-ins (commits b7e24be2 and cc2089f9) as PR 4136's CI wait. | [`docs/debts/ci-wait-checkin-wrong-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-checkin-wrong-pr.md) |
 | `ci-wait-closes-on-failed-merge` | `scan_ci_wait` closes a CI wait when a merge or close call is made, before its result is read. | [`docs/debts/ci-wait-closes-on-failed-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-closes-on-failed-merge.md) |
-| `ci-wake-cloud-unproven` | No live cloud run shows the CI-done wake firing for a draft run. | [`docs/debts/ci-wake-cloud-unproven.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-cloud-unproven.md) |
 | `ci-wake-dies-on-restart` | An app restart ends the CI watch, and the Stop hook sees no reliable restart marker in the transcript, so no check-in is asked for. | [`docs/debts/ci-wake-dies-on-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-dies-on-restart.md) |
 | `ci-wake-gh-host-bare-repo` | For a github.com PR, ci_wake passes a bare -R owner/repo. | [`docs/debts/ci-wake-gh-host-bare-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-gh-host-bare-repo.md) |
 | `ci-wake-lists-runs-once` | `ci_wake.wait_for` lists the head's CI runs once more, at once, after the first settled run, and judges any run that shows there. | [`docs/debts/ci-wake-lists-runs-once.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-lists-runs-once.md) |
@@ -597,7 +596,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
-| `fix-verifier-after-clean-main` | A session ran a fix check after a clean merge of main. | [`docs/debts/fix-verifier-after-clean-main.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-after-clean-main.md) |
 | `fix-verifier-names-all-important` | `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-needs-prior-record.md) |
 | `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head whose second parent is a lane commit the base already holds. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
