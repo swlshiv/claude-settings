@@ -1,12 +1,12 @@
 {
-  "id": "joyous-page-facts",
-  "title": "Confirm or remove four facts on the Joyous site",
-  "status": "doing",
-  "repo": "swlshiv/joyous",
-  "phase": "now",
-  "blockedBy": [],
-  "updatedAt": "2026-12-24T06:09:47-06:00",
-  "why": "The pages state four facts that the confirmed facts list does not hold, and the new test on branch confirmed-facts-test stays red until the list holds them or the pages drop them.",
-  "note": "Asked in the triage chat: the page guard refused the card (step cross-repo-check-refuses-local-session). The compliance lane local_c98bb4e3 applies the answer.",
-  "source": "Message from local_c98bb4e3, 06:03 CST Dec 24."
+ "id": "joyous-page-facts",
+ "title": "Confirm or remove four facts on the Joyous site",
+ "status": "doing",
+ "repo": "swlshiv/joyous",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:41:33-06:00",
+ "why": "The pages state four facts that the confirmed facts list does not hold, and the new test on branch confirmed-facts-test stays red until the list holds them or the pages drop them.",
+ "note": "Dec 24 16:41 (triage built the site and ran tests/confirmed-facts.test.mjs on branch confirmed-facts-test: 72 pass, 10 fail). The four facts the pages state and docs/decisions/owner-confirmed-facts.md does not hold: (1) children join from 6 weeks old; (2) class ages: Pre-Toddler about 18 months, Transitional Toddler 2 years, Primary 3 and up, Montessori materials from about 6 months; (3) parent talks twice a year; (4) Cognia Candidate for Accreditation. Asked in chat: the page takes no card for it (step cross-repo-check-refuses-local-session). The compliance lane local_c98bb4e3 applies the answer.",
+ "source": "Message from local_c98bb4e3, 06:03 CST Dec 24."
 }
