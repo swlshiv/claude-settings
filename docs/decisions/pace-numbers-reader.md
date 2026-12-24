@@ -115,6 +115,8 @@ Cost per landed merge: one local git read through `merge.git`, one read of the s
 - PaceNumbersWorkflowTests.test_workflow_agent_counts_beside_an_agent_tool_agent_counted_once
 - PaceNumbersWorkflowTests.test_workflow_call_with_no_workflows_folder_counts_no_agent
 - PaceNumbersWorkflowTests.test_unreadable_workflow_agent_file_prints_one_unknown_line
+- PaceNumbersWorkflowTests.test_half_written_last_line_of_a_workflow_agent_ends_its_span_at_the_last_whole_line
+- PaceNumbersWorkflowTests.test_first_line_of_a_workflow_agent_not_utf8_prints_one_unknown_line
 - PaceNumbersFixtureControlTests.test_fixture_carriers_parse_through_the_shared_readers (the fixture control)
 
 ## Limits
