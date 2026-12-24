@@ -42,11 +42,11 @@ def take_out_refusal(info, h, repo_dir=None):
     return None
 
 def take_out(n, host, lock, info, session="", repo_dir=None):
-    """`merge <pr> --take-out`: take this session's own pull request out of its base's merge queue. -> 0, or Stop with nothing taken out.
+    """`merge <pr> --take-out`: take this session's own pull request out of its base's merge queue. -> 0, or Stop (UnknownStop when the removal cannot be read).
     The queue read and the removal run under the merge lock, as an enqueue does, so no enqueue of this tool slips between them.
-    The first max_entries_to_build entries of the queue are being built and stay in; the number is the base's merge_queue rule's, never one of this code's."""
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        raise _m.Stop(f"a cloud session has no GraphQL, so it can neither read the merge queue nor take #{n} out of it. Run it on a computer. Nothing was taken out {_m.QUEUE_CITE}")
+    An entry that is being built stays in. On a computer those are the first max_entries_to_build entries of the queue; the number is the base's merge_queue rule's, never one of this code's.
+    A cloud session has no GraphQL, so it reads no queue order: Host.cloud_dequeue judges the entry and sends the removal by REST."""
+    cloud = _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     if info["state"] != "OPEN":
         raise _m.Stop(f"the pull request is {info['state']}. Nothing was taken out {_m.QUEUE_CITE}")
     why = take_out_refusal(info, host, repo_dir)
@@ -60,26 +60,27 @@ def take_out(n, host, lock, info, session="", repo_dir=None):
     if not rule:
         raise _m.Stop(f"{base} has no merge queue, so #{n} is in none. Nothing was taken out {_m.QUEUE_CITE}")
     window = (rule.get("parameters") or {}).get("max_entries_to_build")
-    if not isinstance(window, int):
+    if not cloud and not isinstance(window, int):
         raise _m.Stop(f"the merge_queue rule of {base} holds no max_entries_to_build, so which entries are being built is unknown. Nothing was taken out {_m.QUEUE_CITE}")
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     with _m.release_on_signals():
         token = _m.take_merge_lock(lock, base, patient=True, span="removal from the queue (the queue read and the dequeue call)")
         try:
             host.before_wait = getattr(lock, "extend_for", None)
-            queued = [m for m, _ in host.queue_entries()]  # an UNMERGEABLE entry is left out, which only moves a later one nearer the front
-            if n not in queued:
-                raise _m.Stop(f"#{n} is not an entry of the merge queue of {base}, or GitHub marks it {_m.QUEUE_ENTRY_GONE} and drops it itself. Nothing was taken out {_m.QUEUE_CITE}")
-            position = queued.index(n) + 1
-            if position <= window:
-                raise _m.Stop(f"#{n} is entry {position} of the queue, and the first {window} entries are being built (max_entries_to_build). Nothing was taken out {_m.QUEUE_CITE}")
-            ok, why = host.dequeue(n)
+            if not cloud:
+                queued = [m for m, _ in host.queue_entries()]  # an UNMERGEABLE entry is left out, which only moves a later one nearer the front
+                if n not in queued:
+                    raise _m.Stop(f"#{n} is not an entry of the merge queue of {base}, or GitHub marks it {_m.QUEUE_ENTRY_GONE} and drops it itself. Nothing was taken out {_m.QUEUE_CITE}")
+                position = queued.index(n) + 1
+                if position <= window:
+                    raise _m.Stop(f"#{n} is entry {position} of the queue, and the first {window} entries are being built (max_entries_to_build). Nothing was taken out {_m.QUEUE_CITE}")
+            ok, why = host.cloud_dequeue(n) if cloud else host.dequeue(n)
             if not ok:
                 raise _m.Stop(f"#{n} was not taken out of the merge queue: {why} {_m.QUEUE_CITE}")
         finally:
             host.before_wait = None
             lock.release(base, token)
-    _m.say(f"merge: #{n} is out of the merge queue of {base}. No pull request was merged.")
+    _m.say(why or f"merge: #{n} is out of the merge queue of {base}. No pull request was merged.")
     return 0
 
 def queue_section_clash(wt, base_ref, n, sha, entries):
