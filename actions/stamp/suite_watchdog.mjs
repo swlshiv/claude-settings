@@ -1,6 +1,6 @@
 // The watchdog for test_stamp.mjs. Run normally, the suite re-runs itself as a child with piped stdio,
-// so no process under it holds the runner's output pipe. The watchdog sets no time limit: a hang ends
-// under the hang stop of the CI step (decision time-limits-end-hangs-only). After the child closes,
+// so no process under it holds the runner's output pipe. The watchdog sets the suite no time limit: a
+// hung suite ends under the hang stop of the CI step (decision time-limits-end-hangs-only). After the child closes,
 // normally or not, the watchdog finds each process the suite started that still runs, kills it, names
 // it and exits 1. On a signal it names the running test, kills the process tree and exits 1.
 //
@@ -14,12 +14,14 @@
 //    so one PowerShell helper holds the job for the suite's life and lists and kills its members on
 //    request. If the watchdog is killed, the helper's pipe closes, the helper ends, and the job closes
 //    with every member in it. The child waits on a go-file until the helper has put it in the job, so
-//    on CI no test runs outside it: a run that cannot get a job fails by name. On CI neither the
-//    watchdog's wait for the helper nor the child's wait for the go-file has a limit, since the helper
-//    compiles C# first and a loaded runner makes that slow: the helper's answer or death ends the wait,
-//    and a stuck helper ends under the step's hang stop. Off CI both waits are bounded (see
-//    ASSIGN_WAIT_MS and waitForGo), the child is released with no job, and leftovers are found by a
-//    walk of the process tree, with a printed note.
+//    on CI no test runs outside it: a run that cannot get a job fails by name. The helper compiles C#
+//    first, which a loaded runner makes slow, and it can stick. The step's hang stop cannot end that
+//    wait, since the child's poll for the go-file uses CPU. So on CI the watchdog starts a second helper
+//    beside a silent first one after SECOND_HELPER_MS, takes the first OK, and fails the run at the
+//    hang stop's own number, HANG_MS, or once every started helper is dead or has refused. The other
+//    helper is stopped only at the end, since its job may hold the child too, and closing that job ends
+//    it. Off CI one helper gets ASSIGN_WAIT_MS, the child is released with no job, and leftovers are
+//    found by a walk of the process tree, with a printed note.
 // An unreadable sweep is unknown, never "nothing found": on CI it exits 1 too.
 // Cost: one extra PowerShell process on Windows, for the suite's own run only.
 
@@ -47,6 +49,10 @@ const LEFTOVER_GRACE_MS = 3000; // a process may still be exiting when the suite
 // Off CI only: the go file is written at most ASSIGN_WAIT_MS after the child spawns. The child's go wait
 // (the GO_WAIT_MS default in waitForGo) must stay above it: a longer assign would fail a healthy run.
 const ASSIGN_WAIT_MS = 25_000;
+// On CI only. HANG_MS is the repo's one hang number, read from its home.
+const HANG_MS = 1000 * Number(/^HANG_SECONDS_DEFAULT = (\d+)/m.exec(
+  readFileSync(new URL("../../hooks/_nowindow.py", import.meta.url), "utf8"))[1]);
+const SECOND_HELPER_MS = 60_000;
 const SWEEP_WAIT_MS = 20_000;
 
 const POSIX = process.platform !== "win32";
@@ -79,8 +85,8 @@ export function leftoverExit(code, { lines = [], alive = [], unknown = [] } = {}
 // writes once this process is in its job, or, off CI with no job, once it has chosen the fallback.
 // Off CI a go file that never appears means the watchdog is dead or stuck, so no sweep covers this
 // process. It waits GO_WAIT_MS (default 40 s), then exits 1 before any test rather than run tests
-// nothing watches. On CI the watchdog sets GO_WAIT_MS to Infinity: the step's hang stop ends a stuck
-// wait, and the runner's own cleanup ends a child whose watchdog died.
+// nothing watches. On CI the watchdog sets GO_WAIT_MS above HANG_MS, its own bound, so a child whose
+// watchdog died still ends itself.
 export function waitForGo(env = process.env) {
   if (!env[GO]) return;
   const waitMs = Number(env[GO_WAIT_MS]) || 40_000;
@@ -223,7 +229,7 @@ while ($true) {
 `;
 
 // Starts the helper. ask(cmd, ms) resolves to the reply's lines, or null when it gave none: in ms, or,
-// with ms 0, before it died.
+// with no ms, before it died.
 function jobHelper() {
   const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(JOB_PS, "utf16le").toString("base64")],
     { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -264,6 +270,42 @@ function jobHelper() {
     ps.unref();
   };
   return { ask, stop, isDead: () => dead, why: () => clip(errText.trim().replace(/\s+/g, " ")) };
+}
+
+// Why a helper's assign failed. r: its reply, or null for none.
+function assignFailure(helper, r, waitMs) {
+  if (r) return `the job helper said: ${r.join(" ")}`;
+  if (!helper.isDead()) return `the job helper gave no answer in ${waitMs / 1000} s`;
+  const why = helper.why();
+  return `the PowerShell helper did not run${why ? `: ${why}` : ""}`;
+}
+
+// The CI assign. Asks the first helper in `helpers`, and adds and asks a second when SECOND_HELPER_MS
+// brings no answer. Resolves to { job }, the first helper that replies OK, or to { why } once every
+// started helper is dead or has refused, or at HANG_MS. It stops no helper.
+function assignOnCi(helpers, pid) {
+  return new Promise((resolve) => {
+    let waiting = 0;
+    const done = (result) => {
+      clearTimeout(second);
+      clearTimeout(bound);
+      resolve(result);
+    };
+    const askOne = (helper) => {
+      waiting++;
+      helper.ask(`assign ${pid}`).then((r) => {
+        waiting--;
+        if (r?.[0] === "OK") done({ job: helper });
+        else if (!waiting) done({ why: assignFailure(helper, r, HANG_MS) });
+      });
+    };
+    const second = setTimeout(() => {
+      helpers.push(jobHelper());
+      askOne(helpers[1]);
+    }, SECOND_HELPER_MS);
+    const bound = setTimeout(() => done({ why: `the job helper gave no answer in ${HANG_MS / 1000} s` }), HANG_MS);
+    askOne(helpers[0]);
+  });
 }
 
 // POSIX: each live process in the child's group, with its command line. The child leads its own
@@ -314,7 +356,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
   const goFile = POSIX ? null : join(tmpdir(), `stamp-suite-go-${runId}`);
   const env = { ...process.env, [CHILD]: "1", [RUN]: runId };
   if (goFile) env[GO] = goFile; else delete env[GO];
-  if (goFile && ci) env[GO_WAIT_MS] ||= "Infinity"; // never shorter than the assign wait, which has no limit on CI
+  if (goFile && ci) env[GO_WAIT_MS] ||= String(HANG_MS + 60_000); // outlasts the assign's bound
   const child = spawn(process.execPath, [self], { env, stdio: ["ignore", "pipe", "pipe"], detached: POSIX, windowsHide: true });
   let current = null, pending = "", over = false, closed = false, stopping = false;
   const forward = (line) => {
@@ -334,7 +376,8 @@ export async function watchdog({ self, ci, tempPrefix }) {
   // Windows: put the child in the job before it runs a test (startJob, below). On CI a run with no
   // job fails by name. Off CI the child still starts, and leftovers are found by walking the tree.
   const forceNoJob = !POSIX && process.env[NO_JOB] === "1";
-  const job = POSIX || forceNoJob ? null : jobHelper();
+  const helpers = POSIX || forceNoJob ? [] : [jobHelper()];
+  let job = helpers[0]; // on CI, the helper that answered OK
   let jobOk = false, noJob = null, jobReady = Promise.resolve();
 
   // Lists and kills what the suite left running: { lines, alive, unknown, notes }. unknown holds the
@@ -386,7 +429,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
     child.stdout.destroy();
     child.stderr.destroy();
     child.unref();
-    job?.stop();
+    for (const h of helpers) h.stop();
     if (goFile) { try { rmSync(goFile, { force: true }); } catch {} }
     process.exitCode = code;
   };
@@ -400,7 +443,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
     stopping = true;
     flush();
     console.error(why);
-    if (ci && !jobOk) job?.stop(); // ends an assign still waiting, which has no limit on CI
+    if (ci && !jobOk) for (const h of helpers) h.stop(); // ends a CI assign still waiting
     if (POSIX) {
       const lines = posixTree(child.pid);
       console.error(lines.length ? lines.join("\n") : "(none)");
@@ -447,15 +490,15 @@ export async function watchdog({ self, ci, tempPrefix }) {
   if (!POSIX) {
     jobReady = (async () => {
       if (forceNoJob) noJob = `${NO_JOB}=1 asked for no job object`;
-      else {
-        const r = await job.ask(`assign ${child.pid}`, ci ? 0 : ASSIGN_WAIT_MS);
+      else if (ci) {
+        const won = await assignOnCi(helpers, child.pid);
+        jobOk = Boolean(won.job);
+        if (jobOk) job = won.job;
+        else noJob = won.why;
+      } else {
+        const r = await job.ask(`assign ${child.pid}`, ASSIGN_WAIT_MS);
         jobOk = r?.[0] === "OK";
-        if (!jobOk) {
-          const why = job.why();
-          noJob = r ? `the job helper said: ${r.join(" ")}`
-            : job.isDead() ? `the PowerShell helper did not run${why ? `: ${why}` : ""}`
-            : `the job helper gave no answer in ${ASSIGN_WAIT_MS / 1000} s`;
-        }
+        if (!jobOk) noJob = assignFailure(job, r, ASSIGN_WAIT_MS);
       }
       if (!jobOk && ci) { failNoJob(); return; }
       // On CI the child never runs a test outside the job: with no job the run has failed above. Off CI
