@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
+Built from commit e6fafdc4e0cf986c3dbe19b96115700b88fd35b5
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -451,7 +451,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lanes-start-in-tool-worktrees` | Owner, 2026-10-21: refuse the hand-made worktree fully, and record which layer refused isolation. | [`docs/decisions/lanes-start-in-tool-worktrees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lanes-start-in-tool-worktrees.md) |
 | `machine-load-brake` | Owner, 2026-10-21 (spec), 2026-10-22 (foreground), 2026-10-23 (disk), 2026-10-25 (CPU dropped: a 200 ms sample is noise) and 2026-12-03 18:02 CST (CPU back, on this Mac only: B1 a, "let's just do 4 per cpu for now and leave it at that and decide to step down after it's implemented for a little bit"; the scope, 18:03 CST: "(for this mac specifically btw obviously, ...)" (the rest of the line is about who lands it)), 2026-12-04 01:43 CST (92a: retire the sim lease's fixed load caps; the brake judges per CPU only, from this one home), 2026-12-06 22:05 CST (the CPU has a Busy and a Full limit, holds heavy shell commands and stops running agents; confirmed 22:45 CST: "confirmed"), 2026-12-09 23:48 CST ("1. | [`docs/decisions/machine-load-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/machine-load-brake.md) |
 | `mailbox-core-waits` | owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. | [`docs/decisions/mailbox-core-waits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mailbox-core-waits.md) |
-| `merge-confirm-repo` | Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise. | [`docs/decisions/merge-confirm-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-confirm-repo.md) |
+| `merge-confirm-repo` | Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to: "a) Yes, lift it (recommended). | [`docs/decisions/merge-confirm-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-confirm-repo.md) |
 | `merge-reinstalls-from-main` | The links in `~/.claude` point at one pinned checkout. | [`docs/decisions/merge-reinstalls-from-main.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-reinstalls-from-main.md) |
 | `one-browser-setup-no-apt` | Roadmap step c78 (one shared browser-test setup), 2026-10-26: one composite action installs the browser-test setup for every repo, so a CI fix lands once. | [`docs/decisions/one-browser-setup-no-apt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/one-browser-setup-no-apt.md) |
 | `outbox-ruling-home-check` | When triage reports status, a check lists each owner ruling in the outbox. | [`docs/decisions/outbox-ruling-home-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/outbox-ruling-home-check.md) |

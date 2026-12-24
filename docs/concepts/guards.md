@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
+Built from commit e6fafdc4e0cf986c3dbe19b96115700b88fd35b5
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -150,7 +150,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit bce4999a7b269edde413bfb71da3c3aa5c419d71
 
-Built from records commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
+Built from records commit e6fafdc4e0cf986c3dbe19b96115700b88fd35b5
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -266,7 +266,7 @@ Built from records commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
-- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `` Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to:… `` — merge-confirm-repo, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
 - record, 2026-11-08: A push never sends a merge of more than two parents, ruling text: `` Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. `` — octopus-push-refused, no step
 - record, no date: A command may not set the Playwright browser path, ruling text: `No command sets PLAYWRIGHT_BROWSERS_PATH to work around a missing browser build.` — playwright-browsers-path, no step

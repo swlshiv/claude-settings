@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
+Built from commit e6fafdc4e0cf986c3dbe19b96115700b88fd35b5
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -112,7 +112,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit bce4999a7b269edde413bfb71da3c3aa5c419d71
 
-Built from records commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
+Built from records commit e6fafdc4e0cf986c3dbe19b96115700b88fd35b5
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -198,7 +198,7 @@ Built from records commit 22891f32c2aadc6f6123f420e9a40b35b9d28c4f
 - record, 2026-12-22: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `` owner, 2026-12-22 23:31 CST, relayed (ruling `own-no-fourth-review-round`, card 1256): "a) Remove them", to the option `a) Remove fourth rounds (my pick). Gain:… `` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-12-21: main branch protection, ruling text: `` Owner, 2026-12-21 19:57 CST: the 2026-11-15 19:08 CST removal of the one status check (ruling `own-all-jobs-passed-removed`) does not apply to swlshiv/claude-se… `` — main-branch-protection, no step
-- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `` Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to:… `` — merge-confirm-repo, no step
 - record, 2026-10-25: A merge deletes its own branch only, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-deletes-batch-lanes, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step
