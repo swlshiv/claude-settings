@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""screen-check: a picture of every screen of an iPhone app, at every size and theme (decision shared-screen-check).
+
+Usage, from inside a repo, on a Mac:  screen-check [--list] [--screen NAME] [--pose pro|folded|half|open] [--theme light|dark]
+
+It reads .claude/screens-ios.json at the repo's root:
+
+    {"build": ["xcodebuild", "build", ...],    the build command, run at the root under compile-queue
+     "app": "build/.../Name.app",              the .app it leaves, from the root
+     "id": "dev.example.name",                 the bundle id
+     "screens": [{"name": "blockers", "args": ["-StartTab", "blockers"]},
+                 {"name": "dns-error", "url": "name://dns", "once": true}]}
+
+A screen has a name, and launch arguments (`args`), a deep link (`url`), or both. A `once` screen gets one picture: the
+first pose and theme the run has, in the order of POSES and THEMES. iOS can answer a deep link with a confirm alert, so
+prefer `args`. The sizes and themes are POSES and THEMES below (skill ios-apps); a repo gives none.
+
+--list prints each picture as `<pose>-<theme>-<screen>.png` and starts nothing. A run builds once, holds one simulator
+per device through `sim-test --hold`, folds the Duo through `duo-fold`, and writes the pictures to a new folder under
+TMPDIR, named on the last line. It fails on a missing picture, on two screens that give the same picture in one pose and
+theme, and when the Duo's outer screen does not show the app after its second close. It judges nothing else: the session
+opens the pictures and gives a verdict per screen.
+
+SCREEN_CHECK_WAIT is the seconds between a launch or a fold and its picture (default 6).
+
+Cost per run: the build, one sim-test hold per device, per fold one duo-fold, per picture a terminate, a launch and a
+screenshot (and one openurl for a deep link). It writes the pictures and one plan file in the new folder, and no log.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import signal
+import sys
+import tempfile
+import time
+
+SELF = os.path.realpath(__file__)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(SELF)), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+
+CONFIG = os.path.join(".claude", "screens-ios.json")
+THEMES = ("light", "dark")
+# pose -> (sim-test role, duo-fold posture, the display `simctl io` captures). None: the device has one of each.
+POSES = {
+    "pro": ("pro", None, None),
+    "folded": ("duo", "folded", "LCD"),
+    "half": ("duo", "half", "LCD-1"),
+    "open": ("duo", "open", "LCD-1"),
+}
+ANGLES = {"folded": 0, "half": 90, "open": 180}
+HOLD = 900  # sim-test's longest hold
+STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
+              "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
+
+
+class Stop(Exception):
+    """A refusal that ends the run, with its one-line reason."""
+
+
+def say(text):
+    print("screen-check: %s" % text, file=sys.stderr, flush=True)
+
+
+def tool(name):
+    """The tool on PATH, else the one beside this script."""
+    return shutil.which(name) or os.path.join(os.path.dirname(SELF), name)
+
+
+def repo_root():
+    folder = os.getcwd()
+    while True:
+        if os.path.isfile(os.path.join(folder, CONFIG)):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            raise Stop("no %s in this folder or above it" % CONFIG)
+        folder = parent
+
+
+def read_config(root):
+    try:
+        with open(os.path.join(root, CONFIG), encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Stop("cannot read %s: %s" % (CONFIG, e))
+
+    def words(value):
+        return isinstance(value, list) and all(isinstance(w, str) for w in value)
+
+    if not isinstance(config, dict):
+        raise Stop("%s is not an object" % CONFIG)
+    if not (words(config.get("build")) and config["build"]):
+        raise Stop("%s: `build` is a list of words" % CONFIG)
+    for key in ("app", "id"):
+        if not (isinstance(config.get(key), str) and config[key]):
+            raise Stop("%s: `%s` is a string" % (CONFIG, key))
+    screens = config.get("screens")
+    if not (isinstance(screens, list) and screens):
+        raise Stop("%s: `screens` is a list with at least one screen" % CONFIG)
+    seen = set()
+    for screen in screens:
+        name = screen.get("name") if isinstance(screen, dict) else None
+        if not (isinstance(name, str) and name) or "/" in name or "\\" in name or name in seen:
+            raise Stop("%s: each screen has its own `name`, with no slash" % CONFIG)
+        seen.add(name)
+        if not words(screen.get("args", [])) or not isinstance(screen.get("url", ""), str):
+            raise Stop("%s: screen %s: `args` is a list of words and `url` a string" % (CONFIG, name))
+    return config
+
+
+def plan(config, screen_name, pose_name, theme_name):
+    """The pictures of a run, as [{pose, theme, screen}], in the order they are taken."""
+    screens = config["screens"]
+    if screen_name is not None:
+        screens = [s for s in screens if s["name"] == screen_name]
+        if not screens:
+            raise Stop("no screen named %s in %s" % (screen_name, CONFIG))
+    poses = [p for p in POSES if pose_name in (None, p)]
+    themes = [t for t in THEMES if theme_name in (None, t)]
+    return [{"pose": p, "theme": t, "screen": s} for p in poses for t in themes for s in screens
+            if not s.get("once") or (p, t) == (poses[0], themes[0])]
+
+
+def file_name(shot):
+    return "%s-%s-%s.png" % (shot["pose"], shot["theme"], shot["screen"]["name"])
+
+
+def command(args):
+    """(exit 0?, stdout) of one command, stopped only on a hang."""
+    try:
+        r = _nowindow.run(args, capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
+    except (OSError, _nowindow.subprocess.SubprocessError) as e:
+        say("%s: %s" % (args[0], e))
+        return False, ""
+    if r.returncode != 0:
+        say("%s failed (exit %d): %s" % (" ".join(args), r.returncode, (r.stderr or "").strip()[-400:]))
+    return r.returncode == 0, r.stdout or ""
+
+
+class Device:
+    """One held simulator: the app on it, its pictures, and its state before the run."""
+
+    def __init__(self, udid, app, bundle, out):
+        self.udid, self.app, self.bundle, self.out = udid, app, bundle, out
+        self.wait = float(os.environ.get("SCREEN_CHECK_WAIT") or 6)
+        self.failed = []
+        self.appearance = None
+        self.angle_before = None
+        self.folded_yet = False
+
+    def simctl(self, *args):
+        return command(["xcrun", "simctl", args[0], self.udid] + list(args[1:]))
+
+    def fold(self, posture):
+        ok = command([tool("duo-fold"), self.udid, posture])[0]
+        time.sleep(self.wait)
+        return ok
+
+    def launch(self, screen):
+        self.simctl("terminate", self.bundle)  # fails when the app is not running
+        ok = self.simctl("launch", self.bundle, *screen.get("args", []))[0]
+        if ok and screen.get("url"):
+            ok = self.simctl("openurl", screen["url"])[0]
+        time.sleep(self.wait)
+        return ok
+
+    def capture(self, path, display):
+        flags = ["--display=%s" % display] if display else []
+        return self.simctl("io", "screenshot", *(flags + [path]))[0] and os.path.isfile(path) and os.path.getsize(path) > 0
+
+    def first_close(self, screen):
+        """The outer screen may not update after the first close (skill ios-apps): close, open and close again, then
+        check that the app changes the outer picture."""
+        if not (self.fold("folded") and self.fold("open") and self.fold("folded")):
+            self.failed.append("the second close failed")
+            return
+        before, after = (os.path.join(self.out, ".outer-%s.png" % n) for n in ("before", "after"))
+        self.simctl("terminate", self.bundle)
+        shot = self.capture(before, "LCD") and self.launch(screen) and self.capture(after, "LCD")
+        if not shot or digest(before) == digest(after):
+            self.failed.append("the outer screen does not show the app after the second close")
+        for path in (before, after):
+            if os.path.exists(path):
+                os.remove(path)
+
+    def start(self, duo):
+        ok, text = self.simctl("ui", "appearance")
+        self.appearance = text.strip() if ok and text.strip() in THEMES else THEMES[0]
+        if duo:
+            ok, text = command([tool("duo-fold"), self.udid, "get"])
+            try:
+                angle = float(text.strip()) if ok else None
+            except ValueError:
+                angle = None
+            if angle is None:
+                say("the Duo's posture could not be read; it is left open")
+                self.angle_before = "open"
+            else:
+                self.angle_before = min(ANGLES, key=lambda p: abs(ANGLES[p] - angle))
+        if not self.simctl("status_bar", "override", *STATUS_BAR)[0]:
+            self.failed.append("the status bar override failed")
+        if not self.simctl("install", self.app)[0]:
+            raise Stop("the install of %s failed" % self.app)
+
+    def restore(self):
+        self.simctl("terminate", self.bundle)
+        self.simctl("uninstall", self.bundle)
+        self.simctl("status_bar", "clear")
+        if self.appearance:
+            self.simctl("ui", "appearance", self.appearance)
+        if self.angle_before:
+            command([tool("duo-fold"), self.udid, self.angle_before])
+
+    def shoot(self, shots):
+        posture = theme = None
+        for shot in shots:
+            _, want, display = POSES[shot["pose"]]
+            if want and want != posture:
+                if want == "folded" and not self.folded_yet:
+                    self.folded_yet = True
+                    self.first_close(shot["screen"])
+                elif not self.fold(want):
+                    self.failed.append("%s: the fold failed" % shot["pose"])
+                    continue
+                posture = want
+            if shot["theme"] != theme:
+                if not self.simctl("ui", "appearance", shot["theme"])[0]:
+                    self.failed.append("%s: the theme %s failed" % (shot["pose"], shot["theme"]))
+                    continue
+                theme = shot["theme"]
+            path = os.path.join(self.out, file_name(shot))
+            if not (self.launch(shot["screen"]) and self.capture(path, display)):
+                if os.path.exists(path):
+                    os.remove(path)
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def on_signal(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+def worker(plan_path, role):
+    """The command `sim-test --hold` runs: it takes the pictures of one device and puts the device back."""
+    udid = os.environ.get("SIM_TEST_UDID")
+    if not udid:
+        raise Stop("SIM_TEST_UDID is not set: the worker runs under `sim-test --hold`")
+    with open(plan_path, encoding="utf-8") as f:
+        job = json.load(f)
+    device = Device(udid, job["app"], job["id"], os.path.dirname(plan_path))
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), on_signal)
+    try:
+        device.start(role == "duo")
+        device.shoot([s for s in job["shots"] if POSES[s["pose"]][0] == role])
+    finally:
+        for name in ("SIGTERM", "SIGINT", "SIGHUP"):  # sim-test sends a second TERM; the restore goes on
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
+        device.restore()
+    for line in device.failed:
+        say(line)
+    return 1 if device.failed else 0
+
+
+def judge(out, shots):
+    """One line per missing picture, and per two screens of one pose and theme that are one picture."""
+    failed, seen = [], {}
+    for shot in shots:
+        path = os.path.join(out, file_name(shot))
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            failed.append("missing: %s" % file_name(shot))
+            continue
+        first = seen.setdefault((shot["pose"], shot["theme"], digest(path)), file_name(shot))
+        if first != file_name(shot):
+            failed.append("same picture: %s and %s" % (first, file_name(shot)))
+    return failed
+
+
+def run(root, config, shots):
+    if _nowindow.run([tool("compile-queue"), "run", "--"] + config["build"], cwd=root).returncode != 0:
+        raise Stop("the build failed")
+    app = os.path.join(root, config["app"])
+    if not os.path.exists(app):
+        raise Stop("the build left no app at %s" % config["app"])
+    out = tempfile.mkdtemp(prefix="screen-check-%s-" % os.path.basename(root))
+    plan_path = os.path.join(out, "plan.json")
+    with open(plan_path, "w", encoding="utf-8") as f:
+        json.dump({"app": app, "id": config["id"], "shots": shots}, f)
+    failed = []
+    for role in ("pro", "duo"):
+        if any(POSES[s["pose"]][0] == role for s in shots):
+            code = _nowindow.run([tool("sim-test"), "--device", role, "--hold", "--for", str(HOLD), "--",
+                                  sys.executable, SELF, "--worker", plan_path, "--device", role]).returncode
+            if code != 0:
+                failed.append("the %s run failed (exit %d)" % (role, code))
+    failed += judge(out, shots)
+    for line in failed:
+        say(line)
+    print("screen-check: %s, %d pictures planned, in %s"
+          % ("FAIL" if failed else "PASS", len(shots), out))
+    return 1 if failed else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="screen-check", description="Pictures of each screen of an iPhone app.")
+    parser.add_argument("--list", action="store_true", help="print each picture and start nothing")
+    parser.add_argument("--screen", help="one screen by name")
+    parser.add_argument("--pose", choices=list(POSES))
+    parser.add_argument("--theme", choices=THEMES)
+    parser.add_argument("--worker", help=argparse.SUPPRESS)
+    parser.add_argument("--device", choices=("pro", "duo"), help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        if args.worker:
+            return worker(args.worker, args.device)
+        root = repo_root()
+        config = read_config(root)
+        shots = plan(config, args.screen, args.pose, args.theme)
+        if args.list:
+            for shot in shots:
+                print(file_name(shot))
+            return 0
+        return run(root, config, shots)
+    except Stop as e:
+        say(str(e))
+        return 1
+
+
+if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
+    sys.exit(main())
