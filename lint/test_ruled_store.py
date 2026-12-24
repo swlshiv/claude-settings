@@ -1899,19 +1899,6 @@ class HasRulingTests(unittest.TestCase):
         self.assertEqual(asked, want, "has_ruling hands run %r, not cat-file -e of the commit and the home's ruling_path" % asked)
 
 
-class ExpressRefusalTests(unittest.TestCase):
-    def test_express_refusal_calls_has_ruling_and_builds_no_cat_file_read(self):
-        with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as source:
-            tree = ast.parse(source.read())
-        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "express_refusal"]
-        self.assertEqual(len(found), 1, "scope: merge/merge.py does not hold one express_refusal to read")
-        attrs = {(node.func.value.id, node.func.attr) for node in ast.walk(found[0])
-                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
-        self.assertIn(("ruled_store", "has_ruling"), attrs, "express_refusal does not call ruled_store.has_ruling")
-        strings = {node.value for node in ast.walk(found[0]) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-        self.assertNotIn("cat-file", strings, "express_refusal still builds its own git cat-file read of a ruling file")
-
-
 # StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
 # files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
 # kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.

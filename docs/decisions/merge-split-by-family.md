@@ -35,7 +35,7 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 
 Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family moved without its tests; `ReviewedList`, `ReleaseCheck` and `ReviewedRoots` followed to `merge/test_merge_pr_ledger.py`. `UnparsedRecordStanding` moved later, to `merge/test_merge_role.py`, with the code it tests. `ReviewedRoots` tests `reviewed_roots`, which stays in `merge/merge.py`.
 
-Departs from: the rule in "What it means" that a family's tests move with it. The after-land, trees and freeze families moved without their tests. Some of the heal family's tests moved with other classes: `RecordsHeal` and `RecordsRebuild` to `merge/test_merge_records.py`, and `TwoStepConfirm` and `PageOnlyRecordCarry` to `merge/test_merge_claim.py`. `StaleMergeTrees` and `AfterMergeLock` stay in `merge/test_merge.py`.
+Departs from: the rule in "What it means" that a family's tests move with it. The after-land, trees and freeze families moved without their tests. Some of the heal family's tests moved with other classes: `RecordsRebuild` to `merge/test_merge_records.py`, and `TwoStepConfirm` to `merge/test_merge_claim.py`. `StaleMergeTrees` and `AfterMergeLock` stay in `merge/test_merge.py`.
 
 ## Why flat
 
@@ -69,9 +69,9 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built in PR 5473, seven families, each loaded by `merge.py` under its handle:
   - `merge/merge_after_land.py`, `_al`, 13 names: the acts after a merge lands.
   - `merge/merge_net.py`, `_nt`, 25 names: the calls to GitHub, their retries and the App token. Tests: `merge/test_merge_net.py`.
-  - `merge/merge_heal.py`, `_hl`, 23 names: the merge of main into a head and the page repair.
+  - `merge/merge_heal.py`, `_hl`, 11 names: whether a head merges cleanly with main, the push and revert of a claim, and the proven head.
   - `merge/merge_trees.py`, `_tr`, 16 names: the temporary work trees and run folders. `open_worktree` stays in `merge.py`.
-  - `merge/merge_records.py`, `_rc`, 36 names: the record claim and the generated pages. Tests: `merge/test_merge_records.py` and `merge/test_merge_claim.py`.
+  - `merge/merge_records.py`, `_rc`, 14 names: the record claim and its commit. Tests: `merge/test_merge_records.py` and `merge/test_merge_claim.py`.
   - `merge/merge_config.py`, `_cf`, 17 names: the config and the job limits read from the base. Tests: `merge/test_merge_config.py`.
   - `merge/merge_freeze.py`, `_fz`, 10 names: the freeze lines and the replaced pull requests. Its tests stay in their files.
 - Built in PR 5473, tests with no new code family: `merge/test_merge_host.py` and `merge/test_merge_head_runs.py`; `CloudProxy`, `Race` and `Unlock` joined `merge/test_merge_lock.py`; `merge/test_merge_lane_touched.py`, `merge/test_merge_lane_tree.py` and `merge/test_merge_lane_ready_checks.py` left `merge/test_lane_lint.py`. On Windows, the claim, net, config and host files run on the daily and a manual run, not in the merge queue: they hold no Windows-marked case (decision `windows-prs-run-marked-tests`). In the queue they took about 21 min of the job `checks-windows-merge` (PR 5473's queue run, 2026-12-23, one run). The `Race`, `CloudProxy` and `Unlock` cases in the lock file also run in the merge queue, which they did not do before; the lock file's step took 2 min on that run. The Windows time of the other new files is unmeasured. `QUEUE_WHOLE_FILES` in `lint/test_windows_split.py` names which whole-file family suites of that job the queue runs. A new family step that `FULL_OFF_READY_PR` lists fails a case there when the queue runs it with no line in `QUEUE_WHOLE_FILES`.

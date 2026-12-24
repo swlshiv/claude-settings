@@ -2562,18 +2562,20 @@ class NoChecksReadyLines(unittest.TestCase):
 
 class EnqueueLine(unittest.TestCase):
     """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
-    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line, and the draft step's line that names the PR's head
+    and branch (merge.READY_HEAD_FMT), after its PASS line, word for word. The Stop check
     reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
     `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
     LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
 
-    def test_enqueue_line_is_kept_after_the_pass_line(self):
-        r = run(fifty_lines_with(self.LINE))
+    def test_enqueue_line_and_head_line_are_kept_after_the_pass_line(self):
+        head = merge.READY_HEAD_FMT.format(n="12", sha="1234abcde", branch="feat-x")  # hooks/stall_watch.py TOOL_READY_HEAD reads it
+        r = run(fifty_lines_with(head, self.LINE))
         lines = r.stdout.splitlines()
         self.assertEqual(r.returncode, 0)
         self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
-        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
-                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+        self.assertEqual(lines[1:], [head, self.LINE], "verdict drops the merge tool's head line or enqueue line, which the Stop check reads to "
+                         "tie a push to its pull request and to know a merge only enqueued (hooks/stall_watch.py): %r" % r.stdout)
 
     def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
         r = run(fifty_lines_with("note: " + self.LINE))

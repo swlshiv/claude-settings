@@ -4,7 +4,6 @@ guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
 import contextlib
-import fnmatch
 import importlib
 import io
 import json
@@ -16,7 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
@@ -763,19 +762,10 @@ def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier
     return ""
 
 
-# ---- a ready mark on a head whose records page is stale (rule records-page-ready, decision records-index-at-merge)
-# The merge tool rebuilds the page on a draft, before the branch goes ready. Marking it ready first (MCP update_pull_request
-# draft:false, or the gh ready command) skips that step, so the ready run is not the merge run. The read is merge.ready_page_state.
-# Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
-# base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
-# process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
-# the page read and the worktree's removal) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py), else from the first read, so a passing call ends
-# under the hook's kill, which a guard that runs past lets the call through. No part of it is held back: no read starts with less than one full
-# hang stop left (ready_start_needs), and the merge tool bounds the worktree's removal by what is left.
-# A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
-# Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
-# after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
-# rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
+# ---- the read budget of a ready mark (rule ready-mcp-mark-guard)
+# One call's ready reads (the transcript read and agent scan, and the head read) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py),
+# else from the first read, so a passing call ends under the hook's kill, which a guard that runs past lets the call through. No part of it is held back:
+# no read starts with less than one full hang stop left (ready_start_needs).
 READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
 READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
@@ -872,25 +862,6 @@ def read_cause(error: Exception) -> str:
 
 
 READY_PAGE_MCP_TOOL = "mcp__github__update_pull_request"
-READY_PAGE_STALE_REASON = (
-    "Rule (Git, records-index-at-merge): the records page on the head of #%s is stale, and a pull request marked ready "
-    "skips the step that rebuilds it, so the ready run would not be the merge run. Remedy: %s "
-    "(decision records-index-at-merge, where the page is tracked the merge tool rebuilds it before the branch goes ready; where .gitignore lists it, CI writes it and nobody commits it)"
-)
-READY_PAGE_UNKNOWN_REASON = (
-    "Rule (Git, guard-hooks-fail-closed): the records page on the head of this pull request could not be read, so it is "
-    "unknown whether it is stale: %s. A read that cannot run refuses the ready mark. "
-    "Remedy: retry when the read works, or return the pull request to draft and run the merge tool's draft step. "
-    "(decision guard-hooks-fail-closed, a guard that cannot run its read refuses)"
-)
-
-READY_PAGE_BEHIND_REASON = (
-    "Rule (Git, guard-hooks-fail-closed): the records page on the head of this pull request could not be read, so it is "
-    "unknown whether it is stale: %s. The merge tool the guard loaded is behind %s, and a tool that old can "
-    "fail this read. A read that cannot run refuses the ready mark. "
-    "Remedy: from the claude-settings clone, run merge/install_from_main.sh, which moves the install to that ref, then retry. "
-    "(decision guard-hooks-fail-closed, a guard that cannot run its read refuses)"
-)
 
 
 def merge_tool_behind_followed_ref() -> str:
@@ -926,57 +897,6 @@ def ready_page_calls(tool: str, tool_input: dict, command: str):
         return []
     import ci_wake
     return ci_wake.triggers(command, tool == "PowerShell")
-
-
-def ready_page_read(selector: str, repo: str, where: str):
-    """-> (state, detail): ("stale"/"current"/"skip", the pull request's number) or ("unknown", the one cause).
-    Never raises: an unloadable tool, a Stop, a timeout and any other failure are one unknown with its cause."""
-    module = merge_module()
-    if module is None:
-        return "unknown", "the merge tool could not be loaded"
-    selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
-    budget = ready_hook_budget()
-    if budget is None:
-        return "unknown", READY_BUDGET_UNREAD_CAUSE
-    try:
-        needs = ready_start_needs()
-        seconds = ready_budget_left()
-        if seconds < max(1, needs):
-            return "unknown", READY_BUDGET_OUT_CAUSE % budget
-        with module.shared_deadline(seconds), start_rule(module, needs):
-            host = module.Host(repo=repo or None, cwd=where)
-            number = host.pr_number(selector)
-            state = module.ready_page_state(where, number, host)
-    except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: all unread
-        return "unknown", read_cause(e)
-    return state, str(number)
-
-
-def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudged=None):
-    """(reason, matched) when a ready mark in this call must be refused, else None. Judged only in a repo that uses the merge
-    tool. The first stale or unread head ends the scan. `unjudged` is ready_mark_hit's out-list, the calls that rule could not
-    judge, as (selector, repo, cause): only those are read, and each read writes one noted row that names its cause. None reads
-    every ready mark of the call, with no row."""
-    if not where or not uses_merge_tool(where):
-        return None
-    if unjudged is None:
-        reads = [(selector, repo, "") for selector, repo in ready_page_calls(tool, tool_input, command)]
-    else:
-        reads = unjudged if isinstance(unjudged, list) else []  # a check never raises: a value that is no list holds no unjudged call
-    for selector, repo, cause in reads:
-        if cause:  # reader: lint/guard_log_report.py --rule records-page-ready
-            guard_core.record(tool, "noted", "records-page-ready", cause + ": live page read")
-        state, detail = ready_page_read(selector, repo, where)
-        if state == "stale":
-            remedy = merge_module().stale_page_remedy(int(detail))
-            return READY_PAGE_STALE_REASON % (detail, remedy), "ready on a stale page #" + detail
-        if state == "unknown":
-            behind = merge_tool_behind_followed_ref() if ready_cause_read_fits() else ""
-            cause = cap_safe(detail, 200)
-            reason = READY_PAGE_BEHIND_REASON % (cause, behind) if behind else READY_PAGE_UNKNOWN_REASON % cause
-            return reason, "ready, page read unknown"
-    return None
-
 
 
 # ---- a push to the branch of a ready pull request (rule ready-pr-push): one CI run per pull request, never restarted by a push
@@ -1363,60 +1283,6 @@ def dispatch_hit(call):
         print(warning, file=sys.stderr)
 
 
-# ---- a lane commit of the generated records page (decision records-index-at-merge)
-#
-# Where the repo tracks the page, it is rebuilt only at merge. Where the base's .gitignore lists it (the page lives on the
-# branch `pages`) and the base holds none, a commit that holds a page git stages (a tracked one, or one `git add -f`
-# reaches) is refused too, unless it equals HEAD's or origin/<base>'s page. A first adoption (no page, no ignore line) is no hit.
-# A forced add that reaches an untracked page counts with no file on disk yet, since an earlier segment of the same call
-# (the generator) may write it after the hook has read the tree. `add -A`, `add -f src`, `git rm` and a merge that drops the page pass.
-# A commit that finishes a merge of the base into a lane that edited a page the base removed (a modify/delete conflict) is refused when it
-# keeps the page, for each page of IGNORED_PAGES: the page is in the commit's index, or an earlier `git add` in the call reaches it, MERGE_HEAD lacks
-# it, and the base lists and lacks it (`_merge_keeps_ignored_page`). The page is no copy of HEAD's or the base's: it would put the page back on main.
-# The remedy is `git rm <page>`: an earlier `git rm` of the page in the same call takes it out of what `git add -A` reaches (`git rm <pages> && git add -A && git commit` passes), until a later
-# `git add` names it again or the generator runs; a `git rm` segment costs one `git rev-parse --show-toplevel`. A plain commit on a lane that inherited the page and edited none is no hit. Not read: `git merge --continue`;
-# `lint/hook_catalog.py --check` refuses a tree that tracks a page its own .gitignore lists, so CI backstops that form and the revert that restores a page.
-# Cost: a commit in a repo whose base has no page adds one `git ls-files` (a tracked-page read, and a page's hash when the working
-# copy rides in); the base's .gitignore (one `git ls-tree`, then one `git cat-file`) and the lint import are read only when that commit holds a page of its own.
-# A failed read of the base's .gitignore (a path that exists and cannot be read, or no lint folder) refuses; a base with no .gitignore is no hit.
-# Any commit also adds one `git rev-parse MERGE_HEAD`; the page reads below it (`ls-files`, `ls-tree`, the base's .gitignore) run only inside a merge.
-# The commit is refused when the page it would hold differs from
-# HEAD's page, the base tip's page AND origin/<base>'s page: a merge of the base into the lane brings
-# the base's page, so it passes. The base is `resolve_default_base`, read at its TIP. A merge that brought
-# a page the base has since moved past also passes: the page equals MERGE_HEAD's page by exact blob id, and
-# one of two holds. MERGE_HEAD is on origin/<base>'s first-parent line (`rev-list --first-parent`), so a
-# branch merged into the base is no pass. Or some best merge base of HEAD and MERGE_HEAD (`merge-base --all`,
-# more than one after a criss-cross merge) is no ancestor of origin/<base> (`merge-base --is-ancestor` exits
-# 1): the lane is stacked on a branch main has not merged, and MERGE_HEAD is that branch moved on. A lane cut
-# from main has every best base on main, so it gets no pass from the second. Those reads run only on the path
-# that would refuse. A failed merge-base read, or an is-ancestor exit other than 0 or 1, gives no stacked
-# pass for that base and falls through to the first-parent test, which refuses unless MERGE_HEAD is on the
-# base's first-parent line. A failed rev-parse or rev-list read refuses. The stacked clause cannot tell the
-# lane's base from a sibling lane that shares its unmerged history: a sibling's page passes the same way,
-# and the merge tool rebuilds the page before ready.
-# A rebuilt page, a page of a merge of any other commit, and a page taken after the merge state is gone
-# are refused.
-# The hook runs BEFORE the shell chain, so `commit -a` (a tracked page), `commit <page>` and a `git add`
-# that reaches the page earlier in the same command read the working tree, and any other commit reads
-# the index. A commit that names paths (`--`, --only) holds only those paths. A non-git segment whose
-# command word is `hook_catalog.py`, or a python interpreter whose script is `hook_catalog.py`, rewrites
-# the page unless it has `--check` or `--print`. A later commit that reaches the page is then refused
-# with no page id compared, while the base has a page. The rule acts only when the base tip's page
-# opens with the generated header, so a hand-written page is no hit. Any read that fails is no hit. Limits: a
-# `sh -c` script and `python -m` are not read, and `commit --include` is judged as `commit <paths>`.
-RECORDS_PAGE = "docs/records.md"
-RECORDS_HEADER = "# Records index\n"   # the first line of RECORDS_INTRO in lint/hook_catalog.py
-IGNORED_PAGES = (RECORDS_PAGE, "docs/catalog.md")   # the generated pages the base keeps off main (hook_catalog GENERATED_PAGES); a literal, as RECORDS_PAGE is, so a commit that needs no ignore read imports no lint module
-RECORDS_PAGE_REASON = (
-    "Rule (Git): this commit changes docs/records.md. Where the repo tracks the page, the merge tool rebuilds it at "
-    "merge and a lane never commits a change to it; a merge of the base into the lane brings the base's own page, and "
-    "that is allowed. Where the base's .gitignore lists the page, CI writes it to the branch `pages` and nobody commits "
-    "it. Remedy: drop the page from this commit, and leave the rebuild to the merge (or to CI where the page is listed). "
-    "A commit that deletes the page is allowed only when the same commit's .gitignore lists docs/records.md: add that "
-    "line, or restore the page. A commit that finishes a merge of the base and keeps docs/records.md or docs/catalog.md, "
-    "which the base's .gitignore lists and the base lacks, puts the page back on main. Remedy: `git rm` the page "
-    "this refusal names, then commit again."
-)
 _COMMIT_VALUE_LETTERS = "mFCct"   # short commit flags whose value is the rest of the token, or the next
 _COMMIT_VALUE_FLAGS = {"--message", "--file", "--reuse-message", "--reedit-message", "--fixup",
                        "--squash", "--template", "--author", "--date", "--cleanup", "--trailer",
@@ -1465,271 +1331,6 @@ def _add_shape(args):
     specs = [a for a in args if not a.startswith("-") and a != "--"]
     whole = any(f in _ADD_ALL_FLAGS or (not f.startswith("--") and set(f[1:]) & set("Au")) for f in flags)
     return whole and not specs, specs
-
-
-def _names_page(specs, where, top, rel=RECORDS_PAGE):
-    """True when a pathspec, read from `where`, names the file REL (the page by default), a folder above it, or a glob over it."""
-    page = os.path.normcase(os.path.realpath(os.path.join(top, rel)))
-    for spec in specs:
-        if spec.startswith(":"):   # pathspec magic: not read, so it may name the page
-            return True
-        full = os.path.normcase(os.path.realpath(os.path.join(where, spec)))
-        if page == full or page.startswith(full.rstrip(os.sep) + os.sep):
-            return True
-        if any(mark in spec for mark in "*?[") and fnmatch.fnmatch(page, full):
-            return True
-    return False
-
-
-def _page_ids(top, base):
-    """Return the page's blob ids at HEAD, at `base` and at `origin/<base>`: an id, '' for no page,
-    None for a failed read."""
-    out = []
-    for rev in ("HEAD", base, base if base.startswith("origin/") else "origin/" + base):
-        done = _git(top, "ls-tree", rev, "--", RECORDS_PAGE)
-        if done is None or done.returncode != 0:
-            out.append(None)
-        else:
-            out.append(done.stdout.split()[2] if done.stdout.strip() else "")
-    return out
-
-
-def _page_tracked(top):
-    done = _git(top, "ls-files", "--", RECORDS_PAGE)
-    return done is not None and done.returncode == 0 and bool(done.stdout.strip())
-
-
-_GENERATOR = "hook_catalog.py"
-_GENERATOR_READS = {"--check", "--print"}   # the two modes that write no page
-_PYTHON_VALUE_FLAGS = {"-X", "-W"}
-
-
-def _is_python(word):
-    word = word.lower()
-    word = word[:-4] if word.endswith(".exe") else word
-    return word in ("py", "python") or (word.startswith("python") and word[6:].replace(".", "").isdigit())
-
-
-def _runs_generator(segment):
-    """True when the segment's command word is lint/hook_catalog.py, or a python interpreter whose
-    script argument is it, and it has neither `--check` nor `--print`. The caller passes no git call."""
-    tokens = list(segment_tokens(segment) or [])
-    index = resolve_command(tokens) if tokens else None
-    if index is None:
-        return False
-    word, rest = basename(tokens[index]), tokens[index + 1:]
-    if _is_python(word):
-        while rest and rest[0].startswith("-"):
-            flag = rest.pop(0)
-            if flag in ("-c", "-m", "-"):
-                return False
-            if flag in _PYTHON_VALUE_FLAGS and rest:
-                rest.pop(0)
-        if not rest:
-            return False
-        word, rest = basename(rest[0]), rest[1:]
-    return word == _GENERATOR and not _GENERATOR_READS & set(rest)
-
-
-def _merge_head_page(top, base):
-    """The blob id of the page at MERGE_HEAD when a merge is in progress and one of two holds, else ''.
-    (1) Some best merge base of HEAD and MERGE_HEAD is no ancestor of origin/<base>: the lane is stacked on
-    a branch that main has not merged, and MERGE_HEAD is that branch moved on. (2) MERGE_HEAD is a commit on
-    origin/<base>'s first-parent line (a past base tip). A merge-base read with no answer, or an
-    is-ancestor exit other than 0 or 1, gives no stacked pass for that base and falls through to (2). A
-    failed rev-parse or rev-list read gives ''."""
-    # One read gives MERGE_HEAD's commit and its page: it fails when no merge is in progress.
-    done = _git(top, "rev-parse", "MERGE_HEAD", "MERGE_HEAD:" + RECORDS_PAGE)
-    ids = done.stdout.split() if done is not None and done.returncode == 0 else []
-    if len(ids) != 2:
-        return ""
-    origin = base if base.startswith("origin/") else "origin/" + base
-    meet = _git(top, "merge-base", "--all", "HEAD", "MERGE_HEAD")
-    for best in meet.stdout.split() if meet is not None and meet.returncode == 0 else []:
-        seen = _git(top, "merge-base", "--is-ancestor", best, origin)
-        if seen is not None and seen.returncode == 1:   # 1 is "not an ancestor"; 0 is one, other is a failure
-            return ids[1]
-    line = _git(top, "rev-list", "--first-parent", origin)   # one id per base tip, newest first
-    return ids[1] if line is not None and line.returncode == 0 and ids[0] in line.stdout.split() else ""
-
-
-def _commit_page_id(top, working):
-    """The blob id of the page the commit will hold: the working tree's (as `git add` would store
-    it) or the index's. '' for no page, None for a failed read or an unmerged page."""
-    if working:
-        path = os.path.join(top, RECORDS_PAGE)
-        if not os.path.isfile(path):
-            return ""
-        done = _git(top, "hash-object", "--path=" + RECORDS_PAGE, "--", path)
-        return done.stdout.strip() if done is not None and done.returncode == 0 and done.stdout.strip() else None
-    done = _git(top, "ls-files", "-s", "--", RECORDS_PAGE)
-    if done is None or done.returncode != 0:
-        return None
-    rows = done.stdout.splitlines()
-    return "" if not rows else (rows[0].split()[1] if len(rows) == 1 else None)
-
-
-def _hook_catalog():
-    """The lint/hook_catalog module, the one home of `gitignore_lists`. ImportError when this copy of the hooks has no lint folder."""
-    lint = lint_dir()
-    if lint not in sys.path:
-        sys.path.append(lint)
-    import hook_catalog
-    return hook_catalog
-
-
-def _base_lists_page(top, base, rel=RECORDS_PAGE):
-    """True when the root .gitignore at the base tip lists `rel`: a repo whose page lives on the branch `pages`. False when it does not,
-    a base with no .gitignore (first adoption) included. None when the read cannot be answered, a missing lint folder included: the caller
-    refuses on None, as `_commit_lists_page` does."""
-    try:
-        have = _git(top, "ls-tree", "--name-only", base, "--", ".gitignore")
-        if have is None or have.returncode != 0:
-            return None
-        if not have.stdout.strip():
-            return False
-        done = _git(top, "cat-file", "-p", base + ":.gitignore")
-        return None if done is None or done.returncode != 0 else _hook_catalog().gitignore_lists(done.stdout, rel)
-    except ImportError:
-        return None
-
-
-def _merge_keeps_ignored_page(top, base, added):
-    """The first page of IGNORED_PAGES that a commit finishing a merge would keep though the merge removes it, else ''. `added`: the pages an earlier
-    `git add` in the same call reaches. The page is kept when it is in the index at stage 0 (resolved by an earlier call), or still unmerged (a
-    modify/delete conflict) and `added` reaches it. The merge removes it when MERGE_HEAD lacks it, and the base lists it and holds none. A failed read is no hit,
-    except the base's .gitignore read (`_base_lists_page`)."""
-    merging = _git(top, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-    if merging is None or merging.returncode != 0:
-        return ""
-    for rel in IGNORED_PAGES:
-        rows = _git(top, "ls-files", "-s", "--", rel)
-        if rows is None or rows.returncode != 0 or not rows.stdout.strip():
-            continue
-        if {row.split()[2] for row in rows.stdout.splitlines() if len(row.split()) > 2} != {"0"} and rel not in added:
-            continue
-        theirs, ours = _git(top, "ls-tree", "MERGE_HEAD", "--", rel), _git(top, "ls-tree", base, "--", rel)
-        if any(r is None or r.returncode != 0 or r.stdout.strip() for r in (theirs, ours)):
-            continue
-        if _base_lists_page(top, base, rel) is not False:
-            return rel
-    return ""
-
-
-def _add_forces(args):
-    """True when a `git add` call carries `-f` or `--force` (also in a short cluster such as `-fA`): it stages a page that .gitignore lists."""
-    return any(a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]) for a in args)
-
-
-def _commit_lists_page(top, where, specs, all_flag, staged_ignore=False):
-    """True when the root .gitignore the commit will hold lists the page: an exact line and no later `!` line, read by
-    lint/hook_catalog.py `gitignore_lists`, the one home of that rule. The copy depends on the commit's form. A commit
-    with paths holds the working copy when a path names .gitignore, else HEAD's. `-a` holds the working copy of a
-    tracked .gitignore, even after `git rm` of the page. An earlier `git add` in the same call that reaches .gitignore
-    (`add -A`, `add .`, `add .gitignore`) makes any commit without paths hold the working copy. Any other commit holds
-    the index's. False (a refusal) when the file, the reader, or the read that says which copy the commit holds cannot
-    be answered."""
-    try:
-        hook_catalog = _hook_catalog()
-        if specs:
-            source = "working" if _names_page(specs, where, top, ".gitignore") else "HEAD"
-        elif staged_ignore:
-            source = "working"
-        elif all_flag:
-            tracked = _git(top, "ls-files", "--", ".gitignore")
-            if tracked is None or tracked.returncode != 0:
-                return False
-            source = "working" if tracked.stdout.strip() else "index"
-        else:
-            source = "index"
-        if source == "working":
-            with open(os.path.join(top, ".gitignore"), encoding="utf-8-sig") as handle:
-                return hook_catalog.gitignore_lists(handle.read(), RECORDS_PAGE)
-        done = _git(top, "cat-file", "-p", "HEAD:.gitignore" if source == "HEAD" else ":.gitignore")
-        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)
-    except (ImportError, OSError, UnicodeDecodeError):
-        return False
-
-
-def records_page_hit(stripped: str, cwd: str) -> str:
-    """Return the commit when it would hold a records page that is none of HEAD's, the base tip's,
-    origin/<base>'s and MERGE_HEAD's (`_merge_head_page` says when MERGE_HEAD's page counts), else ''. Each segment is judged from its own command word."""
-    staged = generated = False   # an earlier `git add` reaches the page / an earlier segment rewrites it
-    staged_ignore = False   # an earlier `git add` reaches the root .gitignore, so the commit holds its working copy
-    forced = False   # an earlier `git add -f` reaches the page, so it stages a page that .gitignore lists
-    added = set()   # the pages of IGNORED_PAGES an earlier `git add` reaches
-    removed = set()   # the pages of IGNORED_PAGES an earlier `git rm` takes off the tree and nothing since has put back
-    for segment in split_segments(stripped):
-        call = git_call_of(segment) if segment.strip() else None
-        if call is None or call[0] not in ("add", "commit", "rm"):
-            if call is None and bool(segment.strip()) and _runs_generator(segment):
-                generated = True
-                removed.clear()   # the generator writes the pages again, so a later `git add -A` reaches them
-            continue
-        c_target = _segment_git_c_target(segment_tokens(segment) or [])
-        root = command_root(stripped, cwd)
-        where = _absolute(c_target, root) if c_target is not None else root
-        done = _git(where, "rev-parse", "--show-toplevel") if where and os.path.isdir(where) else None
-        if done is None or done.returncode != 0 or not done.stdout.strip():
-            continue
-        top = os.path.normpath(done.stdout.strip())
-        if call[0] == "rm":
-            # A page `git rm` takes off the tree is no page a later `git add -A` reaches, and no page the commit keeps. `-n` removes nothing.
-            if not any(a in ("-n", "--dry-run") for a in call[1]):
-                gone = {rel for rel in IGNORED_PAGES if _names_page(_add_shape(call[1])[1], where, top, rel)}
-                removed |= gone
-                added -= gone
-            continue
-        if call[0] == "add":
-            whole, specs = _add_shape(call[1])
-            staged = staged or whole or _names_page(specs, where, top)
-            staged_ignore = staged_ignore or whole or _names_page(specs, where, top, ".gitignore")
-            forced = forced or (_add_forces(call[1]) and (whole or _names_page(specs, where, top)))
-            named = {rel for rel in IGNORED_PAGES if _names_page(specs, where, top, rel)}
-            added |= {rel for rel in IGNORED_PAGES if rel in named or (whole and rel not in removed)}
-            removed -= named   # a page named again after the `git rm` is put back
-            continue
-        all_flag, specs = _commit_shape(call[1])
-        # The working tree's page rides in when a path names it, or (no paths) an add reached it, or
-        # `-a` meets a tracked page. A commit with paths ignores the index.
-        working = _names_page(specs, where, top) if specs else staged or (all_flag and _page_tracked(top))
-        working = working and RECORDS_PAGE not in removed   # the commit holds the page's removal, not its working copy
-        if specs and not working:
-            continue
-        base = resolve_default_base(top)
-        if base is None:
-            continue
-        kept = _merge_keeps_ignored_page(top, base, added)
-        if kept:
-            return "git commit " + kept
-        head_id, base_id, origin_id = _page_ids(top, base)
-        if head_id is None or base_id is None:   # a failed read: no hit
-            continue
-        if not base_id:
-            # A base with no page and no ignore line is the first adoption: no hit. A base whose .gitignore lists the page keeps it on
-            # the branch `pages`, so a commit that holds a page of its own brings it back. Only a page git would stage counts: a tracked
-            # one, or one an earlier `git add -f` reaches. An ignored file on disk that `add -A` skips is no hit.
-            held = _commit_page_id(top, working and (forced or _page_tracked(top)))
-            if held and held not in (head_id, origin_id) and _base_lists_page(top, base) is not False:
-                return "git commit " + RECORDS_PAGE
-            # The hook runs before an earlier segment writes the page (`hook_catalog.py && git add -f docs/records.md && git commit`),
-            # so a forced add that reaches an untracked page counts even with no file on disk yet. A tracked page that is gone stages
-            # its removal, which is no hit.
-            if held == "" and working and forced and not head_id and not _page_tracked(top) and _base_lists_page(top, base) is not False:
-                return "git commit " + RECORDS_PAGE
-            continue
-        opens = _git(top, "cat-file", "-p", base_id)   # a hand-written page is no generated page: no hit
-        if opens is None or opens.returncode != 0 or not opens.stdout.startswith(RECORDS_HEADER):
-            continue
-        if generated and working:
-            return "git commit " + RECORDS_PAGE
-        page_id = _commit_page_id(top, working)
-        if page_id is not None and page_id not in (head_id, base_id, origin_id):
-            if page_id == "" and _commit_lists_page(top, where, specs, all_flag, staged_ignore):   # a delete of a page the commit moves off the tree
-                continue
-            if not page_id or page_id != _merge_head_page(top, base):
-                return "git commit " + RECORDS_PAGE
-    return ""
 
 
 # ---- conflict-markers: a Bash `git commit` or `git push` that would carry a leftover conflict marker
@@ -3634,12 +3235,12 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "")
 # `merge <pr> --ready` and `merge <pr> --confirm` on a draft run the draft step, which writes no durable record of its pass. It prints lines (merge/merge.py READY_*_FMT),
 # and they reach the guard only as the result of the Bash call in this session's transcript (read by lint/_transcript.py, the one home).
 # The patterns are built from those templates (ready_line_pattern), never copied here. A run stands for a head when its pass line names it, when a dry-merge line maps the
-# pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but builds no records page: it stands for nothing.
+# pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but runs no draft step: it stands for nothing.
 # Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, the merge
 # tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
 # The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time plus what the start rule asks for. A head read that raises, or finds
 # less of the budget left than one full hang stop (ready_start_needs), refuses as unknown (decision guard-hooks-fail-closed).
-# A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
+# A call with no transcript, or one that cannot be read, is not judged here.
 READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_UNKNOWN_REASON = (
     "Rule (Git, guard-hooks-fail-closed): the head of this pull request could not be read, so it is unknown whether a `merge %(n)s --ready` run "
@@ -3654,7 +3255,7 @@ READY_MARK_BEHIND_REMEDY = (
 )
 READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
-    "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
+    "skips the ready checks and the draft step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
     "Remedy: run `merge %(n)s --ready` as its own command in this session and let it pass, then repeat this call as a separate command once its draft run shows. "
     "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
 )
@@ -3664,7 +3265,7 @@ READY_MARK_BG_NOTE = (
     "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
 READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
-READY_FAST_FLAG = "--fast-checks"  # a run with it builds no records page, so a call naming it stands for nothing, wrapper script or not
+READY_FAST_FLAG = "--fast-checks"  # a run with it runs no draft step, so a call naming it stands for nothing, wrapper script or not
 READY_LINE_LEAD = "merge: "  # every READY_*_FMT line opens with this; a result with no such text holds no ready line, so the patterns run only on a result that has it
 
 
@@ -3863,16 +3464,14 @@ def _ready_mark_unknown(number: str, cause: str):
     return READY_MARK_UNKNOWN_REASON % {"n": number, "cause": cap_safe(cause, 200), "remedy": remedy}, "ready mark, head read unknown #" + number
 
 
-def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = "", *, unjudged=None):
+def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
     """-> hit: (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
     parser of both), marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull
     request has now, else None. The head is read here, once per selector, after the agent scan, so a head that moved during the scan is judged as it is. A head
-    read that raises, or finds less of the call's budget left than one full hang stop (ready_start_needs), refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
-    of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
-    Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
-    leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
-    if not isinstance(unjudged, list):  # a check never raises: a value that is no list is a fresh out-list
-        unjudged = []
+    read that raises, or finds less of the call's budget left than one full hang stop (ready_start_needs), refuses as unknown. No transcript, an unreadable transcript, no merge tool and an MCP selector
+    that is no number are not judged.
+    Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None. An MCP selector may carry a
+    leading `#`; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
     mcp = tool == READY_PAGE_MCP_TOOL
     if mcp and (not isinstance(tool_input, dict) or tool_input.get("draft") is not False):
         return None
@@ -3883,15 +3482,10 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     calls = ready_page_calls(tool, tool_input if isinstance(tool_input, dict) else {}, command)  # before the merge tool loads: a text with no ready call starts nothing
     if not calls:
         return None
-
-    def not_judged(cause):
-        unjudged.extend((selector, repo, cause) for selector, repo in calls)
     if not isinstance(transcript, str) or not transcript:
-        not_judged("no transcript")
         return None
     module = merge_module()
     if module is None:
-        not_judged("no merge tool")
         return None
     budget = ready_hook_budget()  # before the transcript read: a budget that cannot be read refuses the mark
     if budget is None:
@@ -3901,12 +3495,10 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     unread = {}
     shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
-        not_judged("unreadable transcript")
         return None
     for selector, repo in calls:
         selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
         if mcp and not selector.isdigit():
-            unjudged.append((selector, repo, "MCP selector not a number"))
             continue
         number = selector if selector.isdigit() else "<pr>"
         head = ""
