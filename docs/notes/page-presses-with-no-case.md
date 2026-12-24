@@ -1,1 +1,0 @@
-- page-presses-with-no-case: Presses of the waiting page that work and have no case in `skills/waiting-page/tests/page.test.mjs`: Mark read and Mark unread on a line in Sent; Next, Previous and Clear in Open items. Source: the plumbing check, run 51408872366. Its script is `skills/waiting-page/probe/plumb.mjs` on branch archive/ci/page-plumbing-probe. Seen: 2026-12-23 x1

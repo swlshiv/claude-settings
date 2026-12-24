@@ -2,7 +2,7 @@
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _q.name`.
 Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
-A name defined here is called here by its own name, so a test patches it as merge._q.<name>; merge.py's own callers (confirm, main) read the rebound merge.<name>.
+A name defined here is called here by its own name, so a test patches it as merge._q.<name>; the callers in other files (confirm, run_main) read the rebound merge.<name>.
 This file never imports merge: under the guard the merge module is named merge_tool, so that import would load a second copy.
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
