@@ -1,0 +1,69 @@
+Windows: guard fixture suite (6 of 20)           7.5 min
+        435 s  Guard fixture suite (shard 6 of 20)
+Windows: guard fixture suite (11 of 20)          9.6 min
+        556 s  Guard fixture suite (shard 11 of 20)
+Windows: PowerShell 5.1 pointer tests            0.6 min
+Windows: guard fixture suite (1 of 20)          11.3 min
+        662 s  Guard fixture suite (shard 1 of 20)
+Windows: guard fixture suite (16 of 20)         10.2 min
+        593 s  Guard fixture suite (shard 16 of 20)
+Windows: install.sh and mod suites               5.2 min
+        217 s  install.sh Windows cases (session start, no-gap, user PATH) suite
+         71 s  Mod and map-skill tests
+Windows: brief/time/mail suites                 14.3 min
+         49 s  Remove-prompt answer fixture suite
+         64 s  Local time line fixture suite
+        190 s  Stall watch stop suite
+         51 s  Waiting export check suite
+         66 s  Page link check suite
+        108 s  Git mailbox suite
+        148 s  Git mailbox wait suite
+         70 s  Compile queue CPU log suite
+Windows: janitor sweep (2 of 2)                 12.0 min
+        702 s  Janitor sweep fixture suite (shard 2 of 2)
+Windows: merge queue and review state suites    12.3 min
+        304 s  Merge queue cases suite (Windows)
+        406 s  Merge review state cases suite (Windows)
+Windows: janitor sweep (1 of 2)                  8.8 min
+        513 s  Janitor sweep fixture suite (shard 1 of 2)
+Windows: Stop-hook and shell-job suites         12.0 min
+        138 s  Stop-hook hand-off cite suite
+        239 s  Stop-hook cannot-claim suite
+         44 s  Stop-hook landing fixture suite
+         88 s  Stop-hook owner-safe reason suite
+        148 s  Shell-job keeper suite
+Windows: hook and judge suites                  11.2 min
+        134 s  Precompact handoff fixture suite
+        136 s  Reply judge fixture suite
+         53 s  SendMessage state fixture suite
+         99 s  Call judge fixture suite
+        147 s  Question form fixture suite
+Windows: merge audit, list and read suites       6.4 min
+        213 s  Merge audit and status-label cases suite (Windows)
+        151 s  Merge PR list and release cases suite (Windows)
+Windows: Stop-hook guard suite                  14.6 min
+        862 s  Stop-hook guard fixture suite
+Windows: guard wrappers suite                    1.5 min
+         76 s  Guard wrappers fixture suite
+Windows: verdict/janitor/stamp suites           11.9 min
+         58 s  Start check suite
+        339 s  Verdict runner fixture suite
+         81 s  Janitor triggers fixture suite (SessionEnd hook)
+        103 s  Record stamp engine fixture suite
+Windows: session start suite                    11.7 min
+        684 s  Session start notice suite
+Windows: merge tool git half (1 of 10)           9.3 min
+        102 s  Merge launcher fixture suite
+        102 s  Merge lock cases suite (Windows)
+         68 s  Merge prose judge cases suite (shard 1 of 10)
+        179 s  Merge main-run cases suite (shard 1 of 10)
+         68 s  Merge tool git-half fixture suite (Windows slice)
+Windows: janitor sweep mutation test             7.5 min
+        432 s  Janitor sweep mutation test
+Windows: CI wake/lease/session setup suites     12.0 min
+        230 s  CI wake-up fixture suite
+        362 s  Lease suite
+        108 s  Session setup suite
+Windows: handoff and feedback inbox suites       8.4 min
+        172 s  Handoff wave-2 fixture suite
+        314 s  Feedback inbox fixture suite

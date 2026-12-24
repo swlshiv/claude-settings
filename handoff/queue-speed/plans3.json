@@ -1,0 +1,156 @@
+{
+ "plan": {
+  "summary": "One pull request, one new Linux job, no new Windows job.\n\n1. Cut the fixtureless family over two Linux jobs.\n2. On Windows, cut the Stop-hook guard suite in three and the session start suite in two. Spread the five shards over the three jobs that hold those suites and the wrappers suite today.\n3. Move two suites: stall watch stop, and session setup.\n\nBy the model the longest job falls from 14.3 to 12.9 min on average over six runs. At the slow end it falls from 15.3 to 13.8. Each half alone gives only about 0.5 min, so both must land together. After this about ten jobs sit at 11 to 13 min on both systems, so a further cut needs work on many jobs at once.\n\nCode was read at origin/main 3357048d61. Main moved to e4e2028bad while I read. That change touches only the stamp suite, one debt and one decision, and no file in this plan.",
+  "worth_it": "Yes, but only just, and only as both halves together.\n\n- Gain: about 1.4 min on the average longest job (10%), 2 min or more in the slow runs, and nothing when the guard suites are off (run 51609448582 stays at 12.2).\n- One runner differs from another by more than that. Judge it on at least five full runs, never on one.\n- Cost: one more job for each full run, and re-pointed pins in two lint test files.\n- After this cut I would stop moving suites. The next minute needs four or more further cuts, or faster suites.",
+  "steps": [
+   {
+    "id": "1-red-tests",
+    "role": "test-author",
+    "what": "Write the red cases and re-point the pins listed under tests, against today's checks.yml. Add the session start suite's shard switch: shard_loader(\"SESSION_START_SHARD\") from testing/shards.py in the unittest.main call at hooks/test_session_start.py:4981-4982. The Stop-hook guard suite already has its switch (lint/test_report_guard.py:10240). With the variable unset, each suite runs whole, so Linux and macOS do not change.",
+    "files": [
+     "hooks/test_session_start.py",
+     "lint/test_windows_split.py",
+     "lint/test_windows_rest_split.py",
+     "lint/test_checks_step_scope.py"
+    ],
+    "gain": "None alone. It makes steps 3 and 4 possible."
+   },
+   {
+    "id": "2-family-shard-switch",
+    "role": "test-author",
+    "what": "In fixtureless_fresh_check, cut the member list with cut_shard and a new variable, FIXTURELESS_SHARD=<i>/<n>, before `shares = cut(range(len(members)))`. Each half runs both phases (all built, then fresh) on its own members only, so each member is still compared with itself. The `large` group limit then reads the half's own count. Add the variable to FRESH_DROP_ENV. Print the shard count, so a reader can add up both halves. Unset means the whole family, as today.",
+    "files": [
+     "tests/guard/s39498-fixtureless-fresh.py"
+    ],
+    "gain": "None alone. It makes step 4 possible."
+   },
+   {
+    "id": "3-windows-placement",
+    "role": "builder",
+    "what": "No new job. Each moved step keeps its if, shell and run. The only env added is the shard value.\n- checks-windows-rest-5: Stop-hook guard 1/3 and session start 1/2.\n- checks-windows-rest-6: Stop-hook guard 2/3 and session start 2/2. The wrappers suite leaves.\n- checks-windows-rest-7: Stop-hook guard 3/3, guard wrappers (from rest-6), stall watch stop (from rest-8), session setup (from rest-4).\n- Rename the three jobs to fit what they hold.\nThe checkout and setup steps of all these jobs wait on no scope flag, only on draft, so no job condition can silence a moved step.",
+    "files": [
+     ".github/workflows/checks.yml"
+    ],
+    "gain": "Longest Windows job, whole-file suites, average over six runs: 13.8 to 12.4 min. Alone it lowers the run's longest job by about 0.6 min, because the fixtureless family then leads."
+   },
+   {
+    "id": "4-family-two-jobs",
+    "role": "builder",
+    "what": "Add the job checks-fixtureless-2, a copy of checks-fixtureless: same job condition, checkout, setup-python, Playwright install, step condition and env, plus FIXTURELESS_SHARD 2/2. Set 1/2 on checks-fixtureless, which keeps the protected-path, waiting-raw-commit and zsh suites. Add the new job to the needs of all-jobs-passed and ci-done, and to the scope-skips list. Correct the count of Playwright callers in the comment at .github/scripts/ci-scope.sh:163.\n\nWhy a new job is allowed here: the only fitting home with room is checks-shoot (3.6 to 5.6 min, and it also installs Playwright). With half the family it would take about 12.2 min in the middle and 13.1 at the slow end. That makes it one of the longest Linux jobs. In a job of its own the half takes 7.2 and 7.9 min.",
+    "files": [
+     ".github/workflows/checks.yml",
+     ".github/scripts/ci-scope.sh"
+    ],
+    "gain": "The family falls from 13.9 to 8.4 min, and from 15.3 to 9.1 at the slow end. Alone it lowers the run's longest job by about 0.5 min, because Windows then leads."
+   },
+   {
+    "id": "5-records",
+    "role": "record-writer",
+    "what": "Rewrite the lines listed under records.",
+    "files": [
+     "docs/decisions/ci-job-caps.md",
+     "docs/decisions/windows-prs-run-marked-tests.md",
+     "docs/decisions/ci-cut-in-steps.md",
+     "docs/decisions/agents-get-standing-rules.md"
+    ],
+    "gain": "None in time."
+   },
+   {
+    "id": "dropped",
+    "role": "none",
+    "what": "Dropped, because they lower the longest job in at most one or two of the six runs:\n- Janitor sweep in three shards. It needs a new job and helps only run 51576949226 (13.8 to about 12.3). This is the first lever if sweep 2 of 2 leads again.\n- A fifth Linux guard shard. It needs a new job and helps only runs 51608325092 and 51583035989.\n- Moving suites out of the page tool job (11.9 min at most).\n- Moving suites into pointer-windows, which has 10 min of room. It needs a setup-python step and a wider checkout condition, and the jobs that would then lead do not change.\n- Moving suites into the Windows merge audit or install.sh jobs. Their pins allow only their own scope flag, and the longest job would stay the same.",
+    "files": [],
+    "gain": "Not built."
+   }
+  ],
+  "model_table": [
+   "BASIS: step times of six queue runs: 51608325092 (after PR 5688), 51609448582 (after it, but the guard suites were off), and 51583033398, 51583035989, 51585886390, 51576949226 (before it). Middle = median, slow = highest. Each job gets 20 to 25 s of setup. A shard is taken as an even share of its suite.",
+   "ASSUMED: runs from before PR 5688 are scaled with that PR's one measured run: fixtureless family x 0.74, Windows guard shards x 0.75, wrappers set to 90 s. One run is thin ground for these factors.",
+   "ASSUMED: half the family takes 55% of its time, since each half still builds all fixtures. Unmeasured.",
+   "Windows, Stop-hook guard job (rest-5): 13.3 middle, 14.9 slow -> 10.7, 12.0",
+   "Windows, guard wrappers job (rest-6): 1.9, 2.2 -> 10.7, 12.0",
+   "Windows, session start job (rest-7): 12.5, 13.8 -> 11.1, 11.6",
+   "Windows, brief/time/mail job (rest-8): 13.7, 14.3 -> 10.5, 11.1",
+   "Windows, CI wake/lease/session setup job (rest-4): 11.6, 13.7 -> 9.8, 11.6",
+   "Linux, fixtureless family job: 13.9, 15.3 -> 8.4, 9.1 (it keeps the three small suites)",
+   "Linux, new second family job: none -> 7.2, 7.9",
+   "Longest job of each run, before -> after: 51608325092 14.6 -> 13.1; 51609448582 12.2 -> 12.2; 51583033398 13.7 -> 12.8; 51583035989 15.3 -> 12.6; 51585886390 14.9 -> 12.7; 51576949226 15.2 -> 13.8. Average 14.3 -> 12.9."
+  ],
+  "longest_after": "Windows: about 12.5 min in the middle (12.8, 12.7 and 12.2 in three runs; hook and judge, handoff, or merge queue and review state leads). Slow end 13.8 min: janitor sweep 2 of 2, run 51576949226.\n\nLinux: about 12.3 min in the middle, 13.1 at the slow end. Both are a guard fixture shard.\n\nAdd 1.3 to 1.7 min of start delay for the whole run.",
+  "tests": [
+   "Practices used from test-practices: P2 (red first, with a green control), P3 (a red counts only for its named cause), P4 (one cause per message), P7 (scope first), P9 (loosen only with proof that coverage holds), P12 (remold before add). From merge-practices: M3 (merge only on the live head's own green run).",
+   "RED 1, session start switch: SESSION_START_SHARD=2/1 must stop the file, name the variable and run no test. Red today, because the file ignores it. Remold the pattern at lint/test_report_guard.py:10230. Control: shards 1/2 and 2/2 hold each test once, and with the variable unset all tests load.",
+   "RED 2, family switch: remold fresh_shares and fresh_all_built_shares_check with stand-in members. FIXTURELESS_SHARD=1/2 and 2/2 must together cover each member once, in both phases. Red today, because each run covers all members. Also plant a member that reads an unbuilt fixture in the second half: 2/2 must go red and name it, and 1/2 must stay green. The hang, busy, error and lost-result cases must pass unedited.",
+   "RED 3, two family jobs: linux_guard_split_problems (lint/test_windows_split.py:1872) must want exactly two family jobs, with 1/2 and 2/2. Re-point the cases at :2409, :2949-2953 and :5779. Keep the defect row \"a second family job\" (:2970) as a second job with no shard value. Add rows for a missing 2/2 and a repeated 1/2.",
+   "RED 4, Windows shards in jobs that hold several suites: shard_problems (lint/test_windows_split.py:805) allows shards only in jobs named <base>-<n>, one suite per family. Add one table for shards placed in named jobs: command, variable, and job to value. Prove each value set is a full partition with values_partition. Defect rows: a shard dropped, a value repeated, a value missing, a shard in the wrong job. The hardening count at :1500 must also read SESSION_START_SHARD and the Windows REPORT_GUARD_SHARD homes. test_session_start.py is not in REQUIRED (:116), so the new table must hold it, or no test would see a lost half.",
+   "RE-POINT 5, long suites (lint/test_windows_rest_split.py:37 and :100): remove the wrappers suite, which now takes 76 to 107 s. A long suite that runs whole still shares a job with no other long suite. A long suite's shards sit in different jobs. Proof under P9: a mutant that puts the whole Stop-hook guard suite beside a session start shard must still go red.",
+   "RE-POINT 6, one job per command (test_windows_rest_split.py:108): a repeat is allowed only for a command in the new shard table. Mutant: the Lease suite in two jobs must go red.",
+   "RE-POINT 7, flags: stall watch stop and session setup keep a condition that reads checks_windows_rest, but rest-7 is pinned to checks_windows_rest_2 (WINDOWS_REST_FLAGS :440, full_suite_problems :1354, and the flag cases at test_windows_rest_split.py:261 and :276). The second flag always repeats the first (.github/scripts/ci-scope.sh:630). So the pins should treat the two names as one value for rest jobs and set both together. A step that reads neither name must stay red.",
+   "BUILDER PROOF: parse checks.yml before and after. No step is lost, and each moved step has the same if, shell and run.",
+   "ON THE PULL REQUEST: a pull request to main starts no full run (pr_full is false on a base with a merge queue). So dispatch checks.yml once on the branch before the merge. Check that both family halves and all five Windows shards ran, and that each suite's shard counts add up to the whole suite.",
+   "AFTER THE MERGE: run times.py on five full queue runs with the guard suites on. The average longest job should be near 12.9 min. If it is over about 13.8, the model failed: report it before any further cut."
+  ],
+  "records": [
+   "docs/decisions/ci-job-caps.md: rows of rest-4 to rest-8 and of the family job, a new row for checks-fixtureless-2, and line 134. That line says \"so a shard switch does not cut it\"; that is false once step 2 lands.",
+   "docs/decisions/windows-prs-run-marked-tests.md: say that the Stop-hook guard and session start suites run as shards inside rest-5 to rest-7. The count of 21 Windows jobs stays.",
+   "docs/decisions/ci-cut-in-steps.md, section R4a: one sentence that rest-7 also holds two steps which read checks_windows_rest, whose value checks_windows_rest_2 repeats.",
+   "docs/decisions/agents-get-standing-rules.md:27 names checks-windows-rest-8 for the agent brief suite. That suite stays there, so check the line only.",
+   "hooks/guard_stream.py:741 holds the family's stated time. The whole family still takes that long by hand, so leave it.",
+   "No new decision record: this answers no new question."
+  ],
+  "risks": [
+   "Every after-time is a model. Only one full run with the guard suites on exists since PR 5688, so its factors could be wrong by 10 to 20%.",
+   "Shards may be uneven. The sweep suite's two halves differ by up to 37% (513 and 702 s). An uneven session start or Stop-hook cut could put rest-5 or rest-6 above 12 min. Linux cuts the Stop-hook guard suite evenly (294 and 297 s), but nobody has cut the session start suite.",
+   "A session start test may lean on an earlier test's state. The file has no setUpModule or setUpClass, but I did not run it in halves. A red there is a real defect: fix the test, do not widen it (P6).",
+   "The stall watch stop suite depends on timing. In rest-7 it runs in a row, never beside another suite, so its load does not change.",
+   "A step that moves can turn an older open branch red, when a Scope-narrow trailer names the old job and step (debt scope-trailer-moved-step). I found no such trailer for the moved steps on main since Dec 1. Open branches are unchecked. The way out is to merge main into the red branch.",
+   "A red now names a less obvious job, for example session setup in rest-7. The new job names must say what they hold.",
+   "Job count: one more per full run, six more at six builds. The measured peak was 418 of 500, by the earlier plan. By the worst-case sum (6 x 76 + 96 = 552) it is already over 500 without this change. Jobs may then wait in a burst.",
+   "PR 5659 may touch checks.yml, by the earlier plan's note. I did not read its state now."
+  ],
+  "owner_word": "None needed. No test is dropped, no scope flag changes, and each suite still runs on the same events.\n\n- The one new job fits his ask for more sharding on Windows, macOS and Linux (docs/decisions/merge-needs-current-base.md, 14:55 CST Dec 21, 2026).\n- docs/decisions/ci-speed-no-time-targets.md sets no time target, so 12.9 min blocks nothing.\n\nTell him as a fact: this is about the last cheap cut by moving suites.",
+  "premises": [
+   "HOLDS [code]: a queue run waits for its slowest job. all-jobs-passed needs every one of them.",
+   "HOLDS [measured]: PRs 5623, 5645 and 5688 are on main, and run 51608325092 has all three. Its longest job is the Windows Stop-hook guard suite, 14.6 min.",
+   "FAILS [measured]: \"run 51609448582 may be a second one\". It has PR 5688, but its guard fixture, family, beat and mutation suites were off (0.1 to 0.4 min each). Its longest job was 12.2 min, on Windows. So the Windows whole-file suites decide such a run alone.",
+   "HOLDS [measured]: the Windows wrappers job has room: 1.5 and 2.1 min in the two runs after PR 5688.",
+   "HOLDS [code]: the family's two halves run one after the other over four workers (tests/guard/s39498-fixtureless-fresh.py). The CPU-bound claim comes from the brief's log; I did not re-measure it.",
+   "FAILS [record]: docs/decisions/ci-job-caps.md:134 says a shard switch does not cut the family, because it is one case. A cut of its member list does cut it.",
+   "HOLDS [measured]: runners differ by up to 40%. The family step alone took 888 to 1110 s before PR 5688.",
+   "HOLDS [record]: no new job unless a placement shows that the longest job falls. It fails for a third sweep shard and a fifth Linux guard shard, and passes for the second family job.",
+   "FAILS [code]: \"lint/test_windows_split.py proves that each suite runs in one job\" as the only pin. lint/test_windows_rest_split.py also pins it, and it forbids two long suites in one job and any rest command in two jobs. Both files must be re-pointed.",
+   "HOLDS [code]: the checkout of each Windows rest job waits on draft only, so its own condition silences no moved step.",
+   "HOLDS [record]: checks-rest and checks-rest-3 stay in a row. This plan does not touch them.",
+   "SIMPLER ROUTE: none found. The Windows half alone or the Linux half alone gains only about 0.5 min.",
+   "NAMES: GLOSSARY.md has no entry for shard among the rows I could read; some long rows were cut off in my view. New names are SESSION_START_SHARD, FIXTURELESS_SHARD and checks-fixtureless-2, which follow the names in use.",
+   "LIMIT: for part of this work the shell was refused, because the session sat in another worktree. I read some files there. That copy was slightly older than main, so I re-read most cited lines on origin/main afterwards. Re-check line numbers before editing."
+  ]
+ },
+ "verdict": {
+  "verdict": "stands with changes",
+  "must_change": [
+   "Step 4, the new job checks-fixtureless-2: by the plan's own numbers it fails the standing rule ('no new job unless a placement shows that the longest job falls because of it'). Put FIXTURELESS_SHARD 2/2 in checks-shoot instead. With the plan's 55% share, checks-shoot takes 12.2, 9.7, 12.5, 11.5 and 13.1 min in the five runs that ran the guard suites. The longest job after the plan in those same runs is 13.1, 12.9, 12.6, 12.7 and 13.8. So the longest job is the same in all five. The plan rejected this home because it becomes 'one of the longest Linux jobs', but that is not the rule's test.",
+   "Measure the half's share before you settle its home. The 55% is a guess, and the slack in checks-shoot is thin. At 60%, run 51583035989 gives 13.2 min against 12.6. The one dispatch run that the plan already wants can measure it. Keep the new job as the named fallback if the half takes clearly more than 55%, and give that figure as the reason.",
+   "If the half goes in checks-shoot, widen its checkout, setup-python and Playwright install to `shoot == 'true' || checks_guard == 'true'`. Today all three wait on `shoot` alone, so a guard-only change would silence the half. Leave each suite step's own if as it is. Re-point shoot_problems and SHOOT_SCOPE in lint/test_windows_split.py (:1604, :1821), and the family pin that wants one job (:1872 and the case that wants exactly one GUARD_FAMILY job). The needs lists and the scope-skips list then need no edit.",
+   "Correct the figures for run 51609448582. It is finished and green, and its longest job was 'Windows: brief/time/mail suites' at 15.9 min, not 12.2. The plan takes the 215 s stall watch stop suite out of that job, so it falls to about 12.3. The row is 15.9 -> 12.3, not 12.2 -> 12.2. The slow end of the brief/time/mail job is 15.9, not 14.3.",
+   "Correct the gain. With that row fixed, my rebuild of the model from the step times gives an average longest job of about 14.9 min before and 12.9 after. That is about 2 min, not 1.4. The claims 'nothing when the guard suites are off' and 'only just worth it' both go.",
+   "Drop 'both halves must land together'. In my rebuild the Windows part alone gives about 1.2 min on average, and the family part alone about 0.4. Land the Windows part first, or on its own if the family part stalls. The family part only pays after it.",
+   "Update the stale risk line. PR 5659 merged at 12:52 UTC on Dec 24, and PR 5660 is closed without a merge. Neither is an open clash. Re-read the cited lines on the main you branch from."
+  ],
+  "wrong_premises": [
+   "FAILS [measured]: 'Its longest job was 12.2 min' for run 51609448582. The jobs API gives 15.9 min for the brief/time/mail job: stall watch stop 215 s, mailbox wait 163 s, mailbox 94 s, and smaller suites. 12.2 min was the second longest job (handoff and feedback inbox). The planner probably read the run before it ended; I did not confirm that.",
+   "FAILS [model]: 'Each half alone gives only about 0.5 min'. It rests on the wrong row above. The Windows part alone gives about 1.2 min.",
+   "FAILS [record]: 'It passes for the second family job'. In the plan's own model, the new job and the checks-shoot placement give the same longest job in every run.",
+   "FAILS [model]: 'SIMPLER ROUTE: none found'. See simpler_route.",
+   "UNKNOWN: that half the family takes 55% of its time. In tests/guard/s39498-fixtureless-fresh.py each half still starts its own all-built children, and each of those builds every fixture. The log gives no time per phase.",
+   "UNKNOWN: that the session start suite cuts evenly. It has 278 'def test_' lines and no setUpClass or setUpModule, but nobody has run it in halves.",
+   "HOLDS [measured]: the times of run 51608325092 (14.6, 14.3, 13.8, 13.1 min), the wrappers suite at 76 and 107 s, and the family step at 888 to 1110 s before PR 5688.",
+   "HOLDS [code, origin/main e4e2028bad]: the family runs its two halves one after the other over FRESH_WORKERS = 4. A cut of the member list with cut_shard works. The new variable must be in FRESH_DROP_ENV, as the plan says.",
+   "HOLDS [code]: lint/test_report_guard.py already reads REPORT_GUARD_SHARD. lint/test_windows_rest_split.py forbids two long suites in one job and one command in two jobs. shard_problems and linux_guard_split_problems must be re-pointed.",
+   "HOLDS [code]: checkout and setup of the Windows rest jobs wait on draft only, so no moved step is silenced there. testing/shards.py already sets the Windows rest flag in .github/scripts/ci-scope.sh:145, so the new import needs no map edit.",
+   "HOLDS [record]: docs/decisions/ci-job-caps.md says a shard switch does not cut the family. That line must be rewritten once the switch lands."
+  ],
+  "simpler_route": "Keep the plan's Windows part. Keep the family's shard switch, but run its second half in the existing checks-shoot job, which already installs Playwright. This adds no job, no needs entries and no scope-skips entry. It saves one job per full run, so six at six builds. That matters because the plan's own worst-case sum (552) is already over the 500 limit.\n\nBy the plan's own model the longest job is the same in all six runs. What it gives up: checks-shoot goes from about 5 min to 10 to 13 min, so it has little slack on a slow runner. A red in that job can mean the guard family. Three setup conditions and the shoot pins must also change.\n\nA smaller Windows route also exists: leave the session start suite whole and add no SESSION_START_SHARD.\n- rest-5: Stop-hook guard 1/2 and stall watch stop.\n- rest-6: Stop-hook guard 2/2, wrappers and session setup.\n- rest-7: unchanged.\n\nIt uses only the shard switch that exists, and it needs fewer pins. It gives an average longest job of about 13.3 min instead of 12.9, and 13.8 instead of 12.7 in run 51585886390, because the session start suite then leads. I would keep the plan's 3 + 2 cut. Use the smaller route if the session start suite does not run clean in halves.",
+  "owner_word": "None needed. No test is dropped and no suite changes the events it runs on. Tell him as facts: the model says about 2 min off the average longest job (14.9 to 12.9). The slow end stays near 13.8 min, and the start delay of 1.3 to 1.7 min comes on top. The after-times are a model. Only one full run with the guard suites on had finished since PR 5688, and a second queue run (51613537731) was still in progress when I looked."
+ }
+}

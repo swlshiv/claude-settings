@@ -1,0 +1,226 @@
+Linux: stale prose and verdict suites            5.0 min
+         46 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+         69 s  Stale prose check fixture suite
+        248 s  Verdict runner fixture suite
+        248 s  Wait for every suite
+Linux: job runner and compliance probe suites    6.9 min
+         61 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        349 s  Job runner fixture suite (bin/ci-job)
+Linux: lint checks                               4.5 min
+         61 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+         42 s  Code check
+        139 s  Code-check action suite
+         65 s  Silent undo fixture suite (shard 1 of 4)
+         69 s  Silent undo fixture suite (shard 2 of 4)
+         64 s  Silent undo fixture suite (shard 3 of 4)
+         68 s  Silent undo fixture suite (shard 4 of 4)
+         63 s  Debt retire fixture suite
+         88 s  Stable readers fixture suite
+        116 s  Comment narration fixture suite
+         60 s  Copied lists fixture suite
+        155 s  Wait for every suite
+Linux: CI and lint tool suites                   6.1 min
+         61 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+         42 s  Wait-pid helper fixture suite
+         65 s  sim-lease fixture suite
+         53 s  all-jobs-passed job list fixture suite
+        291 s  Scope differential suite
+        299 s  Wait for every suite
+Linux: Stop-hook guard suite                     5.1 min
+        294 s  Stop-hook guard fixture suite (shard 1 of 2)
+Linux: Stop-hook and record tool suites          5.5 min
+         61 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+         52 s  Stop-hook triage hold suite
+         95 s  Stop-hook placeholder suite
+         41 s  Stop-hook page writer suite
+        162 s  Stop-hook hand-off cite suite
+        255 s  Stop-hook cannot-claim suite
+        261 s  Wait for every suite
+Linux: scope and test-pick suites, second part   4.6 min
+         59 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        210 s  Touched-test selector fixture suite
+        179 s  Guard inputs list fixture suite
+        190 s  Red-run trailer fixture suite
+         55 s  Branch sweep fixture suite
+        101 s  Record slug fixture suite
+        210 s  Wait for every suite
+Linux: hook suites (1 of 7)                      8.5 min
+         74 s  Precompact handoff fixture suite
+         78 s  Call judge fixture suite
+         45 s  Local time line fixture suite
+Linux: CI and lint tool suites, second part      4.5 min
+         72 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        170 s  Checks step scope suite
+        166 s  Push skip fixture suite
+        108 s  Landed-directory check fixture suite
+         41 s  Hook platform exit fixture suite
+         54 s  Stand-in signature check
+         50 s  Prompt rule-id fixture suite
+         48 s  Copy finder fixture suite
+         78 s  Time-pinned finder fixture suite
+         44 s  Mod version fixture suite
+        123 s  Hook catalog fixture suite
+         60 s  Mutant anchor census fixture suite
+        192 s  Wait for every suite
+Linux: page tool, roadmap and skill suites      11.9 min
+         86 s  Waiting page staleness fixture suite
+        160 s  Waiting page store writer suite
+        291 s  Roadmap builder fixture suite
+         78 s  project-ops brief tool suite
+         56 s  ci-hygiene test-pick check suite
+Linux: hook suites (3 of 7)                     10.2 min
+         41 s  Compile queue CPU log suite
+        126 s  No-window helper fixture suite
+        187 s  Stall watch stop suite
+        104 s  Session start notice suite
+         43 s  Start check suite
+         45 s  Session setup suite
+Linux: Stop-hook guard suite, second part        5.2 min
+        297 s  Stop-hook guard fixture suite (shard 2 of 2)
+Linux: compliance probe suite                    9.7 min
+         50 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        522 s  Compliance probes fixture suite
+Linux: hook suites (5 of 7)                      8.1 min
+        143 s  Handoff wave-2 fixture suite
+        133 s  CI wake-up fixture suite
+        116 s  Reply judge fixture suite
+         82 s  Stale install suite
+Linux: hook suites (7 of 7)                      8.7 min
+        513 s  Deny checks never raise suite (shard 2 of 2)
+Linux: hook suites (2 of 7)                      7.0 min
+        159 s  Cloud whole refresh suite
+        230 s  Stall watch fixture suite
+Linux: Stop-hook and record tool suites, second part   2.7 min
+         85 s  Stop-hook landing fixture suite
+         79 s  Stop-hook notification markup suite
+        102 s  Stop-hook owner-safe reason suite
+         66 s  Item search tool suite
+         40 s  Stop-hook correction tail suite
+         89 s  Stop-hook review-record fixture suite
+         88 s  Rule audit fixture suite
+         98 s  Ruled store fixture suite
+        112 s  Wait for every suite
+Linux: janitor and mutation suites               7.7 min
+        245 s  Janitor sweep fixture suite
+        111 s  Janitor sweep mutation test
+Linux: mutation CI and sim-test suites           8.0 min
+        466 s  Mutation CI report fixture suite
+        398 s  sim-test fixture suite
+        466 s  Wait for every suite
+Linux: layout, glossary and style suites         3.6 min
+        207 s  Agent and skill model floor fixture suite
+        205 s  Layout fixture suite
+        176 s  STE lint action fixture suite
+        133 s  Cheap-lints fixture suite
+        132 s  Glossary fixture suite
+        207 s  Wait for every suite
+Linux: merge tool git half (2 of 2)              9.3 min
+        209 s  Merge tool git-half fixture suite (shard 2 of 2)
+         41 s  Merge prose judge cases suite (shard 2 of 2)
+        108 s  Merge main-run cases suite (shard 2 of 2)
+         97 s  Mutation verdict fixture suite
+         97 s  Mutation replay fixture suite
+Linux: install.sh checkout detection (2 of 4)    5.7 min
+        333 s  install.sh checkout-detection suite (shard 2 of 4)
+Linux: hook suites (4 of 7)                      7.9 min
+        453 s  Deny checks never raise suite (shard 1 of 2)
+Linux: hook suites (6 of 7)                      6.8 min
+        171 s  Feedback inbox fixture suite
+        125 s  Lease file suite
+        100 s  Scratchpad owner fixture suite
+Linux: scope and test-pick suites                7.6 min
+         50 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        395 s  Scope detector fixture suite
+Linux: lint checks, second part                  4.7 min
+         61 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+         57 s  Unknown-read contract (guard + session_start)
+        107 s  Guard-set list fixture suite
+         93 s  Agent and skill model floor
+         45 s  Python 3.9 floor check
+        210 s  Python 3.9 floor fixture suite
+        143 s  Opt-in CI template fixture suites
+         50 s  Lane start helper and template suite
+         52 s  guard_merge import suite
+        109 s  Windows split suite
+        188 s  Wait for every suite
+Linux: install.sh checkout detection (4 of 4)    9.6 min
+        566 s  install.sh checkout-detection suite (shard 4 of 4)
+Linux: guard fixture suite (3 of 4)             11.8 min
+        693 s  Guard fixture suite (shard 3 of 4)
+Linux: merge and install suites                  8.7 min
+        341 s  Janitor triggers fixture suite (SessionEnd hook + launchd installer)
+         90 s  Merge launcher fixture suite
+        198 s  Lane lint fixture suite
+         41 s  Merge split loader suite
+         46 s  Merge lane lint cases suite
+        129 s  Lane lint touched-test cases suite
+         46 s  Lane lint tree cases suite
+        180 s  Lane lint ready-check cases suite
+        193 s  Lane lint PASS and hand-in cases suite
+        218 s  Lane lint resume cases suite
+        130 s  Lane lint mutation-run cases suite
+        140 s  Merge audit and status-label cases suite
+         63 s  Merge PR list and release cases suite
+        114 s  Merge queue cases suite
+        288 s  Merge ready pass cases suite
+         52 s  Merge lock cases suite
+        273 s  Merge role cases suite
+        123 s  Merge review rounds cases suite
+        104 s  Merge records cases suite
+        203 s  Merge claim cases suite
+         70 s  Merge config cases suite
+        200 s  Merge host read cases suite
+        230 s  Merge head-run cases suite
+        122 s  Merge review state cases suite
+        139 s  Idle-lanes reader fixture suite
+         79 s  Lost-work rows fixture suite
+        163 s  Combine-train tool fixture suite
+        171 s  install_from_main suite
+        132 s  cloud-setup.sh suite
+        512 s  Wait for every suite
+Linux: guard progress beat suite                10.7 min
+        634 s  Guard progress beat suite
+Linux: install.sh checkout detection (1 of 4)    7.6 min
+        442 s  install.sh checkout-detection suite (shard 1 of 4)
+Linux: guard fixture suite (4 of 4)             13.1 min
+        772 s  Guard fixture suite (shard 4 of 4)
+Linux: install.sh checkout detection (3 of 4)    8.2 min
+        480 s  install.sh checkout-detection suite (shard 3 of 4)
+Linux: guard mutation test (1 of 8)              8.9 min
+        523 s  Guard mutation test, shard 1/8
+Linux: guard mutation test (6 of 8)              8.4 min
+        489 s  Guard mutation test, shard 6/8
+Linux: mutation report                           1.1 min
+         44 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+Linux: guard mutation test (8 of 8)              9.7 min
+        570 s  Guard mutation test, shard 8/8
+Linux: waiting page suite (1 of 2)               8.6 min
+        503 s  waiting page suite (shard 1 of 2)
+Linux: merge tool git half (1 of 2)              6.5 min
+        240 s  Merge tool git-half fixture suite (shard 1 of 2)
+         97 s  Merge main-run cases suite (shard 1 of 2)
+Linux: guard mutation test (4 of 8)              6.9 min
+        405 s  Guard mutation test, shard 4/8
+Linux: guard mutation test (2 of 8)              6.1 min
+        354 s  Guard mutation test, shard 2/8
+Linux: waiting page suite (2 of 2)               7.6 min
+        441 s  waiting page suite (shard 2 of 2)
+Linux: guard mutation test (3 of 8)              8.0 min
+        469 s  Guard mutation test, shard 3/8
+Linux: guard mutation test (5 of 8)              8.3 min
+        491 s  Guard mutation test, shard 5/8
+Linux: guard fixture suite (2 of 4)             11.7 min
+        687 s  Guard fixture suite (shard 2 of 4)
+Linux: guard fixture suite (1 of 4)             11.1 min
+        653 s  Guard fixture suite (shard 1 of 4)
+Linux: guard fixtureless family                 13.8 min
+        739 s  Guard fixtureless family suite
+         43 s  Protected-path suite
+Linux: shoot and roadmap page suites             5.4 min
+         52 s  shoot fixture suite
+        146 s  Waiting page export fixture suite
+        106 s  roadmap page suite
+Linux: guard mutation test (7 of 8)              9.8 min
+        577 s  Guard mutation test, shard 7/8
+Linux: debt retire check                         1.0 min
+         49 s  Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
