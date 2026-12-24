@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T15:32:21-06:00",
+ "updatedAt": "2026-12-24T15:55:00-06:00",
  "why": "The owner asked at 15:21 CST Dec 24 for a lane so that no session tells him a wrong privacy stance again (relayed by the CI speed lane).",
- "note": "The lane start waits on rule lane-step-dup, which refuses every cloud lane start until PR 5672 merges. Card 1346 asks the owner whether to type the override.",
- "source": "mails 5906856f9a2b and bc84e833d108"
+ "note": "You start this lane yourself (15:45 CST Dec 24, typed in the CI speed lane chat, relayed); no override is needed. Card 1346 is closed. PR 5672 (carried by 5690) still frees six other lane starts.",
+ "source": "mails 5906856f9a2b and bc84e833d108, 3cca77c70ae7"
 }
