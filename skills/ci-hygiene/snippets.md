@@ -328,7 +328,7 @@ unknown; read zizmor's docs for self-repository.
 A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
 `@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
 exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
-`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins only (decision `action-pins-follow-sessions`), so it
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
 reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
 A direct run exits 3 when that pin lags:
 

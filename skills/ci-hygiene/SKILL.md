@@ -462,7 +462,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
    action is a finding, unless the repo has a known exemption with the owner's grant (decision `compliance-defined`).
-   The owner did not approve a SHA pin for `all-jobs-passed` (decision `all-jobs-passed-pins-stable`). Run
+   No exemption covers `all-jobs-passed`: the owner did not approve a SHA pin for it (decision `all-jobs-passed-pins-stable`). Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
