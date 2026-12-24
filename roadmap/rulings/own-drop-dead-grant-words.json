@@ -1,0 +1,12 @@
+{
+ "id": "own-drop-dead-grant-words",
+ "at": "2026-12-24T11:54:00-06:00",
+ "title": "Dead wording leaves a grant with no ask",
+ "ruling": "Owner, 11:54 CST Dec 24, in the guard-run session's chat (relayed): yes, drop the page-commit words from the grants \"Relayed yes\" and \"Lane draft PR\", and give a standing grant so that such a removal does not stop a session.",
+ "quote": "approved, this is not something that you even need to ask my permission for ... ensure it's like in our allow list of permissions or whatever so that way if this occurs in the future you aren't stuck on it",
+ "source": "Relayed by local_34501ec4; draft PR 5708 holds both edits. Card 1298.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": "new ground: a standing grant for removing dead grant words",
+ "step": "generated-pages-off-pr-branches"
+}

@@ -1,0 +1,12 @@
+{
+ "id": "delete-private-test-page-copy",
+ "title": "Delete the private test copy of the waiting page",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T12:06:24-06:00",
+ "why": "Owner, saved on the waiting page at 01:26 CST Dec 24, card 1330: \"if plumbing work is done yes delete\".",
+ "note": "PR 5664 (exact page copy) merged, so the delete is due. The waiting-page lane (session_01CTP6d4hHMayXuxnD5z8rXf) made the copy and deletes it. Then delete card 1307.",
+ "source": "ruling own-delete-test-page-copy-after-plumbing"
+}
