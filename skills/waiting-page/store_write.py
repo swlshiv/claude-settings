@@ -14,16 +14,19 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 page-moves-off-claude-artifacts, "Capture"). It and uncapture() are the only paths that write `answers/` or an ask, or
 delete an ask; no flag here reaches either.
 
-The command line also runs the checks that protect the owner's questions, on its item writes (judge_questions): once
-per batch, after the lease check and before the push loop, never on a captured mail. A design entry that a write of
+The command line also runs the checks that protect the owner's questions, on its item writes, and the review of its
+replies, on its item and ask writes (judge_questions): once per batch, after the lease check and before the push loop,
+never on a captured mail. A design entry that a write of
 `designs` or `options` leaves on an item names `file` and `commit`, a full id that an origin ref holds with the file in it.
 The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
 allow the write and print a note.
-Before the review, a batch that writes a question is applied to the branch tip with no push (batch_commit), so a refusal
-the tip already shows makes no model call and spends no grant.
-The last of them is the item-question review (review_questions): the question reviewer's one model call on the items the
-batch writes a question on, never the reply review. A judge that fails refuses the question with the judge alert, unless
-its text holds an `Unvetted:` line. An owner override of the rule lifts one refusal. The call can take most of a command
+Before the review, a batch that writes a question or a reply is applied to the branch tip with no push (batch_commit), so
+a refusal the tip already shows makes no model call and spends no grant.
+The last of them is the review (review_batch): one model call, by hooks/call_judge.py's review_page_writes, on the items
+the batch writes a question on and on the replies it writes to items and asks. A reply to an ask is judged with the ask's
+`text` at --tip; an ask with no text is judged without it. A reply rule that cannot be read leaves the replies unjudged,
+with a line on stderr. A judge that fails refuses a question with the judge alert, unless its text holds an `Unvetted:`
+line, and passes a batch of replies alone. An owner override of the refusing rule lifts one refusal. The call can take most of a command
 hook's time limit, so the caller gives the command a longer shell timeout. A one-act grant that lifted a refusal is
 given back when the write is then refused (a push that fails or loses, or a doc another writer changed), so it lifts the
 next try within its own window.
@@ -39,7 +42,7 @@ lease, tip, changed, missing, match, view, collision, push, and the rule name of
 item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
 refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
-rule name (question-judge, or the past-ruling rule of hooks/question_form.py).
+rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
 
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
@@ -53,8 +56,9 @@ An item write reads one transcript when it sets options. One that sets designs o
 --tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
 at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
 that is removed.
-A batch that writes a question also costs the search of the repo's ruling records, which starts git, and at most one model
-call (one `claude` process), once however often the push is retried, with its guard.log line. A refusal or a lift adds one.
+A batch that writes a question or a reply also costs at most one model call (one `claude` process), once however often
+the push is retried, with its guard.log line. A refusal or a lift adds one. A question adds the search of the repo's
+ruling records, which starts git; a reply to an ask adds one ls-tree and one cat-file.
 The check before the call adds one fetch and one rev-parse; the push loop pushes the commit that check built, and builds
 again only when the tip moved.
 """
@@ -372,18 +376,28 @@ def note(rule, why):
 
 
 def judge_questions(top, branch, read_tip, writes, started, build):
-    """The checks that protect the owner's questions, on a session's item writes. Each calls the judge that the
-    ArtifactData hook calls. `started` is the time.monotonic reading the model call's limit counts from. `build(tip)`
-    makes the batch's commit on `tip`, or raises the refusal. Raises Refused."""
+    """The checks that protect the owner's questions, on a session's item writes, and the review of its item and ask
+    replies. Each calls the judge that the ArtifactData hook calls. `started` is the time.monotonic reading the model
+    call's limit counts from. `build(tip)` makes the batch's commit on `tip`, or raises the refusal. Raises Refused."""
     items = [write for write in writes if write["collection"] == question_form.WAITING_ITEMS]
-    if not items:
-        return
+    pairs = [(write["op"], write) for write in items]
+    ask_pairs = [(write["op"], write) for write in writes if write["collection"] == question_form.WAITING_ASKS]
+    if items:
+        check_items(top, branch, read_tip, items, pairs)
+
+    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant.
+    # `build(tip) and None`: write_store pushes nothing when its build gives no commit.
+    review_batch(top, read_tip, pairs, ask_pairs, started,
+                 lambda: write_store(top, branch, lambda tip: build(tip) and None))
+
+
+def check_items(top, branch, read_tip, items, pairs):
+    """The checks of a batch's item writes that make no model call. Raises Refused."""
     import guard_merge  # imported here, so a capture and a write of no item do not load the guard
     import guard_pages
     hit = guard_merge.written_time_hit(guard_merge.DATA_TOOL, {"action": "batch", "writes": items}, top)
     if hit:
         raise Refused("message-time-matches-clock", hit[1])
-    pairs = [(write["op"], write) for write in items]
     try:
         unhomed = question_form.design_file_problems(pairs, top)
     except Exception as err:  # a layout that cannot be read is not judged
@@ -403,30 +417,54 @@ def judge_questions(top, branch, read_tip, writes, started, build):
         note("page-item-design", why)
     check_pictures(list(zip(pictured, read_mockups(top, pictured))))
 
-    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant.
-    # `build(tip) and None`: write_store pushes nothing when its build gives no commit.
-    review_questions(top, pairs, started, lambda: write_store(top, branch, lambda tip: build(tip) and None))
 
-
-def review_questions(top, pairs, started, preflight):
-    """The item-question review on the (op, write) item `pairs`, by the hook's own review, with no reply. A batch with
-    no question makes no call; one with a question runs `preflight` first. A failed judge's alert is printed whether the
-    write is then refused or not."""
+def review_batch(top, read_tip, pairs, ask_pairs, started, preflight):
+    """The one review of the (op, write) item `pairs` and ask `ask_pairs`, by the hook's own review. A batch with no
+    question and no reply makes no call; one with either runs `preflight` first. A failed judge's alert is printed
+    whether the write is then refused or not."""
     judged = question_form.judged_item_writes(pairs, top)
-    if not judged:
+    replies = question_form.reply_item_writes(pairs, top)
+    asked = question_form.reply_item_writes(ask_pairs, top)
+    if not (judged or replies or asked):
+        return
+    import call_judge
+    ruled = call_judge.reply_rule() if replies or asked else ""  # "" comes with its own stderr line: not judged
+    if not ruled:
+        replies, asked = [], []
+    if not (judged or replies or asked):
         return
     preflight()
-    import call_judge
+    replies += with_ask_words(top, read_tip, asked)  # after preflight, which proves the checkout holds read_tip
     import decision_watch
     session = os.environ.get(lease.LOCAL_ENV)
-    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, [], "", started)
+    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, replies, ruled, started)
     alert = decision_watch.with_judge_alert(None)  # None when no judge call failed
     if alert:
         print(alert.get("hookSpecificOutput", {}).get("additionalContext") or alert["systemMessage"], file=sys.stderr)
     if got.context:
         print(got.context, file=sys.stderr)
     if got.rule and not override_lifts(session, got.rule):
-        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.QUESTION_CITE, override.offer(got.rule)))
+        cite = call_judge.REPLY_CITE if got.rule == call_judge.REPLY_RULE else call_judge.QUESTION_CITE
+        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), cite, override.offer(got.rule)))
+
+
+def with_ask_words(top, read_tip, entries):
+    """The ask reply `entries`, each with the `text` its ask holds in the store at `read_tip`."""
+    if not entries:
+        return []
+    import call_judge
+    paths = sorted({doc_path({"collection": question_form.WAITING_ASKS, "doc_id": e["doc_id"]}) for e in entries})
+    held = read_docs(top, read_tip, paths)[question_form.WAITING_ASKS]
+    found = []
+    for entry in entries:
+        doc = held.get(entry["doc_id"])
+        words = doc.get("text") if isinstance(doc, dict) else None
+        if isinstance(words, str) and words.strip():
+            found.append(call_judge.with_ask(entry, words))
+        else:
+            note(call_judge.REPLY_RULE, "ask %s holds no text, so its reply is judged without it" % entry["doc_id"])
+            found.append(entry)
+    return found
 
 
 def override_lifts(session, rule):

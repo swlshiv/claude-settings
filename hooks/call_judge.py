@@ -433,6 +433,13 @@ def ask_words(payload, doc_id):
     return read
 
 
+def with_ask(entry, words):
+    """The reply `entry` with the owner's words on its ask, where REPLY_PROMPT reads them."""
+    if "data" in entry:
+        return dict(entry, data=dict(entry["data"], ask=words))
+    return dict(entry, ask=words)
+
+
 def ask_replies(payload, entries):
     """(entries to judge, ids of the asks the session never read) for the reply `entries` of collection `asks`. Each
     judged entry holds the owner's words in `ask`, only as a read of the ask showed them: a `text` in the write is the
@@ -447,10 +454,7 @@ def ask_replies(payload, entries):
         if not words:
             unread.append(str(entry.get("doc_id")))
             continue
-        if "data" in entry:
-            judged.append(dict(entry, data=dict(entry["data"], ask=words)))
-        else:
-            judged.append(dict(entry, ask=words))
+        judged.append(with_ask(entry, words))
     return judged, unread
 
 
