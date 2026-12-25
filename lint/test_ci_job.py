@@ -2097,6 +2097,10 @@ class NotRunLines(Job):
         self.git("commit", "-qm", "base", "--allow-empty")
 
     def test_each_run_step_no_lint_run_covers_is_named_with_its_job(self):
+        """A step merge.readyChecks runs is left out only when this lint itself ran it."""
+        os.makedirs(os.path.join(self.root, ".github"))
+        with open(os.path.join(self.root, ".github", "stamp.json"), "w", encoding="utf-8") as f:
+            json.dump({"merge": {"readyChecks": ["lane:Node tests", "other:Unit tests", "lane:Python lint"]}}, f)
         self.commit_main()
         rc, lines, out = self.run_job(self.DEGEN[0], self.INSTALL, self.DEGEN[2], step("Node tests", "npm test"), self.PUSH_ONLY,
                                       other=[self.DEGEN[0], self.DEGEN[1], self.INSTALL, step("Unit tests", "npm test")],
@@ -2117,6 +2121,36 @@ class NotRunLines(Job):
         self.assertEqual(by_step(lines).get("Python lint"), "PASS", out)
         self.assertEqual(unrun_lines(lines), ["not run: other: unknown if", "not run: prs: Browser tests"], out)
         self.assertEqual(rc, 0, out)
+
+    def test_a_job_gated_on_the_head_ref_has_no_step_left_unnamed(self):
+        """q_max gates each job on startsWith(github.head_ref, 'batch-'). A batch head names each step. Another head may name them
+        or leave the job out, but a bare `unknown if` names no step."""
+        self.commit_main()
+        two = [step("Gated one", "npm test"), step("Gated two", "npm run e2e")]
+        gated = "ubuntu-latest\n    if: startsWith(github.head_ref, 'batch-')"
+        for head, may_omit in (("batch-x", False), ("lane/x", True)):
+            with self.subTest(head):
+                self.git("checkout", "-q", "-B", head)
+                rc, lines, out = self.run_job(self.DEGEN[2], other=two, other_runner=gated, args=("--lint", "--base", "main"))
+                self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
+                told = "\n".join(ln for ln in unrun_lines(lines) if ln.startswith("not run: other:"))
+                unnamed = [name for name in ("Gated one", "Gated two") if name not in told]
+                self.assertEqual(unnamed if told or not may_omit else [], [], "a step of the gated job is not named\n" + out)
+
+    def test_a_step_of_a_second_pull_request_workflow_is_not_silent_and_a_push_workflow_is(self):
+        """mailaudit's duo-ui.yml: the lint names it, its step, or says that other workflows were not read."""
+        folder = os.path.join(self.root, ".github", "workflows")
+        os.makedirs(folder)
+        for file, event, name in (("duo-ui.yml", "pull_request", "Duo UI tests"), ("nightly.yml", "push", "Nightly release")):
+            with open(os.path.join(folder, file), "w", encoding="utf-8", newline="\n") as f:
+                f.write("name: %s\non: %s\njobs:\n  ui:\n    runs-on: ubuntu-latest\n    steps:\n" % (file, event) + step(name, "npm test"))
+        self.commit_main()
+        rc, lines, out = self.run_job(self.DEGEN[2], other=[], args=("--lint", "--base", "main"))
+        self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
+        told = unrun_lines(lines)
+        self.assertTrue([ln for ln in told if "Duo UI tests" in ln or "duo-ui" in ln or "workflow" in ln],
+                        "no `not run:` line tells of the second pull_request workflow\n" + out)
+        self.assertEqual([ln for ln in told if "Nightly release" in ln], [], out)
 
     NO_LINT = (DEGEN[0], DEGEN[1], DEGEN[3], DEGEN[4])  # DEGEN without its one lint step
 
@@ -6672,15 +6706,15 @@ class LintListedSuites(Job):
         self.assertEqual(unrun_lines(lines), ["not run: other: Unit tests"], out)
         self.assertEqual(rc, 0, out)
 
-    def test_a_listed_step_the_change_does_not_reach_prints_only_its_not_run_line(self):
-        """Control, green now: a listed step the change does not reach is not run, and its one line is the not-run line an unreached suite prints."""
+    def test_a_listed_step_the_change_does_not_reach_is_named_for_the_pass(self):
+        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS."""
         self.base(self.declare(["Listed scanner suite"]))
         self.lane({"hooks/guard.py": "x = 1\n"})
         self.assert_code_on("a hooks/guard.py change")
         rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
         self.assert_not_run_in_ci(rc, lines, "listed-node", "lint/test_listed.mjs", out)
-        self.assertEqual(len([ln for ln in lines if "Listed scanner suite" in ln]), 1,
-                         "the listed step prints more than its one line\n" + out)
+        self.assertEqual([ln for ln in unrun_lines(lines) if "Listed scanner suite" in ln], ["not run: lane: Listed scanner suite"],
+                         "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
 
     def test_an_unlisted_shell_suite_the_change_reaches_keeps_its_unknown_line(self):
         """Control, green now: a shell suite the list does not name keeps the unknown line of the old read, since the change touches it."""

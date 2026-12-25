@@ -188,12 +188,14 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
                 self.assertGreater(text.find(unrun[0]), text.find("PASS: lint of"), "the unrun lines are not under the PASS:\n" + text)
 
     def test_more_than_twelve_unrun_lines_print_twelve_and_the_count_of_the_rest(self):
+        """A line that names the fix, add "<job>" to merge.lintJobs, prints first and takes no place of the twelve."""
         self.lane_head("none", [])
         unrun = ["not run: build: step %02d" % n for n in range(1, 16)]
-        with self.ci_job_prints(unrun):
+        fixes = ['not run: %s: ste-lint: add "%s" to merge.lintJobs' % (job, job) for job in ("cites", "docs")]
+        with self.ci_job_prints([*unrun, *fixes]):
             rc, text = self.lane_lint_run()
         self.assertEqual(rc, 0, text)
-        self.assertEqual(self.unrun_in(text), unrun[:12], text)
+        self.assertEqual(self.unrun_in(text), fixes + unrun[:12], text)
         self.assertIn("and 3 more", text)
 
     def test_a_pass_with_nothing_unrun_names_nothing(self):  # control: green on the old code
