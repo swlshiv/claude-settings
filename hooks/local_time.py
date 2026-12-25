@@ -14,12 +14,13 @@ Modes:
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
   When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status).
-  A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states
-  the cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
+
+A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states the
+cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
 
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
