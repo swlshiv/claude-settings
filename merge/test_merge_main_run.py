@@ -2627,30 +2627,35 @@ class MainRunVerdict(tm.Env):
     def green_jobs(self):
         return [main_job("scope", "success"), main_job("checks", "success", 20)]
 
+    def assert_first_holder(self, line, text):
+        """A later separate push holds the commit too, so the line says only what was read: the first push run that holds the commit."""
+        self.assertIn("first push run that holds", line, "the line does not name the run as the first push run that holds the commit:\n" + text)
+        self.assertNotIn("covers several merges", line, "the line claims one push of several merges, which was not read:\n" + text)
+
     def test_a_merge_with_no_push_run_reads_green_when_its_covering_run_is_green(self):
         """A green main run wakes the session that merged (ruling of 15:06 CST Dec 19 2026), so a covered commit reads the covering run's own green, never superseded."""
         runs, jobs, reads = self.shared_push("success", self.green_jobs())
         _rc, text, _word, line = self.judged(self.GREEN, self.NEW_SHA, runs, jobs, **reads)
         self.assertIn(f"run {self.LATER}", line, "the line does not name the covering run:\n" + text)
-        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
+        self.assert_first_holder(line, text)
         self.assertEqual(len([r for r in self.host.reads if r.startswith("compare/")]), 1, f"not one compare read: {self.host.reads}")
 
     def test_a_merge_with_no_push_run_reads_no_verdict_when_its_covering_run_ran_no_suite(self):
         runs, jobs, reads = self.shared_push("success", [main_job("push-skip", "success"), main_job("checks", "skipped")])
         _rc, text, _word, line = self.judged(self.NO_VERDICT, self.NEW_SHA, runs, jobs, **reads)
-        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
+        self.assert_first_holder(line, text)
 
     def test_a_merge_with_no_push_run_reads_the_first_red_of_its_covering_run_and_says_it_covers_several_merges(self):
         runs, jobs, reads = self.shared_push("failure", [main_job("scope", "success"), self.red_job("checks", 9102)])
         _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG}, **reads)
         self.assertIn("test_new", line, "the line names no failing test of the covering run:\n" + text)
-        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
+        self.assert_first_holder(line, text)
 
     def test_a_new_break_of_a_covering_run_names_no_pull_request_as_the_breaker(self):
         runs, jobs, reads = self.shared_push("failure", [main_job("scope", "success"), self.red_job("checks", 9102)],
                                              run_attempt=2, message="Merge pull request #5798 from o/lane\n")
         _rc, text, _word, line = self.judged(self.NEW_BREAK, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG}, **reads)
-        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
+        self.assert_first_holder(line, text)
         self.assertNotIn("#5798", line, "a covering run names one pull request as the breaker:\n" + text)
 
     def test_a_covering_run_still_going_reads_as_going_then_gives_its_green(self):
@@ -2804,6 +2809,14 @@ class MainRunVerdict(tm.Env):
                 _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, **reads)
                 self.assertIn(f"run {sweep_id}", line, "the line does not name the run that decided:\n" + text)
 
+    def test_a_first_red_names_the_run_of_the_push_that_is_still_going(self):
+        """A first red ends the watch, so its line is the last word on the push: it says which run of it has not ended."""
+        for way, covered in self.WAYS:
+            with self.subTest(way):
+                runs, jobs, reads = self.two_workflows(covered, self.HIGH, checks="failure", sweep=None)
+                _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, **reads)
+                self.assertIn(f"run {self.HIGH} of this push is still going", line, "the line does not say that a run of the push is still going:\n" + text)
+
     def test_a_new_break_of_one_workflow_is_not_hidden_behind_a_first_red_of_another(self):
         for order, sweep_id in (("sweep id higher", self.HIGH), ("sweep id lower", self.LOW)):
             for label, checks_attempt, sweep_attempt in (("the sweep breaks", 1, 2), ("checks breaks", 2, 1)):
@@ -2854,6 +2867,27 @@ class MainRunVerdict(tm.Env):
         jobs = {self.LATER: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: [self.red_job("checks", 9101)]}
         self.judged(self.DID_NOT_CLEAR, self.NEW_SHA, runs, jobs, job_logs={9101: self.FLAKY_LOG, 9102: self.FLAKY_LOG},
                     history=[self.OLD_SHA, self.NEW_SHA, self.REVERT_SHA, self.LATER_SHA], messages={self.REVERT_SHA: self.REVERT_MESSAGE})
+
+    def shared_red_push(self, history, parents, messages):
+        """-> (runs, jobs, reads) of a red covering run on LATER_SHA, a merge commit, after a red run on OLD_SHA with the same job and test."""
+        runs = [main_run(self.LATER, "failure", sha=self.LATER_SHA, message="Merge pull request #5798 from o/lane\n"), main_run(self.PREV, "failure", sha=self.OLD_SHA)]
+        jobs = {self.LATER: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: [self.red_job("checks", 9101)]}
+        return runs, jobs, {"history": history, "parents": parents, "messages": messages, "job_logs": {9101: self.FLAKY_LOG, 9102: self.FLAKY_LOG}}
+
+    def test_a_branch_commit_that_reverts_its_own_branch_is_no_revert_of_main(self):
+        """A lane reverts its own work and merges in the shared push: the reverted commit was never on main, so the red is carried, not `did not clear`."""
+        own = f"Revert \"wip\"\n\nThis reverts commit {self.MID_SHA}.\n"
+        runs, jobs, reads = self.shared_red_push([self.OLD_SHA, self.NEW_SHA, self.MID_SHA, self.SIDE_SHA, self.LATER_SHA],
+                                                 {self.LATER_SHA: [self.NEW_SHA, self.SIDE_SHA], self.SIDE_SHA: [self.MID_SHA], self.MID_SHA: [self.NEW_SHA]},
+                                                 {self.SIDE_SHA: own})
+        self.judged(self.CARRIED, self.NEW_SHA, runs, jobs, **reads)
+
+    def test_control_a_revert_pull_request_merged_with_its_branch_commit_reads_did_not_clear(self):
+        """The merge commit's message names no revert; its branch commit reverts a commit that was on main before the push."""
+        runs, jobs, reads = self.shared_red_push([self.OLD_SHA, self.NEW_SHA, self.REVERT_SHA, self.LATER_SHA],
+                                                 {self.LATER_SHA: [self.NEW_SHA, self.REVERT_SHA], self.REVERT_SHA: [self.NEW_SHA]},
+                                                 {self.REVERT_SHA: self.REVERT_MESSAGE})
+        self.judged(self.DID_NOT_CLEAR, self.NEW_SHA, runs, jobs, **reads)
 
     def test_the_main_run_help_names_the_compare_read(self):
         out = io.StringIO()
@@ -2946,9 +2980,15 @@ class MergeWatchCovered(unittest.TestCase):
     PREV, COVER = MainRunVerdict.PREV, MainRunVerdict.LATER
     GREEN_SHA, MERGE_SHA, COVER_SHA = MainRunVerdict.GREEN_SHA, MainRunVerdict.NEW_SHA, MainRunVerdict.LATER_SHA
 
-    def watch(self, conclusion, done_after=0, no_run=()):
+    OWN, QUEUE = 1005, 1006  # the merge commit's own push run, and the merge_group run the queue made for it
+
+    def watch(self, conclusion, done_after=0, no_run=(), queue=False, cover_from=0, own_at=None):
         """-> (the line watch_merge returns, or None; the seconds waited on the fake clock). The covering run completes with
-        `conclusion` once `done_after` seconds have passed. `no_run`: the commits whose tracked workflow files start no push run."""
+        `conclusion` once `done_after` seconds have passed, and shows from `cover_from` seconds on. `no_run`: the commits whose tracked workflow files start no push run.
+        queue: the merge commit lists a completed merge_group run, as a merge commit does on a base with a merge queue.
+        own_at: the merge commit has a push run of its own, listed from its own_at-th list on; it completes as the covering run does, and no covering run exists.
+        self.lists holds (commit, clock) of each `gh run list`; self.asked holds, for each covering read, the number of lists of the merge commit before it."""
+        self.lists, self.asked, self.watched = [], [], []
         clock = [0.0]
         fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0],
                                           sleep=lambda s: clock.__setitem__(0, clock[0] + max(s, 1)))
@@ -2964,31 +3004,63 @@ class MergeWatchCovered(unittest.TestCase):
                 return []
             return [main_job("scope", "success"), {**main_job("checks", conclusion, 20), "id": 9102}]
 
+        def merge_lists():
+            return sum(1 for sha, _at in self.lists if sha == self.MERGE_SHA)
+
+        def own_shows():
+            return own_at is not None and merge_lists() >= own_at
+
+        def cover_shows():
+            return own_at is None and clock[0] >= cover_from
+
         def host(**_kw):
             status, result = state()
-            runs = [main_run(self.COVER, result, status=status, sha=self.COVER_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
-            return MainRunsHost(folder, folder, runs, {self.COVER: jobs(), self.PREV: [main_job("checks", "success", 20)]},
+            runs = [main_run(self.COVER, result, status=status, sha=self.COVER_SHA)] if cover_shows() else []
+            if own_shows():
+                runs.append(main_run(self.OWN, result, status=status, sha=self.MERGE_SHA))
+            runs.append(main_run(self.PREV, "success", sha=self.GREEN_SHA))
+            return MainRunsHost(folder, folder, runs, {self.COVER: jobs(), self.OWN: jobs(), self.PREV: [main_job("checks", "success", 20)]},
                                 job_logs={9102: MainRunVerdict.NEW_LOG}, history=[self.GREEN_SHA, self.MERGE_SHA, self.COVER_SHA])
 
         def gh_json(args, *_a, **_kw):
             status, result = state()
-            # copy-of: hooks/test_ci_wake.py: the fields gh answers, as run() there stubs them; the assert below keeps them equal to ci_wake.RUN_FIELDS
-            row = {"databaseId": self.COVER, "name": "checks", "workflowName": "checks", "status": status, "conclusion": result or "",
-                   "event": "push", "headSha": self.COVER_SHA}
-            self.assertEqual(set(row), set(ci_wake.RUN_FIELDS.split(",")), "the fake gh row is not the fields the watch asks for")
+            def row(run_id, sha, status=status, result=result, event="push"):
+                # copy-of: hooks/test_ci_wake.py: the fields gh answers, as run() there stubs them; the assert below keeps them equal to ci_wake.RUN_FIELDS
+                got = {"databaseId": run_id, "name": "checks", "workflowName": "checks", "status": status, "conclusion": result or "",
+                       "event": event, "headSha": sha}
+                self.assertEqual(set(got), set(ci_wake.RUN_FIELDS.split(",")), "the fake gh row is not the fields the watch asks for")
+                return got
+            queued = row(self.QUEUE, self.MERGE_SHA, "completed", "success", "merge_group")
+            rows = {self.COVER: row(self.COVER, self.COVER_SHA), self.OWN: row(self.OWN, self.MERGE_SHA), self.QUEUE: queued}
             if args[:2] == ["run", "list"]:
-                return [row] if self.COVER_SHA in args else []
-            assert args[:3] == ["run", "view", str(self.COVER)], args
-            return {**row, "jobs": jobs()}
+                sha = args[args.index("--commit") + 1]
+                self.lists.append((sha, clock[0]))
+                if sha == self.COVER_SHA:
+                    return [rows[self.COVER]] if cover_shows() else []
+                return ([rows[self.OWN]] if own_shows() else []) + ([queued] if queue else [])
+            assert args[:2] == ["run", "view"], args
+            return {**rows[int(args[2])], "jobs": [main_job("checks", "success", 20)] if int(args[2]) == self.QUEUE else jobs()}
+
+        def watch_run(run_id, *_a, **_kw):  # `gh run watch` of the merge commit's own push run returns when it has completed
+            self.watched.append(int(run_id))
+            if int(run_id) == self.OWN:
+                clock[0] = max(clock[0], done_after)
+            return False
+
+        covering = merge.main_run_covering
+
+        def asked(*args):
+            self.asked.append(merge_lists())
+            return covering(*args)
 
         read = {"state": "MERGED", "mergeCommitSha": self.MERGE_SHA, "url": "https://github.com/o/r/pull/4399", "baseRefName": "main"}
         patch = unittest.mock.patch.object
         with patch(ci_wake, "time", fake_time), patch(ci_wake, "read_pr", lambda *a, **k: read), \
                 patch(ci_wake, "queues", lambda *a, **k: False), patch(ci_wake, "gh_json", gh_json), \
-                patch(ci_wake, "watch_run", lambda *a, **k: False), patch(ci_wake, "lock_key", lambda *a, **k: True), \
+                patch(ci_wake, "watch_run", watch_run), patch(ci_wake, "lock_key", lambda *a, **k: True), \
                 patch(ci_wake, "no_run_can_start", lambda sha, *a, **k: sha in no_run), \
                 patch(guard_merge, "has_workflows", lambda *a: True), patch(guard_merge, "merge_module", lambda: merge), \
-                patch(merge, "main_run_ignored", lambda sha, cwd: ({}, None)), patch(merge, "Host", host):
+                patch(merge, "main_run_ignored", lambda sha, cwd: ({}, None)), patch(merge, "Host", host), patch(merge, "main_run_covering", asked):
             line = ci_wake.watch_merge("4399", "", folder, 3000.0, folder)
         return line, clock[0]
 
@@ -2996,8 +3068,25 @@ class MergeWatchCovered(unittest.TestCase):
         """A green main run wakes the session that merged (ruling of 15:06 CST Dec 19 2026), a covered merge included."""
         line, waited = self.watch("success", done_after=600)
         self.assertIn(f"main run {self.MERGE_SHA[:9]}: green.", line or "", "a green covering run does not wake the session")
-        self.assertIn("several merges", line or "", "the line does not say that the run covers several merges")
+        self.assertIn("first push run that holds", line or "", "the line does not name the run as the first push run that holds the commit")
         self.assertGreaterEqual(waited, 600, "the watch ends before the covering run completes")
+
+    def test_a_queue_run_of_the_merge_commit_does_not_end_the_wait_for_the_covering_run(self):
+        """The merge_group run is no run of the push: the merge commit lists no push run, so the covering read is asked, from the second list on."""
+        line, _waited = self.watch("success", done_after=600, queue=True, cover_from=60)
+        self.assertIn(f"main run {self.MERGE_SHA[:9]}: green.", line or "", "the watch does not wake with the covering push's verdict: the queue run ended its wait")
+        self.assertEqual(self.asked[:1], [2], "the covering read is not first asked at the second list of the merge commit")
+        self.assertIn(self.COVER_SHA, [sha for sha, _at in self.lists], "the covering run is never listed")
+
+    def test_a_queue_run_of_the_merge_commit_does_not_end_the_wait_for_its_own_push_run(self):
+        line, _waited = self.watch("success", queue=True, own_at=3)
+        self.assertIn(f"main run {self.MERGE_SHA[:9]}: green.", line or "", "the watch wakes before the merge commit's own push run shows: the queue run ended its wait")
+
+    def test_control_a_queue_run_beside_a_push_run_still_going_waits(self):
+        line, waited = self.watch("success", done_after=600, queue=True, own_at=1)
+        self.assertIn(f"main run {self.MERGE_SHA[:9]}: green.", line or "", "the watch does not wake with the push run's verdict")
+        self.assertGreaterEqual(waited, 600, "the watch ends while the push run is still going")
+        self.assertIn(self.OWN, self.watched, "the wait does not watch the merge commit's own push run")
 
     def test_the_watch_wakes_with_the_red_of_the_covering_run(self):
         line, _waited = self.watch("failure")
