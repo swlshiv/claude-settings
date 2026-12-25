@@ -113,7 +113,7 @@ lint is owed.
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
    gets the same stop. A third-party `uses:` step gets none. One stall still ends: a workflow with `actions/checkout` sets
    git's silence stop in its top-level `env:` (the same snippet), so a fetch that stays under 10 bytes a second for 600 s ends and checkout
-   tries again. Never a limit of 1: a stuck server still sends a 5-byte keepalive every 5 s, 1 byte a second, so git ends it only by luck. A step whose line finds no `bin/hang-shell` gets a
+   tries again. Never a limit of 1: a stuck server still sends a 5-byte keepalive every 5 s, 1 byte a second, so git ends it only by luck. The stop ends no slow download; a smaller download cures that. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a

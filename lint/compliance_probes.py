@@ -3786,7 +3786,7 @@ def ci_env(lines, key):
     return {pair.group(1): pair.group(2).strip() for pair in pairs if pair}
 
 
-KEEPALIVE_BYTES = 5  # the packet a stuck server behind upload-pack still sends
+KEEPALIVE_BYTES = len(b"0005\x01")  # the packet a stuck server behind upload-pack still sends: empty, on sideband 1
 
 
 def ci_silence_stop(levels):
