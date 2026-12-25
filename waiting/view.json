@@ -1461,8 +1461,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-25T09:56:50Z",
-      "reply": "Your three picks: holding less is being built now; the prepared list is planned and refuted first; reading less gets a strict plan before any build.",
+      "replied": "2026-12-25T10:50:00Z",
+      "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
