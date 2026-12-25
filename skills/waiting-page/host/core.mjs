@@ -7,10 +7,18 @@
    /state and GET /status read the store (the view and status files, and the open mail). GET /design?addr=&item=&design=
    reads one mockup of one item. GET /frame is the fixed
    page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
-   one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
-   (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
-   `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
-   APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr).
+   one open mail the page wrote: its first line says it is from page/<label>, for any label. GET /repos lists the org's
+   repos that have a page.
+
+   One Worker serves every repo of the org: repo/swlshiv-<name> is swlshiv/<name> at branch roadmap, with no list entry.
+   A repo has a page when its waiting/meta/page.json holds `hosted: true`, and POST /send writes only to such a repo.
+
+   env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined addresses allowed beside the
+   org's; the first is the page's default), STORE_REPOS (comma-joined `addr=owner/repo@branch`, for a repo outside the
+   org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined; when set, POST /send and POST /undo write
+   for these alone), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
+   writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads; with
+   none set, those use the mail App. deps: fetch, now, readView(addr), readStatus(addr).
 
    The chat view reads all mail and sends to a session: GET /chat serves host/chat.html, GET /threads lists messages and
    POST /chat/send {to, id, body, kind, re} writes one mail. It has two key lists of its own: CHAT_KEY_HASHES reads
@@ -20,6 +28,17 @@ import { beforeTake, buildMessage, parseMessage, safe, safeId } from "./message.
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
+const ORG = "swlshiv";
+const RECORD_BRANCH = "roadmap";
+// repo/swlshiv-<name>, with a name GitHub could give a repo. `.` and `..` would climb in a URL path.
+const ORG_ADDR = new RegExp(`^repo/${ORG}-(?!\\.\\.?$)([A-Za-z0-9_.-]+)$`);
+// The page mark of every repo of the org, a hundred repos to a call.
+const REPOS_QUERY = `query($cursor:String){
+  organization(login:"${ORG}"){ repositories(first:100,after:$cursor){
+    pageInfo { hasNextPage endCursor }
+    nodes { name object(expression:"${RECORD_BRANCH}:waiting/meta/page.json"){ ... on Blob { text isTruncated } } }
+  } }
+}`;
 // The page GET / serves. `stable` moves only on a green main, so a page edit goes live with no deploy.
 // GET / takes no key, so it reads the public raw host with no token: a stranger's loads cannot spend the App's API quota.
 const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
@@ -39,7 +58,7 @@ const DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
 const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
-const PKCS1_FIX = "the App key is PKCS#1 (BEGIN RSA PRIVATE KEY), which WebCrypto cannot import: convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>` and put the PKCS#8 file in the APP_PRIVATE_KEY secret";
+const pkcs1Fix = (secret) => `the App key is PKCS#1 (BEGIN RSA PRIVATE KEY), which WebCrypto cannot import: convert it with \`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>\` and put the PKCS#8 file in the ${secret} secret`;
 
 /* Installation tokens by app and installation, so a send inside a token's hour makes no token request. It lives as long
    as the Worker's isolate; a cold isolate asks again. */
@@ -80,23 +99,35 @@ class ConfigError extends Error {}
 /* A PUT or DELETE whose reply never came: the branch may have changed. */
 class WriteUncertain extends Error {}
 
-async function importAppKey(pem) {
-  if (typeof pem !== "string" || !pem.includes("-----BEGIN")) throw new ConfigError("APP_PRIVATE_KEY is not a PEM key");
-  if (pem.includes("BEGIN RSA PRIVATE KEY")) throw new ConfigError(PKCS1_FIX);
+/* An App is {id, install, key, secret}: `secret` is the env name of its key, for the error that names it. */
+const mailApp = (env) => ({ id: env.APP_ID, install: env.INSTALLATION_ID, key: env.APP_PRIVATE_KEY, secret: "APP_PRIVATE_KEY" });
+
+/* The App the store reads use. A read App set in part is an error, never a quiet fall back to the mail App. */
+function readApp(env) {
+  const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY"];
+  const unset = names.filter((name) => !env[name]);
+  if (unset.length === names.length) return mailApp(env);
+  if (unset.length) throw new ConfigError(`the read App is set in part: ${unset.join(", ")} missing`);
+  return { id: env.READ_APP_ID, install: env.READ_INSTALLATION_ID, key: env.READ_APP_PRIVATE_KEY, secret: "READ_APP_PRIVATE_KEY" };
+}
+
+async function importAppKey({ key: pem, secret }) {
+  if (typeof pem !== "string" || !pem.includes("-----BEGIN")) throw new ConfigError(`${secret} is not a PEM key`);
+  if (pem.includes("BEGIN RSA PRIVATE KEY")) throw new ConfigError(pkcs1Fix(secret));
   const body = /-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/.exec(pem);
-  if (!body) throw new ConfigError("APP_PRIVATE_KEY is not a PKCS#8 PEM key (BEGIN PRIVATE KEY)");
+  if (!body) throw new ConfigError(`${secret} is not a PKCS#8 PEM key (BEGIN PRIVATE KEY)`);
   try {
     const der = Uint8Array.from(atob(body[1].replace(/\s/g, "")), (c) => c.charCodeAt(0));
     return await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   } catch {
-    throw new ConfigError("APP_PRIVATE_KEY could not be imported as a PKCS#8 RSA key");
+    throw new ConfigError(`${secret} could not be imported as a PKCS#8 RSA key`);
   }
 }
 
-async function appJwt(env, nowMs) {
-  const key = await importAppKey(env.APP_PRIVATE_KEY);
+async function appJwt(app, nowMs) {
+  const key = await importAppKey(app);
   const iat = Math.floor(nowMs / 1000) - JWT_BACKDATE_S;
-  const head = `${jsonPart({ alg: "RS256", typ: "JWT" })}.${jsonPart({ iat, exp: iat + JWT_LIFETIME_S, iss: String(env.APP_ID) })}`;
+  const head = `${jsonPart({ alg: "RS256", typ: "JWT" })}.${jsonPart({ iat, exp: iat + JWT_LIFETIME_S, iss: String(app.id) })}`;
   const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(head)));
   return `${head}.${base64url(sig)}`;
 }
@@ -108,12 +139,12 @@ const ghHeaders = (auth) => ({
   "user-agent": "page-host", // GitHub refuses a request with none
 });
 
-async function installationToken(env, deps) {
-  const id = `${env.APP_ID}:${env.INSTALLATION_ID}`;
+async function installationToken(app, deps) {
+  const id = `${app.id}:${app.install}`;
   const hit = tokenCache.get(id);
   if (hit && hit.expires - deps.now() > TOKEN_MARGIN_MS) return hit.token;
-  const jwt = await appJwt(env, deps.now());
-  const res = await deps.fetch(`${GITHUB}/app/installations/${env.INSTALLATION_ID}/access_tokens`, {
+  const jwt = await appJwt(app, deps.now());
+  const res = await deps.fetch(`${GITHUB}/app/installations/${app.install}/access_tokens`, {
     method: "POST",
     headers: ghHeaders(jwt),
   });
@@ -126,8 +157,8 @@ async function installationToken(env, deps) {
 }
 
 // GitHub refused the token, so the next request asks for a fresh one.
-function dropRefusedToken(env, status) {
-  if (status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+function dropRefusedToken(app, status) {
+  if (status === 401) tokenCache.delete(`${app.id}:${app.install}`);
 }
 
 // An ISO time with a zone, as toISOString writes it.
@@ -225,11 +256,17 @@ async function authorize(request, hashes) {
   return bearer ? deviceOf(bearer[1], hashes) : null;
 }
 
-// The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
+const listOf = (text) => (text || "").split(",").map((part) => part.trim());
+
+/* A repo of the org, one of ALLOWED_ADDRS, or one STORE_REPOS maps. The lists are config, so safe() is checked as well:
+   a listed address with `..` must not reach a path. */
 function addrAllowed(addr, env) {
-  const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
-  return safe(addr) && listed.includes(addr);
+  if (!safe(addr)) return false;
+  return ORG_ADDR.test(addr) || listOf(env.ALLOWED_ADDRS).includes(addr) || listOf(env.STORE_REPOS).some((e) => e.startsWith(`${addr}=`));
 }
+
+// Whether POST /send and POST /undo may write for an address.
+const writeAllowed = (addr, env) => addrAllowed(addr, env) && (!env.SEND_ONLY_ADDRS || listOf(env.SEND_ONLY_ADDRS).includes(addr));
 
 /* The message one device sends: {text}, or {refused} when buildMessage will not take it. */
 function deviceMessage(id, sender, to, kind, re, body) {
@@ -254,7 +291,7 @@ async function takenReply(env, deps, token, addr, id, text) {
   }
   if (done.status === 404) return null;
   if (done.status !== 200) {
-    dropRefusedToken(env, done.status);
+    dropRefusedToken(mailApp(env), done.status);
     return reply({ error: uncertainText(id) }, 502);
   }
   return beforeTake(done.text) === text ? reply({ id, already: true }, 200) : reply({ error: takenIdText(id) }, 502);
@@ -264,7 +301,7 @@ async function takenReply(env, deps, token, addr, id, text) {
    reads done/ first. */
 async function writeMail(env, deps, addr, id, text, checkTaken = false) {
   try {
-    const token = await installationToken(env, deps);
+    const token = await installationToken(mailApp(env), deps);
     if (checkTaken) {
       const taken = await takenReply(env, deps, token, addr, id, text);
       if (taken) return taken;
@@ -281,7 +318,7 @@ async function writeMail(env, deps, addr, id, text, checkTaken = false) {
     // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
     if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
     if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
-    dropRefusedToken(env, res.status);
+    dropRefusedToken(mailApp(env), res.status);
     return reply({ error: `mailbox write refused (${res.status})` }, 502);
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
@@ -303,7 +340,7 @@ async function send(request, env, deps) {
   const { addr, id, re = null, body, kind = "answer" } = input && typeof input === "object" ? input : {};
   if (typeof body !== "string") return reply({ error: "bad body" }, 400);
   if (!SEND_KINDS.includes(kind)) return reply({ error: "bad kind" }, 400);
-  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (!writeAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (!safeId(id)) return reply({ error: "bad id" }, 400);
   // Bytes, not characters: the file holds UTF-8.
   if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
@@ -311,7 +348,21 @@ async function send(request, env, deps) {
   if (kind === "undo" && !isUndo(body)) return reply({ error: "bad undo" }, 400);
 
   const { text, refused } = deviceMessage(id, `page/${label}`, addr, kind, re, body);
-  return refused || writeMail(env, deps, addr, id, text);
+  return refused || (await unhosted(addr, env, deps)) || writeMail(env, deps, addr, id, text);
+}
+
+/* null when the repo's page mark holds `hosted: true`, else the reply that refuses the send. Only a 404 counts as no
+   mark: any other failed or unreadable read is a 502. */
+async function unhosted(addr, env, deps) {
+  const noPage = () => reply({ error: "not sent: this repo has no page (waiting/meta/page.json does not hold hosted: true)" }, 403);
+  try {
+    const mark = JSON.parse(await readStoreFile("meta/page", addr, env, deps));
+    return mark?.hosted === true ? null : noPage();
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof ReadFailed && err.status === 404) return noPage();
+    return reply({ error: "not sent: the repo's page mark could not be read" }, 502);
+  }
 }
 
 /* ---------- POST /chat/send ---------- */
@@ -358,7 +409,7 @@ const FROM_PAGE = /^Msg \S+ from page\/\S+ to /;
 async function deleteOpenMail(env, deps, token, addr, id) {
   const openPath = `mail/${addr}/${id}.md`;
   const refused = (what, status) => {
-    dropRefusedToken(env, status);
+    dropRefusedToken(mailApp(env), status);
     return reply({ error: `mailbox ${what} refused (${status}); undo ${id} not done` }, 502);
   };
   for (let attempt = 1; ; attempt++) {
@@ -399,11 +450,11 @@ async function undo(request, env, deps) {
     return reply({ error: "bad body" }, 400);
   }
   const { addr, id } = input && typeof input === "object" ? input : {};
-  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (!writeAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (!safeId(id)) return reply({ error: "bad id" }, 400);
 
   try {
-    return await deleteOpenMail(env, deps, await installationToken(env, deps), addr, id);
+    return await deleteOpenMail(env, deps, await installationToken(mailApp(env), deps), addr, id);
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
     if (err instanceof WriteUncertain) {
@@ -415,26 +466,35 @@ async function undo(request, env, deps) {
 
 /* ---------- GET /state, GET /status, GET /mail and GET /design ---------- */
 
-class ReadFailed extends Error {}
+// `status` is GitHub's HTTP status, when the failure is one.
+class ReadFailed extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /* One file's text at a branch, read raw through the Contents API: the raw host's CDN serves a branch name's old bytes.
    A failed token or fetch, or a non-200 answer, rejects; `what` names the file in that error. */
 async function readRaw(env, deps, repo, path, ref, what) {
-  const token = await installationToken(env, deps);
+  const app = readApp(env);
+  const token = await installationToken(app, deps);
   const res = await deps.fetch(`${GITHUB}/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
     headers: { ...ghHeaders(token), accept: "application/vnd.github.raw+json" },
     cache: "no-store",
   });
   if (res.status !== 200) {
-    dropRefusedToken(env, res.status);
-    throw new ReadFailed(`${what} answered ${res.status}`);
+    dropRefusedToken(app, res.status);
+    throw new ReadFailed(`${what} answered ${res.status}`, res.status);
   }
   return res.text();
 }
 
-// The repo and branch that STORE_REPOS maps an address to. A missing mapping throws.
+/* The repo and branch that hold an address's store: its STORE_REPOS entry, else the org repo it names. Neither throws. */
 function storeTarget(addr, env) {
-  const entry = (env.STORE_REPOS || "").split(",").map((e) => e.trim()).find((e) => e.startsWith(`${addr}=`));
+  const entry = listOf(env.STORE_REPOS).find((e) => e.startsWith(`${addr}=`));
+  const org = ORG_ADDR.exec(addr);
+  if (!entry && org) return { repo: `${ORG}/${org[1]}`, branch: RECORD_BRANCH };
   const target = entry ? entry.slice(addr.length + 1) : "";
   const at = target.indexOf("@");
   if (at < 1 || at === target.length - 1) throw new ReadFailed(`no store repo is set for ${addr}`);
@@ -446,6 +506,16 @@ function storeTarget(addr, env) {
 async function readStoreFile(kind, addr, env, deps) {
   const { repo, branch } = storeTarget(addr, env);
   return readRaw(env, deps, repo, `waiting/${kind}.json`, branch, `${kind} file`);
+}
+
+// A repo whose first status file is not written yet: that is a state, not a failed read.
+async function readStatusFile(addr, env, deps) {
+  try {
+    return await readStoreFile("status", addr, env, deps);
+  } catch (err) {
+    if (err instanceof ReadFailed && err.status === 404) return '{"none":true}';
+    throw err;
+  }
 }
 
 /* One GraphQL call: the files directly under mail/<addr>/ with their text, and the author of the last commit that
@@ -460,7 +530,7 @@ const MAIL_QUERY = `query($owner:String!,$name:String!,$tree:String!,$branch:Str
 
 /* The open mail for one address: {oid, mail}. A failed or partial read throws ReadFailed, never a short list. */
 async function readMail(env, deps, addr) {
-  const token = await installationToken(env, deps);
+  const token = await installationToken(mailApp(env), deps);
   const [owner, name] = String(env.MAILBOX_REPO).split("/");
   const path = `mail/${addr}`;
   let res;
@@ -474,7 +544,7 @@ async function readMail(env, deps, addr) {
     throw new ReadFailed("GitHub was unreachable");
   }
   if (res.status !== 200) {
-    dropRefusedToken(env, res.status);
+    dropRefusedToken(mailApp(env), res.status);
     throw new ReadFailed(`GitHub answered ${res.status}`);
   }
   let answer;
@@ -504,12 +574,12 @@ async function readMail(env, deps, addr) {
 /* What became of one mail: "open" in mail/, "taken" in done/, "gone" in neither. mail/ is read first: `mail take` moves
    the file in one commit, so a mail taken between the two reads is found in done/. Only a 404 counts as absent. */
 async function readMailState(env, deps, addr, id) {
-  const token = await installationToken(env, deps);
+  const token = await installationToken(mailApp(env), deps);
   for (const [folder, state] of [["mail", "open"], ["done", "taken"]]) {
     const { status } = await readMailFile(env, deps, token, `${folder}/${addr}/${id}.md`);
     if (status === 200) return state;
     if (status !== 404) {
-      dropRefusedToken(env, status);
+      dropRefusedToken(mailApp(env), status);
       throw new ReadFailed(`GitHub answered ${status}`);
     }
   }
@@ -635,27 +705,32 @@ const HISTORY_QUERY = `query($owner:String!,$name:String!,$branch:String!,$from:
   }
 }`;
 
-/* One read-only GraphQL call's `repository`. A failed or partial answer throws ReadFailed. */
-async function queryRepo(env, deps, token, query, variables) {
-  const [owner, name] = String(env.MAILBOX_REPO).split("/");
+/* One read-only GraphQL call's `data[root]`. A failed or partial answer throws ReadFailed. */
+async function queryGraph(app, deps, token, query, variables, root) {
   let res, answer;
   try {
     res = await deps.fetch(`${GITHUB}/graphql`, {
       method: "POST",
       headers: { ...ghHeaders(token), "content-type": "application/json" },
-      body: JSON.stringify({ query, variables: { owner, name, ...variables } }),
+      body: JSON.stringify({ query, variables }),
     });
     if (res.status === 200) answer = await res.json();
   } catch {
     throw new ReadFailed("GitHub was unreachable or its answer unreadable");
   }
   if (res.status !== 200) {
-    dropRefusedToken(env, res.status);
+    dropRefusedToken(app, res.status);
     throw new ReadFailed(`GitHub answered ${res.status}`);
   }
-  const repo = answer && answer.data && answer.data.repository;
-  if (!repo || (Array.isArray(answer.errors) && answer.errors.length)) throw new ReadFailed("GitHub's answer held errors");
-  return repo;
+  const found = answer && answer.data && answer.data[root];
+  if (!found || (Array.isArray(answer.errors) && answer.errors.length)) throw new ReadFailed("GitHub's answer held errors");
+  return found;
+}
+
+/* The mailbox repo's `repository`. */
+async function queryRepo(env, deps, token, query, variables) {
+  const [owner, name] = String(env.MAILBOX_REPO).split("/");
+  return queryGraph(mailApp(env), deps, token, query, { owner, name, ...variables }, "repository");
 }
 
 /* The files of the whole tree at one commit, as [{path, sha}]. */
@@ -668,7 +743,7 @@ async function readTree(env, deps, token, oid) {
     throw new ReadFailed("GitHub was unreachable or its answer unreadable");
   }
   if (res.status !== 200) {
-    dropRefusedToken(env, res.status);
+    dropRefusedToken(mailApp(env), res.status);
     throw new ReadFailed(`the file list answered ${res.status}`);
   }
   if (tree.truncated || !Array.isArray(tree.tree)) throw new ReadFailed("the file list was cut");
@@ -679,7 +754,7 @@ async function readTree(env, deps, token, oid) {
    the parent of `before`. A send whose file is in neither mail/ nor done/ was undone and is left out. Three subrequests
    after the token. */
 async function readThreads(env, deps, before) {
-  const token = await installationToken(env, deps);
+  const token = await installationToken(mailApp(env), deps);
   const from = before ? `${before}~1` : MAIL_BRANCH;
   const repo = await queryRepo(env, deps, token, HISTORY_QUERY, { branch: MAIL_BRANCH, from });
   // No mail branch yet is an empty mailbox.
@@ -736,7 +811,54 @@ async function threadsRoute(request, env, deps) {
   return bytesReply(request, text, `"${await sha256hex(text)}"`);
 }
 
-const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/* ---------- GET /repos ---------- */
+
+/* The list entry of one repository node, or null when its mark does not hold `hosted: true`. A mark that could not be
+   read whole throws, so the list is never short. */
+function repoEntry({ name, object }) {
+  if (!object) return null;
+  if (typeof object.text !== "string" || object.isTruncated) throw new ReadFailed(`${name}'s page mark could not be read whole`);
+  let mark;
+  try {
+    mark = JSON.parse(object.text);
+  } catch {
+    return null;
+  }
+  if (mark?.hosted !== true) return null;
+  return { addr: `repo/${ORG}-${name}`, name: mark.identity?.name ?? name, colour: mark.identity?.brand ?? null };
+}
+
+/* The org's repos that have a page: one GraphQL call for each hundred repos. */
+async function listRepos(env, deps) {
+  const app = readApp(env);
+  const token = await installationToken(app, deps);
+  const repos = [];
+  let cursor = null;
+  do {
+    const org = await queryGraph(app, deps, token, REPOS_QUERY, { cursor }, "organization");
+    const { nodes, pageInfo } = org.repositories || {};
+    if (!Array.isArray(nodes) || !pageInfo) throw new ReadFailed("GitHub's answer had no repository list");
+    repos.push(...nodes.map(repoEntry).filter(Boolean));
+    if (pageInfo.hasNextPage && !pageInfo.endCursor) throw new ReadFailed("GitHub's answer had no next page");
+    cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+  } while (cursor);
+  return repos;
+}
+
+/* The device key first, then any read. */
+async function reposRoute(request, env, deps) {
+  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  let body;
+  try {
+    body = JSON.stringify({ v: 1, repos: await listRepos(env, deps) });
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: `repo list read failed${err instanceof ReadFailed ? ` (${err.message})` : ""}` }, 502);
+  }
+  return bytesReply(request, body, `"${await sha256hex(body)}"`);
+}
+
+const escapeHtml =(s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const newNonce = () => base64url(crypto.getRandomValues(new Uint8Array(16)));
 
@@ -970,7 +1092,7 @@ export async function route(request, env, deps = {}) {
   // A bare fetch taken off globalThis throws "illegal invocation" in a Worker, so the default wraps it.
   const d = { fetch: deps.fetch || ((...args) => fetch(...args)), now: deps.now || (() => Date.now()) };
   d.readView = deps.readView || ((addr) => readStoreFile("view", addr, env, d));
-  d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d));
+  d.readStatus = deps.readStatus || ((addr) => readStatusFile(addr, env, d));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? servePage(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/frame") return request.method === "GET" ? framePage() : reply({ error: "method not allowed" }, 405);
@@ -980,7 +1102,8 @@ export async function route(request, env, deps = {}) {
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
-  if (path === "/state" || path === "/status" || path === "/mail" || path === "/design") {
+  if (path === "/repos") return request.method === "GET" ? reposRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/state" || path === "/status"|| path === "/mail" || path === "/design") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
   return reply({ error: "not found" }, 404);

@@ -2,15 +2,20 @@ name = "waiting-page"
 main = "core.mjs"
 compatibility_date = "2026-12-01"
 
-# Secrets are never listed here: APP_PRIVATE_KEY, DEVICE_KEY_HASHES, CHAT_KEY_HASHES and CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
+# Secrets are never listed here: APP_PRIVATE_KEY, READ_APP_PRIVATE_KEY, DEVICE_KEY_HASHES, CHAT_KEY_HASHES and
+# CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
 # APP_ID and INSTALLATION_ID are the owner's GitHub App and its install on the mailbox repo. Neither is a secret.
+# The read-only App for the store reads takes READ_APP_ID and READ_INSTALLATION_ID here. Its numbers are not read yet:
+# with none of the three READ_ names set, the store reads use the mailbox App.
 [vars]
 MAILBOX_REPO = "swlshiv/session-mailbox"
 APP_ID = "6384955"
 INSTALLATION_ID = "197151030"
 # The test address on purpose: the first live test may not write to the real address while the claude.ai page still sends.
+# SEND_ONLY_ADDRS holds POST /send and POST /undo to it; unset, every repo with a page takes a send. ALLOWED_ADDRS
+# names the address the page opens with: every repo of the org is an allowed address to read, listed or not.
+SEND_ONLY_ADDRS = "repo/swlshiv-page-test"
 ALLOWED_ADDRS = "repo/swlshiv-page-test"
-# STORE_REPOS is `addr=owner/repo@branch`, comma-joined: where GET /state and GET /status read waiting/view.json
-# and waiting/status.json (GitHub contents API with the App's token: a public repo, or one the App is on). The test
-# address reads the real view from claude-settings, which is public.
+# STORE_REPOS is `addr=owner/repo@branch`, comma-joined: for a repo outside the org, or an address that reads another
+# repo's store. The test address reads the real view from claude-settings, so a send to it needs that repo's page mark.
 STORE_REPOS = "repo/swlshiv-page-test=swlshiv/claude-settings@roadmap"
