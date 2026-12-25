@@ -5297,9 +5297,23 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         vcs(self.primary, "worktree", "add", "-q", "--detach", nested, "HEAD")
         self.session_record(SESSION, self.primary)
         self.session_record("another-session", nested)
+        # An agent's own worktree is left. Its control is a linked worktree with another name.
+        trees = os.path.join(self.primary, ".claude", "worktrees")
+        agent, plain = os.path.join(trees, "agent-a1"), os.path.join(trees, "plain")
+        vcs(self.primary, "worktree", "add", "-q", "-b", "agent-branch", agent, "HEAD")
+        vcs(self.primary, "worktree", "add", "-q", "-b", "plain-branch", plain, "HEAD")
         old, new = self.fall_behind()
         self.assert_moved(self.start(), old, new, "at a startup start")
         self.assertEqual(self.branch_now(), "main", "the move left its branch")
+
+        def head(tree):
+            return vcs(tree, "rev-parse", "HEAD").stdout.strip()
+
+        output = "\n".join(self.run_hook(source="startup", session_cwd=agent))
+        self.assertEqual(head(agent), old, "an agent's worktree moved")
+        self.assertIsNone(MOVED.search(output), "a moved line printed in an agent's worktree: %r" % output)
+        output = "\n".join(self.run_hook(source="startup", session_cwd=plain))
+        self.assertEqual(head(plain), new, "a linked worktree that is no agent's did not move: %r" % output)
 
     def test_a_branch_with_no_commits_of_its_own_moves_and_stays_on_its_branch(self):
         vcs(self.primary, "checkout", "-q", "-b", "idle")
@@ -5315,6 +5329,19 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         self.assert_held(self.start(), old, "with a commit of its own")
         vcs(self.primary, "checkout", "-q", "-b", "idle", base)
         self.assert_moved(self.start(), base, new, "on an idle branch at the same base")
+        # The local branch has no commit of its own: only its remote branch does.
+        for remote in ("same-name", "other-name"):
+            vcs(self.primary, "push", "-q", "origin", "lane-x:refs/heads/" + remote)
+        for local, remote, track in (("same-name", "same-name", False), ("renamed", "other-name", True)):
+            with self.subTest(remote_branch="its upstream" if track else "origin/<branch>"):
+                vcs(self.primary, "checkout", "-q", "-b", local, base)
+                if track:
+                    vcs(self.primary, "branch", "-q", "--set-upstream-to=origin/" + remote)
+                self.assert_held(self.start(), base, "under a remote branch with commits origin/main lacks")
+                vcs(self.primary, "checkout", "-q", "-B", local, base)
+                # Control: the remote branch holds nothing that main lacks.
+                vcs(self.primary, "push", "-q", "-f", "origin", base + ":refs/heads/" + remote)
+                self.assert_moved(self.start(), base, new, "once the remote branch held nothing of its own")
 
     def test_a_detached_head_is_left(self):
         vcs(self.primary, "checkout", "-q", "--detach")
@@ -5336,15 +5363,40 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         self.assert_moved(self.start(), old, new, "once the tree was clean")
 
     def test_an_ignored_file_at_a_path_origin_adds_is_not_overwritten(self):
-        old, new = self.fall_behind(added=(".claude/notes.txt",))
-        mine = os.path.join(self.primary, ".claude", "notes.txt")
-        self.put(mine, "mine\n")
-        output = self.start()
-        with open(mine, encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "mine\n", "the move overwrote an ignored file")
-        self.assert_held(output, old, "over an ignored file")
-        os.remove(mine)
-        self.assert_moved(self.start(), old, new, "once the ignored file was gone")
+        # Also an ignored file under a folder that origin replaces with a file, and an ignored symlink that is a parent
+        # of an added path.
+        old, new = self.fall_behind(added=(".claude/notes.txt", ".claude/box", ".claude/link/added.txt"))
+        claude = os.path.join(self.primary, ".claude")
+        target = os.path.join(self.root, "outside")
+        os.makedirs(target)
+        link = os.path.join(claude, "link")
+
+        def content(path):
+            if not os.path.isfile(path):
+                return None
+            with open(path, encoding="utf-8") as handle:
+                return handle.read()
+
+        for name, mine in (("a file at an added path", os.path.join(claude, "notes.txt")),
+                           ("a folder origin replaces with a file", os.path.join(claude, "box", "notes.txt")),
+                           ("a symlink that is a parent of an added path", link)):
+            with self.subTest(ignored=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each state starts from the same place
+                os.makedirs(claude, exist_ok=True)
+                if mine == link:
+                    self.link_to(target, link)
+                else:
+                    self.put(mine, "mine\n")
+                output = self.start()
+                if mine == link:
+                    self.assertTrue(os.path.islink(link), "the move replaced an ignored symlink: %r" % output)
+                else:
+                    self.assertEqual(content(mine), "mine\n", "the move destroyed an ignored file: %r" % output)
+                self.assert_held(output, old, "over %s" % name)
+                os.remove(mine)
+                if os.path.dirname(mine) != claude:
+                    os.rmdir(os.path.dirname(mine))
+                self.assert_moved(self.start(), old, new, "once %s was gone" % name)
 
     def test_a_merge_or_am_in_progress_holds_the_checkout(self):
         base = self.head_sha()
@@ -5390,31 +5442,45 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         self.assert_moved(self.prompt(), old, new, "on an owner prompt")
 
     def test_an_owner_prompt_waits_while_an_agent_or_a_background_command_runs(self):
+        # Each kind of job the harness starts, with the result it writes to a session's transcript.
         old, new = self.fall_behind()
         transcript = os.path.join(self.root, "transcript.jsonl")
-        records = []
+        output = os.path.join(self.root, "tasks", "shell2.output")
+        jobs = (
+            ("a background command", "shell1", "Bash", {"backgroundTaskId": "shell1"}, "launched"),
+            ("a background command with an output file", "shell2", "Bash",
+             {"backgroundTaskId": "shell2", "backgroundOutputPath": output},
+             "Command running in background with ID: shell2. Output is being written to: %s. You will be notified "
+             "when it completes." % output),
+            ("an agent", "agent1", "Agent", {"isAsync": True, "status": "async_launched", "agentId": "agent1"},
+             "launched"),
+            ("a Monitor", "monitor1", "Monitor", {"taskId": "monitor1", "timeoutMs": 300000, "persistent": False},
+             "Monitor started (task monitor1, expires in 300s unless the source ends first)."),
+            ("a Workflow", "wflow1", "Workflow",
+             {"status": "async_launched", "taskId": "wflow1", "taskType": "local_workflow", "runId": "wf_1"},
+             "Workflow launched in background. Task ID: wflow1"),
+        )
 
-        def add(record):
-            records.append(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % len(records)))
-            self.put(transcript, "".join(json.dumps(each) + "\n" for each in records))
+        def write(records):
+            self.put(transcript, "".join(
+                json.dumps(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % number)) + "\n"
+                for number, record in enumerate(records)))
 
-        def launch(call, tool, result):
-            add({"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": call, "name": tool, "input": {"run_in_background": True}}]}})
-            add({"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": call, "content": "launched"}]}})
-
-        def finish(job):
-            add({"type": "queue-operation", "operation": "enqueue", "content":
-                 "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n</task-notification>" % job})
-
-        launch("t1", "Bash", {"backgroundTaskId": "shell1"})
-        self.assert_held(self.prompt(transcript=transcript), old, "while a background command runs")
-        finish("shell1")
-        launch("t2", "Agent", {"isAsync": True, "status": "async_launched", "agentId": "agent1"})
-        self.assert_held(self.prompt(transcript=transcript), old, "while an agent runs")
-        finish("agent1")
-        self.assert_moved(self.prompt(transcript=transcript), old, new, "once both had ended")
+        for name, job, tool, result, said in jobs:
+            with self.subTest(job=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
+                self.put(output, "still working\n")
+                records = [
+                    {"type": "assistant", "message": {"role": "assistant", "content": [
+                        {"type": "tool_use", "id": "t1", "name": tool, "input": {"run_in_background": True}}]}},
+                    {"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}]
+                write(records)
+                self.assert_held(self.prompt(transcript=transcript), old, "while %s runs" % name)
+                write(records + [{"type": "queue-operation", "operation": "enqueue", "content":
+                                  "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n"
+                                  "</task-notification>" % job}])
+                self.assert_moved(self.prompt(transcript=transcript), old, new, "once %s had ended" % name)
 
 
 class SessionStartSharedCapCountTests(unittest.TestCase):
