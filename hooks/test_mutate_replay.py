@@ -1547,10 +1547,12 @@ CHILD_ROWS = [
         "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
     ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
+    # copy-of: hooks/mutate_guard.py: a pin of the literal profile; test_each_child_profile_pins_its_literal_values keeps them equal
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "chrome/package-lock.json", "link": "node_modules", "select": IOS_SELECT_PIN}),
+    # copy-of: hooks/mutate_guard.py: a pin of the literal profile; test_each_child_profile_pins_its_literal_values keeps them equal
     ("ios_adblock", "shell", "ios/WebExtension/src/strictmode.js", "tests/test_strictmode.sh", {
         "classify": "fail_line", "argv": ["bash", "{suite}"],
         "install": ["sh", "-c",
