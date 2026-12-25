@@ -5949,6 +5949,8 @@ function paintKey() {
   $("keyTitle").textContent = steps ? "Add this page to your Home Screen first" : heldKey() ? "Paste a new key" : "Paste this device's key";
   // A check says so, so a second refusal in the same words is still a change to read out.
   const says = keyState.busy ? "Checking the key." : words;
+  // Its one line is shorter than most states' words, so the old height is held and the field and Save key stay put.
+  why.style.minHeight = keyState.busy ? why.offsetHeight + "px" : "";
   if (why.textContent !== says) why.textContent = says; // a live region: rewritten only when its words change
   why.className = bad && !keyState.busy ? "kbad" : ""; why.hidden = steps; $("keySteps").hidden = !steps;
   $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
@@ -5979,10 +5981,9 @@ function openKeyForm() {
 // He goes back to the place he left.
 function shutKeyForm() {
   keyState.open = false; paintKey();
-  if (!state.loaded) return;
-  scrollTo(0, keyState.back);
-  // With nothing to send, Send is off and takes no focus.
-  ($("send").disabled ? document.querySelector('#tabs [aria-selected="true"]') : $("send")).focus({ preventScroll: true });
+  if (state.loaded) scrollTo(0, keyState.back);
+  // Send takes no focus while it is off, and at a first load the bar holds nothing yet.
+  (state.loaded && !$("send").disabled ? $("send") : document.querySelector('#tabs [aria-selected="true"]')).focus({ preventScroll: true });
 }
 // One read of /state with the pasted key. Only a 200 lets it be stored.
 async function checkKey(key) {
