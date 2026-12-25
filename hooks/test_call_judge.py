@@ -506,11 +506,17 @@ DEPARTS_LINE = "Departs from: lint/stamp.py:run_stamp — the stamp check moves 
 WAITING_LINE = "Waiting on: the change waits until your answer; the session acts next."
 
 
+# A loss names its source (decision question-form): a page option's `source` field, a chat
+# description's `Source:` after its `Lose:`. SOURCE_TAIL is what a passing chat description ends with.
+LOSS_SOURCE = "hooks/guard.py:120"
+SOURCE_TAIL = " Source: " + LOSS_SOURCE
+
+
 def good_options():
     return [{"label": "Ship it (Recommended)",
-             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first."},
+             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first." + SOURCE_TAIL},
             {"label": "Hold it",
-             "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+             "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]
 
 
 def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=None, departs=DEPARTS_LINE, extra=()):
@@ -583,9 +589,9 @@ def good_page_item(mark=PAGE_MARK, **over):
     item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "added": FIXTURE_ADDED, "context": context,
             "recommended": "a", "why": "A ships the change today, and nothing else waits on it.",
             "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today, " + mark + ".",
-                         "lose": "Nobody reads it first."},
+                         "lose": "Nobody reads it first.", "source": LOSS_SOURCE},
                         {"key": "b", "label": "Hold it", "gain": "A reviewer reads it first.",
-                         "lose": "The change lands a day later."}]}
+                         "lose": "The change lands a day later.", "source": LOSS_SOURCE}]}
     item.update(over)
     return with_frozen_fields(item)
 
@@ -1191,6 +1197,12 @@ def case_question_box_prose_none_with_no_search_is_refused():
     r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
           detail(r))
+    # Catches: the same none written inside a loss's Source text, where a reader that skips sources misses it.
+    hidden = " Source: unmeasured: checked the settings; " + SC_BOX_PROBLEM_NONE.split(": ", 1)[1]
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, hidden)) for o in good_options()]
+    r = run_hook(question_input(box=good_box(options=options), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a none of the repo inside a loss source, with no search, is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
@@ -1248,6 +1260,9 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
 # search_claims.prior_run_gap, over the box's words less the form's labels. The result text is the tool's, sources line first.
 PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
 PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
+# Words that only a loss source holds: a run over them backs no question.
+PW_SOURCE_WORDS = "zebra walrus ledger tally"
+PW_SOURCE_ONLY = (PW_SOURCE_WORDS, PW_RESULT % ("", 0, PW_SOURCE_WORDS))
 PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
 PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 10/11\nunknown: pull requests (gh failed)\n"
               "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
@@ -1273,7 +1288,10 @@ def case_question_box_prior_work():
     # The allowed row's box cites a finished refuter run that its turn holds (the consult rule, decision consult-before-ask);
     # the refused rows keep the plain box, and prior-work refuses them before the consult check reads anything.
     plain, cited = good_box(), good_box(based=cb_based(CB_RUN))
-    cases = (("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
+    sourced = good_box(options=[dict(o, description=o["description"].replace(
+        SOURCE_TAIL, " Source: unmeasured: checked the %s; none holds one" % PW_SOURCE_WORDS)) for o in good_options()])
+    cases = (("a run that shares only a loss source's words", pw_transcript("pw-source", [PW_SOURCE_ONLY]), True, sourced),
+             ("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
              ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True, plain),
              ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING],
                                                                  before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_POINTER)), False, cited))
@@ -1286,8 +1304,8 @@ def case_question_box_prior_work():
                                                                problem="Problem (risk): the rename moves the queue reader across every lane",
                                                                based=("Based on (read): the reader has two callers (lib/queue.py:9)",),
                                                                departs="Departs from: lib/queue.py:read_queue — the reader gets a new name",
-                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break."},
-                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader."}])["questions"][0]]}
+                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break. Source: lib/queue.py:9"},
+                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader. Source: lib/queue.py:9"}])["questions"][0]]}
     r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
     check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
     # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
@@ -1338,11 +1356,11 @@ CB_POINTER = "Read /private/tmp/refute/plan.md and refute the plan. Give one ver
 CB_OTHER_BRIEF = "Refute the rename of the queue reader in lib/queue.py. Give one verdict first."
 CB_FULL_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which of these two options "
                  "holds: Ship it (Recommended), or Hold it.")  # both option labels fall after the twelfth word
-CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first."},
-             {"label": "No", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]  # a Yes/No box
+CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first." + SOURCE_TAIL},
+             {"label": "No", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]  # a Yes/No box
 # A box whose option labels carry their keys, as a lettered list in a brief writes them: the key is no part of the label's words.
-CB_KEYED_OPTIONS = [{"label": "a) Ship it (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first."},
-                    {"label": "b) Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+CB_KEYED_OPTIONS = [{"label": "a) Ship it (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first." + SOURCE_TAIL},
+                    {"label": "b) Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]
 # Two briefs that hold the words yes and no. The first holds them as parts of other phrases, so it does not back the box.
 CB_YES_PATH_BRIEF = "Refute the change to the guard file: check the yes path and the no rollback. Give one verdict first."
 CB_YES_OR_NO_BRIEF = ("Refute the change to the guard file before the owner sees it, and say which option holds: Yes or No. "
@@ -1562,7 +1580,7 @@ def case_question_departs():
     check("question departs: a one-option question with no line is not refused",
           r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
     options = good_options()
-    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later."}
+    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later." + SOURCE_TAIL}
     r = run_hook(question_input(box=good_box(options=options, departs=None)), answer=ALLOW)
     check("question departs: a box with no line and an option with no gain is refused as question-form first",
           r.code == 0 and "\tdeny\tquestion-form\t" in r.log and "\tdeny\tquestion-departs\t" not in r.log, detail(r))
@@ -2914,25 +2932,25 @@ APPS_BASED = ("Based on (read): the GitHub audit lists Cloudflare, Render and Re
 APPS_CITED = ("Based on (ruling): %s says revisit only if the apps get bloated; Renovate opened 2 PRs here" % APPS_SLUG,)
 APPS_OPTIONS = [
     {"label": "Keep the apps (Recommended)",
-     "description": "Gain: calls into the repo stay straightforward. Lose: an unused app keeps its access."},
+     "description": "Gain: calls into the repo stay straightforward. Lose: an unused app keeps its access." + SOURCE_TAIL},
     {"label": "Remove the apps",
-     "description": "Gain: fewer apps can write to the repo. Lose: each call into the repo needs a manual step."}]
+     "description": "Gain: fewer apps can write to the repo. Lose: each call into the repo needs a manual step." + SOURCE_TAIL}]
 CAPS_GOAL = "Goal: know whether the CI job cap rule means about 2x or under 80%"
 CAPS_PROBLEM = "Problem (rule): the cap decides when a full CI run goes red, so the rule needs your word"
 CAPS_BASED = ("Based on (measured): the slowest checks job ran at about 2x its cap in the last 30 runs",)
 CAPS_OPTIONS = [
     {"label": "Set the cap to about 2x (Recommended)",
-     "description": "Gain: jobs keep their headroom. Lose: a slow job can still end at its cap."},
+     "description": "Gain: jobs keep their headroom. Lose: a slow job can still end at its cap." + SOURCE_TAIL},
     {"label": "Set the cap under 80%",
-     "description": "Gain: a slow job gets a tighter bar. Lose: a normal run ends at its cap more often."}]
+     "description": "Gain: a slow job gets a tighter bar. Lose: a normal run ends at its cap more often." + SOURCE_TAIL}]
 CI_GOAL = "Goal: finish CI milestone runs without a false red"
 CI_PROBLEM = "Problem (risk): a milestone run ended at its job cap again, so the cap needs your word"
 CI_BASED = ("Based on (measured): the milestone job ran out of time at its cap on the last run",)
 CI_CHAT_OPTIONS = [
     {"label": "Raise the cap (Recommended)",
-     "description": "Gain: the milestone run stops ending at its cap. Lose: each run takes longer."},
+     "description": "Gain: the milestone run stops ending at its cap. Lose: each run takes longer." + SOURCE_TAIL},
     {"label": "Keep the cap",
-     "description": "Gain: nothing changes on main. Lose: the milestone run may end at its cap again."}]
+     "description": "Gain: nothing changes on main. Lose: the milestone run may end at its cap again." + SOURCE_TAIL}]
 CI_PAGE_CONTEXT = "\n".join((CI_GOAL, CI_PROBLEM, CI_BASED[0], DEPARTS_LINE, WAITING_LINE))
 CI_PAGE_OPTIONS = [
     {"key": "a", "label": "Raise the cap", "gain": "The milestone run stops ending at its cap.",
@@ -2970,6 +2988,18 @@ def case_past_ruling_replay_item_145():
     check("past ruling 145: the prompt holds the keep-the-apps ruling's slug and its line",
           len(r.calls) == 1 and APPS_SLUG in without_call(prompt, box) and APPS_RULING in without_call(prompt, box),
           detail(r))
+    # Catches: a loss source's words pulling a ruling into the prompt of a question about something else.
+    tail = "unmeasured: checked the GitHub audit of Cloudflare, Render and Renovate apps; none counts bloated ones"
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, " Source: " + tail)) for o in good_options()]
+    item = good_page_item()
+    item["options"] = [dict(o, source=tail) for o in item["options"]]
+    for label, asked, payload in (
+            ("box", good_box(options=options), question_input(box=good_box(options=options), cwd=DECISIONS_REPO)),
+            ("page item", item, page_input("set", item, cwd=DECISIONS_REPO))):
+        r = run_hook(payload, answer=ALLOW)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("past ruling: a ruling that shares words only with a %s's loss sources is not listed" % label,
+              len(r.calls) == 1 and APPS_RULING not in without_call(prompt, asked), detail(r))
 
 
 def case_past_ruling_replay_item_133():

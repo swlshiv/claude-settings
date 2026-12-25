@@ -986,7 +986,8 @@ def main():
             units = question_form.chat_units(args)
             if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused
                 import guard_search_claim  # the send-side family: one reader of a Sheet check line, shared with Stop
-                why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
+                claimed = "\n".join(words for _, words in question_form.chat_units(args, sources=True))
+                why = guard_search_claim.box_refusal(claimed, payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.RULE, why)
                 why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))

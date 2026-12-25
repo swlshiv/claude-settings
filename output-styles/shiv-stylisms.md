@@ -42,7 +42,8 @@ Short and plain are one goal. Never trade one for the other.
   line `Departs from: <what on main> — <what changes>`: both sides filled, and a change that differs from
   main, never "none", "stays" or "as today". A new thing is `Departs from: main — adds <X>`. A question that
   restates main is not asked. Each
-  option's description says `Gain:` and `Lose:`, as effects on the user. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No separate question line follows these lines. The options ask the question, except for a pick that fits yes or no. That pick's `Problem` sentence asks it: the sentence ends in `?` and still says why it needs their word, the page item's `title` holds the question too, and its two options are labelled Yes and No, each with `Gain:` and `Lose:` (on the page, `gain` and `lose`). An option that widens
+  option's description says `Gain:` and `Lose:`, as effects on the user. Each loss names its source, after `Lose:` as `Source: <source>` (on the
+  page, the option's `source`): a file or `path:line`, a test as `file::test_name`, `(measured <date>, <result>)`, or `unmeasured: checked <what>; <why that gave no answer>`. A gain needs none. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No separate question line follows these lines. The options ask the question, except for a pick that fits yes or no. That pick's `Problem` sentence asks it: the sentence ends in `?` and still says why it needs their word, the page item's `title` holds the question too, and its two options are labelled Yes and No, each with `Gain:` and `Lose:` (on the page, `gain` and `lose`). An option that widens
   what a shared tool accepts, such as a second form, an allow-list entry or a per-repo exception,
   carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. Widening means a shared tool is made so that the differing form of a repo other than swlshiv/claude-settings passes. Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. Also never flag a change that names only swlshiv/claude-settings, the tool's home, as where it applies, unless it lets the differing form of a repo other than swlshiv/claude-settings pass. Item 734 (widening means one repo) rules the second sentence: owner, 2026-11-17 14:19 CST, scoped by owner, 2026-11-24 19:31 CST. The third sentence, the names-only bound, is the consultant's reading (2026-11-24 19:50 CST), not the owner's words. On the
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
@@ -100,7 +101,8 @@ Short and plain are one goal. Never trade one for the other.
   none.<!-- rule:style-no-unmeasured-estimate -->
 - Give a cost, a spend or a bottleneck with its measure: a figure with its unit and a date, run id
   or sample count. A cost claim with no measure may stand, marked unmeasured or not. Flag a cost
-  ranking with no measure only when the same reply ranks, orders or cuts work on it.<!-- rule:style-measure-before-priority -->
+  ranking with no measure only when the same reply ranks, orders or cuts work on it. A question
+  option's loss, in the box or on the page, follows the stricter rule `style-question-form`.<!-- rule:style-measure-before-priority -->
 - When I ask for status, answer with the report shape: Done, Deviations, Input Needed, Next.
   Never use a new format. If nothing landed, put work in flight under Next. For a turn I did not
   ask about, the one-line and no-report rules govern.<!-- rule:style-status-is-report -->
