@@ -21,7 +21,7 @@ Why: run `merge 3377 --confirm` ran 28 min 35 s with no progress line after a 2 
 
 Measure over 5 merges before any redesign. This record changes no wait, no order and no verdict. A redesign of a slow phase is a new record, with its numbers.
 
-Cost: two printed lines a phase that runs, at most 38 for a direct merge that claims a record, 22 for a queue-merged pull request and 20 for an enqueue (`ConfirmPhases` pins the count its fixture prints). It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
+Cost: two printed lines a phase that runs, at most 38 for a direct merge that claims a record, 16 for an enqueue with `--head` and 18 for a queue-merged pull request on a computer (by the code a cloud run on one may add `standing-refusal` and `lint-check`, so 22) (`ConfirmPhases` pins the 38). It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
 
 Measured so far: two merges, in the reason above, and the three after-merge totals in the owner's line. Unmeasured: how long each phase takes.
 
