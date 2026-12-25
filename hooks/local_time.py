@@ -14,6 +14,8 @@ Modes:
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
   When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status).
+  A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states
+  the cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
@@ -484,6 +486,18 @@ def title_line(raw, titles=()):
         return None
 
 
+def checkout_move_line(raw):
+    """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
+    fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        text = clean_forward.forward(json.loads(raw.decode("utf-8")), prompt=True)
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: checkout move: %s" % e, file=sys.stderr)
+
+
 def _strings(obj):
     """Every string in a tool_response of any shape: a str, a list, a dict, nested."""
     if isinstance(obj, str):
@@ -842,6 +856,7 @@ def main(argv):
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
+                    checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:
