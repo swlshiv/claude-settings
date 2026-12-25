@@ -2500,20 +2500,32 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("no leg has the value", self.matrix_job("matrix.shard == 4")),
                 ("a second part that is not read", self.matrix_job("matrix.shard == 2 && env.ON == 'true'")),
                 ("legs built by an expression",
-                 self.matrix_job("matrix.shard == 2", "        shard: ${{ fromJSON(vars.SHARDS) }}\n"))):
+                 self.matrix_job("matrix.shard == 2", "        shard: ${{ fromJSON(vars.SHARDS) }}\n")),
+                ("a quoted `exclude` key drops the only leg that runs the step",
+                 self.matrix_job("matrix.shard == 2",
+                                 '        shard: [1, 2, 3]\n        "exclude":\n          - shard: 2\n'))):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
 
     def test_a_step_for_a_push_only_does_not_hold_the_queue(self):
         heavy = "      - if: %s\n        run: npm test\n"
         for case, expr in (("a push to main", "github.event_name == 'push' && github.ref == 'refs/heads/main'"),
-                           ("mailaudit's milestone dispatch", "${{ github.event_name == 'push' && env.AUTO == 'on' }}")):
+                           ("mailaudit's milestone dispatch", "${{ github.event_name == 'push' && env.AUTO == 'on' }}"),
+                           ("plainly for a push", "github.event_name == 'push'"),
+                           ("plainly for a push, as an expression", "${{ github.event_name == 'push' }}"),
+                           ("plainly for a push that succeeded", "github.event_name == 'push' && success()")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), heavy % expr)), 0, "in shape", queue_ready="pass")
         for case, expr in (("a push or another test", "github.event_name == 'push' || github.ref == 'refs/heads/x'"),
                            ("all but the queue", "github.event_name != 'merge_group' && github.ref == 'refs/heads/x'")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
+        with self.subTest(case="plainly for a push, with an output that the rollup's chain reads"):
+            step = "      - id: p\n        if: github.event_name == 'push'\n        run: npm test\n"
+            text = self.job(self.green(), "made", "    outputs:\n      v: ${{ steps.p.outputs.v }}\n", run=None,
+                            more=HANG_DOWNLOAD + step)
+            text = self.job(text, "takes", "    needs: made\n", run="echo ${{ needs.made.outputs.v }}")
+            self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
 
     def test_the_3a_template_skips_the_slow_check_only_when_grep_finds_no_match(self):
         """grep exits 1 for no match, and 2 for a pattern file it cannot use: only the first may set `slow=false`."""

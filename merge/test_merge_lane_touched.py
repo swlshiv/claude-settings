@@ -534,7 +534,10 @@ class TouchedTests(tl.LaneFixture):
     DROPPED = ["ios/AppTests/ProbeTests.swift", "web/sub dir/deep.test.js"]  # tests the profile `home` does not pick
 
     def test_a_child_names_and_counts_each_edited_test_its_profile_does_not_pick(self):
-        self.child_lane("", also={path: "// a test\n" for path in self.DROPPED})
+        key = '  "touched":  # the draft job\n'  # a quoted and commented job key still names the profile
+        self.assertIn("  touched:\n", self.CHILD_WORKFLOW)
+        self.child_lane("", also={path: "// a test\n" for path in self.DROPPED},
+                        workflow=self.CHILD_WORKFLOW.replace("  touched:\n", key))
         rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
         self.assertEqual(rc, 0, text)
         self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)  # the scope: the picked test still ran
