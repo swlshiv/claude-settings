@@ -32,5 +32,17 @@ Cost:
 
 Tests. `janitor/test_sweep.py`, class `LeftoverTempFolderTests`, pins a case for each check above. It does not pin the session-end skip, the deadline keep or the exit code. That gap is `leftover-temp-skips-untested`.
 
+## The merge tool's tree folders
+
+The merge tool clears its own `merge-wt-*` and `merge-fresh-*` folders, of any repo, when it makes a tree (`sweep_dead_trees` in `merge/merge_trees.py`). The janitor step above does not read them.
+
+- The run is gone when the pid in the tree's lock is dead. With no lock, when nothing in the folder was written for one day.
+- A dead-locked tree that the current repo's `worktree list` names is dropped with force.
+- Any other tree git knows goes when it is clean and a remote has its commit, through `git worktree remove`.
+- A tree git no longer knows goes with its files: it was a detached checkout of a commit the repo holds, and the tool writes no work there.
+- A live run, a lock of another kind, a live process inside, a link, and a folder that cannot be read or removed stay.
+
+Cost, per tree made: one temp folder listing. Each tree folder has a few file reads. A folder with no lock is walked until the first young entry. Each folder whose run is gone gets one process check (on macOS one `lsof` for all), and each registered one up to five git starts. A kept old tree pays this again each time. Time unmeasured.
+
 Kind: process
 Home: janitor/sweep.py

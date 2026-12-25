@@ -131,15 +131,17 @@ def held_by_live_process(path, owner=None, windows_settled_only=False, unsettled
 WINDOWS_DEAD_PID_DEBT = "windows-merge-dead-pid-trees"  # the debt record a partial removal names when it rested on an unsettled refused pid
 
 
-def sweep_dead_folders(temp):
+def sweep_dead_folders(temp, names=None):
     """Remove each ci-job-lint, ci-job-pin and mutate_guard folder directly in TEMP whose name carries a dead pid: a run that died left it.
     A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process).
     The hold read is settled-only on Windows: an unreadable pid holds a folder only when its chain settles at the dead owner, else no stale folder would ever go.
-    A folder that stays after the removal, with an unsettled refused pid behind the read, prints one line naming it and the debt: on Windows a live process's working folder survives rmtree."""
-    try:
-        names = _m.os.listdir(temp)
-    except OSError:
-        return
+    A folder that stays after the removal, with an unsettled refused pid behind the read, prints one line naming it and the debt: on Windows a live process's working folder survives rmtree.
+    NAMES is TEMP's listing when the caller has read it."""
+    if names is None:
+        try:
+            names = _m.os.listdir(temp)
+        except OSError:
+            return
     for name in names:
         m = RUN_FOLDER.match(name)
         path = _m.os.path.join(temp, name)
@@ -153,25 +155,108 @@ def sweep_dead_folders(temp):
 def sweep_dead_trees(root):
     """Remove each locked worktree of ROOT in the temp folder whose lock reason is `merge tool, pid N` with N dead: a merge run that died left it.
     The tree is this tool's own, so it is dropped with force, as drop_worktree does. A live pid, an unreadable pid and any other lock stay.
-    The trees are the merge-wt- ones this module makes and the merge-fresh- ones merge/launch.py makes. Run folders of dead runs go too (sweep_dead_folders)."""
+    The trees are the merge-wt- ones this module makes and the merge-fresh- ones merge/launch.py makes. Run folders of dead runs go too (sweep_dead_folders).
+    Then each merge-wt- and merge-fresh- folder still there, of any repo, goes when its run is gone and it holds no only copy (decision `leftover-temp-reap`):
+    the pid in the tree's lock is dead, or, with no lock, nothing in the folder was written for unlocked_age. A tree git still knows must be clean, at a
+    commit a remote has, and goes through drop_worktree. A tree git no longer knows has no such proof and goes with its files: the tool makes each tree as
+    a detached checkout of a commit the repo holds, and writes no work there. A lock of another kind, a live process inside, a link, and a folder that
+    cannot be read or removed stay."""
     # Clock: the folder listing, each hold read and each rmtree here run on a ready hook's budget (guard_merge.ready_hook_budget) when add_worktree
     # is reached from a ready page read, but none is bounded by _READ_DEADLINE, which only bounds the reads that go through sh().
     temp = _m.os.path.realpath(_m.tempfile.gettempdir())
-    sweep_dead_folders(temp)
-    c, out = _m.git(root, "worktree", "list", "--porcelain")
-    if c:
+    prefixes = ("merge-wt-", "merge-fresh-")  # add_worktree's and merge/launch.py's folders
+    # A folder with no lock names no pid, so only its age says its run is gone. One day is far past any run, so a run between its
+    # mkdtemp and its `worktree add`, or between its unlock and its removal, is never taken for a dead one.
+    unlocked_age = 24 * 3600
+
+    def untouched(path):
+        """True when nothing at or under PATH was written for unlocked_age. A link is not followed. Raises OSError on a part it cannot read."""
+        cutoff, todo = _m.time.time() - unlocked_age, [path]
+        while todo:
+            p = todo.pop()
+            if _m.os.lstat(p).st_mtime > cutoff:
+                return False
+            if _m.os.path.isdir(p) and _m.os.path.realpath(p) == p:
+                with _m.os.scandir(p) as entries:
+                    todo.extend(e.path for e in entries)
+        return True
+
+    def registration(wt):
+        """-> the git dir that registers the worktree WT, or None when no git knows it. Read as files, with no git start. Raises when that cannot be told."""
+        try:
+            with open(_m.os.path.join(wt, ".git"), encoding="utf-8") as f:
+                text = f.read().strip()
+            if not text.startswith("gitdir: "):
+                raise ValueError(text)
+            gitdir = _m.os.path.normpath(_m.os.path.join(wt, text[len("gitdir: "):]))
+            _m.os.stat(gitdir)
+        except FileNotFoundError:
+            return None
+        return gitdir
+
+    def sweep_folder(path):
+        wt = _m.os.path.join(path, "tree")
+        # realpath differs for a link and a Windows junction, which rmtree and the reads here would otherwise go through
+        if any(_m.os.path.lexists(p) and _m.os.path.realpath(p) != p for p in (path, wt)) or not _m.os.path.isdir(path):
+            return
+        gitdir, reason, pid = registration(wt), None, None
+        if gitdir:
+            try:
+                with open(_m.os.path.join(gitdir, "locked"), encoding="utf-8") as f:
+                    reason = f.read().strip()
+            except FileNotFoundError:
+                pass
+        if reason is not None:
+            m = MERGE_LOCK.fullmatch(reason)
+            if not m or _m.pid_alive(int(m.group(1))):
+                return
+            pid = int(m.group(1))
+        elif not untouched(path):
+            return
+        unsettled = []
+        if held_by_live_process(path, pid, windows_settled_only=True, unsettled=unsettled):
+            return
+        if not gitdir:
+            _m.shutil.rmtree(path, ignore_errors=True)
+            return
+        code, changes = _m.git(wt, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all")
+        if code or changes.strip():
+            return
+        code, refs = _m.git(wt, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes/")
+        if code or not refs.strip():
+            return
+        common = _m.os.path.dirname(_m.os.path.dirname(gitdir))  # <common git dir>/worktrees/<name>
+        _m.drop_worktree(common, path, wt, debt=WINDOWS_DEAD_PID_DEBT if unsettled else None)
+
+    try:
+        names = _m.os.listdir(temp)
+    except OSError:
         return
+    sweep_dead_folders(temp, names)
+    c, out = _m.git(root, "worktree", "list", "--porcelain")
     path = None
-    for line in out.splitlines():
+    for line in [] if c else out.splitlines():
         if line.startswith("worktree "):
             path = _m.os.path.realpath(line[len("worktree "):])
         elif line.startswith("locked") and path:
             m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
             tmp = _m.os.path.dirname(path)
             unsettled = []
-            if (m and _m.os.path.basename(path) == "tree" and _m.os.path.basename(tmp).startswith(("merge-wt-", "merge-fresh-"))
+            if (m and _m.os.path.basename(path) == "tree" and _m.os.path.basename(tmp).startswith(prefixes)
                     and _m.os.path.dirname(tmp) == temp and not _m.pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True, unsettled=unsettled)):  # settled-only on Windows, else an unsettled chain would keep every stale tree
                 _m.drop_worktree(root, tmp, path, debt=WINDOWS_DEAD_PID_DEBT if unsettled else None)  # a refusal names the debt only when an unsettled refused pid stood behind the hold read
+    _m.sys.path.insert(0, _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "janitor"))
+    try:
+        import sweep  # janitor/sweep.py
+    except Exception:
+        return  # no process reader: nothing can be proven unheld
+    with sweep.shared_process_table():  # macOS: one lsof for all the folders
+        for name in names:
+            if name.startswith(prefixes):
+                try:
+                    sweep_folder(_m.os.path.join(temp, name))
+                except (OSError, ValueError):
+                    pass  # unreadable: it stays, and the merge goes on
 
 
 def add_worktree(root, head):
