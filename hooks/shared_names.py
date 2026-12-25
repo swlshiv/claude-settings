@@ -19,6 +19,9 @@ MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running
 # The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge_queue.py builds QUEUED_LINE from it).
 # hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
 MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
+# The line before it, which names the pull request ({n}) and its head's first nine characters ({sha}). merge/merge_queue.py
+# prints it, and hooks/stall_watch.py reads it in any tool result.
+MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
 
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
@@ -39,6 +42,16 @@ LIVE_PIN_SUFFIX = "-live"
 PIN_TREE = re.compile(r"(?P<clone>.+)" + re.escape(LIVE_PIN_SUFFIX) + r"(?P<stamp>-[0-9a-f]{12})?")
 # The script a clone holds that makes the pin. A folder counts as a pin only when the clone beside it holds this file.
 PIN_SCRIPT = os.path.join("merge", "install_from_main.sh")
+
+# The rule of the Stop check that holds a turn open while a ready, green pull request is not in the merge queue
+# (hooks/stall_watch.py). lint/rule_audit.py lists it, so the owner's `override green-unqueued 2h` grants.
+GREEN_UNQUEUED_RULE = "green-unqueued"
+# What hooks/ci_wake.py adds to the green line of a ready pull request (%s is its number): the next step.
+# hooks/stall_watch.py reads it back.
+NEXT_STEP_SUFFIX = "; run merge %s --confirm"
+# The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a repo of any other owner is not the owner's.
+# lint/children.py and hooks/stall_watch.py read it.
+OWN_OUTSIDE_ORG = ("compassdc/q_max",)
 
 # The one home of the claude-code-remote server name (rule agent-no-remote-tools). The guard imports it by name;
 # lint/check_agent_models.py reads it from the guard.

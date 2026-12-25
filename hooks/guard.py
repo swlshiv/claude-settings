@@ -120,11 +120,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-timeout        deny. A `merge --lane-lint` run that sets a time limit, in the foreground or in the
                        background. A run with no limit passes.
                        (background-check-through-verdict)
-  agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
+  agent-full-lint      deny. A call, the session's or an agent's, that runs a full local check: `cheap-lints` with no `--diff`
                        (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
-                       `merge <N> --fast-checks`, or `ci-job ... --lint`. The session's own call passes, and so does
-                       text that only names a command (a quoted string, a heredoc body, a comment). The reason names
-                       the diff-scoped run and the PR's own base. (lanes-run-no-full-ci-job)
+                       `merge <N> --fast-checks`, a `ci-job` with no `--step`, `--plan` or `--help`, a whole
+                       `mutate_guard.py`, or a whole-file run of a HEAVY or LONG suite, behind a wrapper script too.
+                       Text that only names a command (a quoted string, a heredoc body, a comment) passes. The reason
+                       says the merge queue's run is the proof. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
                        the transcript. A call from an agent, a missing transcript and a failed read allow.
@@ -1851,8 +1852,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = check_timeout_hit(stripped, timeout_ms)
     if matched:
         refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_REASON, matched)
-    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint, a HEAVY suite run whole (decision lanes-run-no-full-ci-job). The session's own call passes.
-    matched = agent_full_lint_hit(stripped, cwd) if agent else ""
+    # 3b'. A full local check, from the session or an agent: cheap-lints with no --diff, merge --fast-checks, a whole ci-job or mutation run, a suite run whole (decision lanes-run-no-full-ci-job).
+    matched = agent_full_lint_hit(stripped, cwd)
     if matched:
         refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
     matched = background_end_hit(split_segments(stripped), background, description)
