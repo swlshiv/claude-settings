@@ -5,8 +5,8 @@
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T15:07:07-06:00",
+ "updatedAt": "2026-12-24T18:05:05-06:00",
  "why": "132 of 651 new processes seen in 25 s, with 17 watchers alive. One ps read cost about 0.08 s of CPU, so the CPU cost is small. The finding is the number of process starts.",
- "note": "Lane local_23febb26 holds it since 15:05 CST Dec 23; start no other lane. Owner (relayed): \"send a refuter + plan + second refuter into this im open to the idea tho\".",
+ "note": "Lane local_23febb26 holds it since 15:05 CST Dec 23; start no other lane. Owner (relayed): \"send a refuter + plan + second refuter into this im open to the idea tho\". Dec 24 17:47: ruling own-stall-watcher-probe-first. Probe on the Mac before any build: CPU time of full reads against own-group reads with the columns pid, ppid, stat, time; live watcher count and their CPU over 60 s; stall reports the lighter read would add. Put the figures on card 1362.",
  "source": "lane local_23febb26, Mac load survey the owner asked for, 14:38 to 14:42 CST Dec 23"
 }

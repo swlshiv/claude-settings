@@ -1,0 +1,11 @@
+{
+ "id": "own-skills-ensure-tests-mapped",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "The two skills ensure tests are split and mapped",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1371, as a comment with no option picked: the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick. Card 1371's own pick stays open.",
+ "quote": "def ensure as part of like ci-hygiene or comlpiance check that tests are well split out and mapped so that draft / ready runs are very effective and time efficient",
+ "source": "answers/draft-run-uses-test-map on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "test-map-design"
+}

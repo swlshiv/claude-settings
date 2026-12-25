@@ -1,0 +1,11 @@
+{
+ "id": "own-stall-watcher-probe-first",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "Probe the stuck-command watcher on the Mac before building",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1362, as a comment with no option picked: measure first; nothing is built until the figures from the Mac are on the card.",
+ "quote": "probe first",
+ "source": "answers/lighter-stuck-watcher on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "stall-watch-starts-many-processes"
+}

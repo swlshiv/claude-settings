@@ -1,0 +1,11 @@
+{
+ "id": "own-brief-names-push-target",
+ "at": "2026-11-13T00:50:40-06:00",
+ "title": "A lane brief names its push target",
+ "ruling": "Owner, saved on the waiting page at 00:50 CST Nov 13, card 673, option a: add the push target line to the rule on what a brief carries (rule roles-brief-contents).",
+ "quote": "a",
+ "source": "answers/brief-rule-push-line on the waiting page (handoffs/page-answers-snapshot-2026-12-24.json)",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "brief-names-push-target"
+}

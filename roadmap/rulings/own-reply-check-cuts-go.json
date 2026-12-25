@@ -1,0 +1,11 @@
+{
+ "id": "own-reply-check-cuts-go",
+ "at": "2026-12-24T17:51:00-06:00",
+ "title": "The four size cuts in the reply checker go",
+ "ruling": "Owner, saved on the waiting page at 17:51 CST Dec 24, card 1378, as a comment with no option picked: the four size cuts in the reply checker are not kept. The owner asked whether improvements are needed first and named none.",
+ "quote": "the answer is no, but it needs probably some mechanizations/improvmenets first?",
+ "source": "answers/reply-check-cut-limits on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fixed-number-limits-census"
+}
