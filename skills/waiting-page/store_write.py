@@ -2,7 +2,11 @@
 """The store writer: one batch of waiting page writes becomes one pushed commit on a store branch (skill waiting-page,
 decision page-moves-off-claude-artifacts, slice 2).
 
-    python3 store_write.py --branch <store branch> --tip <commit the caller read> --writes <file>
+    python3 store_write.py --branch <store branch> --tip <commit the caller read> [--writes <file>] [--status <file>]
+
+Give --writes, --status or both. --status <file> is the hosted page's Status data (`roadmap build --status-json`), a JSON
+object, committed as waiting/status.json in the same commit as the writes. A file that differs from the branch's only in
+`build.builtAt` is not committed; with no writes then, no commit is made and nothing is pushed.
 
 Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
 ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
@@ -39,8 +43,10 @@ The commit's parent is the branch tip. It holds each doc at waiting/<collection>
 view.py reads that commit. No working tree, index, HEAD or local branch moves; only remote-tracking refs are fetched.
 A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, ask, private,
 lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
-item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
-refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
+item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The default branch is refused under live-branch, and so is the
+record branch until the repo moved to the hosted page: it is written only when it is named `roadmap` and the page mark
+(waiting/meta/page.json), fetched from origin, holds the key `hosted`, true or false (false is the way back). No flag
+lifts either refusal. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
 rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
 
@@ -52,7 +58,8 @@ After a push, a session's write and a captured mail print what is left to pass o
 read at the pushed commit. `unknown:` says what was not judged, `note:` that the commit holds no step file; the write stands.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
-the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
+the view. A write or a capture to the record branch adds one fetch and one `git show` of the page mark, and --status adds one
+cat-file. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
 pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
 when a capture is found, a second git log, the doc reads, one git process per open mail and one push. No timer, no process left running, no file left behind.
@@ -98,6 +105,7 @@ import view  # noqa: E402  the one home of the view's bytes
 
 WAITING_DIR = "waiting"
 VIEW_PATH = WAITING_DIR + "/" + export_page.VIEW_FILE
+STATUS_PATH = WAITING_DIR + "/" + export_page.STATUS_FILE
 OPS = ("set", "update", "str_replace", "delete")
 DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # one path part; `park.<id>` holds a dot
 ANSWERS = "answers"  # the owner's words: a session may only delete one, to close it
@@ -140,9 +148,21 @@ def must(top, code_name, args, stdin=None):
     return out
 
 
+def switched(top, branch):
+    """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds `hosted`."""
+    if branch != layout.DEFAULT_RECORD_BRANCH:  # the hosted page reads no other
+        return False
+    try:
+        fetch_branch(top, branch)
+    except Refused:  # a mark that cannot be read lifts nothing
+        return False
+    return layout.page_mark(top) is not None
+
+
 def check_branch(top, branch):
-    """Refuse the record branch, by its default name and by the name the repo's extras file gives it, and the default
-    branch, by origin's HEAD and by its usual names: main moves only by pull request."""
+    """Refuse the default branch, by origin's HEAD and by its usual names (main moves only by pull request), and the
+    record branch, by its default name and by the name the repo's extras file gives it, unless the repo moved to the
+    hosted page (switched)."""
     try:
         record = (layout.DEFAULT_RECORD_BRANCH, layout.record_branch(top))
     except layout.LayoutError as err:
@@ -151,8 +171,12 @@ def check_branch(top, branch):
     if base is None and head is None:
         raise Refused("live-branch", "unknown: git could not read the default branch")
     default = ["main", "master"] + [name.removeprefix("origin/") for name in (base, head) if name]
-    if branch.casefold() in (name.casefold() for name in (*record, *default)):
-        raise Refused("live-branch", "%s is the record branch or the default branch, which this writer does not write" % branch)
+    name = branch.casefold()
+    if name in (found.casefold() for found in default):
+        raise Refused("live-branch", "%s is the default branch, which this writer does not write" % branch)
+    if name in (found.casefold() for found in record) and not switched(top, branch):
+        raise Refused("live-branch", "%s is the record branch, which this writer writes only once the page mark there holds "
+                      "`hosted`" % branch)
 
 
 def load_writes(path):
@@ -179,6 +203,40 @@ def load_writes(path):
             raise Refused("shape", "write %d needs field, old_str and new_str" % number)
         found.append(write)
     return found
+
+
+def load_status(path):
+    """The text of the --status file, which holds one JSON object."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+        data = json.loads(text)
+    except (OSError, ValueError) as err:
+        raise Refused("shape", "the status file cannot be read as JSON (%s)" % type(err).__name__)
+    if not isinstance(data, dict):
+        raise Refused("shape", "the status file is not one JSON object")
+    return text
+
+
+def unbuilt(text):
+    """The status data less `build.builtAt`, the time it was built; None when `text` is not a JSON object."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if isinstance(data.get("build"), dict):
+        data["build"] = {key: value for key, value in data["build"].items() if key != "builtAt"}
+    return data
+
+
+def new_status(top, tip, status):
+    """`status`, or None when it is None or the branch at `tip` holds the same data but for `build.builtAt`."""
+    if status is None:
+        return None
+    code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
+    return None if code == 0 and unbuilt(held) == unbuilt(status) else status
 
 
 def doc_path(write):
@@ -299,8 +357,9 @@ def apply(docs, writes):
     return touched, deleted
 
 
-def commit(top, tip, docs, writes, trailer=None):
-    """The sha of one commit on `tip` that holds `writes`, applied to `docs` (its store), and the view of that store."""
+def commit(top, tip, docs, writes, trailer=None, status=None):
+    """The sha of one commit on `tip` that holds `writes`, applied to `docs` (its store), the view of that store, and
+    `status` as the status file when it is given."""
     touched, deleted = apply(docs, writes)
     adds, removes = {}, []
     for collection, doc_id in sorted(touched):
@@ -313,7 +372,11 @@ def commit(top, tip, docs, writes, trailer=None):
         adds[VIEW_PATH] = view.view_of(docs).decode("utf-8")
     except view.ViewError as err:
         raise Refused("view", str(err))
-    message = "%sstore write: %s" % ("DELETE: " if deleted else "", ", ".join("%s/%s" % key for key in sorted(touched)) or "no doc")
+    named = ["%s/%s" % key for key in sorted(touched)]
+    if status is not None:
+        adds[STATUS_PATH] = status
+        named.append(export_page.STATUS_FILE)
+    message = "%sstore write: %s" % ("DELETE: " if deleted else "", ", ".join(named) or "no doc")
     if trailer:
         message += "\n\n" + trailer
     cache = must(top, "push", ["rev-parse", "--absolute-git-dir"]).strip()
@@ -392,9 +455,10 @@ def pass_on(top, commit, docs, writes):
         print("unknown: what to pass on was not judged (%s: %s)" % (type(err).__name__, err))
 
 
-def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of):
-    """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`. `lines` is
-    filled with the write lines of that commit, and `docs_of` takes {commit: the store after its writes}."""
+def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of, status=None):
+    """The commit of a session's `writes` and `status` file on `tip`, refused when a doc it touches changed since
+    `read_tip`; None when there is no write and the status did not change. `lines` is filled with the write lines of that
+    commit, and `docs_of` takes {commit: the store after its writes}."""
     paths = sorted({doc_path(write) for write in writes})
     if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
         raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
@@ -402,9 +466,12 @@ def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of):
     changed = [path for path in paths if then.get(path) != now.get(path)]
     if changed:
         raise Refused("changed", "changed since %s: %s" % (read_tip, ", ".join(changed)))
+    status = new_status(top, tip, status)
+    if not writes and status is None:
+        return None
     docs = read_docs(top, tip)
     held = dict(docs[question_form.WAITING_ITEMS])
-    new = commit(top, tip, docs, writes)
+    new = commit(top, tip, docs, writes, status=status)
     docs_of[new] = docs
     lines[:] = write_lines(docs, writes, held)
     return new
@@ -843,15 +910,19 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="store_write.py", allow_abbrev=False)
     parser.add_argument("--branch", required=True)
     parser.add_argument("--tip", required=True, help="the store branch commit the caller read")
-    parser.add_argument("--writes", required=True)
+    parser.add_argument("--writes")
+    parser.add_argument("--status", help="the hosted page's Status data, committed as " + STATUS_PATH)
     args = parser.parse_args(argv)
+    if args.writes is None and args.status is None:
+        parser.error("give --writes, --status or both")
     started = time.monotonic()
     try:
         top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
         check_branch(top, args.branch)
         if not re.fullmatch(r"[0-9a-f]{40,64}", args.tip):
             raise Refused("tip", "--tip is not a full commit sha")
-        writes = load_writes(args.writes)
+        writes = [] if args.writes is None else load_writes(args.writes)
+        status = None if args.status is None else load_status(args.status)
         for write in writes:
             judge(write, top)
         check_lease(top)
@@ -861,7 +932,7 @@ def main(argv):
 
         def build(tip):
             if tip not in built:
-                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of)
+                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of, status)
             return built[tip]
 
         judge_questions(top, args.branch, args.tip, writes, started, build)
@@ -873,8 +944,12 @@ def main(argv):
     except Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return 1
+    if new is None:
+        print("no commit: %s on %s differs only in build.builtAt" % (STATUS_PATH, args.branch))
+        return 0
     print("\n".join([*lines, "wrote %s on %s" % (new, args.branch)]))
-    pass_on(top, new, docs_of[new], writes)
+    if writes:
+        pass_on(top, new, docs_of[new], writes)
     return 0
 
 

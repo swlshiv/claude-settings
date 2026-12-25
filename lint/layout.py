@@ -406,7 +406,7 @@ HOSTED_ORIGIN = "hosted-origin"  # the layout key: the one origin, as https://<h
 # cannot import the Worker.
 HOSTED_OWNER = "swlshiv"
 PAGE_MARK = "waiting/meta/page.json"  # on the record branch; `"hosted": true` says the repo has switched to the hosted page
-_MARKS = {}  # root -> the mark, so a process that asks twice starts git once
+_MARKS = {}  # root -> hosted_page's mark is true, so a process that asks twice starts git once
 ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
 
 
@@ -426,7 +426,7 @@ def is_hosted_address(url):
 def hosted_page(root):
     """The hosted address of `root`'s page, <origin>/?addr=repo/<owner>-<repo>, else None. It needs an origin of the
     HOSTED_OWNER account, the default record branch (the Worker reads no other) and the mark read as exactly true. An
-    unread mark is never a hosted address."""
+    unread mark is never a hosted address. The mark is read once per root per process."""
     origin = _hosted_origin()
     try:
         parts = _hooks_module("mail").repo_parts(root)
@@ -434,23 +434,30 @@ def hosted_page(root):
             return None
     except (OSError, ValueError, ImportError, LayoutError):
         return None
-    if not _marked(root):
+    if root not in _MARKS:
+        _MARKS[root] = page_mark(root) is True
+    if not _MARKS[root]:
         return None
     return "%s/?addr=repo/%s-%s" % (origin, HOSTED_OWNER, parts[1])
 
 
+def page_mark(root):
+    """The `hosted` value of PAGE_MARK on origin's default record branch, as last fetched: True, False, or None for no
+    such boolean, no such file, or a read that failed. Not cached, so a caller that just fetched reads what it fetched."""
+    return _marked(root)
+
+
 def _marked(root):
-    """True when PAGE_MARK on origin's record branch, as last fetched, holds `"hosted": true`. Cost: one `git show` per
-    root per process, stopped only on a hang (which writes its own temp files); no fetch, no other file written."""
-    if root not in _MARKS:
-        try:
-            done = _nowindow_run(["git", "-C", root, "show", "refs/remotes/origin/%s:%s" % (DEFAULT_RECORD_BRANCH, PAGE_MARK)],
-                                 capture_output=True, stdin=subprocess.DEVNULL)
-            found = json.loads(done.stdout.decode("utf-8")) if done.returncode == 0 else None
-            _MARKS[root] = isinstance(found, dict) and found.get("hosted") is True
-        except (OSError, ValueError, subprocess.SubprocessError, ImportError):
-            _MARKS[root] = False
-    return _MARKS[root]
+    """page_mark's read. Cost: one `git show`, stopped only on a hang (which writes its own temp files); no fetch, no
+    other file written."""
+    try:
+        done = _nowindow_run(["git", "-C", root, "show", "refs/remotes/origin/%s:%s" % (DEFAULT_RECORD_BRANCH, PAGE_MARK)],
+                             capture_output=True, stdin=subprocess.DEVNULL)
+        found = json.loads(done.stdout.decode("utf-8")) if done.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError, ImportError):
+        return None
+    value = found.get("hosted") if isinstance(found, dict) else None
+    return value if isinstance(value, bool) else None
 
 
 def names_a_registered_artifact(root, artifact):
