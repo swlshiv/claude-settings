@@ -136,6 +136,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this file imports
+from claim_line import claim_line  # noqa: E402  the merge tool's claim line (testing/claim_line.py)
 import merge_tool_copy  # noqa: E402  the merge tool's source files, merge.py and each family file it loads (testing/merge_tool_copy.py)
 MODULE = os.environ.get("STALL_WATCH_MODULE") or os.path.join(HERE, "stall_watch.py")
 SETTINGS = os.path.join(HERE, "..", "settings.json")
@@ -5233,10 +5234,15 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
     new ready call. A PR enqueued twice, with a new ready call and check-in between, lists both check-ins at its merge (the
     second enqueue also as a `gh pr merge` that names no number, run in the background, which keeps the first one's wait), and
     a draft wait's check-in that both of those waits hold is listed once. Control: the same call in the foreground with
-    "merged as <sha>" prints the cancel line (CI122's shape)"""
+    "merged as <sha>" prints the cancel line (CI122's shape). The claim line of a confirm (testing/claim_line.py) merged
+    nothing either, so it lists no check-in"""
     recs, call_id = cron_set(RET_A)
     queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
     problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
+    claimed = claim_line(CI_PR, "feat-own", GU_PUSHED_SHA) + " (the claim step's cite)"
+    run_problems, out = ci_run([ready()] + recs + answered(merge_bin(CI_PR), claimed), path_first=gh_open_path())
+    problems += ["the claim line: " + p for p in run_problems
+                 + expect(RET_A not in out, "a confirm that only pushed a claim lists the check-in: %r" % out[:400])]
     launch = merge_bin(CI_PR, background=True)
     job = "bgconfirm%s" % CI_PR
     launched = started(launch["message"]["content"][0]["id"], job, win_path(job), False)
@@ -8021,7 +8027,7 @@ GU_HEAD = CI_SHA + "0" * 33
 GU_ENQUEUED = MERGE_ENQUEUED_LINE + " The queue runs the checks on the merged result."
 GU_HOOK_REFUSAL = "PreToolUse:Bash hook error: pipe-hides-git-failure: Rule (Git, pipe-hides-git-failure): refused."
 GU_TOOL_REFUSAL = "Exit code 1\nmerge: refused: the run of this head is red."
-GU_CLAIM_STEP = "merge: pushed the claim commit. Run --confirm again."
+GU_CLAIM_STEP = claim_line(CI_PR, "feat-own", GU_PUSHED_SHA) + " (the claim step's cite)"
 
 
 def gu_repo(slug=GU_OWN, stamp=None):
@@ -8365,7 +8371,8 @@ def GU09_a_refusal_by_the_merge_tool_quiets_it_until_the_next_turn_or_verdict():
 @case
 def GU10_a_quieted_debt_comes_back_at_the_next_turn_or_verdict():
     """GU10. green-unqueued: after a refusal by the merge tool the debt is owed again at the next user turn and at the next
-    verdict of another of the session's PRs. A claim step moves the head, so its next turn asks nothing (a known gap)"""
+    verdict of another of the session's PRs. A claim step moves the head, so its next turn asks nothing until a green line
+    on the new head, which makes the PR owed again"""
     repo = gu_repo()
     refused = gu_owed(repo) + gu_call(repo, GU_TOOL_REFUSAL, is_error=True)
     problems = ["next turn: " + p for p in gu_demand(refused + [prompt("go on")])]
@@ -8373,7 +8380,9 @@ def GU10_a_quieted_debt_comes_back_at_the_next_turn_or_verdict():
     other["cwd"] = repo
     problems += ["another PR's verdict: " + p for p in gu_demand(refused + [other, prompt("CI red on 1a2b3c4: lint")])]
     claim = gu_owed(repo) + gu_call(repo, GU_CLAIM_STEP)
-    return problems + ["claim step: " + p for p in gu_no_demand(claim + [prompt("go on")], head=GU_PUSHED_SHA)]
+    problems += ["claim step: " + p for p in gu_no_demand(claim + [prompt("go on")], head=GU_PUSHED_SHA)]
+    return problems + ["claim step, then green on the new head: " + p
+                       for p in gu_demand(claim + [gu_green(sha=GU_PUSHED_SHA[:7])], head=GU_PUSHED_SHA)]
 
 
 @case
