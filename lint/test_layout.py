@@ -1000,6 +1000,32 @@ class HostedMark(GitTree):
         self.assertEqual(len(found), 1, "host/core.mjs holds no single `const ORG` line")
         self.assertEqual(self.layout.HOSTED_OWNER, found[0], "layout.HOSTED_OWNER differs from ORG in host/core.mjs")
 
+    def test_a_malformed_hosted_origin_gives_no_hosted_address(self):
+        """A lint/layout.json "hosted-origin" that is not https://<host> (lowercase, no port, path or slash) gives no
+        hosted address, so the page stays the claude.ai link and no hosted link counts."""
+        real = self.layout.layout()
+        good, addr = "https://waiting.made-up.workers.dev", "repo/swlshiv-widgets"
+        self.repo('{"hosted": true}')
+        for why, value in (("a trailing slash", good + "/"),
+                           ("no scheme", "waiting.made-up.workers.dev"),
+                           ("a number", 7),
+                           ("an empty string", ""),
+                           ("http", "http://waiting.made-up.workers.dev"),
+                           ("a path", good + "/state"),
+                           ("a query", good + "?addr=" + addr),
+                           ("a fragment", good + "#top"),
+                           ("userinfo", "https://user@waiting.made-up.workers.dev"),
+                           ("an uppercase host", "https://Waiting.made-up.workers.dev"),
+                           ("a port", good + ":8443")):
+            with self.subTest(origin=why), \
+                    mock.patch.object(self.layout, "layout", return_value=dict(real, **{"hosted-origin": value})):
+                try:
+                    got = (self.layout.waiting_page(self.tree),
+                           self.layout.is_waiting_page_url(self.tree, "%s/?addr=%s" % (value, addr)))
+                except Exception as err:
+                    got = "raised %s" % type(err).__name__
+                self.assertEqual(got, (self.URL, False), "the layout's hosted-origin with %s gave a hosted address" % why)
+
     def test_a_marked_repo_gets_its_hosted_address(self):
         for label, link, slug in (("with a claude.ai link", True, "widgets"), ("with no link", False, "gadgets")):
             with self.subTest(label):
