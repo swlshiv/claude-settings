@@ -106,7 +106,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
+        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py reads no brief for this rule, and decision haiku-prompt-hooks lists the briefs it does read (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
       }
     },
     "roles-third-round-steps-up": {
@@ -370,7 +370,7 @@
     "tokens-point-brief-at-files": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026)."
+        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py reads no brief for this rule, and decision haiku-prompt-hooks lists the briefs it does read (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "tokens-read-report-not-transcript": {

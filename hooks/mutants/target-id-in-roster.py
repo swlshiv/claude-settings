@@ -10,4 +10,8 @@ ROWS = [
      "                if created:  # this session started it",
      "                if False:  # this session started it",
      "guard", "created with no tags is allowed, by a sender whose own id is unknown"),
+    ("target-id-in-roster: the own record is read only when it holds a tags list, so the parent a record with none names is refused",
+     '                        if ccr["id"] == own_id:\n                            newest = ccr\n',
+     '                        if ccr["id"] == own_id and isinstance(ccr.get("tags"), list):\n                            newest = ccr\n',
+     "guard", "the parent id that the sender's own get_session names is allowed"),
 ]

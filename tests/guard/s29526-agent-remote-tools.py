@@ -6,7 +6,7 @@ AGENT_ID_VALUE = "a1b2c3d4e5f607182"  # 17 hex characters, the measured agent_id
 # triage target is the allowed one (archive_allow above), so the archive rows reach the agent rule on old code.
 OUTWARD_CALLS = (
     ("create_session", {"prompt": "x"}, None),
-    ("archive_session", {"session_id": ROLE_OTHER}, role_path("archive-triage")),
+    ("archive_session", {"session_id": ROLE_OTHER}, role_path("arch-done")),
     ("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, None),
     ("set_session_tags", {"session_ids": ["session_AGENTTAG01"], "add": ["x"]}, None),
     ("create_trigger", {"name": "x", "prompt": "x", "initiation": "own_followup"}, None),
@@ -35,7 +35,10 @@ def remote_call(tool, tool_input, agent_id=None, agent_type=None, transcript=Non
 
 
 def outward_case(name, expected, tool, tool_input, transcript, agent_id=None, agent_type=None, **kw):
-    """One case on a claude-code-remote payload. A transcript-reading call runs in ROLE_ENV, as archive_allow does."""
+    """One case on a claude-code-remote payload. A transcript-reading call runs in ROLE_ENV, as archive_allow does, and
+    with the fake pull request tool that lane-closes-after-records reads an archived target's work with."""
+    if transcript:
+        kw.setdefault("env_path", fake_gh_path(ARCHCLOSED))
     add(name, expected, raw=remote_call(tool, tool_input, agent_id, agent_type, transcript),
         env=ROLE_ENV if transcript else None, **kw)
 
@@ -93,7 +96,7 @@ OWNED_PINNED = {
 }
 # The shape an owner lets through, with the transcript it reads: a non-lane target.
 OWNER_PASSES = {
-    "mcp__claude-code-remote__archive_session": ({"session_id": ROLE_OTHER}, role_path("archive-triage")),
+    "mcp__claude-code-remote__archive_session": ({"session_id": ROLE_OTHER}, role_path("arch-done")),
 }
 for _full in PINNED_OUTWARD_TOOLS:
     _short = _full[len(REMOTE_PREFIX):]

@@ -1,8 +1,7 @@
 Grant: "<exact words>" (owner, <time>) covers <act>
 Arbiter brief: {{repo}}. Question: {{question}}.
 
-The coordinator starts the arbiter only on the owner's grant. Its tags are `cs-repo:{{repo}}` and
-`cs-build:arbiter`, set by the coordinator at spawn. It is for a long run the owner does not want to sit through.
+The coordinator starts the arbiter only on the owner's grant. It is for a long run the owner does not want to sit through.
 
 ## Task
 
