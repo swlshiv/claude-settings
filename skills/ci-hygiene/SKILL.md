@@ -111,7 +111,9 @@ lint is owed.
    decision `hang-stop`). Each workflow sets `defaults.run.shell` to a line that runs `bin/hang-shell`. A child repo
    takes that line from `snippets.md`, "Hang stop in a child repo". The hang shell stops a
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
-   gets the same stop. A third-party `uses:` step gets none. A step whose line finds no `bin/hang-shell` gets a
+   gets the same stop. A third-party `uses:` step gets none. One stall still ends: a workflow with `actions/checkout` sets
+   git's silence stop in its top-level `env:` (the same snippet), so a fetch that gets no byte for 600 s ends and checkout
+   tries again. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
@@ -525,8 +527,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a running
    default-branch run? Read the block. Compare it with `snippets.md`, section 4. Does a close or a return to draft
    cancel the PR's runs (step 4)? <!-- hand:ci-run-groups -->
-7. Does no job or step set `timeout-minutes`, and does each `run:` step run under a hang-shell line
-   (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
+7. Does no job or step set `timeout-minutes`, does each `run:` step run under a hang-shell line, and does each
+   checkout have git's silence stop (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
    that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings

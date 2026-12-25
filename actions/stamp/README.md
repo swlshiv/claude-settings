@@ -232,6 +232,9 @@ on:
   pull_request:
   push:
     branches: [main]
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 jobs:
   check:
     runs-on: ubuntu-latest
