@@ -49,7 +49,8 @@ pc_write("data that is a list is refused on a merge", "deny", [pc_op(op="merge",
 pc_write("data that is a string is refused on an update", "deny", [pc_op(op="update", data="x")])
 pc_write("the op upsert is refused", "deny", [pc_op(op="upsert")])
 pc_write("a path that is a number is refused", "deny", [pc_op(path=5)])
-pc("files as a string is refused", "deny", PC_KNOWN + "db_write_files", slug=PC_SLUG, files="answers/a-1")
+# The empty string: iterating it finds no bad entry, so only the list check refuses it.
+pc("files as a string is refused", "deny", PC_KNOWN + "db_write_files", slug=PC_SLUG, files="")
 pc("a db_str_replace whose field is a number is refused", "deny", PC_KNOWN + "db_str_replace", slug=PC_SLUG,
    path="answers/a-1", field=5, old_str="a", new_str="b")
 pc("a db_str_replace with a list as new_str is refused", "deny", PC_KNOWN + "db_str_replace", slug=PC_SLUG,
@@ -71,6 +72,7 @@ pc_write("a db_write with a stray action get is refused", "deny", [pc_op()], act
 pc_write("a db_write with a stray url is refused", "deny", [pc_op()], url=PQ_URL)
 
 # Controls: a read, whatever its input, on a known and a renamed server.
+# copy-of: hooks/shared_names.py: a pin, so a read that leaves PAGE_DB_READS turns its case red
 for pc_read in ("get", "list", "query", "profiles", "rules_get", "usage", "whoami"):
     for pc_label, pc_server in (("claude-artifacts", PC_KNOWN), ("a UUID server", PC_UUID)):
         pc("db_%s with odd input on %s is allowed" % (pc_read, pc_label), "allow", pc_server + "db_" + pc_read,
