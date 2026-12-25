@@ -2101,7 +2101,7 @@ def find_stray_test_processes():
     if sys.platform == "darwin":
         cwds = _all_cwds_macos() or []  # one `lsof` for every process
     else:
-        cwds = [(pid, process_cwd(pid)) for pid in list_all_pids() or []]
+        cwds = [(pid, process_cwd(pid)) for pid in _run_pids() or []]
     found = []
     for pid, cwd in cwds:
         if not cwd or not _cwd_under_checkout(cwd, root) or not _folder_is_gone(cwd):
@@ -2121,7 +2121,12 @@ def stray_test_pass(confirm: bool):
         if not confirm:
             print("  WOULD reap pid=%d %s" % (d["pid"], d["cwd"]))
             continue
-        if _past_deadline() or _start_identity(d["pid"]) != d["start"]:  # a pid can be reused
+        if _past_deadline():
+            continue
+        # A pid can be reused, and the shared cwd table may be older than the start identity: read this
+        # one folder again, then the identity, so both are about the process that gets the signal.
+        cwd = process_cwd(d["pid"])
+        if cwd != d["cwd"] or not _folder_is_gone(cwd) or _start_identity(d["pid"]) != d["start"]:
             continue
         reap_listener(d)
         if "error" in d:
@@ -2759,13 +2764,37 @@ def derived_data_pass(confirm: bool) -> int:
 SESSION_MARK = os.path.join(".claude", "shell-snapshots")
 
 
+# Within `_sweep_roots`, the loose-process report and the stray test process pass share one pid list.
+_PID_SHARE = None  # {} while a run shares it; its "pids" key holds the read, None if it failed
+
+
+@contextlib.contextmanager
+def shared_pid_list():
+    """Within the block, `_run_pids` reads the machine pid list once, at its first call."""
+    global _PID_SHARE
+    outer, _PID_SHARE = _PID_SHARE, {}
+    try:
+        yield
+    finally:
+        _PID_SHARE = outer
+
+
+def _run_pids():
+    """The run's shared pid list when one is active (`shared_pid_list`), else one read."""
+    if _PID_SHARE is None:
+        return list_all_pids()
+    if "pids" not in _PID_SHARE:
+        _PID_SHARE["pids"] = list_all_pids()
+    return _PID_SHARE["pids"]
+
+
 def find_loose_processes():
     """Return one dict per ORPHANED process whose argv contains a shell-snapshots path, or `None`
     when the pid enumeration failed. REPORT ONLY: nothing here, and nothing in `main`, signals
     one. Dict: {"pid", "command", "orphan", "owner"}; `orphan` and `owner` are True or None
     (unreadable). A process that is not an orphan (a live session's shell wrapper) is left
     out, and so is a process of another user. An unreadable owner or orphan read is listed."""
-    pids = list_all_pids()
+    pids = _run_pids()
     if pids is None:
         return None
     found = []
@@ -5325,6 +5354,7 @@ def draft_idle_pass(results, confirm):
             print("    " + line)
 
 
+@shared_pid_list()
 def _sweep_roots(args, roots, restore_log_path, mode):
     def one(root):
         result = sweep_repo(root, args.confirm, restore_log_path, mode, args.attended)
