@@ -27,7 +27,7 @@ session transcripts, not a repo.
 | --- | --- | --- |
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
-| Outcomes | `grep -c "rule:" CLAUDE.md`, with 0, read each bullet; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
+| Outcomes | read each line of `CLAUDE.md` and `.claude/rules/*.md`; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
@@ -61,8 +61,8 @@ Each probe prints its group line first, then its item lines, the order the score
 
 ## Local rules
 
-- A local rule is a line with a `rule:` anchor. In a file with no anchors, it is each bullet that tells a session what to do.
-- The reason meets the bar of claude-settings' own map, `lint/rule_mechanisms.json` (kinds `unmechanized` and `judgment`): it is written for that one rule, and it says what no check reads today. `None enforces it yet` alone is no reason.
+- A local rule is a line of the child's `CLAUDE.md` or `.claude/rules/` that tells a session what to do in that repo. It needs no `rule:` anchor.
+- The reason holds what claude-settings' own map asks of its rules (`_note` in `lint/rule_mechanisms.json`). For a rule that a check could hold, it says what a hook or check would have to see. For any other rule, it says why only judgment can apply it. Several rules may share a reason that is true of each. `None enforces it yet` alone is no reason.
 - The reading checks the reason against the repo: one that is no longer true is a gap.
 
 ## Layout
@@ -101,7 +101,7 @@ Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each 
 
 ### Mac checks
 
-A check that only a Mac can run, such as one of an iPhone app screen or a widget, counts like any other. It draws the screen at the sizes and themes that the screen ships in, and it fails on a named fault. CI need not run it. One green run on a commit that holds the screen's present files proves it. Until then the row is a gap, and a debt record names the screens that are left.
+A check that only a Mac can run, such as one of an iPhone app screen or a widget, counts like any other. It draws the screen at the sizes and themes that the screen ships in, and it fails on a named fault. CI need not run it. One green run of the check as it is now, on a commit that holds the screen's present files, proves it. Until then the row is a gap, and a debt record names the screens that are left.
 
 ## iOS
 
