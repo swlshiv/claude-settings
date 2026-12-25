@@ -19,7 +19,7 @@ The rules are SKILL.md "Read the answers" ("A decision answer is clear only when
 `--mail` (class MailMode; decision page-moves-off-claude-artifacts, "page_grant mail mode") judges an answer that came as
 page mail: `page_grant.py --mail --root CHECKOUT --page-url URL --item ID --pick KEY [--as-lane SLUG]`. The store is the
 record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. page_grant.PAGE_BOT holds the
-App's bot name and is None until a live test names it.
+App's bot name. The page's mail commit has that name as its author and `GitHub` as its committer.
 """
 import importlib.util
 import json
@@ -766,17 +766,18 @@ class Unknown(Base):
         self.assertUnknown(self.check(self.repo(), fetched), "fetched answer file is not JSON")
 
 
-BOT = "page-fixture-app[bot]"  # patched over page_grant.PAGE_BOT: the real name is not known yet
+BOT = "swlshiv-waiting-page[bot]"  # the author of the page's mail commit, as a live send wrote it
+SHIPPED, UNSET = "shipped", "unset"  # page_grant.PAGE_BOT as the script ships, or patched to None
 MAIL_ITEM = "item-0003"
 FIRST_AT, SECOND_AT = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z"
-# Loads the checker, patches PAGE_BOT unless argv[2] is "-" (the script as it ships), and runs main.
+# Loads the checker, patches PAGE_BOT to None when argv[2] is UNSET, and runs main.
 RUN_PATCHED = (
     "import importlib.util, sys\n"
     "spec = importlib.util.spec_from_file_location('page_grant_under_test', sys.argv[1])\n"
     "module = importlib.util.module_from_spec(spec)\n"
     "spec.loader.exec_module(module)\n"
-    "if sys.argv[2] != '-':\n"
-    "    module.PAGE_BOT = sys.argv[2]\n"
+    "if sys.argv[2] == 'unset':\n"
+    "    module.PAGE_BOT = None\n"
     "sys.exit(module.main(sys.argv[3:]))\n")
 
 
@@ -799,7 +800,7 @@ class MailMode(SW.MailSide):
 
     def setUp(self):
         super().setUp()
-        self.by_bot = dict(self.mailbox.env, GIT_AUTHOR_NAME=BOT, GIT_COMMITTER_NAME=BOT)
+        self.by_bot = dict(self.mailbox.env, GIT_AUTHOR_NAME=BOT, GIT_COMMITTER_NAME="GitHub")
         self.by_session = dict(self.mailbox.env)
         self.mailbox.env = self.by_bot
 
@@ -843,7 +844,7 @@ class MailMode(SW.MailSide):
         self.assertEqual(done.returncode, 0, "setup: git %s: %s" % (" ".join(args), done.stderr))
         return done.stdout.strip()
 
-    def check(self, pick="a", bot=BOT, **env):
+    def check(self, pick="a", bot=SHIPPED, **env):
         """One `--mail` run. The extras file names the fixture's store as the record branch, as after cutover, and is
         removed again, because capture refuses the record branch."""
         extras = os.path.join(self.clone, EXTRAS)
@@ -953,13 +954,21 @@ class MailMode(SW.MailSide):
         self.assertMailCounted(self.check())  # control: the same hand-built state with the page's header
 
     def test_mail_added_by_a_session_identity_not_counted(self):
-        self.hand_taken("ans-1", by=self.by_session)
-        self.assertRefused(self.check(), "bot")
+        self.hand_taken("mail-bot")
+        self.assertMailCounted(self.check())  # control: the bot is the author, GitHub the committer
+        others = (("a person", "Pat Person", "GitHub"), ("claude", "Claude", "Claude"),
+                  ("another app", "github-actions[bot]", "GitHub"), ("no suffix", BOT[:-len("[bot]")], "GitHub"),
+                  ("committer only", "Pat Person", BOT))
+        for n, (name, author, committer) in enumerate(others):
+            with self.subTest(name):
+                self.hand_taken("mail-other-%d" % n,
+                                by=dict(self.by_session, GIT_AUTHOR_NAME=author, GIT_COMMITTER_NAME=committer))
+                self.assertRefused(self.check(), "bot")
 
     def test_mail_answer_unknown_while_the_bot_name_is_unset(self):
         self.captured("ans-1", saved())
-        self.assertRefused(self.check(bot="-"), "bot", codes=(2,))
-        self.assertMailCounted(self.check())  # control: the same state with the name patched
+        self.assertRefused(self.check(bot=UNSET), "bot", codes=(2,))
+        self.assertMailCounted(self.check())  # control: the same state with the shipped name
 
     def test_mail_read_that_fails_is_unknown_though_an_earlier_run_holds_a_copy(self):
         self.captured("ans-1", saved())
