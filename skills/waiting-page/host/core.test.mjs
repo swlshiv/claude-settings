@@ -62,6 +62,9 @@
      "manual" hands back the 301, and "error" throws.
    - POST /send and POST /undo write only when SEND_ONLY_ADDRS is `*` (every address) or lists the address. Unset or
      empty refuses every write. world()'s env holds `*`.
+   - An address takes sends when SEND_ONLY_ADDRS allows it, and its page mark holds `hosted: true` or the address is
+     named there itself. `*` names no address. POST /send and POST /undo write only then, and GET /state says it in the
+     boolean `takesSends`, which it leaves out when the mark cannot be read.
    - GET /repos needs the read App: with none set it is 500 that names the READ_ settings.
    - GET /threads[?before=] and GET /chat are the chat view (CHAT_KEY_HASHES). The fake answers the history query
      (aliases `tip` and `page`, variable `from`), the recursive tree REST read and the blob query (aliases b0..bN of
@@ -118,7 +121,7 @@ const storeUrl = (kind) => `https://api.github.com/repos/${STORE_REPO}/contents/
 const RAW_HOST = `https://raw.githubusercontent.com/${STORE_REPO}/${STORE_BRANCH}/waiting/`;
 /* The view and status files are valid JSON with odd whitespace, on purpose: a route that parses and re-serialises
    either one changes its bytes, and the reply must carry them as they are. */
-const VIEW = '{ "v" :1,\r\n\t"items": [ {"id": "q-1", "kind": "answer"} ]  }\n';
+const VIEW = '{ "v" :1,\r\n\t"items": [ {"id": "q-1", "kind": "answer"} ],\r\n\t"meta":{"page" : {"hosted":true}}  }\n';
 const STATUS = '{\n\t"open": 3,  "state" : "waiting" }\n';
 const ODD_VIEWS = {
   "CRLF and tabs": '{\r\n\t"v"\t:1,\r\n\t"items":[\r\n\t]\r\n}\r\n',
@@ -1777,12 +1780,14 @@ test("GET /state returns all ten open mail files, with no cap on their count", a
   );
 });
 
-test('GET /state with no open mail ends its reply with an empty "mail" list', async () => {
+test('GET /state with no open mail carries an empty "mail" list after the stored view', async () => {
   const w = world();
   w.state.mail = [];
   const res = await run(w, readReq());
   assert.equal(res.status, 200, "GET /state: status");
-  assert.ok((await res.text()).endsWith(',"mail":[]}'), "GET /state: reply does not end with an empty mail list");
+  const text = await res.text();
+  assert.deepEqual(JSON.parse(text).mail, [], "GET /state: mail is not an empty list");
+  assert.ok(text.startsWith(`{"v":1,"view":${VIEW},"mail":[]`), "GET /state: view bytes before the mail list changed");
 });
 
 test("GET /state reads mail/<addr>/ with one GraphQL call, authorized with the App's installation token", async () => {
@@ -1811,6 +1816,7 @@ test("GET /state makes at most three subrequests: the token, the view and the ma
   assert.ok(subrequests(w) <= 3, `GET /state: subrequest count is ${subrequests(w)}`);
   assert.equal(repoReads(w).length, 0, "GET /state: a hit read the repo");
   assertStoreRead(w, "view", "/state");
+  assert.equal((await res.json()).takesSends, true, "GET /state, a view that carries the mark: takesSends");
 });
 
 test("GET /state keeps an answer in the reply when a capture lands between its two reads", async () => {
@@ -1916,6 +1922,7 @@ const UNDO = { addr: ADDR, id: "ans-1" };
 const OPEN = { [MESSAGE_PATH]: GOOD_TEXT };
 const undo = ({ body = UNDO, ...rest } = {}) => req({ path: "/undo", body, ...rest });
 const deletes = (w) => w.calls.filter((c) => c.method === "DELETE");
+const mailGets = (w) => w.calls.filter((c) => c.method === "GET" && /\/contents\/(mail|done)\//.test(c.url));
 const held = (w) => Object.fromEntries(w.store);
 
 test("POST /undo of an open page mail gets 200 with the id, and the file is gone", async () => {
@@ -1938,7 +1945,7 @@ test("POST /undo reads the open file on branch mail, then deletes that path with
   assert.equal(body.sha, blobSha(GOOD_TEXT), "undo: DELETE sha");
   assert.ok(body.message, "undo: DELETE has no commit message");
   assert.equal(del.headers.get("authorization"), `Bearer ${w.tokens[0]}`, "undo: DELETE authorization");
-  const reads = w.calls.filter((c) => c.method === "GET" && c.url.includes("/contents/"));
+  const reads = mailGets(w);
   assert.equal(reads[0].url, `${MESSAGE_PATH}?ref=mail`, "undo: read URL");
 });
 
@@ -2065,7 +2072,7 @@ for (const [what, gets] of FAILED_READS) {
   test(`POST /undo whose ${what} gets 502 and deletes nothing`, async () => {
     const w = world({ files: OPEN, gets });
     const res = await run(w, undo());
-    const readCount = w.calls.filter((c) => c.method === "GET" && c.url.includes("/contents/")).length;
+    const readCount = mailGets(w).length;
     assert.equal(readCount, gets.length, `${what}: read count`);
     assert.equal(res.status, 502, `${what}: status`);
     assert.equal(deletes(w).length, 0, `${what}: DELETE count`);
@@ -2813,6 +2820,10 @@ for (const [what, meta] of Object.entries(UNMARKED)) {
     const env = { ...w.env, ALLOWED_ADDRS: `${ADDR},${ORG_ADDR}` };
     const res = await run(w, req({ body: { ...GOOD, addr: ORG_ADDR } }), env);
     assert.equal(puts(w).length, 0, `unmarked repo (${what}): PUT count`);
+    w.store.set(mailUrl(ORG_ADDR), GOOD_TEXT);
+    const undone = await run(w, undo({ body: { addr: ORG_ADDR, id: "ans-1" } }), env);
+    assert.equal(deletes(w).length, 0, `unmarked repo (${what}): DELETE count`);
+    assert.equal(undone.status, 403, `unmarked repo (${what}): undo status`);
     assert.ok(res.status >= 400 && res.status < 500 && res.status !== 401, `unmarked repo (${what}): status ${res.status}`);
     const { error } = await res.json();
     assert.ok(typeof error === "string" && error !== "", `unmarked repo (${what}): no reason in the reply`);
@@ -2935,6 +2946,10 @@ test("a send whose page mark cannot be read gets 502 and writes nothing", async 
     const res = await run(w, req());
     assert.equal(puts(w).length, 0, `mark read ${how}: PUT count`);
     assert.equal(res.status, 502, `mark read ${how}: status`);
+    w.store.set(MESSAGE_PATH, GOOD_TEXT);
+    const undone = await run(w, undo());
+    assert.equal(deletes(w).length, 0, `mark read ${how}: DELETE count`);
+    assert.equal(undone.status, 502, `mark read ${how}: undo status`);
   }
 });
 
@@ -2956,6 +2971,15 @@ const HELD_ROUTES = {
   "/undo": (addr) => undo({ body: { addr, id: "ans-1" } }),
 };
 
+const unmarkedFile = metaFile("Page test", "#123456", {});
+const UNMARKED_VIEW = '{"v":1,"items":{},"meta":{}}';
+/* The states of a store whose page mark does not say hosted, or cannot be read. */
+const NO_MARK = {
+  "no mark file": (state) => { state.meta = undefined; state.view = UNMARKED_VIEW; },
+  "a mark with no hosted key": (state) => { state.meta = unmarkedFile; state.view = UNMARKED_VIEW; },
+  "a mark that cannot be read": (state) => { state.metaFails = 500; state.view = UNMARKED_VIEW; },
+};
+
 for (const [path, ask] of Object.entries(HELD_ROUTES)) {
   test(`POST ${path} with SEND_ONLY_ADDRS set refuses every other address and writes nothing`, async () => {
     for (const addr of [ADDR, ORG_ADDR]) {
@@ -2969,10 +2993,13 @@ for (const [path, ask] of Object.entries(HELD_ROUTES)) {
   });
 
   test(`POST ${path} with SEND_ONLY_ADDRS set writes for the listed address`, async () => {
-    const w = heldWorld();
-    const res = await run(w, ask(HELD_TO), { ...w.env, SEND_ONLY_ADDRS: HELD_TO });
-    assert.equal(res.status, 200, "listed address: status");
-    assert.equal(writesOf(w).length, 1, "listed address: write count");
+    for (const [what, set] of Object.entries(NO_MARK)) {
+      const w = heldWorld();
+      set(w.state);
+      const res = await run(w, ask(HELD_TO), { ...w.env, SEND_ONLY_ADDRS: HELD_TO });
+      assert.equal(res.status, 200, `listed address, ${what}: status`);
+      assert.equal(writesOf(w).length, 1, `listed address, ${what}: write count`);
+    }
   });
 
   for (const value of [undefined, "", "   ", ",", " , , "]) {
@@ -3004,6 +3031,58 @@ test("the committed wrangler.toml holds POST /send and POST /undo to the test ad
       assert.equal(writesOf(w).length, 0, `POST ${path} to ${addr} under the committed var: write count`);
     }
   }
+});
+
+/* ---------- GET /state: takesSends, the answer POST /send and POST /undo act on ---------- */
+
+async function stateOf(w, addr, only) {
+  const res = await run(w, readReq({ addr }), { ...w.env, SEND_ONLY_ADDRS: only });
+  assert.equal(res.status, 200, "GET /state: status");
+  return { res, body: await res.json() };
+}
+
+test("GET /state says takesSends true for an address SEND_ONLY_ADDRS names, whatever its page mark", async () => {
+  for (const [what, set] of Object.entries(NO_MARK)) {
+    const w = heldWorld();
+    set(w.state);
+    const { body } = await stateOf(w, HELD_TO, HELD_TO);
+    assert.equal(body.takesSends, true, `named address, ${what}: takesSends`);
+  }
+});
+
+test("GET /state under SEND_ONLY_ADDRS * takes takesSends from the page mark, and leaves it out when the mark cannot be read", async () => {
+  const marks = { "hosted true": [metaFile("Page test", "#123456"), true], "hosted false": [metaFile("Page test", "#123456", { hosted: false }), false], "no hosted key": [unmarkedFile, false], "no mark file": [undefined, false] };
+  for (const [what, [meta, takes]] of Object.entries(marks)) {
+    const w = world();
+    w.state.meta = meta;
+    w.state.view = UNMARKED_VIEW;
+    const { body } = await stateOf(w, ADDR, "*");
+    assert.equal(body.takesSends, takes, `${what}: takesSends`);
+  }
+  for (const how of ["throw", 403, 500]) {
+    const w = world();
+    w.state.metaFails = how;
+    w.state.view = UNMARKED_VIEW;
+    const { body } = await stateOf(w, ADDR, "*");
+    assert.ok(!("takesSends" in body), `mark read ${how}: takesSends is ${body.takesSends}, not left out`);
+  }
+});
+
+test("GET /state says takesSends false for an address SEND_ONLY_ADDRS does not allow, marked or not", async () => {
+  for (const only of [HELD_TO, "", undefined]) {
+    const w = world();
+    const { body } = await stateOf(w, ADDR, only);
+    assert.equal(body.takesSends, false, `SEND_ONLY_ADDRS ${JSON.stringify(only)}: takesSends`);
+  }
+});
+
+test("GET /state's ETag changes when takesSends does, with the view and the mail unchanged", async () => {
+  const w = world();
+  const { res: first } = await stateOf(w, ADDR, "*");
+  const env = { ...w.env, SEND_ONLY_ADDRS: HELD_TO };
+  const second = await run(w, readReq({ ifNoneMatch: etagOf(first) }), env);
+  assert.equal(second.status, 200, "GET /state with the old ETag after takesSends changed: status");
+  assert.notEqual(etagOf(second), etagOf(first), "GET /state: ETag after takesSends changed");
 });
 
 /* ---------- the two Apps: store reads take the read App's token, mail takes the mailbox App's ---------- */

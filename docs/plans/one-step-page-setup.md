@@ -10,7 +10,7 @@ Owner's condition (ruling `own-old-page-checks-at-switch`, owner, 2026-12-24 19:
 
 One Worker, one address and one device key serve every repo in the `swlshiv` org. A repo needs no deploy, key, registry line or act by him.
 
-- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`.
+- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`, which means "this repo has switched to the hosted page". That is the only new field. Name and colour stay in `identity`.
 - **Repo list.** New route `GET /repos` (device key needed). One GraphQL call with the shared read App lists the org's repos and reads that file from each `roadmap` branch. It returns address, name and colour. A partial reply gets 502, never a short list. Nothing stores the list.
 - **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max, whose reach by the shared App is unread).
 - **Session address.** The hosted origin is one key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo. This lands before the switch, so `page_link_check` accepts the hosted link.
@@ -34,7 +34,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
    - a missing status file reads as "none yet".
 3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Red: a marked repo gets its hosted address; an unfetched branch reads unknown; one git process per call, no file written.
 4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`, `turn_line`, `hooks/local_time.py`). Red: a hosted repo prints no "behind" line and no republish of the frozen page.
-5. **Page** (`page.html`, `tests/page.test.mjs`). Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
+5. **Page** (`page.html`, `tests/page.test.mjs`). Built: docs/design/page-repo-list.html. Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
 6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret.
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.
 8. **Cloud mail.** Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
