@@ -55,7 +55,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
-LANE_LINE = "Lane brief:"  # a copy of shared_names.LANE_BRIEF_MARKER: this hook imports nothing of ours at load, so that it fails open; hooks/test_start_check.py keeps them equal
+LANE_LINE = "Lane brief:"  # a copy of shared_names.LANE_BRIEF_MARKER: this hook loads with no file of ours, so that it fails open; hooks/test_start_check.py keeps them equal
 LANE_AND_OWNER = (
     "Look at this session's first message. If its task opens with a `%s` line (a Grant line may come first), this "
     "session is a lane and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session without the line "
@@ -65,7 +65,10 @@ LANE_AND_OWNER = (
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
 STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
 LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
-START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
+try:
+    from shared_names import DESKTOP_START_TOOL as START_TOOL  # the tool a caller starts a session with
+except Exception:  # a missing or old shared_names.py must not stop the load: this hook fails open
+    START_TOOL = None
 START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
 BLOCK_REASON = (
     "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "
@@ -192,8 +195,8 @@ def content_items(record):
 def start_call_names():
     """The tool names of a call that starts a session: start_session, and the start-lane mod's, whose tool_use holds the
     same `prompt` and `model`."""
-    from shared_names import START_LANE_TOOL
-    return (START_TOOL, START_LANE_TOOL)
+    from shared_names import CREATE_SESSION_TOOL, SESSION_STARTS
+    return tuple(name for name in SESSION_STARTS if name != CREATE_SESSION_TOOL)
 
 
 def find_start_call(caller_transcript, started_id, prompt):

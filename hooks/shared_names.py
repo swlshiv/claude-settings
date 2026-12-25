@@ -238,6 +238,10 @@ CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
 # The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
 # through the desktop start tool, so each check that reads a start call after it runs reads this name too.
 START_LANE_TOOL = "mcp__start-lane__start_lane"
+# The desktop app's own start, and the start table: every tool name that starts a session. create_session is judged before
+# the call; the others are read after it (hooks/start_check.py start_call_names, hooks/start_session_audit.py).
+DESKTOP_START_TOOL = "mcp__ccd_session__start_session"
+SESSION_STARTS = (DESKTOP_START_TOOL, START_LANE_TOOL, CREATE_SESSION_TOOL)
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
