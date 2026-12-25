@@ -2,6 +2,8 @@
 
 Read this when the writer keeps the page's copy in the repo, when a repo registers an artifact, or before the Claude account, the org or the machine changes.
 
+On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData"). The store is the copy there.
+
 ## Keep a copy in the repo
 
 A page that is lost or moved to another org takes its items with it. So the writer keeps a copy of the page's data in the repo (decision

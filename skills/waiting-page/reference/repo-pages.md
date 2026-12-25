@@ -2,6 +2,8 @@
 
 Read this when a repo makes its waiting page, when its roadmap block changes, or when `page.html` changes.
 
+On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData").
+
 ## Make a repo's page
 
 Triage runs this when `python3 ~/.claude/lint/layout.py waiting-page <repo root>` prints `unknown`.

@@ -1,5 +1,7 @@
 # Routing and sessions
 
+On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step in this file has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData").
+
 Read this when the writer role moves to a new session, when an ask arrives, when `--unread` names a lane to tell, or when one session sends a message to another.
 
 ## Tell the step's lane
@@ -15,7 +17,7 @@ The receiver of an answer is the roadmap step in its item's `home`, and the addr
 - A `local_<id>` lane takes no mail: send the same body with the desktop tool `mcp__ccd_session_mgmt__send_message`. Its result ends `(delivery: <state>; message_id: <id>)`, and that `message_id` is `--msg`. Record a `delivered` state. A `queued` state counts only as decision `questions-go-to-owner` says for a queued send. An `undelivered` state is not sent and is not recorded. A writer with no such tool tells the coordinator and records that send's id with `--delivered-to` the step's lane, as for an ended lane.
 - An ended lane: `mail send` checks no session, so it exits 0 for an ended one too. Read the lane with `get_session`, as SKILL.md "Never-ending wait" does. When it has ended, mail the coordinator instead (`lease show coordinator` names it), and record that mail's `<id>` with `--delivered-to <addr>`, the step's lane.
 - Record with the close: `stale_pages.py --close-batch ... --receipt <file> --delivered-to <addr> --msg <id>`. Pass `--receipt` whenever `receipts/<id>` exists: the write is a set, so without it the earlier sends are lost.
-- Record with no close batch (a closed item, a chat answer, or an answer that stays open): read `receipts/<id>`, then write it with `ArtifactData update`, or `set` when it does not exist. `delivered` is the list already there plus `{addr, msg, at}`, with `at` the time now (ISO UTC, trailing `Z`). A later close batch passes `--receipt`, so the entries stay.
+- Record with no close batch (a closed item, a chat answer, or an answer that stays open): read `receipts/<id>`, then write it with `ArtifactData update`, or `set` when it does not exist (on a moved repo, both are one store write in the same batch form; the table in `SKILL.md`, "On a moved repo: git in place of ArtifactData", gives each row). `delivered` is the list already there plus `{addr, msg, at}`, with `at` the time now (ISO UTC, trailing `Z`). A later close batch passes `--receipt`, so the entries stay.
 
 ## Rotate the writer
 

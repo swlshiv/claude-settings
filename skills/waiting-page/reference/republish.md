@@ -2,7 +2,7 @@
 
 Read this when the writer republishes the page, rebuilds it from the repo, or merges a copy into a live page.
 
-On a moved repo no page is republished, rebuilt or merged, so only step 2's checks apply, through `--store` (see step 2). Each store write is its own commit on the record branch (decision page-moves-off-claude-artifacts), and the Status tab takes `waiting/status.json` (skill roadmap, "Publish the roadmap block").
+On a moved repo no page is republished, rebuilt or merged, so only step 2's checks apply, through `--store` (see step 2). Each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData"). Each store write is its own commit on the record branch (decision page-moves-off-claude-artifacts), and the Status tab takes `waiting/status.json` (skill roadmap, "Publish the roadmap block").
 
 ## Keep the page on main's code
 

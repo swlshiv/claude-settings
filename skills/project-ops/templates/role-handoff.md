@@ -44,7 +44,7 @@ Watch: <page URL>
 
 <One `Watch:` line for each page this role owns. The successor runs `ArtifactComments` action `watch`
 on each URL first, before any other act. `Watch: none` is allowed only with `Open items: none`.
-`scripts/check_handoff.py` checks both lines. On a moved repo, the Watch line holds the hosted page's link, the `?addr=` form that `python3 ~/.claude/lint/layout.py waiting-page <repo root>` prints. Nothing is watched with `ArtifactComments` there: an answer arrives as mail, so the successor keeps `mail wait` running.>
+`scripts/check_handoff.py` checks both lines. On a moved repo, the Watch line holds the hosted page's link, the `?addr=` form that `python3 ~/.claude/lint/layout.py waiting-page <repo root>` prints. Nothing is watched with `ArtifactComments` there: an answer arrives as mail, so the successor keeps `mail wait --also repo/<owner>-<repo>` running. A plain `mail wait` does not hear the page's address; `--also` adds it.>
 
 ## Sessions
 
