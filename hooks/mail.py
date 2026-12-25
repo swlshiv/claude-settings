@@ -438,25 +438,34 @@ def turn_start_lines(payload, env):
 
 
 def _pid_alive(pid):
-    if WINDOWS:  # os.kill would end the process there, so ask for its exit code
-        try:
-            import ctypes
-            kernel = ctypes.windll.kernel32
-            handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if not handle:
-                return False
-            code = ctypes.c_ulong()
-            ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-            kernel.CloseHandle(handle)
-            return bool(ok) and code.value == 259  # STILL_ACTIVE
-        except Exception:
-            return True  # unknown reads as alive: the lock deadline still ends a stale waiter
+    """False only when this pid is read as dead."""
+    return _pid_alive_windows(pid) if WINDOWS else _pid_alive_posix(pid)
+
+
+def _pid_alive_windows(pid):
+    """A process this user may not open answers access denied (5), so it exists."""
+    try:  # os.kill would end the process there, so ask for its exit code
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5
+        code = ctypes.c_ulong()
+        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    except Exception:
+        return True  # unknown reads as alive: the lock deadline still ends a stale waiter
+
+
+def _pid_alive_posix(pid):
+    """Signal 0 to another user's process raises EPERM, so it exists."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except OSError:
-        return True  # EPERM: the process exists
+        return True
     return True
 
 
