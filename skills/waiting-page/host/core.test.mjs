@@ -270,8 +270,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   /* `meta` is STORE_REPO's page mark. `repos` holds the other store repos: "owner/name" -> {view, status, meta}, a
      missing one of which answers 404. `org` is what GET /repos reads: pages of GraphQL nodes, and `fail`. */
   /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
-     the status GET /repos/{owner}/{repo} answers. `moved` maps a repo's old "owner/name" to its new one. */
-  const state = { repoFails: false, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+     the status GET /repos/{owner}/{repo} answers. `repoLocation` makes that read a 301 to the URL it holds. `moved` maps a repo's old "owner/name" to its new one. */
+  const state = { repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -319,6 +319,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       if (u === repoAt[0]) {
         if (state.repoFails === "throw") throw new TypeError("fetch failed");
         if (state.repoFails) return json({ message: "refused" }, state.repoFails);
+        if (state.repoLocation) return new Response("{}", { status: 301, headers: { location: state.repoLocation } });
         return held ? json({ name: held.split("/")[1], full_name: held }, 200) : json({ message: "Not Found" }, 404);
       }
       if (!held) return json({ message: "Not Found" }, 404);
@@ -2879,6 +2880,19 @@ for (const [what, to, named] of [["renamed", "swlshiv/degen-two", /degen-two/], 
     assert.equal(puts(w).length, 0, `${what}: PUT count`);
     assert.equal(res.status, 400, `${what}: status`);
     assert.match(String((await res.json()).error), named, `${what}: the reply names the repo`);
+  });
+}
+
+/* The 301 of a send's repo read is fetched by hand, with the App's token, so only GitHub's API may be its target. */
+for (const location of ["https://api.github.com.evil.example/x", "https://api.github.com@evil.example/x", "http://api.github.com/x"]) {
+  test(`a send whose repo read is a 301 to ${location} gets 502, never fetches it and writes nothing`, async () => {
+    const w = world();
+    w.state.repos["swlshiv/old"] = repoFiles();
+    w.state.repoLocation = location;
+    const res = await run(w, req({ body: { ...GOOD, addr: "repo/swlshiv-old" } }));
+    assert.equal(w.calls.filter((c) => c.url === location).length, 0, `301 to ${location}: calls to it`);
+    assert.equal(res.status, 502, `301 to ${location}: status`);
+    assert.equal(puts(w).length, 0, `301 to ${location}: PUT count`);
   });
 }
 
