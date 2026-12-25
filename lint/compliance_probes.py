@@ -190,8 +190,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown; a
   CI_DRAFT_LIGHT_USES action is not light there, but a CI_PROVES_NOTHING one is). No queue run starts a step for a
   push, or, with no workflow_call, one for a hand-started run or its inputs (never_queued): its outputs are empty
-  there, and it passes when only evaluated places read them: an `if:`, a `strategy:` or `outputs:` map, and an `env:`
-  value of a step that no queue run starts or of a gate (env_judged). Any other `env:` read is unknown. The line names a job's first other such step, its `if:`
+  there, and it passes when only evaluated places read them: an `if:`, a `strategy:` map, and an `env:`
+  value of a step that no queue run starts or of a gate (env_judged). A job `outputs:` map hands a read on, so its
+  readers are followed over any number of jobs. Any other `env:` read is unknown. The line names a job's first other such step, its `if:`
   and the edit. Two more steps with an unread `if:` pass: one narrowed by a scope
   output that runs when the output is empty or 'true' (`needs.J.outputs.O != 'false'`, or the WORK form of CI_WORK), one
   that a leg of a literal matrix runs, and one for a push only whose outputs nothing reads. Limit of the first: the pass
@@ -3254,6 +3255,8 @@ class CiWorkflow:
         self.actions = actions  # ci_eval's `actions`
         self.unlabeled = unlabeled  # ci_eval's `unlabeled`, for every `if:` read here
         self.states = {}
+        self.judged = {}  # outputs_judged's answers
+        self.outputs = {}  # step_output's answers
         self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
         self.narrowings = set()  # `J.O` of each scope output that queue_bases read a step as narrowed by
 
@@ -3403,16 +3406,21 @@ class CiWorkflow:
         key = (job, step_id, event, draft)
         if step is None or key in self.reading:
             return None
+        if (key, output, queued) in self.outputs:  # each answer is kept, so a step with many readers is judged once
+            return self.outputs[key, output, queued]
         self.reading.add(key)
         try:
             answer = self.step_runs(job, step, event, draft)
+            if not answer:
+                value = None if answer is None else ""
+            elif yaml_scalar(step_key(step, "uses") or "") != QUEUE_SCOPE_USES:
+                value = self.flag_value(job, step, output) if event == "merge_group" else None
+            else:
+                value = (queue_scope_outputs(ACTIONS_DIR, event, draft, queued) or {}).get(output)
         finally:
             self.reading.discard(key)
-        if not answer:
-            return None if answer is None else ""
-        if yaml_scalar(step_key(step, "uses") or "") != QUEUE_SCOPE_USES:
-            return self.flag_value(job, step, output) if event == "merge_group" else None
-        return (queue_scope_outputs(ACTIONS_DIR, event, draft, queued) or {}).get(output)
+        self.outputs[key, output, queued] = value
+        return value
 
     def flag_value(self, job, step, output):
         """"true" or "false" for an output that `step`'s script writes from one `env:` value that is a test, judged on
@@ -3531,47 +3539,66 @@ class CiWorkflow:
         they are empty."""
         return self.never_queued(step) and self.outputs_judged(job, step)
 
-    def outputs_judged(self, job, step, seen=()):
-        """True when the outputs of `step` of `job` are read only in places that this group evaluates. `seen`: the steps
-        on the way here, so a cycle of reads is not judged."""
+    def outputs_judged(self, job, step, output=None):
+        """True when an output is read only in places that this group evaluates: the outputs of `step` of `job`, or with
+        `output`, that output of `job` itself. A job output that hands a read on is followed, over any number of jobs.
+        Each answer is kept, and a cycle of reads is not judged."""
         from all_jobs_passed_rules import step_key, yaml_scalar
-        number = yaml_scalar(step_key(step, "id") or "")
-        if not number:
+        number = None if output else yaml_scalar(step_key(step, "id") or "")
+        if number == "":
             return True
-        if (job, number) in seen:
-            return False
-        seen += ((job, number),)
-        read = r"\bsteps\.%s\." % re.escape(number)
-        if re.search(read, ci_unjudged(self.unjudged(job, seen))):
-            return False
-        mapped = re.findall(r"^      ([\w-]+):.*%s" % read, self.block(job), re.M)
-        if not mapped:
-            return True
-        names = ci_job_names(self.text)
-        if names is None:
-            return False
-        rest = self.text
-        for name in names:
-            rest = rest.replace(self.block(name), self.unjudged(name, seen))
-        rest = ci_unjudged(rest)
-        return not any(re.search(r"\bneeds\.%s\.outputs\.%s(?![\w-])" % (re.escape(job), re.escape(name)), rest)
-                       for name in mapped)
+        key = (job, number, output)
+        if key not in self.judged:
+            self.judged[key] = False  # what a cycle reads
+            self.judged[key] = self._outputs_judged(job, number, output)
+        return self.judged[key]
 
-    def unjudged(self, job, seen):
-        """The job's block without the step `env:` entries whose value is judged: those of a step that no queue run
-        starts, and those of a gate (env_judged)."""
+    def _outputs_judged(self, job, number, output):
+        if output is None:
+            read, readers = r"\bsteps\.%s\." % re.escape(number), [job]
+            if re.search(read, ci_unjudged(self.unjudged(job, read))):
+                return False
+        else:
+            read, readers = r"\bneeds\.%s\.outputs\.%s(?![\w-])" % (re.escape(job), re.escape(output)), ci_job_names(self.text)
+            if readers is None:
+                return False
+            rest = self.text
+            for name in readers:
+                rest = rest.replace(self.block(name), self.unjudged(name, read))
+            if re.search(read, ci_unjudged(rest)):
+                return False
+        return all(name and self.outputs_judged(reader, None, name)
+                   for reader in readers for name in self.handed_on(reader, read))
+
+    def handed_on(self, job, read):
+        """The names under which the job's `outputs:` map hands on a value that matches `read`, None for one whose name
+        is not read."""
+        found = re.search(r"^    outputs:[ \t]*\n((?:(?:     .*)?\n)+)", self.block(job) + "\n", re.M)
+        lines = [line for line in found.group(1).split("\n") if line.strip()] if found else []
+        entries = []
+        for line in lines:
+            if entries and len(line) - len(line.lstrip()) > len(lines[0]) - len(lines[0].lstrip()):
+                entries[-1] += "\n" + line
+            else:
+                entries.append(line)
+        keys = [re.match(r" *([\w-]+):", entry) for entry in entries if re.search(read, entry)]
+        return [key and key.group(1) for key in keys]
+
+    def unjudged(self, job, read):
+        """The job's block without the step `env:` entries that match `read` and whose value is judged: those of a step
+        that no queue run starts, and those of a gate (env_judged)."""
         from all_jobs_passed_rules import step_blocks, steps_part
         from workflow_steps import step_map
         block = self.block(job)
         for raw, step in zip(step_blocks(steps_part(block)), self.steps(job)):
             cut, never = raw, self.never_queued(step)
-            for var in step_map(step, "env"):
-                if never or self.env_judged(job, step, var, seen):
+            for var, value in step_map(step, "env").items():
+                if re.search(read, value) and (never or self.env_judged(job, step, var)):
                     cut = re.sub(r"(?m)^ {9,}%s[ \t]*:.*$" % re.escape(var), "", cut, count=1)
             block = block.replace(raw, cut)
         return block
 
-    def env_judged(self, job, step, var, seen):
+    def env_judged(self, job, step, var):
         """True when the one use of the step's `env:` value `var` is a write that flag_value judges: a test, written as
         one output that is itself read only where judged, by a script whose other lines only test and print."""
         from all_jobs_passed_rules import yaml_scalar
@@ -3586,7 +3613,7 @@ class CiWorkflow:
         if len(writes) != 1 or ci_written_variable(script, writes[0].group(1)) != var:
             return False
         return (ci_inert("\n".join(line for line in lines if not write.fullmatch(line)))
-                and self.outputs_judged(job, step, seen))
+                and self.outputs_judged(job, step))
 
     def draft_load(self, job, root, files):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script

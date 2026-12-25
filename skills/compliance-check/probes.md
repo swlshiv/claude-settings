@@ -374,9 +374,9 @@ the event is another one, or an `&&` list after either. The variable is one of t
 `git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
 No queue run starts a step whose `&&` chain, with no `||` and no grouping, holds `github.event_name == 'push'`, or, in a
 workflow with no `workflow_call`, `github.event_name == 'workflow_dispatch'` or `inputs.<name>`. Its outputs are empty
-there: it is excused when only `if:`, `strategy:` and `outputs:` read them, or an `env:` value that the probe judges:
+there: it is excused when only `if:` and `strategy:` read them, or an `env:` value that the probe judges:
 one of a step that no queue run starts, or of a gate whose script only writes it as above, tests it and prints. Any
-other `env:` read is unknown.
+other `env:` read is unknown. A job `outputs:` map hands a read on, so its readers are followed over any number of jobs.
 The line for a job names its first such step, its `if:` and, where one is known, the edit that clears it.
 The module docstring holds the rest.
 
