@@ -439,6 +439,13 @@ class _BreakRead:
         return False
 
 
+def assert_unreadable(case, reason, noun):
+    """A keep for a failed read names what failed. The words are loose: only NOUN is asserted."""
+    case.assertTrue(str(reason).startswith("unreadable-subject: "),
+                    "a keep for a failed read does not say what it could not read: %r" % (reason,))
+    case.assertIn(noun, reason, "the keep names another read than the one that failed")
+
+
 class _Stub:
     """Context manager: replaces `sweep.<name>` with FN, restoring it afterward."""
 
@@ -1247,7 +1254,7 @@ class BranchDecisionTests(unittest.TestCase):
         finally:
             os.environ["PATH"] = old_path
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "merged")
 
 
 class BaseResolutionRefusalTests(unittest.TestCase):
@@ -1354,7 +1361,7 @@ class WorktreeDecisionTests(unittest.TestCase):
         instead of "unreadable-subject", so this case still catches it."""
         decision = sweep.decide_worktree(self.root, self.entry_for(self.dead))
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "session records")
 
     def test_clean_unlocked_no_session_worktree_is_removable(self):
         decision = sweep.decide_worktree(self.root, self.entry_for(self.removable), attended=True)
@@ -1458,8 +1465,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         os.makedirs(folder)
         self.assertTrue(sweep.is_trash_name(os.path.basename(folder)), "scope: the folder must carry a trash name")
         delete, reason = sweep.trash_verdict(folder)
-        self.assertEqual(reason, "unreadable-subject",
-                         "trash_verdict opted in to a record whose folder is gone; it must keep the folder")
+        assert_unreadable(self, reason, "uncommitted work")
         self.assertFalse(delete)
 
     def test_clean_merged_tree_is_kept_beside_a_record_whose_parent_folder_is_gone(self):
@@ -1477,8 +1483,7 @@ class StaleCwdRecordTests(unittest.TestCase):
                           "cwd": os.path.join(parent, "wt")}))
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}):
             decision = sweep.decide_worktree(self.root, self.entry_for(self.removable), attended=True)
-        self.assertEqual(decision["reason"], "unreadable-subject",
-                         "a clean merged tree was reaped beside a record whose parent folder is gone; it must be kept")
+        assert_unreadable(self, decision["reason"], "session records")
         self.assertEqual(decision["action"], "keep")
 
     def test_a_read_with_no_flag_beside_a_gone_record_answers_unknown(self):
@@ -1633,7 +1638,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with self.no_records():
             decision = self.decide_orphan(folder)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "git status")
 
     def test_orphaned_listener_is_kept_unreadable_when_the_dirty_read_returns_none(self):
         """Case 5, the dirty read returns unknown on a clean checkout. Unknown is never clean."""
@@ -1641,7 +1646,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with self.no_records(), mock.patch.object(sweep.git_reads, "porcelain", return_value=None):
             decision = self.decide_orphan(wt)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "git status")
 
     def test_orphaned_listener_is_kept_unreadable_when_the_dirty_read_raises(self):
         """Case 5, the dirty read raises. The keep is unknown, not a reap."""
@@ -1650,7 +1655,7 @@ class StaleCwdRecordTests(unittest.TestCase):
                 mock.patch.object(sweep.git_reads, "porcelain", side_effect=OSError("status could not run")):
             decision = self.decide_orphan(wt)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "git status")
 
     def test_orphaned_listener_is_kept_unreadable_when_the_process_read_fails(self):
         """Case 6. The process list cannot be read, so the keep is unknown, not a reap."""
@@ -1658,7 +1663,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with self.no_records():
             decision = self.decide_orphan(wt, processes=(None, None))
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "process table")
 
     # `trash_verdict`, beside a record whose folder is gone. A trash folder is a renamed build folder inside a worktree.
 
@@ -1903,7 +1908,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with mock.patch.object(sweep, "processes_in", return_value=([], [])):
             delete, reason = sweep.trash_verdict(trash)
         self.assertFalse(delete, "trash_verdict deleted a trash folder with a folder under it it could not read")
-        self.assertEqual(reason, "unreadable-subject", "a trash folder with an unreadable folder under it was kept, but not as unreadable: %s" % reason)
+        assert_unreadable(self, reason, "uncommitted work")
 
     def test_trash_folder_is_kept_for_a_quoted_path_it_cannot_place_beside_such_a_record(self):
         """Case 2j for the trash sweep. A tracked file whose name holds a non-ASCII letter is moved under the trash name. Git
@@ -1960,7 +1965,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with self.no_records(), mock.patch.object(sweep, "processes_in", return_value=([], [])):
             delete, reason = sweep.trash_verdict(folder)
         self.assertFalse(delete)
-        self.assertEqual(reason, "unreadable-subject")
+        assert_unreadable(self, reason, "uncommitted work")
 
     def test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none(self):
         """Case 5, the dirty read returns unknown on an empty trash folder. Unknown is never clean."""
@@ -1970,7 +1975,7 @@ class StaleCwdRecordTests(unittest.TestCase):
                 mock.patch.object(sweep, "processes_in", return_value=([], [])):
             delete, reason = sweep.trash_verdict(trash)
         self.assertFalse(delete)
-        self.assertEqual(reason, "unreadable-subject")
+        assert_unreadable(self, reason, "uncommitted work")
 
     def test_trash_folder_is_kept_unreadable_when_the_dirty_read_raises(self):
         """Case 5, the dirty read raises. The keep is unknown, not a delete."""
@@ -1981,7 +1986,7 @@ class StaleCwdRecordTests(unittest.TestCase):
                 mock.patch.object(sweep, "processes_in", return_value=([], [])):
             delete, reason = sweep.trash_verdict(trash)
         self.assertFalse(delete)
-        self.assertEqual(reason, "unreadable-subject")
+        assert_unreadable(self, reason, "uncommitted work")
 
     def test_trash_folder_is_kept_unreadable_when_the_process_read_fails(self):
         """Case 6, a control. `trash_verdict` already reads processes, so this passes on the old code too. It pins the
@@ -1991,7 +1996,7 @@ class StaleCwdRecordTests(unittest.TestCase):
         with self.no_records(), mock.patch.object(sweep, "processes_in", return_value=(None, None)):
             delete, reason = sweep.trash_verdict(trash)
         self.assertFalse(delete)
-        self.assertEqual(reason, "unreadable-subject")
+        assert_unreadable(self, reason, "process table")
 
 
 class StaleAgentLockTests(unittest.TestCase):
@@ -2399,14 +2404,218 @@ class UnreadableListenerReadTests(unittest.TestCase):
         with _BreakRead(_platform_read_name("orphan")):
             decision = sweep.decide_listener(entry)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "parent process")
 
     def test_unreadable_owner_read_is_kept(self):
         entry = self._entry()
         with _BreakRead(_platform_read_name("owner")):
             decision = sweep.decide_listener(entry)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "owner")
+
+
+class UnreadableReadsAreNamedTests(unittest.TestCase):
+    """Every keep for a failed read names what it could not read, and the verdict stays a keep. One arm per
+    place. Each arm fails one read through a stub and reads the reason."""
+
+    @classmethod
+    def setUpClass(cls):
+        import agent_end_reap
+        cls.reap = agent_end_reap
+        cls.base = tempfile.mkdtemp(prefix="named-reads-", dir=_test_temp.run_folder())
+        cls.root = os.path.join(cls.base, "repo")
+        make_repo(cls.root, {"f.txt": "base\n"})
+        give_remote(cls.root)
+        cls.wt = os.path.join(cls.base, "wt")
+        require(run_vcs(cls.root, "worktree", "add", "-q", cls.wt, "-b", "lane-named").returncode == 0,
+                "worktree add failed")
+        entries = sweep.parse_worktree_list(cls.root)
+        cls.entry = next(e for e in entries if _norm_path(e["path"]) == _norm_path(cls.wt))
+        cls.husk = os.path.join(cls.root, ".claude", "worktrees", "gone")
+        os.makedirs(os.path.join(cls.husk, "node_modules"))
+        cls.trash = os.path.join(cls.base, "trash")
+        os.makedirs(cls.trash)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.base, ignore_errors=True)
+
+    @contextlib.contextmanager
+    def answering(self, owner, **answers):
+        """Each named function of OWNER answers its value, whatever it is asked."""
+        with contextlib.ExitStack() as stack:
+            for name, value in answers.items():
+                stack.enter_context(mock.patch.object(owner, name, return_value=value))
+            yield
+
+    def check(self, arms):
+        for name, noun, arm in arms:
+            with self.subTest(arm=name):
+                action, reason = arm()
+                self.assertEqual(action, "keep", "a failed read changed the verdict: %r" % (reason,))
+                assert_unreadable(self, reason, noun)
+
+    @staticmethod
+    def verdict(decision):
+        return decision["action"], decision["reason"]
+
+    def test_control_the_tree_goes_when_every_read_answers(self):
+        decision = sweep.decide_worktree(self.root, self.entry, attended=True)
+        self.assertEqual(self.verdict(decision), ("reap", "removable"))
+
+    def test_the_tree_and_branch_keeps_name_the_failed_read(self):
+        def worktree(owner, **answers):
+            with self.answering(owner, **answers):
+                return self.verdict(sweep.decide_worktree(self.root, self.entry, attended=True))
+
+        def primary():
+            with self.answering(sweep, _is_primary_checkout=None):
+                result = sweep.sweep_repo(self.root, confirm=False,
+                                          restore_log_path=os.path.join(self.base, "restore.log"))
+            return self.verdict(next(d for d in result["worktrees"]
+                                     if _norm_path(d["path"]) == _norm_path(self.wt)))
+
+        def lock():
+            decision = {"path": self.wt, "action": "reap", "lock_reason": "held", "unlock": True}
+            with self.answering(sweep, parse_worktree_list=None):
+                self.assertFalse(sweep._lock_unlockable(self.root, self.wt, decision))
+            return self.verdict(decision)
+
+        def optout(judge):
+            with self.answering(sweep, read_optout=None):
+                return self.verdict(judge(self.root, self.entry, self.wt, {"path": self.wt, "action": "reap"}))
+
+        def branch():
+            with self.answering(sweep.git_reads, branch_proof=None):
+                return self.verdict(sweep.decide_branch(self.root, "main", "lane-named", [], set()))
+
+        self.check([
+            ("the primary-checkout read", "primary checkout", primary),
+            ("a tree's live-session read", "session records",
+             lambda: worktree(sweep.git_reads, worktree_live_session=None)),
+            ("a tree's process read", "process table",
+             lambda: worktree(sweep, processes_in_before_removal=(None, None))),
+            ("the lock re-read", "lock", lock),
+            ("the opt-out read for a dirty tree", "opt-out file", lambda: optout(sweep._dirty_verdict)),
+            ("the opt-out read for an unpushed tree", "opt-out file", lambda: optout(sweep._unpushed_verdict)),
+            ("a branch's proof", "merged", branch),
+        ])
+
+    def test_the_process_keeps_name_the_failed_read(self):
+        entry = {"pid": 4242, "port": 1, "cwd": self.wt, "checkout": self.wt}
+        clean = {"process_command": "sh", "is_orphan": True, "read_dirty": [], "processes_in": ([], []),
+                 "is_current_user_process": True}
+
+        def listener(live=False, **failed):
+            with self.answering(sweep, **dict(clean, **failed)), \
+                    self.answering(sweep.git_reads, worktree_live_session=live):
+                return self.verdict(sweep.decide_listener(entry))
+
+        script = os.path.join(self.base, "deleted", "serve.sh")
+
+        def dead_rooted(orphan, owner):
+            with self.answering(sweep, list_all_pids=[4242], process_command="sh " + script,
+                                _project_ancestor=self.base, is_orphan=orphan, is_current_user_process=owner):
+                found = sweep.find_dead_rooted()
+            self.assertEqual(len(found), 1, "the fake process was not found")
+            return self.verdict(found[0])
+
+        self.check([
+            ("a listener's orphan read", "parent process", lambda: listener(is_orphan=None)),
+            ("a listener's checkout status", "git status", lambda: listener(read_dirty=None)),
+            ("a listener's process read", "process table", lambda: listener(processes_in=(None, None))),
+            ("a listener's live-session read", "session records", lambda: listener(live=None)),
+            ("a listener's owner read", "owner", lambda: listener(is_current_user_process=None)),
+            ("a dead-rooted server's orphan read", "parent process", lambda: dead_rooted(None, True)),
+            ("a dead-rooted server's owner read", "owner", lambda: dead_rooted(True, None)),
+        ])
+
+    def test_the_husk_and_trash_keeps_name_the_failed_read(self):
+        def husk(live=False, inside=([], []), listing=None):
+            unlisted = (mock.patch.object(sweep.os, "listdir", side_effect=listing) if listing
+                        else contextlib.nullcontext())
+            with self.answering(sweep, processes_in_before_removal=inside), \
+                    self.answering(sweep.git_reads, worktree_live_session=live), unlisted:
+                return self.verdict(sweep.husk_verdict(self.root, self.husk, [], ["node_modules"]))
+
+        def trash(dirty=False, live=False, inside=([], [])):
+            with self.answering(sweep, trash_dirty=dirty, processes_in_before_removal=inside), \
+                    self.answering(sweep.git_reads, worktree_live_session=live):
+                delete, reason = sweep.trash_verdict(self.trash)
+            return ("reap" if delete else "keep"), reason
+
+        self.check([
+            ("a husk's listing", "folder", lambda: husk(listing=OSError("no listing"))),
+            ("a husk's live-session read", "session records", lambda: husk(live=None)),
+            ("a husk's process read", "process table", lambda: husk(inside=(None, None))),
+            ("a trash folder's dirty read", "uncommitted work", lambda: trash(dirty=None)),
+            ("a trash folder's live-session read", "session records", lambda: trash(live=None)),
+            ("a trash folder's process read", "process table", lambda: trash(inside=(None, None))),
+        ])
+
+    def test_the_agent_end_keeps_name_the_failed_read(self):
+        def run_level(primary=False, live=False):
+            with self.answering(sweep, _is_primary_checkout=primary), \
+                    self.answering(sweep.git_reads, worktree_live_session=live), \
+                    self.answering(self.reap, cwd_reader=None):
+                reason, decisions = self.reap._decide(self.wt)
+            self.assertEqual(decisions, [], "a failed run-level read judged a process")
+            return "keep", reason
+
+        def per_process(orphan=True, owner=True, task=False):
+            table = ([4242], lambda pid: self.wt)
+            with self.answering(sweep, _is_primary_checkout=False, process_command="sh",
+                                is_current_user_process=owner), \
+                    self.answering(sweep.git_reads, worktree_live_session=False), \
+                    self.answering(self.reap, cwd_reader=table, tree_root_orphaned=orphan,
+                                   own_task_running=task):
+                reason, decisions = self.reap._decide(self.wt)
+            self.assertIsNone(reason)
+            self.assertEqual(len(decisions), 1, "the fake process was not judged")
+            return self.verdict(decisions[0])
+
+        self.check([
+            ("the primary-checkout read", "primary checkout", lambda: run_level(primary=None)),
+            ("the live-session read", "session records", lambda: run_level(live=None)),
+            ("the process table", "process table", run_level),
+            ("a process's orphan read", "parent process", lambda: per_process(orphan=None)),
+            ("a process's owner read", "owner", lambda: per_process(owner=None)),
+            ("the own-task read", "background task", lambda: per_process(task=None)),
+        ])
+
+
+def _bare_unreadable_literals(tree):
+    """The line of each string literal that is exactly the unnamed reason, outside `_blind` and `_is_blind`."""
+    found, pending = [], [tree]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.FunctionDef) and node.name in ("_blind", "_is_blind"):
+            continue
+        if isinstance(node, ast.Constant) and node.value == "unreadable-subject":
+            found.append(node.lineno)
+        pending.extend(ast.iter_child_nodes(node))
+    return sorted(found)
+
+
+class NoBareUnreadableReasonTests(unittest.TestCase):
+
+    def test_the_sweep_and_the_reap_hold_no_bare_unreadable_reason(self):
+        here = os.path.dirname(os.path.abspath(sweep.__file__))
+        found = []
+        for name in ("sweep.py", "agent_end_reap.py"):
+            with open(os.path.join(here, name), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), filename=name)
+            found += ["%s:%d" % (name, line) for line in _bare_unreadable_literals(tree)]
+        self.assertEqual(found, [], "a keep can print `unreadable-subject` and not say what failed; use `_blind`")
+
+    def test_the_scan_flags_only_a_bare_literal(self):
+        fixture = ('# "unreadable-subject" in a comment\n'
+                   "HASH = 'x # unreadable-subject'\n"
+                   'DOC = """\n"unreadable-subject"\n"""\n'
+                   'APOSTROPHE = "Don\'t"\n'
+                   'def _is_blind(r):\n    return r.startswith("unreadable-subject")\n'
+                   'def judge():\n    return "unreadable-subject"\n')
+        self.assertEqual(_bare_unreadable_literals(ast.parse(fixture)), [10])
 
 
 class WorktreeProcessPreCheckTests(unittest.TestCase):
@@ -2482,7 +2691,7 @@ class WorktreeProcessPreCheckTests(unittest.TestCase):
         with _Stub(name, lambda: None):
             decision = sweep.decide_worktree(self.root, self.entry_for(self.empty), attended=True)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        assert_unreadable(self, decision["reason"], "process table")
 
 
 def _read_when_ready(path, timeout=10.0):
@@ -5998,7 +6207,8 @@ class AgentEndReapBatchTests(unittest.TestCase):
         reason, decisions = self.decide_with_table()
         self.assertNotIn("reap", [d["action"] for d in decisions],
                          "a batch read that cannot answer must keep everything")
-        self.assertIn(reason, (None, "unreadable-subject"))
+        if reason is not None:
+            assert_unreadable(self, reason, "process table")
 
 
 WF_RUN = "wf_0a1b2c3d-4e5"  # a Workflow run id; its workflow agents' folders are `<run>-<n>`
@@ -7185,20 +7395,23 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         pid = self.spawn_orphan(wt)
         transcript = self.unreadable_transcript("unreadable")
         by_pid = self.run_case("unreadable", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
-        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.UNREADABLE_CAUSE)
+        self.assertEqual(by_pid[pid].get("action"), "keep", self.UNREADABLE_CAUSE)
+        assert_unreadable(self, by_pid[pid].get("reason"), "background task")
 
     def test_a_payload_with_no_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
         # run_case leaves the path key out, so the reaper has no transcript to read for the listed own task.
         wt = self.add("nopath")
         pid = self.spawn_orphan(wt)
         by_pid = self.run_case("nopath", wt, [pid], background=[self.task(self.TASK)])
-        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+        self.assertEqual(by_pid[pid].get("action"), "keep", self.MISSING_PATH_CAUSE)
+        assert_unreadable(self, by_pid[pid].get("reason"), "background task")
 
     def test_an_empty_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
         wt = self.add("emptypath")
         pid = self.spawn_orphan(wt)
         by_pid = self.run_case("emptypath", wt, [pid], background=[self.task(self.TASK)], transcript="")
-        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+        self.assertEqual(by_pid[pid].get("action"), "keep", self.MISSING_PATH_CAUSE)
+        assert_unreadable(self, by_pid[pid].get("reason"), "background task")
 
     def test_an_unreadable_transcript_reaps_when_no_own_candidate_is_listed(self):
         # Control for the case above: with only agent entries listed, no shell or monitor task can be own.
