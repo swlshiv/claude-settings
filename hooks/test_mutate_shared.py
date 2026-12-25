@@ -1401,6 +1401,8 @@ class FakeChildProc:
         self.kills += 1
         self.end(1)
 
+    terminate = kill  # what a real Windows calls, where signal has no SIGKILL; TerminateProcess either way
+
     def wait(self, timeout=None):
         during, self.during = self.during, None
         if during is not None and during(self):
@@ -1424,7 +1426,12 @@ class WindowsKillGroupTests(unittest.TestCase):
         with mock.patch.object(_nowindow, "taskkill_tree", lambda pid, timeout=5: self.tree_kills.append(pid)), \
                 mock.patch.object(_nowindow, "Popen", lambda *args, **kwargs: child), \
                 mock.patch.object(os, "name", "nt"), mock.patch.object(sys, "platform", "win32"):
-            yield
+            killpg = os.__dict__.pop("killpg", None)  # Windows has none, and `_nowindow.kill_tree` asks for it
+            try:
+                yield
+            finally:
+                if killpg:
+                    os.killpg = killpg
 
     def run_child(self, during):
         child = FakeChildProc(during)

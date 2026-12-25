@@ -987,7 +987,8 @@ def _kill_group(pid: int, proc) -> None:
     if os.name == "posix":
         _kill_group_posix(pid, proc)
     else:
-        _kill_group_windows(pid, proc)
+        import _nowindow
+        _nowindow.kill_tree_now(proc)  # the one home of the Windows tree kill and its ended-child check
 
 
 def _kill_group_posix(pid: int, proc) -> None:
@@ -996,14 +997,6 @@ def _kill_group_posix(pid: int, proc) -> None:
         os.killpg(pid, signal.SIGKILL)
     except OSError:
         proc.kill()
-
-
-def _kill_group_windows(pid: int, proc) -> None:
-    """An ended child's pid may be another process's, so only a live child's tree is killed."""
-    if proc.poll() is None:
-        import _nowindow
-        _nowindow.taskkill_tree(pid)
-    proc.kill()  # the leader still ends when taskkill ends nothing
 
 
 def request_stop() -> None:
