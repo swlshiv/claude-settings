@@ -331,6 +331,8 @@ proc.wait()
 
 def processes_in(folder):
     """The pids whose working folder is FOLDER (a real path): /proc where it is there, else lsof."""
+    if os.name == "nt":
+        raise unittest.SkipTest(WIN_SKIP)
     found = []
     if os.path.isdir("/proc/self"):
         for name in os.listdir("/proc"):
@@ -351,6 +353,8 @@ def processes_in(folder):
 
 def end_processes_in(folder):
     """Kill what still runs in FOLDER, so a red run leaves no shell behind."""
+    if os.name == "nt":
+        return
     deadline = time.monotonic() + HANG_CAP
     while time.monotonic() < deadline:
         pids = processes_in(folder)

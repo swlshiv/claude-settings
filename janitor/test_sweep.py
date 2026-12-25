@@ -583,6 +583,8 @@ def temp_set_age(path, hours_ago):
 
 def ended(pid):
     """True when PID runs no more. A zombie counts: a container's pid 1 may never reap it."""
+    if os.name == "nt":
+        raise unittest.SkipTest("the pid probe and ps are POSIX only")
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -592,6 +594,8 @@ def ended(pid):
 
 
 def end_pid(pid):
+    if os.name == "nt":
+        return
     if not ended(pid):
         os.kill(pid, signal.SIGKILL)
 
