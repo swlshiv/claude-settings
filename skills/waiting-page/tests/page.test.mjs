@@ -18955,7 +18955,7 @@ const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimat
 // A second /state read well inside one poll of the first: the page reads again on focus.
 async function focusRead(page, ms = 5000) {
   const had = page.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state"), timeout: 3000 }).then(() => true, () => false);
-  await page.clock.runFor(ms);
+  if (ms) await page.clock.runFor(ms);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const ok = await had;
   await page.evaluate(() => fetch("/turn").catch(() => {}));
@@ -19319,3 +19319,164 @@ test("device key: the newest send receipt stays in view at 844 by 390 while the 
   });
   assert.equal(seen, "in view", "the newest receipt is not in view while the key message shows");
 });
+
+// focusRead with no clock installed, then the frames that draw the reply.
+async function keyRead(page) {
+  assert.ok(await focusRead(page, 0), "setup: a focus read /state nothing");
+  await waitFrames(page);
+}
+const formGone = (page) => holds(page, () => !document.getElementById("keyInput").checkVisibility());
+// The role=status nodes outside the form that hold these words, once there is one (or after 3 s, whatever there is then), each
+// with whether it is in the accessibility tree and takes no room on screen.
+async function statusNodes(page, words) {
+  const find = (w) => [...document.querySelectorAll('[role="status"]')].filter((n) => !n.closest("#keyForm") && n.textContent.includes(w));
+  await page.waitForFunction(`(${find})(${JSON.stringify(words)}).length > 0`, null, { timeout: 3000 }).catch(() => {});
+  return page.evaluate(`(${find})(${JSON.stringify(words)}).map((n) => { const r = n.getBoundingClientRect(), s = getComputedStyle(n);
+    return { heard: s.display !== "none" && s.visibility !== "hidden" && !n.closest("[hidden], [aria-hidden=true]"), unseen: r.width <= 1 && r.height <= 1 }; })`);
+}
+
+test("device key: a tab showing the first form shows the list when it gets focus after another tab stored a good key", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openKeyless(t, store); if (!page) return;
+  // A window of the same origin is another tab: it shares the storage, and its write is this tab's storage event.
+  await page.evaluate((key) => { const other = window.open(""); other.localStorage.setItem("waiting.key", key); other.close(); }, HOST_KEY);
+  assert.equal(await storedKey(page), HOST_KEY, "setup: the other tab's key is not in this tab's storage");
+  await keyRead(page);
+  assert.equal(store.seen.at(-1).status, 200, "setup: /state did not answer the focus read with 200");
+  assert.ok(await formGone(page), "the key form stays after /state answered 200 with the stored key");
+  for (const sel of ["#tabs", "#qView", "#bar"]) assert.ok(await page.locator(sel).isVisible(), `${sel} is hidden after /state answered 200 with the stored key`);
+  assert.ok(await page.locator(`#item-${DECISION.id}`).isVisible(), "the list's item does not show");
+});
+
+test("device key: a new key clears the refused reply's and the refused Add's failure words and keeps both typed texts ready to send", async (t) => {
+  const it = mk("key-add", 41, { added: at(5) });
+  const store = hostStore({ view: viewOf({ items: [it], answers: answerOf(it, "none", { note: "Which shade?" }), asks: { [RPL_ROOT]: ASK_ANSWERED } }) });
+  const page = await openHost(t, store, { storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  await page.locator(`#wl-${it.id}`).click();
+  await page.fill(`#add-${it.id}`, "Blue would also do.");
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  store.keys = [NEW_KEY];
+  // Both presses go before either 401 lands: once one has, the other button is off.
+  const first = store.hold("send");
+  await page.click(`#add-send-${it.id}`);
+  await first.seen;
+  await page.click(`#rs-${RPL_ROOT}`);
+  // The reply's own words do not show while the key is refused, so its 401 is read from the store.
+  assert.ok(await store.until(() => store.writes.filter((w) => w.path === "send" && w.status === 401).length === 2), "setup: the Add and the reply were not both answered 401");
+  assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+  first.release();
+  assert.ok(await holds(page, () => document.body.innerText.includes("Not added (401)")), "setup: the refused Add does not say Not added (401)");
+  await send(page);
+  assert.ok(await formShown(page), "setup: Paste new key opens no form");
+  await saveKey(page, NEW_KEY);
+  assert.ok(await formGone(page), "setup: the form did not close on the new key");
+  await keyRead(page);
+  const left = (await page.locator("body").innerText()).match(/Not (saved|added) \(401\)/g) || [];
+  assert.deepEqual(left, [], "the new key is saved and the old refusal's failure words still show");
+  assert.deepEqual([await page.inputValue(`#add-${it.id}`), await page.inputValue(`#rt-${RPL_ROOT}`)], ["Blue would also do.", RPL_TEXT], "the typed words did not stay");
+  assert.ok(await page.locator(`#add-send-${it.id}`).isEnabled() && await page.locator(`#rs-${RPL_ROOT}`).isEnabled(), "the typed words are not ready to send");
+});
+
+test("device key: Close is off while a pasted key is checked, and on again after a refusal", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  store.keys = [NEW_KEY];
+  await keyRead(page);
+  assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+  await send(page);
+  assert.ok(await formShown(page), "setup: Paste new key opens no form");
+  const off = () => page.evaluate(() => { const b = document.getElementById("keyClose"); return b.disabled || b.getAttribute("aria-disabled") === "true"; });
+  assert.equal(await off(), false, "setup: Close is off before any check");
+  const reply = store.hold("state");
+  await saveKey(page, "a-wrong-key");
+  await reply.seen;
+  assert.equal(await off(), true, "Close is on while the key is checked");
+  reply.release();
+  assert.ok(await holds(page, () => /was refused, so it was not saved/.test(document.getElementById("keyWhy").textContent)), "setup: the check's refusal did not show");
+  assert.equal(await off(), false, "Close stays off after the refusal");
+});
+
+for (const [where, words, refuse] of [
+  ["a Send", `Key refused, No. ${DECISION.n} not sent`, async (page) => { await takePick(page, DECISION); return () => send(page); }],
+  ["a poll", "Key refused", async (page) => () => keyRead(page)],
+  ["the Status tab", "Key refused", async (page, store) => () => askStatus(page, store, 1)],
+]) {
+  test(`device key: a refusal at ${where} is read out by a hidden status node, written once and not again on the next poll`, async (t) => {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    store.status = { ...HOSTED_STEPS, build: HOSTED_BUILD };
+    const page = await openHost(t, store); if (!page) return;
+    const act = await refuse(page, store);
+    store.keys = [NEW_KEY];
+    await act();
+    assert.match(await barReads(page, words), new RegExp(words), "setup: the bar shows no refusal");
+    assert.deepEqual(await statusNodes(page, words), [{ heard: true, unseen: true }], `not exactly one hidden role="status" node holds "${words}"`);
+    await page.evaluate((w) => {
+      const node = [...document.querySelectorAll('[role="status"]')].find((n) => !n.closest("#keyForm") && n.textContent.includes(w));
+      window.__told = 0;
+      new MutationObserver((m) => { window.__told += m.length; }).observe(node, { childList: true, characterData: true, subtree: true });
+    }, words);
+    await keyRead(page);
+    assert.equal(store.seen.at(-1).status, 401, "setup: the next poll was not answered 401");
+    assert.equal(await page.evaluate(() => window.__told), 0, "the status node was written again on a poll that changed nothing");
+  });
+}
+
+test("device key: Key saved is read out by a hidden status node", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  store.keys = [NEW_KEY];
+  await keyRead(page);
+  assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+  await send(page);
+  await saveKey(page, NEW_KEY);
+  assert.ok(await formGone(page), "setup: the form did not close on the new key");
+  assert.match(await barReads(page, "Key saved."), /Key saved\./, "setup: the bar does not say Key saved.");
+  assert.deepEqual(await statusNodes(page, "Key saved."), [{ heard: true, unseen: true }], 'not exactly one hidden role="status" node holds "Key saved."');
+});
+
+test("device key: after a refused Send, focus is on Send, which now reads Paste new key", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await takePick(page, DECISION);
+  store.keys = [NEW_KEY];
+  await send(page);
+  await sendRefused(store);
+  assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+  await waitFrames(page);
+  assert.equal(await page.evaluate(() => document.activeElement.id || document.activeElement.tagName), "send", "focus is not on Paste new key after the refused Send");
+});
+
+test("device key: the same refusal twice reads Checking the key between the two, so the second is a change", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openKeyless(t, store); if (!page) return;
+  const why = () => page.locator("#keyWhy").textContent();
+  const refused = () => holds(page, () => /was refused, so it was not saved/.test(document.getElementById("keyWhy").textContent));
+  await saveKey(page, "a-wrong-key");
+  assert.ok(await refused(), "setup: the first refusal did not show");
+  const reply = store.hold("state");
+  await page.click("#keySave");
+  await reply.seen;
+  assert.equal(await why(), "Checking the key.", "while the key is checked again the form's words do not change");
+  reply.release();
+  assert.ok(await refused(), "the second refusal did not show");
+});
+
+for (const tab of ["Questions", "Status"]) {
+  test(`device key: after a save with nothing ready to send, from the ${tab} tab, focus lands on the selected tab`, async (t) => {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    store.status = { ...HOSTED_STEPS, build: HOSTED_BUILD };
+    const page = await openHost(t, store); if (!page) return;
+    store.keys = [NEW_KEY];
+    if (tab === "Status") assert.ok(await askStatus(page, store, 1), "setup: the Status tab sent no GET /status");
+    else await keyRead(page);
+    assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+    await send(page);
+    assert.ok(await formShown(page), "setup: Paste new key opens no form");
+    await saveKey(page, NEW_KEY);
+    assert.ok(await formGone(page), "setup: the form did not close on the new key");
+    assert.ok(await holds(page, () => document.getElementById("send").textContent.trim() === "Send"), "setup: something is ready to send");
+    const focused = () => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("role") === "tab" && e.getAttribute("aria-selected") === "true" ? "the selected " + e.textContent.trim().split(/[\s\d]/)[0] + " tab" : e.id || e.tagName; });
+    assert.equal(await focused(), `the selected ${tab} tab`, "focus did not land on the selected tab after the save");
+  });
+}
