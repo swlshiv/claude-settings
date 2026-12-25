@@ -43,7 +43,6 @@ if HOOKS_DIR not in sys.path:
     sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
-from shared_names import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the reads of the record branch: its refs, steps and ruled store
 from _transcript import result_text, tool_results, tool_uses
@@ -437,6 +436,13 @@ def _mcp_pr_search(name, data):
     return [Search(words_of(text), False, True, False)] if every else []
 
 
+def _is_shell(name):
+    """True for a tool that runs a shell command. The table loads here and not at the top of this file: lint/report_guard.py
+    imports this module before it picks the hooks folder, and an early load would fix that pick on the flat folder."""
+    from shared_names import SHELL_TOOLS
+    return name in SHELL_TOOLS
+
+
 def _calls(use):
     """The Search of one tool_use block: a Grep call, a whole Read, or each search segment of a shell command."""
     name = use.get("name")
@@ -450,7 +456,7 @@ def _calls(use):
         if data.get("offset") or data.get("limit"):
             return []
         return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
-    if name in SHELL_TOOLS and isinstance(data.get("command"), str):
+    if _is_shell(name) and isinstance(data.get("command"), str):
         return _shell_searches(data["command"])
     if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIXES):
         return _mcp_pr_search(name, data)
@@ -687,7 +693,7 @@ def searches(records):
                 if not _failed(is_error, text, search.lenient):
                     found.append(search)
             data = use.get("input")
-            if (use.get("name") in SHELL_TOOLS and isinstance(data, dict)
+            if (_is_shell(use.get("name")) and isinstance(data, dict)
                     and isinstance(data.get("command"), str) and ITEM_TOOL in data["command"]
                     and not _failed(is_error, text, True)):
                 # A filter that keeps no line exits 1: that call backs nothing, and its cut mark still names the pipe.
@@ -775,7 +781,7 @@ def prior_run_searches(path, session=""):
             fresh = []
             for use in tool_uses(rec):
                 data = use.get("input")
-                if (use.get("name") in SHELL_TOOLS and isinstance(data, dict) and isinstance(data.get("command"), str)
+                if (_is_shell(use.get("name")) and isinstance(data, dict) and isinstance(data.get("command"), str)
                         and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
                     uses[use["id"]] = rec
                     fresh.append(use["id"])
