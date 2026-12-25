@@ -17483,7 +17483,8 @@ const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, 
 // .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
 // served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
 // .fonts lists each font request, and window.__blocked each thing the served policy refused.
-function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null } = {}) {
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null, marked = true, sendOnly = "*", oldWorker = false } = {}) {
+  // marked: whether each store repo's page mark says hosted. sendOnly: the Worker's SEND_ONLY_ADDRS. oldWorker: /state replies with no takesSends.
   // views: the view of each address, else .view. repos: the org's marked repos, [{ name, identity }], which GET /repos reads through the
   // Worker's own route; .reposSeen lists each request, .reposFail "502" | "offline" | "refused", .reposHold a promise the reply waits for.
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
@@ -17498,7 +17499,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // .loseAt n: access is lost as the n-th /mail request arrives.
   const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0, keys: [HOST_KEY],
     views, repos, reposSeen: [], reposFail: "", reposHold: null };
-  const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys),
+  const markText = marked ? '{"hosted":true}' : "{}";
+  const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys), SEND_ONLY_ADDRS: sendOnly,
     ...(store.repos ? { ALLOWED_ADDRS: config.addr, READ_APP_ID: "3", READ_INSTALLATION_ID: "4", READ_APP_PRIVATE_KEY: APP_KEY } : {}) });
   // GET /design, answered by the Worker's route() from .view. .designs maps "<file>@<commit>", or "<item id>/<design slug>" for the file that
   // entry names, to the file's text; a file in neither is one GitHub does not have. .workerView: the view the Worker reads, when it lags .view.
@@ -17597,13 +17599,13 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     // The store repo itself, which POST /send reads, as does a store read that got 404.
     if (String(url) === "https://api.github.com/repos/acme/store") return new Response('{"full_name":"acme/store"}', { status: 200 });
     // The store repo's page mark, which POST /send reads before its write.
-    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
+    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response(markText, { status: 200 });
     if (store.repos && String(url).endsWith("/graphql") && String(opts.body).includes("organization(")) {
       const nodes = store.repos.map(({ name, identity }) => ({ name, object: { text: JSON.stringify({ hosted: true, identity }), isTruncated: false } }));
       return new Response(JSON.stringify({ data: { organization: { repositories: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } }), { status: 200 });
     }
     const org = store.repos && /^https:\/\/api\.github\.com\/repos\/(swlshiv\/[^/?]+)(\/contents\/waiting\/meta\/page\.json\?ref=roadmap)?$/.exec(String(url));
-    if (org) return new Response(org[2] ? '{"hosted":true}' : JSON.stringify({ full_name: org[1] }), { status: 200 });
+    if (org) return new Response(org[2] ? markText : JSON.stringify({ full_name: org[1] }), { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
@@ -17692,7 +17694,9 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     // A stand-in reply with no CORS header is let through to an opaque origin (a sandboxed frame), so name the page's own origin there:
     // the browser then refuses it, as it refuses the Worker's reply, which names none.
     const cors = headers.origin === "null" ? { "access-control-allow-origin": ORIGIN.slice(0, -1) } : {};
-    return fulfill("state", r, { status: res.status, headers: { ...Object.fromEntries(res.headers), ...cors }, body: await res.text() });
+    let body = await res.text();
+    if (oldWorker && res.status === 200) { const { takesSends, ...rest } = JSON.parse(body); body = JSON.stringify(rest); }
+    return fulfill("state", r, { status: res.status, headers: { ...Object.fromEntries(res.headers), ...cors }, body });
   };
   store.frame = async (r) => {
     const res = await route(new Request(r.request().url(), { method: r.request().method() }), env(), { fetch: github, readView });
@@ -19512,8 +19516,8 @@ const repoView = (addr, { asks = {}, hosted = true } = {}) => {
 };
 // The server's order is not the list's order.
 const listedRepos = (...addrs) => addrs.map((a) => ({ name: a.slice("repo/swlshiv-".length), identity: { name: REPO_NAMES[a] } }));
-const repoStore = ({ addrs = [BETA_ADDR, HERE_ADDR, ALPHA_ADDR], asks = REPLIED_ASK, hosted = true } = {}) =>
-  hostStore({ config: { addr: HERE_ADDR }, served: true, repos: listedRepos(...addrs),
+const repoStore = ({ addrs = [BETA_ADDR, HERE_ADDR, ALPHA_ADDR], asks = REPLIED_ASK, hosted = true, ...host } = {}) =>
+  hostStore({ config: { addr: HERE_ADDR }, served: true, repos: listedRepos(...addrs), ...host,
     views: Object.fromEntries(Object.keys(REPO_NAMES).map((a) => [a, repoView(a, { asks, hosted })])) });
 const loadedRepo = (page) => holds(page, () => typeof state !== "undefined" && state.loaded && !!document.querySelector("article.card"));
 async function openRepo(t, store, { query = "", storage = {}, ...opts } = {}) {
@@ -19719,28 +19723,90 @@ for (const viewport of SIZES_REPO) {
     assert.deepEqual(await held(), kept, "back in their repo, the items stored before the change are gone");
   });
 
-  test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
-    const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
-    const CONTROLS = "#send, .csend, #askFab, #askNew, #askSend, .replybtn, [id^='add-send-'], [id^='keptreply-']";
-    const shown = (page) => page.evaluate((sel) => [...new Set([...document.querySelectorAll(sel)].filter((e) => e.checkVisibility()).map((e) => e.id.replace(/-.*/, "") || e.className))].sort(), CONTROLS);
-    const make = (hosted) => {
-      const store = repoStore({ hosted });
-      const view = store.views[HERE_ADDR];
-      view.items[kept.id] = kept; view.answers[kept.id] = held(kept, "a", WAIT_SENT);
-      return store;
-    };
-    const on = await openRepo(t, make(true), { viewport }); if (!on) return;
-    await choose(on, DECISION, "b");
-    const offered = await shown(on);
-    for (const id of ["send", "reply"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
-    const store = make(false);
-    const page = await openRepo(t, store, { viewport }); if (!page) return;
-    assert.ok((await page.locator("#list").textContent()).includes("Question of claude-settings"), "a repo that is not hosted does not show its questions");
+  const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
+  const CONTROLS = "#send, .csend, #askFab, #askNew, #askSend, .replybtn, [id^='add-send-'], [id^='keptreply-'], [id^='keptclose-'], [id^='rsreply-']";
+  const shown = (page) => page.evaluate((sel) => [...new Set([...document.querySelectorAll(sel)].filter((e) => e.checkVisibility()).map((e) => e.id.replace(/-.*/, "") || e.className))].sort(), CONTROLS);
+  // A store of one address with a kept answer, so every control that sends is drawn. viewMarked and marked: whether the view and the mark file say hosted.
+  const make = ({ addr = HERE_ADDR, viewMarked = true, ...host } = {}) => {
+    const store = repoStore({ config: { addr }, ...host });
+    const view = repoView(HERE_ADDR, { asks: REPLIED_ASK, hosted: viewMarked });
+    view.items[kept.id] = kept; view.answers[kept.id] = { ...held(kept, "a", WAIT_SENT), note: "Kept it.", followup: true };
+    store.views[addr] = view;
+    return store;
+  };
+  const noControls = async (page) => {
+    assert.ok((await page.locator("#list").textContent()).includes("Question of claude-settings"), "a repo that takes no sends does not show its questions");
     await choose(page, DECISION, "b");
-    assert.deepEqual(await shown(page), [], "a repo that is not hosted still offers these controls");
+    assert.deepEqual(await shown(page), [], "a repo that takes no sends still offers these controls");
     // Each control is left out, or hidden, where it is drawn: one style rule over a list of them would miss a new one.
     assert.deepEqual(await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => !e.closest("[hidden]")).map((e) => e.id || e.className), CONTROLS), [], "these controls are not hidden at their own source");
     assert.match(await page.locator("#barStatus").textContent(), /^This repo takes no answers here yet\.$/, "the bar does not say this repo takes no answers");
+  };
+  const takesAnswer = async (page, store, addr) => {
+    await choose(page, DECISION, "b");
+    const offered = await shown(page);
+    for (const id of ["send", "reply", "keptclose"]) assert.ok(offered.includes(id), `the page shows no ${id} control: ${offered}`);
+    await send(page);
+    assert.ok(await store.until(() => store.writes.some((w) => w.input.addr === addr && w.status === 200)), "Send did not reach the Worker, or the Worker refused it");
+  };
+  // The address wrangler.toml holds sends to.
+  const committed = () => /^SEND_ONLY_ADDRS = "([^"]*)"/m.exec(fs.readFileSync(path.join(HERE, "..", "host", "wrangler.toml"), "utf8"))[1];
+
+  test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
+    const on = await openRepo(t, make(), { viewport }); if (!on) return;
+    await choose(on, DECISION, "b");
+    const offered = await shown(on);
+    for (const id of ["send", "reply", "keptclose"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
+    const page = await openRepo(t, make({ viewMarked: false, marked: false }), { viewport }); if (!page) return;
+    await noControls(page);
+  });
+
+  test("not hosted: a marked repo whose address the committed SEND_ONLY_ADDRS does not name shows its questions and no Send" + at, async (t) => {
+    assert.ok(!committed().split(",").includes(HERE_ADDR) && committed() !== "*", "setup: wrangler.toml now opens sends to the real address");
+    const page = await openRepo(t, make({ sendOnly: committed() }), { viewport }); if (!page) return;
+    await noControls(page);
+  });
+
+  test("takes sends: the test address the committed SEND_ONLY_ADDRS names offers Send and sends, with no hosted mark on its store" + at, async (t) => {
+    const addr = committed();
+    const store = make({ addr, sendOnly: addr, viewMarked: false, marked: false });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await takesAnswer(page, store, addr);
+  });
+
+  test("takes sends: a /state reply with no takesSends leaves the controls, and the Worker decides" + at, async (t) => {
+    const store = make({ viewMarked: false, oldWorker: true });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await takesAnswer(page, store, HERE_ADDR);
+  });
+
+  test("not hosted: no Mark read is offered, and opening a reply or an answer sends nothing to the Worker" + at, async (t) => {
+    // A filed answer draws as one line with Mark read; a routed ask's Show answer press and a reply strip row each mark read on opening.
+    const line = mk("zz-line", 911);
+    const routed = askSent("q2", { reply: "Routed.", answered: "2026-11-10T18:01:00Z", home: "step:x" });
+    const marking = (opts) => {
+      const store = make(opts), view = store.views[HERE_ADDR];
+      view.items[line.id] = line; view.answers[line.id] = held(line);
+      view.receipts[line.id] = { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" };
+      view.asks[routed.id] = routed;
+      return store;
+    };
+    const markRead = (page) => page.getByRole("button", { name: /^Mark read/ });
+    const openBoth = async (page) => {
+      await page.locator("#rsb-a-q1").click();
+      await page.locator(`li#row-${routed.id}`).getByRole("button", { name: /Show answer/ }).click();
+      await waitFrames(page);
+    };
+    const onStore = marking();
+    const on = await openRepo(t, onStore, { viewport }); if (!on) return;
+    assert.ok((await markRead(on).count()) > 0, "setup: a repo that takes sends offers no Mark read, so this case proves nothing");
+    await openBoth(on);
+    assert.ok(await onStore.until(() => onStore.writes.length >= 2), "setup: opening the two answers on a repo that takes sends marks nothing");
+    const store = marking({ viewMarked: false, marked: false });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    assert.equal(await markRead(page).count(), 0, "a repo that takes no sends offers Mark read");
+    await openBoth(page);
+    assert.deepEqual(store.writes.map((w) => w.path + " " + w.input.kind), [], "a repo that takes no sends was sent these");
   });
 }
 
