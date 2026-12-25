@@ -184,6 +184,16 @@ class Layout(unittest.TestCase):
         subprocess.run(["git", "-C", repo.root, "rm", "-q", "--cached", kind_path("todo")], check=True)
         code, out = repo.run("layout")
         self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+        # The old notes file takes deletes only, so a rolled-out repo that dropped it, or never had it, is in shape.
+        notes = kind_path("debt-notes")
+        for held in (False, True):
+            with self.subTest(holds_the_old_file=held):
+                repo = Repo(self).core().write(EXTRAS, '{"kinds": {}, "rolled-out": true}')
+                repo.git("rm", "-q", "--cached", "--ignore-unmatch", notes)
+                if held:
+                    repo.write(notes)
+                code, out = repo.run("layout")
+                self.assertEqual((code, out.strip()), (0, "layout: in shape"))
 
     def test_untracked_core_kind_is_missing(self):
         rules = kind_path("rules")
@@ -577,19 +587,106 @@ class Ios(unittest.TestCase):
     def test_floating_ci_runner_is_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: macos-latest")
         self.red(repo, "ci runner: gap - .github/workflows/ios.yml: macos-latest")
+        # `xcode-latest` floats too, and a pinned job in another workflow does not hide it.
+        with self.subTest("xcode-latest beside a pinned job"):
+            repo = self.gold().write(self.SECOND, self.SHIP_JOB.replace("xcode-27", "xcode-latest"))
+            self.red(repo, "ci runner: gap - %s: xcode-latest" % self.SECOND)
 
-    def test_a_preview_xcode_label_is_a_macos_image_and_not_the_pinned_one(self):
-        # GitHub's preview Mac images are labelled `xcode-N`. The standard pins IOS_RUNNER, so such a label is named as
-        # any other macOS image is.
+    FLOW_GAP = "ci runner: gap - .github/workflows/ios.yml: "
+    SECOND = ".github/workflows/testflight-extra.yml"
+    RECORD = "docs/decisions/ios-runner.md"
+    SHIP_JOB = "on: workflow_dispatch\njobs:\n  ship:\n    runs-on: xcode-27\n    steps:\n      - run: make testflight\n"
+
+    def on_runner(self, runner, comment=""):
+        """The starter with its macOS job on `runner`, and `comment` (whole lines) at the top of that workflow."""
+        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        return repo.write(self.FLOW, comment + self.text(repo, self.FLOW)) if comment else repo
+
+    def record(self, repo, text):
+        """`repo` rolled out, with one decision record that holds `text`."""
+        return repo.write(EXTRAS, '{"kinds": {}, "rolled-out": true}').write(self.RECORD, "# Runner\n\n" + text)
+
+    def stated_pass(self, repo, where):
+        """`ci runner` passes, and its line names the label and the file of the statement."""
+        line = self.line(repo, "ci runner")
+        self.assertTrue(line.startswith("ci runner: pass - "), "a stated xcode-27 does not pass: " + line)
+        self.assertIn("xcode-27", line)
+        self.assertIn(where, line, "the pass line does not name the statement's file: " + line)
+
+    def unstated_gap(self, repo):
+        """`ci runner` is a gap on xcode-27, and its text says what to write: the label beside the word SDK."""
+        line = self.line(repo, "ci runner")
+        self.assertTrue(line.startswith(self.FLOW_GAP + "xcode-27"), line)
+        self.assertIn("SDK", line, "the gap does not say what to write: " + line)
+
+    def test_a_preview_xcode_label_passes_only_when_the_repo_states_its_sdk(self):
+        # GitHub's preview Mac images are labelled `xcode-N`. With no statement of the SDK, such a label is a gap.
         for runner in ("xcode-27", '"xcode-27"', "[self-hosted, xcode-27]"):
             with self.subTest(runner=runner):
-                repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: " + runner)
-                line = self.line(repo, "ci runner")
-                self.assertEqual(line, "ci runner: gap - .github/workflows/ios.yml: xcode-27 (want macos-26)")
+                self.unstated_gap(self.on_runner(runner))
         for runner in ("my-xcode-tools", "xcode-tools", "ubuntu-latest  # not xcode-27"):
             with self.subTest(not_macos=runner):
                 line = self.line(self.cannot_build(runner), "ci runner")
                 self.assertTrue(line.startswith("ci runner: gap - no workflow runs on macOS"), line)
+        # A workflow comment block that states the SDK passes the newer label.
+        block = "# The app needs the iOS 27.1 SDK.\n#   xcode-27 holds it; macos-26 does not.\n"
+        with self.subTest("one adjacent comment block"):
+            self.stated_pass(self.on_runner("xcode-27", block), self.FLOW)
+        with self.subTest("a mixed runs-on expression"):
+            mixed = "${{ needs.scope.outputs.ios == 'true' && 'xcode-27' || 'ubuntu-latest' }}"
+            self.stated_pass(self.on_runner(mixed, block), self.FLOW)
+        with self.subTest("a comment after a lone quote in text"):
+            repo = self.edit(self.on_runner("xcode-27"), self.FLOW, "run: make app-build",
+                             "name: Don't skip the build\n        # xcode-27 for the iOS 27.1 SDK\n        run: make app-build")
+            self.stated_pass(repo, self.FLOW)
+        with self.subTest("one statement in another workflow serves every workflow"):
+            repo = self.on_runner("xcode-27").write(self.SECOND, block + self.SHIP_JOB)
+            self.stated_pass(repo, self.SECOND)
+        # So does a paragraph of a decision record.
+        paragraph = "The CI job runs on `xcode-27`, because the app\nneeds the iOS 27.1 SDK.\n"
+        with self.subTest("one paragraph of a decision record"):
+            self.stated_pass(self.record(self.on_runner("xcode-27"), paragraph), self.RECORD)
+        # A label and `SDK` that are no one statement keep the gap.
+        comments = {
+            "two comment blocks": "# This job runs on xcode-27.\n\n# It needs the iOS 27.1 SDK.\n",
+            "another label": "# xcode-28 holds the iOS 28 SDK.\n",
+            "a longer label": "# xcode-270 holds the iOS 27.1 SDK.\n",
+        }
+        for name, comment in comments.items():
+            with self.subTest(comment=name):
+                self.unstated_gap(self.on_runner("xcode-27", comment))
+        with self.subTest("a `#` inside a quoted string is no comment"):
+            repo = self.edit(self.on_runner("xcode-27"), self.FLOW, "run: make app-build",
+                             'run: echo "# xcode-27 for the iOS 27.1 SDK"\n      - run: make app-build')
+            self.unstated_gap(repo)
+        with self.subTest("two paragraphs of a record"):
+            paragraphs = "The job runs on xcode-27.\n\nIt needs the iOS 27.1 SDK.\n"
+            self.unstated_gap(self.record(self.on_runner("xcode-27"), paragraphs))
+        # A statement passes only its own newer label.
+        stated = "# xcode-27 holds the iOS 27.1 SDK.\n# Not xcode-26 or xcode-16, which hold an older SDK.\n"
+        with self.subTest("the stated newer label"):
+            self.stated_pass(self.on_runner("xcode-27", stated), self.FLOW)
+        for runner in ("xcode-16", "xcode-26", "xcode-latest", "macos-latest"):
+            with self.subTest(stays_a_gap=runner):
+                line = self.line(self.on_runner(runner, stated), "ci runner")
+                self.assertTrue(line.startswith("ci runner: gap - "), line)
+        with self.subTest("macos-latest beside a stated xcode-27"):
+            line = self.line(self.on_runner("macos-latest", stated).write(self.SECOND, self.SHIP_JOB), "ci runner")
+            self.assertTrue(line.startswith(self.FLOW_GAP + "macos-latest"), line)
+            self.assertNotIn(self.SECOND + ": xcode-27", line, "a stated label is still listed: " + line)
+        # Each macOS label of one line is graded on its own, so a stated xcode-27 hides none beside it.
+        expression = "${{ matrix.ios && 'xcode-27' || '%s' }}"
+        matrix = "${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [xcode-27, %s]"
+        for form, runner in (("an expression", expression), ("a matrix flow list", matrix)):
+            for other in ("macos-latest", "xcode-16"):
+                with self.subTest(one_line=form, beside=other):
+                    line = self.line(self.on_runner(runner % other, stated), "ci runner")
+                    self.assertTrue(line.startswith(self.FLOW_GAP + other), "the second label is not graded: " + line)
+            for other in ("ubuntu-latest", "macos-26"):
+                with self.subTest(one_line=form, good_beside=other):
+                    self.stated_pass(self.on_runner(runner % other, stated), self.FLOW)
+        with self.subTest("a label in a comment on that line"):
+            self.stated_pass(self.on_runner("xcode-27  # not macos-latest or xcode-16", stated), self.FLOW)
 
     # The CI exemption form (skills/ios-apps): one JSON object at tools/ios-ci-exemption.json, with non-empty string `sdk` and
     # `reason`. A valid form waives the app compile only: `ci checks` passes as `exempt: <sdk>` on a tree whose macOS job cannot
@@ -1407,9 +1504,13 @@ class Excel(unittest.TestCase):
         """Two workflows, each with one step that uses a shared action."""
         return {".github/workflows/hidden.yml": self.uses("hidden-starts"), ".github/workflows/checks.yml": self.uses("excel-checks")}
 
-    def excel_repo(self, kind="excel", workflows=None):
-        """A repo with one tracked workbook, the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
+    MACRO_BOOK = "finance/macros.xlsm"
+
+    def excel_repo(self, kind="excel", workflows=None, macro=False):
+        """A repo with one tracked workbook (`macro`: and one that can hold macros), the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
         repo = Repo(self).write(self.BOOK)
+        if macro:
+            repo.write(self.MACRO_BOOK)
         if kind is not None:
             repo.write(self.KIND, json.dumps({"kind": kind}) + "\n")
         for rel, text in (workflows or {}).items():
@@ -1550,10 +1651,34 @@ class Excel(unittest.TestCase):
     def test_no_extras_file_or_another_kind_is_a_kind_gap(self):
         for kind in (None, "ios"):
             with self.subTest(kind=kind):
-                repo = self.excel_repo(kind=kind, workflows=self.used())
+                repo = self.excel_repo(kind=kind, workflows=self.used(), macro=True)
                 code, out = self.run_excel(repo.root, self.both())
                 self.assertEqual(self.item(out, "kind")[0], "gap", out)
                 self.verdict(code, out, "out", 1)
+        # A web app that holds .xlsx data files is no Excel repo. Anything that can hold macros keeps the group.
+        def of_kind(kind, rel, text="x\n"):
+            return self.excel_repo(kind=kind).write(rel, text) if rel != self.BOOK else self.excel_repo(kind=kind)
+
+        for kind, rel in (("web", "data/hand book.xlsx"), ("ios", "fixtures/round3.xltx")):
+            with self.subTest(na=kind):
+                code, out = self.run_excel(of_kind(kind, rel).root, self.both())
+                self.verdict(code, out, "n/a", 0)
+        for ext in (".xls", ".xlt", ".xlsm", ".xlsb", ".xlam", ".xltm", ".xla", ".XLSM"):
+            with self.subTest(macro_workbook=ext):
+                code, out = self.run_excel(of_kind("web", "tools/run" + ext).root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        with self.subTest("a VBA export"):
+            code, out = self.run_excel(of_kind("web", "src/M.bas", self.VBA_MODULE).root, self.both())
+            self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        with self.subTest("an unreadable .cls stays in scope as unknown"):
+            repo = of_kind("web", "src/C.cls")
+            os.remove(os.path.join(repo.root, "src", "C.cls"))
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+        with self.subTest("an extras file that names no kind"):
+            repo = self.excel_repo(kind=None).write(self.KIND, "{}\n")
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertEqual(self.item(out, "kind")[0], "gap", out)
 
     def test_an_untracked_extras_file_naming_excel_is_a_kind_gap(self):
         repo = self.excel_repo(kind=None, workflows=self.used())
@@ -1664,12 +1789,12 @@ class Excel(unittest.TestCase):
         self.assertNotIn("in shape", out)
 
     def test_a_gap_makes_the_group_out_exit_1(self):
-        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.both())
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used(), macro=True).root, self.both())
         self.assertEqual(self.item(out, "kind")[0], "gap", out)
         self.verdict(code, out, "out", 1)
 
     def test_a_gap_beats_an_unknown(self):
-        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.actions("hidden-starts"))
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used(), macro=True).root, self.actions("hidden-starts"))
         self.assertEqual(self.item(out, "kind")[0], "gap", out)
         self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
         self.verdict(code, out, "out", 1)
@@ -7601,6 +7726,160 @@ class HandRows(StrictSteps, unittest.TestCase):
         self.assertTrue(any("no-such-row" in line for line in lines[:-1]), "strict read no hand reading: " + done.stdout)
         for rid in marked(CHECKOUT):
             self.assertFalse([line for line in lines[:-1] if rid in line and "unknown" in line], done.stdout)
+
+
+EXCEPTIONS = "lint/compliance_exceptions.json"
+EXCEPTION_GRANT = 'owner, 2026-12-24 19:32 CST: "ok ill allow a named execption"'
+QUEUE_GAP = "  queue-ready: gap - no trigger (a.yml)\n"
+TRIGGER_GAP = "  draft-skip: gap - no if (a.yml)\n"
+
+
+def exception(row, grade, repo="swlshiv/degen", grant=EXCEPTION_GRANT, **more):
+    """One row of the exception list."""
+    return dict({"row": row, "grade": grade, "repo": repo, "reason": "the split is done", "grant": grant}, **more)
+
+
+def shared_pick(*paths, skips="1 of 2"):
+    """The test-pick stub of a `shared` finding: the printed form of probe_test_pick, its list cut at 3 paths."""
+    shown = ", ".join("%s 4/4" % path for path in paths[:3])
+    count = "total: %d" % len(paths) if len(paths) <= 3 else "showing 3 of %d" % len(paths)
+    return ("test-pick: partial - skip-any: %s (pick_check.py)\n  shared: partial - %s; %s (pick_check.py)\n"
+            % (skips, shown, count), 1)
+
+
+class StrictExceptions(StrictSteps, unittest.TestCase):
+    """The named exceptions of `strict`: rows of the parent's lint/compliance_exceptions.json. Each case reads a fixture
+    parent, so it states the list and the registered children."""
+
+    def parent(self, *rows, raw=None):
+        repo = Repo(self)
+        for rel, text in zip(SKILL_FILES, (FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
+            repo.write(rel, text)
+        repo.write("docs/children.txt", "# name since\nswlshiv/degen 2026-10-10\nswlshiv/home 2026-10-28\n")
+        repo.write(EXCEPTIONS, json.dumps(list(rows)))
+        if raw is not None:
+            with open(os.path.join(repo.root, *EXCEPTIONS.split("/")), "wb") as handle:
+                handle.write(raw)
+            repo.git("add", EXCEPTIONS)
+        return repo.commit("parent")
+
+    def degen(self, *rows, change=None, raw=None, files=()):
+        """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
+        parent, repo = self.parent(*rows, raw=raw), Repo(self, origin=True)
+        repo.write("src/a.py")
+        for rel, text in files:
+            repo.write(rel, text)
+        repo.commit("base")
+        read_by_hand(repo, parent=parent.root, change=change)
+        repo.git("push", "-q", "origin", "main")
+        repo.git("remote", "set-url", "origin", "https://github.com/swlshiv/degen.git")
+        return repo, parent
+
+    def judge(self, repo, parent, **stubs):
+        return self.strict(repo, parent=parent.root, **stubs)[:2]
+
+    def excused(self, result, *named):
+        """Exit 0: one `excepted:` line for each of `named`, in any order, then the pass line. No other line."""
+        code, lines = result
+        self.assertEqual((code, len(lines)), (0, len(named) + 1), "want the excepted lines and a pass: %r" % (result,))
+        for word in named:
+            found = [line for line in lines[:-1] if word in line]
+            self.assertTrue(len(found) == 1 and found[0].startswith("excepted: ") and "(grant 2026-12-24" in found[0],
+                            "no excepted line with its grant date for %r: %r" % (word, lines))
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def still_missed(self, result, *named):
+        """Exit 1, and a line that is not `excepted:` holds each of `named`."""
+        code, lines = result
+        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
+        self.assertTrue(any(all(word in line for word in named) and not line.startswith("excepted:") for line in lines[:-1]),
+                        "no line that is not excepted names %r: %r" % (named, lines))
+        self.assertTrue(lines[-1].startswith(self.FAIL), lines)
+
+    def test_a_listed_row_excuses_its_miss_and_shows_it(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP + "  pull-request: known gap - waits (a.yml)\n", 1)}
+        change = {"waiter-loops": "gap - a waiter loop is left (docs/evidence.md:1)"}
+        repo, parent = self.degen(change=change)
+        code, lines = self.judge(repo, parent, **stubs)  # control: an empty list leaves each miss a miss
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "3 miss(es), 0 unknown;"), lines)
+        repo, parent = self.degen(exception("ci: queue-ready", "gap"), exception("ci: pull-request", "known gap"),
+                                  exception("hand: waiter-loops", "gap"), change=change)
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready", "pull-request", "waiter-loops")
+
+    def test_a_listed_row_excuses_no_other_grade_repo_or_item(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
+        repo, parent = self.degen(exception("ci: queue-ready", "gap"))
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready")  # control: the row as it stands
+        self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP + TRIGGER_GAP, 1)), "draft-skip")
+        with self.subTest(case="an unread item is neither excused nor stale"):
+            code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: unknown - unread (a.yml)\n", 2))
+            self.assertEqual(code, 2, lines)
+            self.assertNotIn("delete the row", "\n".join(lines))
+        for case, row in (("another grade", exception("ci: queue-ready", "known gap")),
+                          ("another repo", exception("ci: queue-ready", "gap", repo="swlshiv/home"))):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, **stubs), "queue-ready: gap")
+
+    def test_a_shared_row_excuses_only_the_files_it_names(self):
+        named = ["server/api.py", "server/my db.py"]
+        repo, parent = self.degen(exception("test-pick: shared", "partial", paths=named))
+        self.excused(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared")  # control: both listed files
+        for case, stub, word in (
+                ("a new shared file", shared_pick(*named, "server/media.py"), "server/media.py"),
+                ("a file cut from the printed list", shared_pick(*named, "server/api.py", "server/media.py"), "shared"),
+                ("a partial that skip-any earns by itself", shared_pick(*named, skips="0 of 2"), "test-pick: partial")):
+            with self.subTest(case=case):
+                self.still_missed(self.judge(repo, parent, test_pick=stub), word)
+        with self.subTest(case="a listed file under another grade"):
+            repo, parent = self.degen(exception("test-pick: shared", "gap", paths=named))
+            self.still_missed(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared: partial")
+
+    def test_the_list_is_read_from_the_parent_never_the_child(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
+        row = exception("ci: queue-ready", "gap")
+        repo, parent = self.degen(files=[(EXCEPTIONS, json.dumps([row]))])
+        self.still_missed(self.judge(repo, parent, **stubs), "queue-ready: gap")
+        repo, parent = self.degen(row)
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready")
+
+    def test_a_row_whose_item_passes_is_stale(self):
+        for case, row, stubs in (
+                ("graded pass", exception("ci: queue-ready", "gap"), {"ci": ("ci: in shape\n  queue-ready: pass - ok\n", 0)}),
+                ("no line for the item", exception("test-pick: shared", "partial", paths=["server/api.py"]), {}),
+                ("hand row read as pass", exception("hand: waiter-loops", "gap"), {})):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, **stubs), row["row"], "delete the row")
+        with self.subTest(case="control: a row of another repo is not stale here"):
+            repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
+            code, lines = self.judge(repo, parent)
+            self.assertEqual((code, len(lines)), (0, 1), lines)
+
+    def test_a_bad_list_fails_and_names_the_fault(self):
+        good = exception("ci: queue-ready", "gap")
+        undated = exception("ci: queue-ready", "gap", grant='owner: "ok ill allow a named execption"')
+        cases = (
+            ("unknown group", {"rows": [exception("nosuch: item", "gap")]}, "nosuch"),
+            ("unknown hand id", {"rows": [exception("hand: nosuch-row", "gap")]}, "nosuch-row"),
+            ("repo not registered", {"rows": [exception("ci: queue-ready", "gap", repo="swlshiv/nosuch")]}, "swlshiv/nosuch"),
+            ("repo all", {"rows": [exception("ci: queue-ready", "gap", repo="all")]}, "all"),
+            ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
+            ("undated grant", {"rows": [undated]}, "grant"),
+            ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("not JSON", {"raw": b"[{"}, "JSON"),
+            ("empty file", {"raw": b""}, "JSON"),
+            ("not UTF-8", {"raw": b"[\xff]"}, ""))
+        for case, how, word in cases:
+            with self.subTest(case=case):
+                repo, parent = self.degen(*how.get("rows", ()), raw=how.get("raw"))
+                # A clean child, so that only the list can fail it.
+                self.still_missed(self.judge(repo, parent), "compliance_exceptions.json", word)
+        for case, row in (("an undated grant excuses nothing", undated), ("all excuses nothing", dict(good, repo="all"))):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
 
 
 def tearDownModule():
