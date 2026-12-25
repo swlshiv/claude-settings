@@ -679,24 +679,24 @@ class PrLedgerFamilyMoveSet(unittest.TestCase):
 
 LOCK_FAMILY = "merge/merge_lock.py"  # the twelfth family: the merge lock (decision merge-split-by-family)
 LOCK_HANDLE = "_lk"
-# The 17 names the lock cut moves out of merge.py. pid_alive and take_merge_lock stay in merge.py.
+# The 15 names the lock cut moves out of merge.py. pid_alive and take_merge_lock stay in merge.py.
 LOCK_MOVE_SET = (
-    "SESSION_MAX", "LOCK_MARGIN", "LOCK_MAX_HOLD", "lock_ref", "old_lock_ref", "refuse_old_lock", "boot_stamp", "same_boot",
+    "SESSION_MAX", "lock_ref", "old_lock_ref", "refuse_old_lock", "boot_stamp", "same_boot",
     "lock_message", "expiry_of", "holder_text", "holder_state", "refuse_or_take_over", "release_on_signals", "Lock", "GitLock", "GhLock",
 )
 
 
 class LockFamilyMoveSet(unittest.TestCase):
-    # The 17 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 15 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_lock_family_as_lk(self):
         bound = family_handles(parse(MERGE_PY)).get(LOCK_HANDLE)
         self.assertEqual(bound, LOCK_FAMILY, "merge.py does not load %s as %s with load_family, so the merge lock has not moved out of merge/merge.py"
                          % (LOCK_FAMILY, LOCK_HANDLE))
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_lk(self):
-        self.assertEqual(len(LOCK_MOVE_SET), 17, "the pinned move set holds %d names, not the 17 the cut moves" % len(LOCK_MOVE_SET))
+        self.assertEqual(len(LOCK_MOVE_SET), 15, "the pinned move set holds %d names, not the 15 the cut moves" % len(LOCK_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), LOCK_HANDLE)), sorted(LOCK_MOVE_SET),
-                         "merge.py does not rebind exactly the 17 lock names from %s" % LOCK_HANDLE)
+                         "merge.py does not rebind exactly the 15 lock names from %s" % LOCK_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_lk(self):
         # Named failure: merge.py binds a moved name itself as well as from _lk, so the name has two binds and a patch reaches only one.

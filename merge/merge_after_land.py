@@ -181,11 +181,11 @@ def after_merge_lock(root, wait=None):
                 got = True
         yield got
 
-def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
+def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    (`git diff --name-only -z`, exit code). -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
     _m.sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
     if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
@@ -194,11 +194,6 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
         _m.say(f'merge: #{n} changes {_m.PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
     wait = _m.lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
-    try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
-        _m.extend_lock(lock, wait)
-    except _m.NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
-        _m.say(f"merge: the merge landed. {e}\nmerge: this run tries the after-merge lock once and does not wait for it.")
-        wait = 0  # time-pinned-ok: zero is one try with no wait, not a limit
     with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
         if got:
             try:

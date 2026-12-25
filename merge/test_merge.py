@@ -4336,19 +4336,15 @@ class GhHalf(Env):
         self.assertEqual(self.head(), before)  # nothing claimed or pushed
         self.assertFalse(self.lock_ref())
 
-    LOCK_MARGIN = 300  # seconds, written as a literal so these cases do not read merge.LOCK_MARGIN
-
     def rate_waits_the_whole_ladder(self, out, trailing=()):
-        """A rate limit that never clears, under the lock (a rate wait is the exception to the lock's take expiry). The run waits
-        the whole ladder, 60 + 300 + 900 s, and only then stops as a network error: it never stops for the lock. As each wait starts, the lock on origin
-        (read there, never lock.until) already expires LOCK_MARGIN after the wait ends. The caller counts the gh calls: 4. A settle pause is no rate wait.
+        """A rate limit that never clears, under the lock. The run waits the whole ladder, 60 + 300 + 900 s, and only then stops as a network
+        error: it never stops for the lock. The lock is on origin as each wait starts. The caller counts the gh calls: 4. A settle pause is no rate wait.
         `trailing`: the pauses this path takes after the ladder, in order. Only a merge reply that leaves the PR open takes one, the NET_PAUSE re-read
         of main (Host.main_merge_of); the other paths take none. Named, never filtered: a stray retry pause still fails the list."""
         self.assertEqual([s for s in self.paused if s != merge.SETTLE_SECONDS], RATE_LADDER + list(trailing), out)
         self.assertEqual([w[0] for w in self.at_pause], RATE_LADDER, out)
         for wait, ends, expiry in self.at_pause:
             self.assertIsNotNone(expiry, f"no lock on origin at the {wait} s wait")
-            self.assertGreaterEqual(expiry, int(ends + self.LOCK_MARGIN), f"the lock expires at {expiry}, before the {wait} s wait (ends {ends}) plus the margin")
         self.assertIn("network", out.lower())  # the last try fails: the ordinary network stop, not a lock stop
         self.assertNotRegex(out, r"(?i)needs the merge lock extended|cannot extend")
 
@@ -4444,27 +4440,14 @@ class GhHalf(Env):
     def test_a_merge_reply_secondary_rate_limit_403_is_retried_then_stops_without_a_revert(self):
         self.merge_reply_is_retried_then_stops(RATE_API_SECONDARY_403, rate=True)
 
-    def spare_is_the_take(self):
-        """The lock's spare is its take expiry, LOCK_TTL_SECONDS, as the rate-wait cases are sized. confirm's undo-check extension (UNDO_CHECK_LOCK_SECONDS)
-        would lift the expiry to about 3900 s from the take, past the end of the 900 s rung, so no rung would need an extension. It is 0 here; its real
-        value is pinned by test_confirm_extends_the_lock_for_3600_s_before_each_undo_check. confirm runs no debt-check extension."""
-        patch = unittest.mock.patch.object(merge, "UNDO_CHECK_LOCK_SECONDS", 0)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def test_a_rate_wait_past_the_lock_spare_extends_the_lock_and_the_merge_goes_on(self):
-        # the take holds the lock LOCK_TTL_SECONDS (1200 s) at any deadline: the 60 s and 300 s waits fit its spare, and the 900 s wait, which starts
-        # about 360 s in, must extend it
-        self.spare_is_the_take()
+    def test_a_rate_wait_under_the_lock_writes_no_new_lock_text_and_the_merge_goes_on(self):
         self.set(merge_replies=[[RATE_API_SECONDARY_403, False]] * 3 + [["", True]])  # three rate-limited merge tries, then the merge lands
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.calls().count(MERGE_CALL), 4, out)
         self.assertEqual([s for s in self.paused if s != merge.SETTLE_SECONDS], RATE_LADDER, out)  # no wait cut short, none past the cap
         self.assertEqual([w[0] for w in self.at_pause], RATE_LADDER, out)
-        for wait, ends, expiry in self.at_pause:
-            self.assertGreaterEqual(expiry, int(ends + self.LOCK_MARGIN), f"the lock expires at {expiry}, before the {wait} s wait (ends {ends}) plus the margin")
-        self.assertGreater(self.at_pause[2][2], self.at_pause[0][2], "the 900 s wait left the published expiry where it was: the lock was not extended")
+        self.assertEqual([w[2] for w in self.at_pause], [float("inf")] * 3, "the lock on origin publishes an expiry during a rate wait, so time alone can free it")
         self.assertNotIn("reverted on", out)
         self.assertEqual(self.claims("main"), 1)  # the claim landed with the merge
         self.assertFalse(self.lock_ref())  # released
@@ -4847,21 +4830,6 @@ class GhHalf(Env):
         self.assertEqual(rc, 1, out)
         assert_cites(self, "pinned-mismatch", printed(out, "pins gates"))
         self.assertNotIn(MERGE_CALL, self.calls())
-
-    def test_a_lock_that_moves_during_the_first_rate_wait_stops_both_lock_lines(self):
-        # The rival takes the lock ref during the first rate wait, so the run's extension for the next wait fails.
-        self.spare_is_the_take()
-        def rival():
-            if self.paused and self.paused[-1] in RATE_LADDER and not getattr(self, "rival_done", False):
-                self.rival_done = True
-                sh(self.other, "git", "fetch", "-q", "origin", "refs/heads/merge-lock/main")
-                sha = sh(self.other, "git", "commit-tree", "FETCH_HEAD^{tree}", "-p", "FETCH_HEAD", "-m", "rival lock")
-                sh(self.other, "git", "push", "-q", "origin", f"{sha}:refs/heads/merge-lock/main")
-        self.set(contexts=["checks"], api_fail={"msg": RATE_403, "after_checks": 1})
-        rc, out = self.run_merge("7", "--confirm", host=self.gh_host(required="protection", pause=rival))
-        self.assertEqual(rc, 1, out)
-        assert_cites(self, "rate-wait-unextendable", printed(out, "needs the merge lock extended first"))
-        assert_cites(self, "lock-extend-failed", printed(out, "cannot extend the merge lock"))
 
     # Decision ci-wait-reads-run-status: block never runs `gh run watch`. It pauses 30 s, and the next pass of the wait loop reads.
     # The old spin guard ("a watch that returned at once pauses a full minute") went with the watch.
@@ -5874,27 +5842,6 @@ def names_kind(test, out, slug, kind):
     test.assertIn(kind, line, "the line for debt %s does not name its kind %s: %s" % (slug, kind, line))
 
 
-def unextended_checks(events, kind, bound):
-    """-> the positions in `events` of each check call of `kind` that no lock extension of at least `bound` seconds came before, since the check
-    call before it. `events` holds ("extend", wait) for each extend_for call and ("check", kind) for each check call, in the order the run made them."""
-    longest, found = 0, []
-    for pos, (what, arg) in enumerate(events):
-        if what == "extend":
-            longest = max(longest, arg)
-            continue
-        if arg == kind and longest < bound:
-            found.append(pos)
-        longest = 0  # each check call needs its own extension before it
-    return found
-
-
-class NoExtendLock(merge.GitLock):
-    """A GitLock with no extend_for attribute: getattr(lock, "extend_for", None) reads None, and a direct call raises."""
-    @property
-    def extend_for(self):
-        raise AttributeError("this lock has no extend_for")
-
-
 class DebtRetire(Env):
     """A PR that closes a debt (deletes the debt file) runs that debt's Retire check on the PR head before preview or confirm
     lets it through. The fixture debt names tests/test_retire_target.py, which exits with the code each case gives it."""
@@ -6053,24 +6000,7 @@ class DebtRetire(Env):
         self.assertEqual(rc, 0, "scope: preview did not reach its verdict: " + out)
         self.assertEqual(len(calls), 1, "preview did not call the Retire check once with unknown CI")
 
-    # The lock outlasts the long check that confirm runs, undo_check, which has no bound. Each check call is preceded by its own extend_for, so the
-    # lock is never left to the take's fixed expiry under a check. confirm runs no debt check, because the Retire run runs in CI.
-
-    LOCK_REFUSAL = "the fake lock refuses the extension"
-
-    def recording_lock(self, events, stop_when=None):
-        """A GitLock whose extend_for appends ("extend", wait) to `events`, then runs the real method. With `stop_when`, a call made while
-        stop_when() is true raises NetStop instead: the lock cannot be extended. confirm reads the method with getattr, so the
-        instance attribute is what it finds."""
-        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        real = lock.extend_for
-        def extend_for(wait):
-            events.append(("extend", wait))
-            if stop_when and stop_when():
-                raise merge.NetStop(self.LOCK_REFUSAL)
-            return real(wait)
-        lock.extend_for = extend_for
-        return lock
+    # confirm runs no debt check, because the Retire run runs in CI.
 
     def spy_checks(self, events):
         """merge.undo_check and merge.debt_check append ("check", kind) to `events` at each call, then run the real check."""
@@ -6086,120 +6016,17 @@ class DebtRetire(Env):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def spy_pushes(self, events):
-        """merge.push_branch appends ("push", branch) to `events` at each push, then pushes. confirm's claim is the first push."""
-        real = merge.push_branch
-        def push(wt, branch, *a, **k):
-            events.append(("push", branch))
-            return real(wt, branch, *a, **k)
-        patch = unittest.mock.patch.object(merge, "push_branch", push)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def confirm_closed_debt_under_spies(self, events):
-        """A confirm of a PR that closes a debt, with each extension and check call logged in `events`. -> (rc, out)."""
+    def test_confirm_of_a_ready_pr_runs_no_debt_check(self):
+        """Scope before subject (P7): the claim was pushed and merged, and the undo check ran twice, before the claim and inside prove."""
+        events = []
         self.pr_on_debt(0)
         self.spy_checks(events)
-        return self.run_merge("7", "--confirm", lock=self.recording_lock(events))
-
-    def assert_claimed_and_undo_checked_twice(self, events, out):
-        """Scope before subject (P7): the claim was pushed and merged, and the undo check ran twice, before the claim and inside prove. confirm of a
-        ready PR runs no debt check (the Retire run runs in CI), so the debt check count is 0."""
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, out)
         self.assertEqual(self.claims(), 1, out)
         self.assertTrue(getattr(self.host, "merged", False), out)
         self.assertEqual(events.count(("check", "debt")), 0, f"confirm ran a debt check, which ruling R2 removed from confirm (run order: {events})")
-        self.assertGreaterEqual(events.count(("check", "undo")), 2, "the undo check ran fewer than twice, so the case misses the call inside prove")
-
-    def test_confirm_of_a_ready_pr_runs_no_debt_check(self):
-        """The Retire run runs in CI, so confirm runs no debt check."""
-        events = []
-        rc, out = self.confirm_closed_debt_under_spies(events)
-        self.assertEqual(rc, 0, out)
-        self.assert_claimed_and_undo_checked_twice(events, out)
-
-    def test_confirm_extends_the_lock_for_3600_s_before_each_undo_check(self):
-        events = []
-        rc, out = self.confirm_closed_debt_under_spies(events)
-        self.assertEqual(rc, 0, out)
-        self.assert_claimed_and_undo_checked_twice(events, out)
-        lacking = unextended_checks(events, "undo", 3600)
-        self.assertEqual(lacking, [], f"an undo check at event {lacking} ran with no lock extension of 3600 s or more before it, since the check before it "
-                                      f"(run order: {events}). undo_check has no time bound, and the lock can expire under it")
-
-    def test_confirm_runs_under_a_lock_with_no_extend_for(self):  # control: green on the code before the change
-        self.pr_on_debt(0)
-        lock = NoExtendLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        rc, out = self.run_merge("7", "--confirm", lock=lock)
-        self.assertEqual(rc, 0, out)
-        self.assertNotIn("AttributeError", out, "a lock with no extend_for crashed confirm")
-        self.assertTrue(getattr(self.host, "merged", False), out)
-
-    def test_a_refused_extension_after_the_put_merge_tries_the_after_merge_lock_once_and_the_merge_stays_landed(self):
-        # The PUT path extends the merge lock before its after-merge wait. The merge has landed when the extension is refused, so the wait is 0 s:
-        # the run tries the after-merge lock once and does not wait. A rival holds that lock, so the run does neither, exits 1, and the merge
-        # stays on origin/main. The clock is a stand-in, so a wait that did happen would show as a pause.
-        events = []
-        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
-        hold_after_merge_lock(self)
-        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
-        clock = MovingClock()
-        with unittest.mock.patch.object(agent_end_reap, "time", clock):
-            rc, out = self.run_merge("7", "--confirm", lock=lock)
-        self.assertEqual(clock.pauses, [], f"the run waited for the after-merge lock after its extension was refused (run order: {events}):\n{out}")
-        self.assertIn(("extend", merge.AFTER_MERGE_LOCK_WAIT_SECONDS), events, f"the merge lock was never asked to cover the after-merge wait (run order: {events})")
-        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
-        self.assertIn("tries the after-merge lock once and does not wait for it", out, "the run did not say that it makes one try:\n" + out)
-        self.assertIn("for 0 s, so this run did neither", out, "the run did not say that its wait was 0 s:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the local base moved although the run did neither")
-
-    def test_a_refused_extension_after_the_put_merge_with_the_after_merge_lock_free_runs_the_steps(self):  # control: the one try gets the lock
-        events = []
-        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
-        clock = MovingClock()
-        with unittest.mock.patch.object(agent_end_reap, "time", clock):
-            rc, out = self.run_merge("7", "--confirm", lock=lock)
-        self.assertEqual(clock.pauses, [], f"the run waited for a free after-merge lock (run order: {events}):\n{out}")
-        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
-        self.assertNotIn("did neither", out, "the run with a free after-merge lock skipped its steps:\n" + out)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), self.head("main"), "the one try did not move the local base to the merge")
-
-    def test_confirm_stops_before_the_undo_check_when_the_lock_cannot_be_extended(self):
-        """confirm extends the lock before the undo check, its first call under the lock. The extension is refused: no check runs, no claim is pushed, nothing merges."""
-        self.pr_on_debt(0)
-        events = []
-        self.spy_checks(events)
-        rc, out = self.run_merge("7", "--confirm", lock=self.recording_lock(events, stop_when=lambda: True))
-        checks = [e for e in events if e[0] == "check"]
-        self.assertEqual(checks, [], f"a check ran after the lock extension was refused (run order: {events}). The extension stops the run before the check it covers")
-        self.assertEqual(rc, 1, out)
-        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
-        self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertEqual(self.claims("feat"), 0, "a claim was pushed although the run stopped before the claim")
-        self.assertFalse(self.lock_ref(), "the merge lock was left on origin")
-
-    def test_prove_stops_before_the_checks_when_the_lock_cannot_be_extended_after_the_claim_push(self):
-        """prove extends the lock after confirm pushes the claim. The extension is refused there: no check runs after the push, the claim stays
-        on the branch, and nothing is reverted or merged."""
-        self.pr_on_debt(0)
-        events = []
-        self.spy_checks(events)
-        self.spy_pushes(events)
-        pushed = lambda: any(e[0] == "push" for e in events)
-        rc, out = self.run_merge("7", "--confirm", lock=self.recording_lock(events, stop_when=pushed))
-        pushes = [i for i, e in enumerate(events) if e[0] == "push"]
-        self.assertTrue(pushes, f"the claim was not pushed, so the run never reached prove (run order: {events})")
-        late = [e for e in events[pushes[0] + 1:] if e[0] == "check"]
-        self.assertEqual(late, [], f"a check ran after the claim push, past the lock extension that was refused (run order: {events})")
-        self.assertEqual(rc, 1, out)
-        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
-        self.assertNotIn("reverted on", out, "the claim was reverted although the run stopped on a refused lock extension")
-        self.assertEqual(self.claims("feat"), 1, "the claim is not kept on the branch")
-        self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertFalse(self.lock_ref(), "the merge lock was left on origin")
+        self.assertGreaterEqual(events.count(("check", "undo")), 2, "the undo check ran fewer than twice")
 
 class DraftPreview(Env):
     """`merge <pr>` with no --confirm: a draft is previewed, not refused. The silent-undo check runs on the head
@@ -6573,7 +6400,7 @@ class LockHolder(Env):
         for want in ("pr: 7", "branch: feat", f"host: {socket.gethostname()}", f"pid: {os.getpid()}", "session: S"):
             self.assertIn(want, lines, msg)
         self.assertTrue(any(re.fullmatch(r"started: \d+", l) for l in lines), msg)
-        self.assertTrue(any(re.fullmatch(r"expires: \d+", l) for l in lines), msg)
+        self.assertEqual([l for l in lines if l.startswith("expires:")], [], "the lock publishes an expiry, so time alone can free it: " + msg)
         self.assertTrue(any(re.fullmatch(r"owner: \w+", l) for l in lines), msg)
         for want in ("PR #7", "feat", '"S"', f"pid {os.getpid()}", socket.gethostname(), "alive"):
             self.assertIn(want, second)
@@ -6669,7 +6496,7 @@ class LockHolder(Env):
         self.now += 601
         self.assertTrue(self.lock.acquire("main", 600))
 
-    def test_a_new_lock_expires_too(self):
+    def test_an_older_runs_lock_with_a_live_holder_is_free_at_its_published_time(self):
         self.push_lock(self.new_message(socket.gethostname(), os.getpid(), expires=self.now + 600))
         self.now += 601
         self.assertTrue(self.lock.acquire("main", 600))
@@ -6684,7 +6511,7 @@ class LockHolder(Env):
         msg, _ = self.peek("--session", "x\nexpires: 1\nowner: evil\r\nexpires: 2")
         lines = msg.splitlines()
         self.assertIn("pr: 7", lines, msg)  # the run took the lock at all
-        self.assertEqual(len([l for l in lines if l.startswith("expires:")]), 1, msg)
+        self.assertEqual([l for l in lines if l.startswith("expires:")], [], msg)
         self.assertEqual(len([l for l in lines if l.startswith("owner:")]), 1, msg)
         self.assertNotIn("owner: evil", lines)
         self.assertEqual(len([l for l in lines if l.startswith("session:")]), 1, msg)
@@ -6758,8 +6585,7 @@ class RateLimitWait(unittest.TestCase):
     """retry_net and Host.gh on a rate-limited call: how many tries, and how long each wait is. The pause
     is a recorder, so nothing sleeps. A rate-limit text (403 or 429, any form) is retried 3 times. With no reset time from GitHub the waits are
     RATE_LADDER: 60, 300, 900 s. A reset time (a `Retry-After` header, in seconds) is the wait instead, capped at 900 s. Any other network error
-    waits merge.NET_PAUSE. Before each rate wait the call runs Host.before_wait (confirm sets it to the lock's extend_for): it
-    extends the lock past the wait, or raises NetStop, and then the call stops in place of the wait.
+    waits merge.NET_PAUSE.
     Headers are read only from a `gh api -i` block: the reply starts with a status line, then the headers (gh_i builds one, in the shape gh 2.98.0
     prints). A header-like line anywhere else is text. Real `gh run list` has no -i, so on it the
     ladder is the only wait. These scan gh's output, not source text, so the string-opener cases of building-scanner-respects-strings do not apply."""
@@ -6779,14 +6605,6 @@ class RateLimitWait(unittest.TestCase):
 
     def host(self):
         return merge.Host(required=["checks"], base="main", minute=60, now=lambda: self.NOW, pause=self.pauses.append)
-
-    def clocked_host(self, before_wait=None):
-        """-> (host, clock). The pauses move the clock on. `before_wait` is what confirm hands the host once the lock is taken: the lock's extend_for
-        (see LockExtensionReachesHost in merge/test_merge_lock.py). It gets the wait in seconds."""
-        clock = Clock(self.NOW)
-        host = merge.Host(required=["checks"], base="main", minute=60, now=clock.now, pause=clock.pause)
-        host.before_wait = before_wait
-        return host, clock
 
     def retry(self, *seq):
         """-> merge.retry_net's result over the replies `seq`."""
@@ -6931,45 +6749,6 @@ class RateLimitWait(unittest.TestCase):
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             self.assertEqual(self.host().gh(["run", "list"]), (1, PLAIN_403))
         self.assertNotRegex(buf.getvalue(), r"(?i)\bwait")
-
-    # Host.gh and the lock: before_wait runs before each rate wait and decides it. The clock moves on with each pause, so the waits add up as they do in a run.
-    def test_before_wait_runs_before_each_rate_wait_and_the_merge_goes_on(self):
-        seen = []
-        host, clock = self.clocked_host(before_wait=lambda wait: seen.append((wait, clock.now(), list(clock.pauses))))
-        self.replies(*([(1, RATE_403)] * 3), (0, "[]"))
-        self.assertEqual(host.gh(["run", "list"]), (0, "[]"))
-        self.assertEqual(clock.pauses, [60, 300, 900])
-        self.assertEqual(seen, [(60, self.NOW, []), (300, self.NOW + 60, [60]), (900, self.NOW + 360, [60, 300])])  # the wait, the clock and the pauses so far: each hook call comes before its own pause
-
-    def test_host_gh_stops_with_a_net_stop_when_the_lock_cannot_be_extended_for_a_wait(self):
-        def refuse(wait):
-            if wait == 900:
-                raise merge.NetStop("cannot extend the merge lock on main for a wait of 900 s. Run again.")
-        host, clock = self.clocked_host(before_wait=refuse)
-        self.replies((1, RATE_403))
-        with self.assertRaises(merge.NetStop) as cm:
-            host.gh(["run", "list"])
-        self.assertEqual(clock.pauses, [60, 300])
-        self.assertEqual(self.calls, 3)  # no fourth try: the stop comes in place of the third wait
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")  # the stop says why: the lock could not be extended
-        self.assertIn("API rate limit exceeded", str(cm.exception))  # and shows gh's own words
-
-    def test_host_gh_never_starts_a_rate_wait_when_the_first_extension_fails(self):
-        def refuse(wait):
-            raise merge.NetStop("cannot extend the merge lock on main for a wait of 60 s. Run again.")
-        host, clock = self.clocked_host(before_wait=refuse)
-        self.replies((1, RATE_403))
-        with self.assertRaises(merge.NetStop) as cm:
-            host.gh(["run", "list"])
-        self.assertEqual((clock.pauses, self.calls), ([], 1))
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-
-    def test_a_plain_network_error_never_runs_before_wait(self):  # a guard: only a rate wait needs the lock extended; a 5 s network pause is inside any lock
-        calls = []
-        host, clock = self.clocked_host(before_wait=calls.append)
-        self.replies((1, NET_TLS), (0, "[]"))
-        self.assertEqual(host.gh(["run", "list"]), (0, "[]"))
-        self.assertEqual((calls, clock.pauses), ([], [merge.NET_PAUSE]))
 
     # (f) two helpers the extension leans on: the header block of an empty reply, and a whole-second wait
     def test_a_gh_i_reply_with_headers_and_no_body_has_an_empty_body(self):  # the empty body leaves no blank line after the headers
@@ -8377,11 +8156,11 @@ def merge_stamp_text(deadline):
 
 def confirmed_takes(env):
     """Merge the fixture PR with --confirm. -> (rc, output, the deadline confirm reads for each run, the TTL each lock take is given). The
-    deadline is read where confirm receives the config, after the floor, so a floored deadline shows there: the lock no longer carries it, since
-    the take holds the fixed LOCK_TTL_SECONDS (decision merge-lock)."""
+    deadline is read where confirm receives the config, after the floor, so a floored deadline shows there: the lock carries no time
+    (decision merge-lock)."""
     takes = []
     take = env.lock.acquire
-    def record(base, ttl):
+    def record(base, ttl=None):
         takes.append(ttl)
         return take(base, ttl)
     env.lock.acquire = record

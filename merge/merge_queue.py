@@ -73,7 +73,6 @@ def take_out(n, host, lock, info, session="", repo_dir=None):
     with _m.release_on_signals():
         token = _m.take_merge_lock(lock, base, patient=True, span="removal from the queue (the queue read and the dequeue call)")
         try:
-            host.before_wait = getattr(lock, "extend_for", None)
             if not cloud:
                 queued = [m for m, _ in host.queue_entries()]  # an UNMERGEABLE entry is left out, which only moves a later one nearer the front
                 if n not in queued:
@@ -85,7 +84,6 @@ def take_out(n, host, lock, info, session="", repo_dir=None):
             if not ok:
                 raise _m.Stop(f"#{n} was not taken out of the merge queue: {why} {_m.QUEUE_CITE}")
         finally:
-            host.before_wait = None
             lock.release(base, token)
     _m.say(why or f"merge: #{n} is out of the merge queue of {base}. No pull request was merged.")
     return 0

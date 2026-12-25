@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
 
@@ -676,21 +677,66 @@ class GhApiBudget(tm.Env):
 
     def test_the_pushed_head_poll_sees_the_pushed_head_on_its_second_read(self):  # pins the head: the poll reads the pull request fresh, never the memo
         h = self.gh_host()
+        h.cwd = self.co  # where the poll reads origin's branch: the fixture clone, never the repo this suite runs from
         prior = h.pr(7)  # the read before the push, the poll's starting point; the run's memo now holds the prior head
         pushed = self.competitor_push()
         self.assertNotEqual(prior["head"], pushed, "scope: the push did not move the head")
         self.set(lag={"n": 1, "prior": prior["head"]})  # GitHub shows the prior head on the poll's first read, then the pushed one
-        got = merge.wait_pushed_head(h, 7, prior, h.now() + merge.PUSHED_HEAD_WAIT_MINUTES * 60, want=pushed)
-        self.assertIsNotNone(got, "the poll ended at its bound on the prior head: its reads were served from the memo, so it never saw the push")
+        got = merge.wait_pushed_head(h, 7, prior, want=pushed)
+        self.assertIsNotNone(got, "the poll ended on the prior head: its reads were served from the memo, so it never saw the push")
         self.assertEqual(got["head"], pushed, "the poll returned a head other than the pushed one")
 
     def test_the_pushed_head_poll_with_no_read_before_it_returns_the_pushed_head_at_once(self):  # control: green on the old code and the new
         prior = self.head()
         pushed = self.competitor_push()
         h = self.gh_host()
-        got = merge.wait_pushed_head(h, 7, {"head": prior}, h.now() + merge.PUSHED_HEAD_WAIT_MINUTES * 60, want=pushed)
-        self.assertIsNotNone(got, "the poll ended at its bound with no read before it, although GitHub shows the pushed head")
+        got = merge.wait_pushed_head(h, 7, {"head": prior, "branch": "feat", "base": "main"}, want=pushed)
+        self.assertIsNotNone(got, "the poll ended with no read before it, although GitHub shows the pushed head")
         self.assertEqual(got["head"], pushed, "the poll returned a head other than the pushed one")
+
+    def claimed_head_stop(self, host, want):
+        """wait_claimed_head for the head `want`. -> the Stop it ends with."""
+        with self.assertRaises(merge.Stop) as got:
+            merge.wait_claimed_head(host, 7, want, "feat")
+        return got.exception
+
+    def test_a_claimed_head_wait_that_ends_on_a_failed_read_says_run_again(self):
+        for kind in ("unknown", "network", "pull request"):
+            with self.subTest(kind):
+                h = self.gh_host()
+                h.cwd = self.co
+                if kind == "unknown":
+                    h.cwd = tempfile.mkdtemp(dir=self.co)  # its own repo with no origin, so the read of origin fails
+                    subprocess.run(["git", "init", "-q", h.cwd], check=True)
+                elif kind == "pull request":
+                    real, reads = h.api, []
+                    def api(rel, *a, **kw):  # the first read of the pull request answers, the wait's read is refused: a failed read that is no network error
+                        if rel != "pulls/7":
+                            return real(rel, *a, **kw)
+                        reads.append(rel)
+                        return real(rel, *a, **kw) if len(reads) == 1 else (1, "gh: Resource not accessible by integration (HTTP 403)")
+                    h.api = api
+                else:
+                    info = h.pr(7)
+                    h.pr = unittest.mock.Mock(side_effect=[info, merge.NetStop("the pull request read failed")])
+                stop = self.claimed_head_stop(h, "0" * 40)
+                if kind == "pull request":
+                    self.assertIn("reading the pull request failed", str(stop), "scope: the wait did not end on the failed pull request read")
+                else:
+                    self.assertIsInstance(stop, merge.UnknownStop if kind == "unknown" else merge.NetStop, "scope: the wait did not end on a failed read: " + str(stop))
+                self.assertIn("Run again: it merges the pushed head", str(stop), "a failed read left the pushed head mergeable, but the stop does not say to run again")
+
+    def test_a_claimed_head_wait_that_ends_on_a_refusal_does_not_say_run_again(self):
+        h = self.gh_host()
+        h.cwd = self.co
+        stop = self.claimed_head_stop(h, "0" * 40)  # origin's feat holds another head: a refusal, not a failed read
+        self.assertIn("moved on origin", str(stop), "scope: the wait did not end on the moved branch")
+        self.assertIn("The claim stays on feat", str(stop), "scope: the refusal does not say where the claim is")
+        self.assertNotIn("Run again", str(stop), "a refusal told the reader to run again, which would merge a head the refusal ruled out")
+        h.pr = unittest.mock.Mock(return_value={**h.pr(7), "head_repo": "someone/fork"})  # a fork's head: no run again ever gets it
+        stop = self.claimed_head_stop(h, "0" * 40)
+        self.assertIn("someone/fork", str(stop), "scope: the wait did not end on the fork's head")
+        self.assertNotIn("Run again", str(stop), "a fork-head refusal told the reader to run again, which never clears it")
 
     def test_a_reply_with_a_header_block_and_no_budget_header_makes_the_next_bulk_read_go_out(self):  # pins the head: an unknown budget never refuses
         self.budget(100, 15000)

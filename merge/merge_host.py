@@ -41,7 +41,6 @@ class Host:
     commit_message = None  # set by confirm just before the merge: one line per reason flag that lifted a check. None leaves GitHub's default message
     merged_at = None  # the pull request's merged_at, set by merge from its read after the PUT; None when that read did not show this head merged
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
-    before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
     resend_check = None  # set by merge around its PUT: runs before each resend of a write, never of a GET, and False stops it (retry_net)
     instead = None  # set by api around its own gh call: gh asks it on a rate limit, before the wait, and True means another identity takes the read, so the failed reply returns at once. Not a keyword of gh, so an override with fewer keywords keeps working
 
@@ -51,7 +50,7 @@ class Host:
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `once`: no retry at all, a rate limit included.
         `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait (before_wait runs one) never sees it
+        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait (resend_check runs one) never sees it
         raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
@@ -69,7 +68,7 @@ class Host:
             if instead and _m.is_net(raw[1], body) and _m.RATE_LIMIT.search(body) and instead():
                 left.append(True)
             return app_refused() or bool(left)
-        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, final, None if _m.net_method(args) == "GET" else self.resend_check)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, _m.net_method(args), idempotent, landed, final, None if _m.net_method(args) == "GET" else self.resend_check)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
@@ -351,7 +350,7 @@ class Host:
         """-> the pr() fields of pull request n, one read, with no change to this Host. A failed read is a Stop."""
         c, out = self.api(f"pulls/{self.pr_number(n)}", memo=False)  # a poll waits for the head to move after a push, so it never reads the memo
         if c:
-            raise _m.Stop("reading the pull request failed " + _m.READ_CITE + ": " + out)
+            raise _m.UnknownStop("reading the pull request failed " + _m.READ_CITE + ": " + out)
         return self.info(_m.json.loads(out))
 
     def pr(self, n):

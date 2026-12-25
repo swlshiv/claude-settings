@@ -19,11 +19,11 @@
   },
   {
     "id": "3297d8fa-take-spare",
-    "name": "The merge lock's take is given more than the fixed TTL",
-    "file": "merge/merge.py",
-    "old": "lock.acquire(base, LOCK_TTL_SECONDS)",
-    "new": "lock.acquire(base, LOCK_TTL_SECONDS + 600)",
-    "argv": ["python3", "merge/test_merge_lock.py", "LockProseStatesTheCode"],
+    "name": "A live merge lock holder reads as gone",
+    "file": "merge/merge_lock.py",
+    "old": "if not start or compile_queue.alive({\"pid\": pid, \"start\": start}):",
+    "new": "if not start:",
+    "argv": ["python3", "merge/test_merge_lock.py", "LockFreesOnlyWhenTheHolderIsGone"],
     "classify": "fail_line"
   }
 ]
