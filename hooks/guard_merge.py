@@ -1373,7 +1373,8 @@ def _add_shape(args):
 # Red-run gap, the Case read (`_case_found`) follows. It costs nothing more for a range with no test line and no Case-fix
 # line. Else it costs the default base's reads, one more `git log` (none when the default base is the range base), and
 # what `case_findings` reads per judged commit. A commit in the same call as the push lands after the
-# guard reads: its `-m` paragraphs are read as its message (an `--amend` with none keeps the commit's own),
+# guard reads: its `-m` paragraphs, heredoc body or `-F` file are read as its message, with its `--trailer`
+# values (an `--amend` with no message keeps the commit's own),
 # and the test lines it stages are read the way the marker read reads its tree (`_commit_test_adds`: one
 # `git diff --numstat`, and one `git ls-files --others` for each add that names paths). Only a commit with a
 # push after it costs that read. A message the guard cannot read (`-C`, `-c`, an editor) makes the whole
@@ -1426,8 +1427,9 @@ RED_RUN_PUSHED_FIX = (
 )
 # A lone commit that has not landed: nothing is pushed or amended yet, so the fix is the same commit with the trailer.
 RED_RUN_COMMIT_REASON = (
-    "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this commit adds lines to {paths} and its -m "
-    "message holds no valid Red-run trailer. Remedy: {form} Re-run the commit with the trailer in -m."
+    "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this commit adds lines to {paths} and its "
+    "message holds no valid Red-run trailer. Remedy: {form} Re-run the commit with the trailer in the message (the -m "
+    "text or the -F file)."
 )
 # The Case read of the same push: each fix is made before the push publishes the commit.
 RED_RUN_CASE_REASON = (
@@ -1443,7 +1445,8 @@ RED_RUN_CASE_BELOW = (
     "-m \"Case: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i --autosquash --rebase-merges "
     "<sha>~1`, then `git push`."
 )
-RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again with lines in its -m that pass."
+RED_RUN_CASE_NEW = ("A commit of this call has not landed: run the call again with lines in its message (the -m text "
+                    "or the -F file) that pass.")
 # A Case-fix line counts only for a commit the remote holds, so no refusal offers one for a commit the push sends.
 RED_RUN_CASE_FIXING = (
     "A correction commit takes, in place of the Red-run and Case lines, one right `Case-fix:` line per wrong cite of a "
@@ -2204,24 +2207,14 @@ def _commit_test_adds(where, top, all_flag, specs, wholes, adds, is_test_rel):
 _MESSAGE_ELSEWHERE = {"--file", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template"}
 
 
-_MESSAGE_FILE_CAP = 1 << 20   # bytes; a longer message file is not read
-
-
 def _message_file_text(path, where):
     """The text of the message file `path`, read from the folder `where`, or None when it is not read: a path the shell
-    would expand, a relative path with no known folder, no plain file there (the open of a FIFO would block), over
-    `_MESSAGE_FILE_CAP`, not UTF-8, or a failed read. Comment lines stay, as git's cleanup for `-F` keeps them."""
+    would expand, a relative path with no known folder, or a file `guard_cite._read_message` does not give."""
     if set(path) & set("$`*?[{"):
         return None
-    try:
-        full = shell_abs(path, where)
-        if not full or full.startswith(("/dev/", "/proc/")) or not os.path.isfile(full):   # those two name the hook's own streams
-            return None
-        with open(full, "rb") as handle:
-            data = handle.read(_MESSAGE_FILE_CAP + 1)
-        return data.decode("utf-8").replace("\r\n", "\n") if len(data) <= _MESSAGE_FILE_CAP else None
-    except (OSError, ValueError):
-        return None
+    import guard_cite   # a later family, read at call time: the one reader of a message file
+    full = shell_abs(path, where)
+    return guard_cite._read_message(full, whole=True) if full else None
 
 
 def _writes_no_file(segment):
@@ -2254,8 +2247,9 @@ def _commit_paragraphs(args, bodies=(), read_file=None):
     cannot read: `-F` with a file that `read_file` does not give (none is read without it) or with `-` and no heredoc
     body, `-C`, `-c`, `-t`, `--fixup`, `--squash`, or no `-m` at all with no `--amend` (an editor). `-F -` (also
     `--file=-`, `-F-`) with a heredoc on its own segment reads the heredoc `bodies` as the message: the body is in the
-    command, so no file or stdin read is needed. `read_file(path)` gives a message file's text, else None."""
-    paragraphs, elsewhere, index = [], False, 0
+    command, so no file or stdin read is needed. `read_file(path)` gives a message file's text, else None. Each
+    `--trailer` value joins the last paragraph, as git writes it into the message."""
+    paragraphs, elsewhere, index, trailers = [], False, 0, []
     stdin_text = "\n\n".join(bodies)
 
     def from_source(source):
@@ -2278,6 +2272,8 @@ def _commit_paragraphs(args, bodies=(), read_file=None):
                     paragraphs.append(args[index])
                     index += 1
                 continue
+            if name == "--trailer":
+                trailers.append(value if equals else (args[index] if index < len(args) else ""))
             if name == "--file":
                 text = from_source(value if equals else (args[index] if index < len(args) else ""))
                 if text is None:
@@ -2309,6 +2305,8 @@ def _commit_paragraphs(args, bodies=(), read_file=None):
                     break
     if elsewhere or (not paragraphs and "--amend" not in args):
         return None
+    if paragraphs and trailers:
+        paragraphs[-1] = "\n".join([paragraphs[-1].rstrip("\n"), *trailers])
     return paragraphs
 
 
@@ -2407,13 +2405,14 @@ def _commit_red_run(args, bodies, check_red_run, top, read_adds, read_file=None)
 
 
 def _chain_safe(segment):
-    """True when the segment cannot change the tree a later commit reads: a git add, a git read,
+    """True when the segment cannot change the tree a later commit reads: a git add, a git read (`git branch
+    --show-current` too, and no other `branch` form),
     `true`, `false`, `cd` (the root already resolves through a cd), `mkdir` (git tracks no empty folder) or a plain
     `VAR=value`, or an `echo` or `printf` with no redirect and no substitution. A commit is judged on its own, so
     the caller never asks about one."""
     call = git_call_of(segment)
     if call is not None:
-        return call[0] == "add" or call[0] in _READ_VERBS
+        return call[0] == "add" or call[0] in _READ_VERBS or (call[0] == "branch" and call[1] == ["--show-current"])
     tokens = segment_tokens(segment) or []
     if tokens and all(ASSIGNMENT.match(token) for token in tokens) and not set(segment) & set("`("):
         return True   # a plain `VAR=value` runs nothing; a substitution could, so it stays unsafe

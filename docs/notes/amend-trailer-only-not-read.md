@@ -1,0 +1,1 @@
+- amend-trailer-only-not-read: `git commit --amend --no-edit --trailer "Red-run: none: x" && git push` does not add the trailer to the kept message in the red-run push read (`_commit_paragraphs`, hooks/guard_merge.py), so it can be refused.

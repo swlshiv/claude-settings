@@ -5,4 +5,4 @@
 - **Decision.** `verified-trailer`, the line that names the command that proved a commit.
 - **Retire.** A case in `hooks/test_guard.py`: a commit whose `Verified:` line names a run that the same call makes is refused.
 
-Seen: 2026-12-24 x2
+Seen: 2026-12-24 x1
