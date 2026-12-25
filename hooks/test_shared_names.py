@@ -676,7 +676,36 @@ def case_brief_line_marks_a_lane_start():
     return True, "a brief line marks a lane start, a tag does not, and the non-lanes hold"
 
 
+def case_start_table_is_the_one_list():
+    """The session start names have one home (ruling own-translator-every-family): DESKTOP_START_TOOL and SESSION_STARTS,
+    which the guard's SESSION_TOOL, start_check's START_TOOL and start_call_names read. A made-up start name is not caught."""
+    shared = _shared()
+    desktop = getattr(shared, "DESKTOP_START_TOOL", None)
+    table = getattr(shared, "SESSION_STARTS", None)
+    if desktop != "mcp__ccd_session__start_session" or table is None:
+        return False, "shared_names holds no DESKTOP_START_TOOL and SESSION_STARTS"
+    want = sorted((desktop, shared.START_LANE_TOOL, shared.CREATE_SESSION_TOOL))
+    if sorted(table) != want:
+        return False, "SESSION_STARTS is %r, want %r" % (sorted(table), want)
+    sys.path.insert(0, HERE)
+    import guard_rule9
+    import start_check
+    for name, value in (("guard_rule9.SESSION_TOOL", guard_rule9.SESSION_TOOL), ("start_check.START_TOOL", start_check.START_TOOL)):
+        if value is not desktop:
+            return False, "%s is not shared_names.DESKTOP_START_TOOL itself" % name
+    calls = set(start_check.start_call_names())
+    if not {desktop, shared.START_LANE_TOOL} <= calls <= set(table):
+        return False, "start_call_names() is %r, not the desktop starts of SESSION_STARTS" % sorted(calls)
+    for name in ("start_check.py", "start_session_audit.py", "guard_rule9.py"):
+        with open(os.path.join(HERE, name), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        if any(isinstance(node, ast.Constant) and node.value == desktop for node in ast.walk(tree)):
+            return False, "%s still holds the desktop start name as its own literal" % name
+    return True, "one start table, and each reader reads it"
+
+
 CASES = [
+    ("(j) the session start names have one home, and each reader reads it", case_start_table_is_the_one_list),
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
     ("(b) shared_names holds today's watched names and config_dir", case_values_pinned),

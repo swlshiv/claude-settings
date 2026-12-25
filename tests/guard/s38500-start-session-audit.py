@@ -154,6 +154,18 @@ def audit_wired_once():
             return False, "%d PostToolUse command(s) cover %s in settings.json, want one" % (count, tool)
     if audit_commands(AUDIT_TOOL) != audit_commands(AUDIT_LANE_TOOL):
         return False, "the PostToolUse command for %s differs from the one for %s" % (AUDIT_LANE_TOOL, AUDIT_TOOL)
+    # create_session is judged before the call, so the audit's matcher is the start table less that name.
+    table = getattr(shared_names, "SESSION_STARTS", None)
+    if table is None:
+        return False, "shared_names has no SESSION_STARTS table to tie the audit's matcher to"
+    with open(AUDIT_SETTINGS, encoding="utf-8") as handle:
+        entries = json.load(handle)["hooks"]["PostToolUse"]
+    matched = [entry.get("matcher") or "" for entry in entries
+               if any("start_session_audit.py" in h.get("command", "") for h in entry.get("hooks", []))]
+    names = sorted(name for matcher in matched for name in matcher.split("|"))
+    want = sorted(set(table) - {shared_names.CREATE_SESSION_TOOL})
+    if names != want:
+        return False, "the audit's PostToolUse matcher names %r, the start table wants %r" % (names, want)
     return True, "one PostToolUse command covers %s and %s" % (AUDIT_TOOL, AUDIT_LANE_TOOL)
 
 
@@ -235,6 +247,20 @@ def audit_handoff_without_flag_silent():
 # CLAUDE_CONFIG_DIR (decision owner-override), and each audit folder starts without one.
 AUDIT_LANE_PROMPT = ("Grant: the owner said to audit the start's role and model, 2026-11-18 19:00 CST\n"
                      "Lane brief: start-session-audit. Topic: the start audit.\n\nAdd the audit cases.")
+# The lane brief with a Prior work line, so the cases that judge a lane's model or branch get no prior-work note (ruling
+# own-translator-every-family). With no transcript the line stands; with one, AUDIT_RUN_BACKS backs it.
+AUDIT_BARE_PROMPT = AUDIT_LANE_PROMPT
+AUDIT_LANE_PROMPT += "\nPrior work: #5790, the start session audit."
+AUDIT_RUN_OUT = "docs/decisions/audit.md:1: The start session audit.\nsources searched: 9/9\n1 hits in docs/decisions for start session audit"
+
+
+def audit_run_lines(tool="Bash"):
+    """A --prior-work run that backs the lane brief's Prior work line, as one call of `tool` and its result."""
+    return [role_use("pw-audit", tool, {"command": "bin/item-search --prior-work start session audit"}),
+            role_result("pw-audit", AUDIT_RUN_OUT)]
+
+
+AUDIT_RUN_BACKS = audit_run_lines()
 
 
 def lane_payload(model=None):
@@ -680,7 +706,7 @@ def proposal_calls_setup(folder, calls):
     start_session call with that input, then its result `text`, one JSON record per line. Returns the transcript path."""
     hu_files(folder, False, True)
     path = os.path.join(folder, "caller.jsonl")
-    lines = []
+    lines = list(AUDIT_RUN_BACKS)
     for tool_use_id, tool_input, text in calls:
         lines += [role_use(tool_use_id, AUDIT_TOOL, tool_input), role_result(tool_use_id, text)]
     write(path, "".join(line + "\n" for line in lines))
@@ -983,6 +1009,171 @@ def audit_proposal_read_bound_silent():
         return False, "the proposal with more later start calls than START_CALLS_READ: " + note
     return True, ("a proposal with more later start calls than START_CALLS_READ is unread, so its start is silent; the same "
                   "proposal with fewer later calls is read, and its start is flagged")
+
+
+# ---- The prior-work note (ruling own-translator-every-family). A lane start whose brief fails the prior-work check gets a
+# note after the call. The note has its own words and is no reason to stop the new session.
+AUDIT_NOTE_STARTED = "run the search and send the hits to the new session"
+AUDIT_NOTE_CARD = "fix the brief before the card runs"
+AUDIT_BAD_START = "bad start"
+
+
+def note_run(name, prompt=AUDIT_BARE_PROMPT, response=AUDIT_SESSION_ID + " started", tool=AUDIT_TOOL, model="sonnet",
+             lines=(), unread=False, named=None):
+    """(context, reason) of one audit run: a start of `tool` with `prompt`, whose caller transcript holds `lines`. `named` is
+    the tool_name the payload carries when it is not the wired `tool`."""
+    folder = audit_folder("note-" + name)
+    hu_files(folder, unread, True)
+    path = os.path.join(folder, "caller.jsonl")
+    write(path, "".join(line + "\n" for line in lines))
+    payload = audit_payload(model, response, named or tool)
+    payload["tool_input"]["prompt"] = prompt
+    payload["transcript_path"] = path
+    stdout, reason = audit_text(json.dumps(payload), folder, tool=tool)
+    if reason:
+        return "", reason
+    return audit_context(stdout)
+
+
+def note_alone(label, context, reason, want, other):
+    """(ok, note): the context holds the note `want`, not the note `other`, and nothing of the bad-start flag."""
+    if reason:
+        return False, "%s: %s" % (label, reason)
+    low = context.lower()
+    if want not in low:
+        return False, "%s: no prior-work note %r (printed %r)" % (label, want, context[:80])
+    if other in low:
+        return False, "%s: the note also says %r" % (label, other)
+    for word in (AUDIT_BAD_START,) + AUDIT_STOP_LINE:
+        if word in low:
+            return False, "%s: the note prints the bad-start word %r" % (label, word)
+    return True, ""
+
+
+def audit_note_started():
+    for index, (tool, lines, prompt) in enumerate((
+            (AUDIT_TOOL, (), AUDIT_BARE_PROMPT),
+            (AUDIT_LANE_TOOL, (), AUDIT_BARE_PROMPT),
+            (AUDIT_TOOL, (), AUDIT_LANE_PROMPT))):   # a named line that rests on no run
+        context, reason = note_run("started-%d" % index, prompt=prompt, tool=tool, lines=lines)
+        ok, note = note_alone("%s, start %d" % (tool, index), context, reason, AUDIT_NOTE_STARTED, AUDIT_NOTE_CARD)
+        if not ok:
+            return False, note
+    return True, "a started lane with no backed line gets the send-the-hits note alone"
+
+
+def audit_note_proposal():
+    for index, (response, want, other) in enumerate((
+            (AUDIT_PROPOSAL_TEXT, AUDIT_NOTE_CARD, AUDIT_NOTE_STARTED),
+            ('Proposed "Audit" (proposal_id: prop_9f8e). The user sees a card.', AUDIT_NOTE_CARD, AUDIT_NOTE_STARTED),
+            ("Started %s for task_id: task_abcd1234" % AUDIT_SESSION_ID, AUDIT_NOTE_STARTED, AUDIT_NOTE_CARD))):
+        context, reason = note_run("proposal-%d" % index, response=response)
+        ok, note = note_alone("result %d" % index, context, reason, want, other)
+        if not ok:
+            return False, note
+    return True, "a proposal is told to fix the brief, and a result that names a session is told to send the hits"
+
+
+def audit_note_once_per_start():
+    call = proposal_input("sonnet", AUDIT_BARE_PROMPT)
+    context, reason = note_run("once-proposal", response=AUDIT_PROPOSAL_TEXT)
+    ok, note = note_alone("the proposal", context, reason, AUDIT_NOTE_CARD, AUDIT_NOTE_STARTED)
+    if not ok:
+        return False, note
+    folder = audit_folder("note-once-card")
+    hu_files(folder, False, True)
+    path = os.path.join(folder, "caller.jsonl")
+    write(path, "".join(line + "\n" for line in (
+        role_use(AUDIT_PROPOSAL_USE, AUDIT_TOOL, call), role_result(AUDIT_PROPOSAL_USE, AUDIT_PROPOSAL_TEXT))))
+    stdout, reason = proposal_start(folder, path)
+    ok, note = audit_judged(stdout, reason, False)
+    return ok, "the card's run after a noted proposal: " + note
+
+
+def audit_note_with_flag():
+    context, reason = note_run("with-flag", model="opus")
+    if reason:
+        return False, reason
+    for part in (AUDIT_BAD_START, "no owner grant for Opus", AUDIT_NOTE_STARTED):
+        if part.lower() not in context.lower():
+            return False, "a flagged lane start with no backed line lacks %r" % part
+    if any(line.startswith("- ") and AUDIT_NOTE_STARTED in line.lower() for line in context.splitlines()):
+        return False, "the prior-work note is listed as a reason of the bad start"
+    return True, "the flag and the note print together, the note as no reason of the flag"
+
+
+def note_silent(name, **run):
+    """(ok, note): the run prints nothing. A started run with an unread handoff is flagged first, so a dead audit cannot
+    pass as silent; a failed start's scope is the same start succeeded."""
+    failed = "response" in run
+    response = run.pop("response", AUDIT_SESSION_ID + " started")
+    context, reason = note_run(name + "-unread", unread=True, **run)
+    if reason or "handoff" not in context:
+        return False, "the scope: " + (reason or "the audit is silent on an unread handoff")
+    if not failed and (AUDIT_NOTE_STARTED in context.lower() or AUDIT_NOTE_CARD in context.lower()):
+        return False, "the flagged start also prints the note"
+    context, reason = note_run(name + "-read", response=response, **run)
+    if reason or context:
+        return False, reason or "printed: %s" % context[:100]
+    return True, ""
+
+
+def audit_note_backed_silent():
+    import guard_merge
+    for index, shell in enumerate(("Bash", "PowerShell")):
+        lines = audit_run_lines(shell)
+        path = os.path.join(audit_folder("note-backed-scope-%d" % index), "caller.jsonl")
+        write(path, "".join(line + "\n" for line in lines))
+        if guard_merge._prior_work_verdict(AUDIT_LANE_PROMPT, "lane start", path, False) is not None:
+            return False, "the scope: the guard does not read the %s run as backing the line" % shell
+        ok, note = note_silent("backed-%d" % index, prompt=AUDIT_LANE_PROMPT, lines=lines)
+        if not ok:
+            return False, "%s run: %s" % (shell, note)
+    return True, "a lane brief with a backed line is silent, on a Bash run and on a PowerShell run"
+
+
+def audit_note_no_lane_silent():
+    ok, note = note_silent("no-lane", prompt="Run the audit of the start session.")
+    return ok, note or "a start that is no lane gets no note"
+
+
+def audit_note_failed_start_silent():
+    for index, response in enumerate(({"is_error": True, "content": "no such repo"}, {"deny": START_LANE_REFUSAL})):
+        ok, note = note_silent("failed-%d" % index, response=response)
+        if not ok:
+            return False, note
+    return True, "a failed or refused start gets no note"
+
+
+def audit_note_other_names_not_caught():
+    # Pinned as not caught: a new or renamed start tool reaches no audit until its name joins the start table and the
+    # settings matcher. Another server's start_session is no start of this app. The scope is the wired name, flagged.
+    scope, reason = note_run("other-scope", unread=True)
+    if reason or "handoff" not in scope:
+        return False, "the scope: " + (reason or "the audit is silent on an unread handoff")
+    for index, named in enumerate(("mcp__ccd_session__spawn_session", "mcp__other__start_session")):
+        context, reason = note_run("other-%d" % index, named=named, unread=True)
+        if reason or context:
+            return False, "%s: %s" % (named, reason or "printed: %s" % context[:100])
+    return True, "a made-up start name and another server's start_session are not caught"
+
+
+for _label, _check in (
+        ("prior-work note: a started lane with no backed line is told to send the hits, on both desktop start tools",
+         audit_note_started),
+        ("prior-work note: a proposal is told to fix the brief before the card runs, and a result with a session is not",
+         audit_note_proposal),
+        ("prior-work note: one note per start, so the card's run after a noted proposal prints none",
+         audit_note_once_per_start),
+        ("prior-work note: a bad-start flag and the note print together, each in its own words", audit_note_with_flag),
+        ("control: a lane brief with a backed Prior work line gets no note, on a Bash or PowerShell run",
+         audit_note_backed_silent),
+        ("control: a start that is no lane gets no note", audit_note_no_lane_silent),
+        ("control: a failed or refused start gets no note", audit_note_failed_start_silent),
+        ("not caught, its name is in no start table: a made-up start tool and another server's start_session",
+         audit_note_other_names_not_caught)):
+    LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
+    FIXTURELESS_CHECKS.add(_check)
 
 
 for _label, _check in (
