@@ -7429,12 +7429,12 @@ class HandRows(StrictSteps, unittest.TestCase):
 
 
 EXCEPTIONS = "lint/compliance_exceptions.json"
-GRANT = 'owner, 2026-12-24 19:32 CST: "ok ill allow a named execption"'
+EXCEPTION_GRANT = 'owner, 2026-12-24 19:32 CST: "ok ill allow a named execption"'
 QUEUE_GAP = "  queue-ready: gap - no trigger (a.yml)\n"
 TRIGGER_GAP = "  draft-skip: gap - no if (a.yml)\n"
 
 
-def exception(row, grade, repo="swlshiv/degen", grant=GRANT, **more):
+def exception(row, grade, repo="swlshiv/degen", grant=EXCEPTION_GRANT, **more):
     """One row of the exception list."""
     return dict({"row": row, "grade": grade, "repo": repo, "reason": "the split is done", "grant": grant}, **more)
 
