@@ -4327,12 +4327,15 @@ def _merge_message(path: str, branch: str, head: str, merge_heads, index_commit:
     merged = " ".join(merge_heads)
     # git refuses histories with no merge base unless told; a failed read prints the flag, which is then harmless
     related = all(_git_ok(path, ["--no-replace-objects", "merge-base", head, other]) for other in merge_heads)
-    flags = ("" if related else "--allow-unrelated-histories ") + ("" if stages else "-s ours ")
+    # AUTO_MERGE comes from the ort strategy only, and a recorded resolution would change the files the patch reads
+    git = "git -c rerere.enabled=false" if stages else "git"
+    strategy = "-s ours " if not stages else "-s ort " if len(merge_heads) == 1 else ""
+    flags = ("" if related else "--allow-unrelated-histories ") + strategy
     lines = ["Dirty state of %s, a stopped merge of %s into %s, archived by the janitor sweep before the tree was removed"
              % (branch, merged, head), "",
              "To restore, fetch origin, and run the first in the clone, the rest in <dir>. <archive> is this commit.",
              "`git worktree add --detach <dir> %s`" % head,
-             "`git merge --no-commit --no-ff %s%s`" % (flags, merged)]
+             "`%s merge --no-commit --no-ff %s%s`" % (git, flags, merged)]
     if stages:
         # `git restore --source` stops on an unmerged path the source lacks. A patch from the merge's own tree
         # (AUTO_MERGE) changes the files only, so the conflict stages stay.
@@ -4340,7 +4343,7 @@ def _merge_message(path: str, branch: str, head: str, merge_heads, index_commit:
                   "`git apply --allow-empty --whitespace=nowarn janitor-restore.patch`",
                   "`git clean -fqx -- janitor-restore.patch`"]
         if index_commit:
-            lines.append("These commands do not bring back changes staged beside the conflict. They are in the tree of "
+            lines.append("These commands do not bring back changes you staged beside the conflict. They are in the tree of "
                          "<archive>^2, which is the index without the conflicted paths.")
     else:
         lines += ["`git restore --source=%s --staged --worktree -- :/`" % ("<archive>^2" if index_commit else head),
