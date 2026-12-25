@@ -9,17 +9,18 @@ Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own c
 ## What it does
 
 - When: a `startup` or `resume` start, and a prompt the owner typed. A `compact`, `clear` or `fork` start and a machine prompt move nothing.
+- Target: a start fetches origin/main first. A prompt makes no network call (decision `stale-install-cost`): it moves to the origin/main last fetched.
 - Moves: the default branch, or any branch with no commit that origin/main lacks. A branch stays checked out under its name.
 - Holds: a detached HEAD, a commit of its own, a commit on the branch's upstream or `origin/<branch>` that origin/main lacks, an uncommitted or untracked file, an ignored file in the way, a merge, am, rebase, cherry-pick or revert in progress, another live session in the folder, a running agent, background command, Monitor or Workflow, an agent's worktree, and any read that cannot answer.
 - A move prints one "moved X to Y, N commits" line. At a start, a checkout with no commit of its own that is held says why.
 
 ## Cost
 
-No timer, no long-lived process, no file written but git's own. A start runs a python process and reads local git. An owner prompt reads local git, and runs `git fetch` of origin/main when no local hold applies. The time it takes is unmeasured.
+No timer, no long-lived process, no file written but git's own. A start runs a python process and reads local git. An owner prompt reads local git only. The time it takes is unmeasured.
 
 ## Known gaps
 
-- The upstream and `origin/<branch>` are read as of the last fetch: a prompt fetches only main.
+- A prompt reads origin/main, the upstream and `origin/<branch>` as of the last fetch.
 - A Monitor or Workflow whose end notice is lost holds the checkout for 24 hours of transcript time.
 - A move at a prompt does not reload `CLAUDE.md` or the hooks of that turn; the line says when `CLAUDE.md` changed.
 

@@ -2,8 +2,8 @@
 """Fast-forwards a session's own clean checkout to origin/main at a start or an owner prompt.
 
 Decision fast-forward-clean-start. `session_start.sh` runs this file at a startup or resume start, with the hook payload on
-stdin, after its own fetch of origin/main. `local_time.py` calls `forward` for a prompt the owner typed, and this module
-then fetches origin/main itself.
+stdin, after its own fetch of origin/main. `local_time.py` calls `forward` for a prompt the owner typed, which moves only
+to the origin/main already fetched and makes no network call (decision stale-install-cost).
 
 The checkout moves only when all of these hold: it is on a branch; that branch, its upstream and origin/<branch> have no
 commit that origin/main lacks (the two remote reads use the refs of the last fetch); it has no uncommitted or untracked file, no merge, am, rebase, cherry-pick or revert is in progress, it is no agent's worktree,
@@ -13,8 +13,7 @@ background command, Monitor or Workflow. The move is
 checkout. A move prints one "moved X to Y, N commits" line. At a start, a checkout that could move but is held says why.
 
 Cost: no timer, no file written but git's own, no long-lived process. At a start: one python start, and local git reads; no
-fetch of its own. At an owner prompt: no process start of its own, local git reads, and one `git fetch` of origin/main only
-when no local hold applies. Each git call stops on a hang (decision hang-stop).
+fetch of its own. At an owner prompt: no process start of its own, local git reads, and no network call. Each git call stops on a hang (decision hang-stop).
 """
 import json
 import os
@@ -124,7 +123,7 @@ def _hold(top, session_id, transcript):
 
 def forward(payload, prompt):
     """Moves the checkout of the payload's cwd when it may, and returns the line to print, or None. `prompt` is True for an
-    owner prompt, which fetches origin/main here; a start has fetched it already."""
+    owner prompt, which prints no held line. Neither fetches: a start has fetched already."""
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
         return None
@@ -132,19 +131,13 @@ def forward(payload, prompt):
     if not top or _git(top, "symbolic-ref", "-q", "HEAD") is None:  # no checkout, or a detached HEAD
         return None
     session_id, transcript = payload.get("session_id"), payload.get("transcript_path")
-    if prompt:
-        if _hold(top, session_id, transcript):
-            return None
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-        if _git(top, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:" + REF, env=env) is None:
-            return None
     counts = _git(top, "rev-list", "--left-right", "--count", "HEAD..." + REF)
     if counts is None:
         return None
     ahead, behind = (int(count) for count in counts.split())
     if ahead or not behind:
         return None
-    reason = None if prompt else _hold(top, session_id, transcript)
+    reason = _hold(top, session_id, transcript)
     if reason is None:
         old, new = _git(top, "rev-parse", "HEAD"), _git(top, "rev-parse", REF)
         if old and new and _git(top, "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", new) is not None:

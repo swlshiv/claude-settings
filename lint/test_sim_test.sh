@@ -142,6 +142,7 @@ link_target=$work/store_target
 cat > "$stubs/xcodebuild" <<'SH'
 #!/bin/sh
 echo "xcodebuild $*" >> "$RUN/calls"
+echo "${COMPILE_QUEUE_SIM_BOOTED:-}" > "$RUN/sim_booted"
 udid=$(printf '%s\n' "$*" | sed -n 's/.*id=\([0-9A-Fa-f-]*\).*/\1/p')
 lock="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-test.lock.$udid"
 if [ -d "$lock" ]; then
@@ -319,7 +320,7 @@ fresh() {
   rm -f "$work/spawn_hang_done" "$work/keys_hang_done" "$work/bootstatus_hang_done"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
     "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release" \
-    "$work/boot_counts"
+    "$work/boot_counts" "$work/sim_booted"
   devroot=$devdir; no_devices_seam=
   /bin/mkdir -p "$crashdir" "$work/home"
   fleet_json > "$work/devices.json"
@@ -337,7 +338,7 @@ start_tool() {
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
   env -u CLAUDE_CONFIG_DIR -u CI -u GITHUB_ACTIONS -u SIM_TEST_NOISE_WAIT "${devices_env[@]}" HOME="$work/home" SIM_TEST_CRASH_DIR="$crashdir" SIM_TEST_POLL=1 \
-    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 \
+    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 \
     STUB_CRASH_UDID="$DUO1" "$@" \
     "$script" "${ARGS[@]}" > "$work/${tool_out:-run}.std" 2> "$work/${tool_out:-run}.err" &
   tool_pid=$!
@@ -511,6 +512,7 @@ need "exit code" rc_is 0
 need "destination is the booted Duo" dest_is "$DUO1"
 need "steps are run only" steps_are "run "
 need "no lease taken" lease_not_held_at_xc
+need "a reused phone is marked as booted by this run" test "$(cat "$work/sim_booted")" = ""
 end_case "1 booted Duo is reused by UDID: no boot, no shutdown, no lease"
 
 fresh; booted "iPhone Duo" $DUO2; run
@@ -525,6 +527,7 @@ need "destination is that UDID" has_call "$DEST$DUO1"
 need "shutdown of that UDID" has_call "simctl shutdown $DUO1"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "exit code" rc_is 0
+need "a phone this run booted is not marked for compile-queue" test "$(cat "$work/sim_booted")" = 1
 end_case "4 none booted: boots the Duo the lease grants, tests, shuts that same Duo down"
 
 fresh; booted "iPad Pro 13-inch" $OTHER; run

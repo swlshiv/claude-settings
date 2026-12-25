@@ -16,6 +16,8 @@ The sweep never pushes. It reads each remote with `git ls-remote`. In each
 repository it judges, except with `--tier1` or past the run deadline, it first
 runs `git fetch --prune --no-tags`, in a preview too. The fetch moves
 remote-tracking refs only: no local branch, no tag, no working tree.
+A run, a preview too, also clears a dead ref lock that fails that fetch (decision
+`when-a-worktree-may-be-removed`).
 
 The sweep never stops a program a live session still needs. It can stop three
 kinds. The first is an orphaned TCP listener inside a repository or worktree this

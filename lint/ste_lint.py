@@ -2,8 +2,12 @@
 """ste-lint - a Simplified Technical English checker for software documentation.
 
 The checker reads Markdown, plain text, source-code comments, or the copy a user
-sees in a .tsx, .jsx, .html or .vue file, and reports the sentences that break
-its Simplified Technical English rules. `--explain <id>` prints a rule's meaning.
+sees in a screen file (has_reader of ui_suffixes.py), and reports the sentences
+that break its Simplified Technical English rules.
+
+An .astro template is read here in Python and not by lint/comment_scan.mjs: that
+script returns only comments, and it needs node and a pinned TypeScript, which a
+machine that runs this lint may not have. `--explain <id>` prints a rule's meaning.
 
 It needs Python 3.9 or later. It has no dependencies outside the standard
 library.
@@ -35,7 +39,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a linked install: the real folder holds ui_suffixes.py
-from ui_suffixes import UI_SUFFIXES  # noqa: E402
+from ui_suffixes import has_reader  # noqa: E402
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 
 __version__ = "1.0.0"
@@ -304,8 +308,11 @@ PHRASAL = [
     (r"\bhold off\b", "wait"),
 ]
 
+# Screen text skips this one: it matches "not undo" and "not unlock", which are no double negative.
+NOT_UN = r"\bnot\s+un\w+"
+
 DOUBLE_NEGATIVE = [
-    (r"\bnot\s+un\w+", "State the positive."),
+    (NOT_UN, "State the positive."),
     (r"\bnot\s+in(?:correct|complete|valid|frequent|significant)\w*", "State the positive."),
     (r"\bdo not fail to\b", "Write the plain instruction."),
     (r"\bunless\b[^.]*\bnot\b", "Rewrite as a positive condition."),
@@ -1157,15 +1164,17 @@ def source_prose_paragraphs(path: str, text: str) -> Optional[List[Paragraph]]:
 # --------------------------------------------------------------------------
 # Front-end copy extraction
 #
-# A .tsx, .jsx, .html or .vue file is never read as Markdown. Only the text a
-# user sees is read: JSX and HTML text nodes, and the string values of the
-# attributes in UI_ATTRS. Class names, keys, URLs, imports and code are never
-# read. `.html` and `.vue` go through `html.parser`. JSX gets `_jsx_copy`.
+# A screen file (has_reader of ui_suffixes.py) is never read as Markdown. Only
+# the text a user sees is read. In markup that is the JSX and HTML text nodes,
+# and the string values of the attributes in UI_ATTRS. Class names, keys, URLs,
+# imports and code are never read. `.html`, `.vue` and `.astro` go through
+# `html.parser`. JSX gets `_jsx_copy`. Swift and strings files have their own
+# readers below.
 # --------------------------------------------------------------------------
 
 UI_ATTRS = {"aria-label", "title", "placeholder", "alt", "label"}
 # Rules that do not fit short UI text. See `Linter.check_ui`.
-UI_SKIP = {"STE008", "STE015"}
+UI_SKIP = {"STE008", "STE009", "STE015"}
 # Text inside these tags is code, not copy, the same as a Markdown code span.
 UI_CODE_TAGS = {"script", "style", "code", "kbd", "pre", "samp"}
 # A tag in this set does not end the sentence around it: "Click <b>here</b> now".
@@ -1250,16 +1259,17 @@ class _HTMLCopy(HTMLParser):
     a reported column. Use a parser that keeps source offsets if that matters.
     """
 
-    def __init__(self, copy: _UICopy):
+    def __init__(self, copy: _UICopy, placeholder: re.Pattern):
         super().__init__(convert_charrefs=True)
         self.copy = copy
+        self.placeholder = placeholder  # what stands for an expression in a text node
 
     def handle_starttag(self, tag, attrs):
         lineno, col = self.getpos()
         raw = self.get_starttag_text() or ""
         for name, value in attrs:
             # A Vue binding (`:title`, `v-bind:title`) is an expression, not copy.
-            if value and name in UI_ATTRS:
+            if value and name in UI_ATTRS and not value.startswith("\x00"):
                 at = raw.find(value)
                 if at < 0:
                     at = 0
@@ -1279,7 +1289,7 @@ class _HTMLCopy(HTMLParser):
             return
         lineno, col = self.getpos()
         position = 0
-        for match in MUSTACHE.finditer(data):
+        for match in self.placeholder.finditer(data):
             self._piece(lineno, col, data, position, match.start())
             line, c = _advance(lineno, col, data, match.start())
             self.copy.expr(line, c)
@@ -1308,6 +1318,51 @@ class _NotJSX(Exception):
 _JSX_BEFORE = set("(,=:?&|!{}[;>") | {""}
 _NAME = re.compile(r"[A-Za-z_$][\w$.:-]*")
 _ATTR_NAME = re.compile(r"[A-Za-z_$][\w$:-]*")
+
+
+def _regex_end(text: str, k: int) -> int:
+    """Index after the JavaScript regex literal that opens at k, or the end of its line when it never closes."""
+    k += 1
+    in_class = False
+    while k < len(text) and text[k] != "\n":
+        ch = text[k]
+        if ch == "\\":
+            k += 1
+        elif ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            return k + 1
+        k += 1
+    return k
+
+
+def _code_before(text: str, i: int) -> Optional[str]:
+    """The character before i, spaces aside, when an operand can start at i, else None. A keyword such as `return`
+    reads as `(`."""
+    j = i - 1
+    while j >= 0 and text[j] in " \t\r\n":
+        j -= 1
+    if re.search(r"(?<![\w$.])(?:return|yield|default)$", text[max(0, j - 8):j + 1]):
+        return "("
+    before = text[j] if j >= 0 else ""
+    return before if before in _JSX_BEFORE else None
+
+
+def _code_regex_end(text: str, i: int) -> Optional[int]:
+    """Index after the regex literal at the `/` at i of JavaScript code in an .astro file, else None: the `/`
+    stands where no operand can, or nothing on its line closes it."""
+    before = _code_before(text, i)
+    if before is None:
+        return None
+    j = len(text[:i].rstrip()) - 1
+    if before == ">" and text[j - 1:j] != "=":  # the end of a tag, not an arrow
+        return None
+    if before == "}" and text.startswith("/>", i):  # `{...props} />`
+        return None
+    end = _regex_end(text, i)
+    return end if end > i + 1 and text[end - 1] == "/" else None
 
 
 def _jsx_copy(text: str, copy: _UICopy) -> None:
@@ -1380,7 +1435,7 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
                 k = min(n, end + 2)
                 continue
             if ch == "/" and prev_char(last) in _JSX_BEFORE:
-                k = skip_regex(k)
+                k = _regex_end(text, k)
                 last = k - 1
                 continue
             if ch == "<" and prev_char(last) in _JSX_BEFORE and \
@@ -1402,22 +1457,6 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
             last = k
             k += 1
         return n
-
-    def skip_regex(k):
-        k += 1
-        in_class = False
-        while k < n and text[k] != "\n":
-            ch = text[k]
-            if ch == "\\":
-                k += 1
-            elif ch == "[":
-                in_class = True
-            elif ch == "]":
-                in_class = False
-            elif ch == "/" and not in_class:
-                return k + 1
-            k += 1
-        return k
 
     def skip_ws(k):
         while k < n and text[k] in " \t\r\n":
@@ -1503,27 +1542,324 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
     js(0, None)
 
 
+# A format specifier of a strings file, such as %@ or %1$lld: a value goes there, so it is one placeholder.
+_FORMAT = re.compile(r"%(?:\d+\$)?[-+ #0]*[\d.*]*(?:hh|h|ll|l|q|z|t|j|L)?[@dDiuUxXoOfFeEgGcCsSpaA]")
+# What Swift strings that no user reads look like: an argument of these names, or a call of these.
+_SWIFT_LABELS = {"systemImage", "comment", "tableName"}
+_SWIFT_LOG_CALLS = {"NSLog", "os_log", "print", "debugPrint", "fatalError", "assertionFailure", "Logger"}
+
+
+def _swift_log_call(name: str) -> bool:
+    """True for a log call: one of the log functions, or a method of a receiver named `log` or `...logger`."""
+    parts = name.split(".")
+    return parts[-1] in _SWIFT_LOG_CALLS or any(p.lower() == "log" or p.lower().endswith("logger") for p in parts[:-1])
+
+
+def _swift_copy(text: str, copy: _UICopy) -> None:
+    """Read the string literals of two or more words from Swift source (lint/swift_scan.py)."""
+    import swift_scan  # loaded only for a Swift file
+    text = re.sub(r"\r\n|\r", "\n", text)
+    starts = [0] + [m.end() for m in re.finditer("\n", text)]
+
+    def place(offset):
+        line = bisect.bisect_right(starts, offset)
+        return line, offset - starts[line - 1]
+
+    comments, strings = swift_scan.scan(text)
+    for start, end in comments:
+        # It would hide the rest of the file, so the file counts as not read.
+        if text.startswith("/*", start) and not text[start:end].endswith("*/"):
+            raise ValueError("line %d: a block comment never closes" % place(start)[0])
+        copy.comment(place(start)[0], text[start:end])
+    for literal in strings:
+        words = "".join("x" if piece is swift_scan.PLACEHOLDER else piece for _, piece in literal.pieces).split()
+        if len(words) < 2 or literal.label in _SWIFT_LABELS or any(map(_swift_log_call, literal.calls)):
+            continue
+        for offset, piece in literal.pieces:
+            if piece is swift_scan.PLACEHOLDER:
+                copy.expr(*place(offset))
+            else:
+                copy.text(*place(offset), piece)
+        copy.boundary()
+
+
+def _value_copy(copy: _UICopy, line: int, value: str) -> None:
+    """Add one value of a strings file as its own paragraph."""
+    value = " ".join(value.split("\n"))
+    for k, piece in enumerate(_FORMAT.split(value)):
+        if k:
+            copy.expr(line, 0)
+        copy.text(line, 0, piece)
+    copy.boundary()
+
+
+# A comment, a quoted string, a lone quote, or any other token of a .strings file.
+_STRINGS_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|"|[=;]|[^\s"=;/]+|/', re.S)
+_STRINGS_ESCAPE = re.compile(r"\\(U[0-9a-fA-F]{4}|.)", re.S)
+
+
+def _strings_copy(text: str, copy: _UICopy) -> None:
+    """Read the values of a .strings file: the string after each `=`."""
+    if text.lstrip().startswith(("<?xml", "bplist")):
+        raise ValueError("a property list, which this reader does not read")
+    line, at, after_equals = 1, 0, False
+    for match in _STRINGS_TOKEN.finditer(text):
+        line += text.count("\n", at, match.start())
+        at, token = match.start(), match.group(0)
+        if token.startswith(("//", "/*")):
+            copy.comment(line, token)
+            continue
+        if token == '"':
+            raise ValueError("line %d: a string never closes" % line)
+        if after_equals and token.startswith('"'):
+            _value_copy(copy, line, _STRINGS_ESCAPE.sub(
+                lambda m: chr(int(m.group(1)[1:], 16)) if len(m.group(1)) > 1
+                else {"n": " ", "t": " ", "r": " "}.get(m.group(1), m.group(1)), token[1:-1]))
+        after_equals = token == "="
+
+
+def _xcstrings_copy(text: str, copy: _UICopy) -> None:
+    """Read the English values of a String Catalog: its source language and each `en` variant. A key with no
+    English value is its own text."""
+    data = json.loads(text)
+    source = data.get("sourceLanguage", "en")
+    values: List[str] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            unit = node.get("stringUnit")
+            if isinstance(unit, dict) and isinstance(unit.get("value"), str):
+                values.append(unit["value"])
+            for child in node.values():
+                walk(child)
+
+    keys: List[str] = []
+    for key, entry in data["strings"].items():
+        before = len(values)
+        for language, localization in entry.get("localizations", {}).items():
+            if language == source or language.split("-")[0] == "en":
+                walk(localization)
+        if len(values) == before:
+            keys.append(key)
+    # JSON keeps no positions, so each value is found again in the source, in order.
+    encoded = re.compile(r'"value"\s*:\s*("(?:\\.|[^"\\])*")')
+    lines: Dict[str, List[int]] = {}
+    for match in encoded.finditer(text):
+        lines.setdefault(json.loads(match.group(1)), []).append(text.count("\n", 0, match.start(1)) + 1)
+    for value in values:
+        found = lines.get(value) or [1]
+        _value_copy(copy, found.pop(0) if len(found) > 1 else found[0], value)
+    for key in keys:
+        at = re.search(re.escape(json.dumps(key, ensure_ascii=False)) + r"\s*:", text)
+        _value_copy(copy, text.count("\n", 0, at.start()) + 1 if at else 1, key)
+
+
+def _plist_copy(text: str, copy: _UICopy) -> None:
+    """Read the usage texts of an Info.plist: the string of each top-level `...UsageDescription` key."""
+    import plistlib  # loaded only for an Info.plist
+    try:
+        data = plistlib.loads(text.encode("utf-8"))
+        usage = [(k, v) for k, v in data.items() if k.endswith("UsageDescription") and isinstance(v, str)]
+    except Exception as err:  # plistlib raises the XML parser's own error types
+        raise ValueError("not a property list this reader reads: %s" % err)
+    for key, value in usage:
+        at = text.find("<key>%s</key>" % key)
+        _value_copy(copy, text.count("\n", 0, at) + 1 if at >= 0 else 1, value)
+
+
+# A brace expression of an .astro template is filled with NUL, which the HTML reader takes as one placeholder.
+_ASTRO_PLACEHOLDER = re.compile("\x00[\x00\n]*")
+
+
+def _blank(text: str) -> str:
+    return re.sub(r"[^\n]", " ", text)
+
+
+def _quote_end(text: str, i: int) -> int:
+    """Index after the quoted string that opens at i and closes on the same line, else i + 1."""
+    match = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\\n])*\1""").match(text, i)
+    return match.end() if match else i + 1
+
+
+def _template_end(text: str, i: int) -> int:
+    """Index after the template literal that opens at i."""
+    j = i + 1
+    while j < len(text) and text[j] != "`":
+        if text[j] == "\\":
+            j += 2
+        elif text.startswith("${", j):
+            j = _brace_end(text, j + 1)
+        else:
+            j += 1
+    return j + 1
+
+
+def _front_matter_end(text: str, i: int) -> int:
+    """Index after the `---` line that closes the front matter whose code starts at i. A `---` line inside a
+    string, a template literal or a block comment closes nothing."""
+    closing = re.compile(r"---[ \t]*\r?$", re.M)
+    j = i
+    while j < len(text):
+        if text[j - 1] == "\n" and closing.match(text, j):
+            return closing.match(text, j).end()
+        if text.startswith("/*", j):
+            end = text.find("*/", j + 2)
+            j = len(text) if end < 0 else end + 2
+        elif text.startswith("//", j):
+            end = text.find("\n", j)
+            j = len(text) if end < 0 else end
+        elif text[j] == "/" and _code_regex_end(text, j):
+            j = _code_regex_end(text, j)
+        elif text[j] in "\"'":
+            j = _quote_end(text, j)
+        elif text[j] == "`":
+            j = _template_end(text, j)
+        else:
+            j += 1
+    raise ValueError("the front matter never closes")
+
+
+# HTML elements with no closing tag.
+_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _element_end(text: str, i: int) -> Optional[int]:
+    """Index after the element that opens at the `<` at i in the code of an .astro file, else None: it is no
+    element. Its text is text, so a comment opener or a quote there opens nothing."""
+    name = _NAME.match(text, i + 1)
+    if not name and not text.startswith("<>", i):
+        return None
+    j = name.end() if name else i + 1
+    while j < len(text) and text[j] != ">":  # the opening tag
+        if text.startswith("/>", j):
+            return j + 2
+        if text[j] == "{":
+            j = _brace_end(text, j)
+        elif text[j] in "\"'":
+            end = text.find(text[j], j + 1)
+            j = len(text) if end < 0 else end + 1
+        elif text[j] == "<":
+            return None
+        else:
+            j += 1
+    if name and name.group(0) in _VOID_TAGS:
+        return j + 1
+    j += 1
+    while j < len(text):
+        if text.startswith("</", j):
+            end = text.find(">", j)
+            return None if end < 0 else end + 1
+        if text.startswith("<!--", j):
+            end = text.find("-->", j + 4)
+            j = len(text) if end < 0 else end + 3
+        elif text[j] == "<":
+            j = _element_end(text, j) or j + 1
+        elif text[j] == "{":
+            j = _brace_end(text, j)
+        elif text[j] == "}":  # the code around a `<` that opened no element
+            return None
+        else:
+            j += 1
+    return None
+
+
+def _brace_end(text: str, i: int) -> int:
+    """Index after the `}` that closes the `{` at i, reading the strings and comments of the code between them."""
+    depth, j = 0, i
+    while j < len(text):
+        c = text[j]
+        if text.startswith("/*", j):
+            end = text.find("*/", j + 2)
+            j = len(text) if end < 0 else end + 2
+        elif text.startswith("//", j) and text[j - 1] != ":":  # `http://` in the text of nested markup
+            end = text.find("\n", j)
+            j = len(text) if end < 0 else end
+        elif c == "/" and _code_regex_end(text, j):
+            j = _code_regex_end(text, j)
+        elif c == "<" and _code_before(text, j) is not None and _element_end(text, j):
+            j = _element_end(text, j)
+        elif c in "\"'" and not text[j - 1].isalnum():  # a quote after a letter is an apostrophe
+            j = _quote_end(text, j)
+        elif c == "`":
+            j = _template_end(text, j)
+        else:
+            j += 1
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            if not depth:
+                return j
+    raise ValueError("line %d: a brace never closes" % (text.count("\n", 0, i) + 1))
+
+
+def _astro_template(text: str) -> str:
+    """The template of an .astro file at its own offsets: the front matter and the script and style bodies blanked,
+    and each brace expression filled with NUL."""
+    front = re.match(r"\ufeff?\s*---[ \t]*\r?\n", text)
+    if front:
+        end = _front_matter_end(text, front.end())
+        text = _blank(text[:end]) + text[end:]
+    text = re.sub(r"(<(script|style)\b(?:[^>{]|\{[^}]*\})*(?<!/)>)(.*?)(?=</\2\s*>)",
+                  lambda m: m.group(1) + _blank(m.group(3)), text, flags=re.S)
+    out, at, i, tag = [], 0, 0, False
+    while i < len(text):
+        c = text[i]
+        if not tag and text.startswith("<!--", i):
+            end = text.find("-->", i + 4)
+            i = len(text) if end < 0 else end + 3
+        elif c == "{":
+            end = _brace_end(text, i)
+            out.append(text[at:i] + re.sub(r"[^\n]", "\x00", text[i:end]))
+            at = i = end
+        elif tag and c in "\"'":  # a quoted attribute value is literal text, braces included
+            end = text.find(c, i + 1)
+            i = len(text) if end < 0 else end + 1
+        else:
+            if c == "<" and re.match(r"</?[A-Za-z]", text[i:i + 3]):
+                tag = True
+            elif c == ">":
+                tag = False
+            i += 1
+    return "".join(out) + text[at:]
+
+
 def ui_copy(path: str, text: str) -> _UICopy:
-    """Return the collected copy of a .tsx, .jsx, .html or .vue file."""
+    """Return the collected copy of a screen file (has_reader). A file it cannot read raises ValueError."""
     ext = os.path.splitext(path)[1].lower()
     copy = _UICopy()
-    if ext in (".tsx", ".jsx"):
+    if ext == ".plist":
+        _plist_copy(text, copy)
+    elif ext in (".tsx", ".jsx"):
         _jsx_copy(text, copy)
+    elif ext == ".swift":
+        _swift_copy(text, copy)
+    elif ext == ".strings":
+        _strings_copy(text, copy)
+    elif ext == ".xcstrings":
+        _xcstrings_copy(text, copy)
     else:
-        if ext == ".vue":
+        placeholder = MUSTACHE
+        if ext == ".astro":
+            text, placeholder = _astro_template(text), _ASTRO_PLACEHOLDER
+        elif ext == ".vue":
             # Only the <template> is copy. Blank out the rest and keep the line numbers.
             start, end = text.find("<template"), text.rfind("</template>")
             if start < 0 or end < 0:
                 start = end = len(text)
             else:
                 end += len("</template>")
-            text = (re.sub(r"[^\n]", " ", text[:start]) + text[start:end]
-                    + re.sub(r"[^\n]", " ", text[end:]))
-        parser = _HTMLCopy(copy)
+            text = _blank(text[:start]) + text[start:end] + _blank(text[end:])
+        parser = _HTMLCopy(copy, placeholder)
         parser.feed(text)
         parser.close()
     copy.boundary()
     return copy
+
+
+def read_ui_text(path: str) -> str:
+    """The text of a UI file. A .strings file may be UTF-16, which its byte order mark says."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def ui_suppressions(copy: _UICopy) -> Dict[int, Optional[List[str]]]:
@@ -1676,17 +2012,19 @@ class Linter:
         return self._filter(findings, {}, None)
 
     def check_ui(self, path: str, text: str) -> List[Finding]:
-        """Lint only the copy a user sees in a .tsx, .jsx, .html or .vue file.
+        """Lint only the copy a user sees in a screen file (has_reader).
 
-        Two rules do not fit short UI text and are skipped (UI_SKIP). STE008,
+        Three rules do not fit short UI text and are skipped (UI_SKIP). STE008,
         contraction: UI style guides ask for "Don't" and "Can't", so the rule
-        would go red on copy that is correct. STE015, condition order: it runs
+        would go red on copy that is correct. STE009, phrasal verb: "Turn On"
+        and "Set Up" are standard labels. STE015, condition order: it runs
         only in procedural mode, which Markdown headings and list items select,
-        and UI copy has neither.
+        and UI copy has neither. STE013 also skips its "not un..." pattern here.
         """
         copy = ui_copy(path, text)
         findings = [f for f in self._check_paragraphs(copy.paragraphs)
-                    if f.code not in UI_SKIP]
+                    if f.code not in UI_SKIP
+                    and not (f.code == "STE013" and re.fullmatch(NOT_UN, f.excerpt, re.I))]
         findings = self._filter(findings, ui_suppressions(copy), None)
         for finding in findings:
             finding.path = path
@@ -2118,7 +2456,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         changed = 0
         replacements = 0
         for path in paths:
-            if os.path.splitext(path)[1].lower() in UI_SUFFIXES:
+            if has_reader(path):
                 # `apply_fixes` reads Markdown. On source it would rewrite code.
                 sys.stderr.write("ste-lint: --fix skips UI file %s\n" % path)
                 continue
@@ -2142,14 +2480,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     findings: List[Finding] = []
     stats_rows = []
     for path in paths:
+        screen = has_reader(path)
         try:
-            with open(path, "r", encoding="utf-8") as handle:
-                text = handle.read()
-        except (OSError, UnicodeDecodeError) as exc:
+            if screen:
+                text = read_ui_text(path)
+                findings.extend(linter.check_ui(path, text))
+            else:
+                with open(path, "r", encoding="utf-8") as handle:
+                    text = handle.read()
+        except (OSError, ValueError) as exc:
             sys.stderr.write("ste-lint: cannot read %s: %s\n" % (path, exc))
             return 2
-        if os.path.splitext(path)[1].lower() in UI_SUFFIXES:
-            findings.extend(linter.check_ui(path, text))
+        if screen:
+            pass
         elif args.source_prose:
             findings.extend(linter.check_source(path, text))
         else:

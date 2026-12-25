@@ -10,7 +10,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter |
+| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files
@@ -25,36 +25,35 @@ session transcripts, not a repo.
 
 | Group | Probe | In shape when |
 | --- | --- | --- |
-| Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose` <!-- hand:readme-serves-person --> |
-| Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the same child files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
+| Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
+| Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
 | Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the child's `CLAUDE.md` files, `AGENTS.md` and `.claude/**/*.md` for text that departs from a shared rule (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
-| Roles | `git log --oneline -40 origin/main` and `git branch -r` | test commits or `tests/*` branches land before product commits <!-- hand:tests-first --> |
-| Roles | `cat .claude/settings.local.json` | no stale model raise; any raise has `_agentCapUntil` in the future <!-- hand:model-raise n/a --> |
+| Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
+| Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
 | Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored <!-- hand:lane-worktrees --> |
 | Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes <!-- probe:lanecap --> |
-| Shared trees | `git stash list` | no output (0 entries) <!-- hand:stash-empty --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests` and `hang-stop` pass, or wait for compliance; `edited-tests` may be n/a <!-- probe:ci --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
-| Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR <!-- hand:main-by-pr --> |
-| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"first-proof"` (CI is live on the base) and `"none"` (it runs no CI) are right on main (decision main-branch-protection): the merge tool reads no check name, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
+| Git | `gh api "repos/{owner}/{repo}/pulls?state=closed&per_page=20"` (read `merged_at`); `git log --first-parent --no-merges --oneline -20 origin/main`; `git grep -nE -e 'gh pr merge' -e 'enablePullRequestAutoMerge' -e 'pulls/[^ ]*/merge' -- ':!*.md'`, tests aside | `main` moves only by PR, and no workflow or script merges a PR or arms auto-merge outside the merge tool. One that does passes only where a record of the child quotes the owner's ruling for it <!-- hand:main-by-pr --> |
+| Git | `gh api repos/{owner}/{repo}/rules/branches/main` first, then `gh api repos/{owner}/{repo}/branches/main/protection`; `merge.requiredChecks` in `.github/stamp.json` | deletion and force-push of `main` are each blocked: by a `deletion` and a `non_fast_forward` rule, or by classic protection whose `allow_deletions` and `allow_force_pushes` are false (decision main-branch-protection). A `main` that lacks either block is a gap. A 404 on the second read means that there is no classic protection. A 403 is unknown. `arrives.md` says who writes the fix. `requiredChecks` is `"first-proof"` (CI is live on the base), `"none"` (it runs no CI) or `"protection"` (GitHub holds the list). When it is a list, and GitHub names a list that is not empty, the two are equal, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
 | Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters <!-- hand:record-files n/a --> |
 | Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below <!-- hand:records-page n/a --> |
-| Git | `check_silent_undo.py --history --window 0` | no unjudged hit. Run it with no range: a range `A..HEAD` hides hits, since `history()` reads only the commits in it. One decision record of the child, with its `Kind: process` and `Home:` lines, holds one verdict line per hit, named by its commit. One line may cover a whole commit only when that commit deleted those lines on purpose and each of its hits was read. The reading quotes it as `path:line`. A hit that lost wanted work is a gap until its verdict names the commit that restored it. A later reading judges every hit that has no verdict line, whatever its date. <!-- hand:silent-undo --> |
+| Git | `check_silent_undo.py --history --window 0`, in the background: it can take over 10 minutes on a long history, and a run that does not end is unknown | no unjudged hit. Run it with no range: a range `A..HEAD` hides hits, since `history()` reads only the commits in it. One decision record of the child, with its `Kind: process` and `Home:` lines, holds one verdict line per hit, named by its commit. One line may cover a whole commit only when that commit deleted those lines on purpose and each of its hits was read. The reading quotes it as `path:line`. A hit that lost wanted work is a gap until its verdict names the commit that restored it. A later reading judges every hit that has no verdict line, whatever its date. <!-- hand:silent-undo --> |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) <!-- probe:playwright --> |
-| Verification | list the screens, if any, and the sizes and themes they ship in | a check per screen <!-- hand:screen-checks n/a --> |
+| Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen <!-- hand:screen-checks n/a --> |
 | Verification | `git grep -n sleep` in the CI files and tool scripts that `WAITER_FILES` names (`lint/compliance_probes.py`), tests aside; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
-| Tokens | none: session practice | `n/a (session)` <!-- none --> |
-| Building | `git ls-files '*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
+| Tokens | read the child `CLAUDE.md` section by section, and the front matter of each `.claude/rules/*.md` | a section that matters only under one folder is a path-scoped rule, unless a session needs it before its first file read (rule `tokens-folder-rules-load-by-path`) <!-- hand:folder-rules n/a --> |
+| Building | `git ls-files ':(icase)*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
 | Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned <!-- hand:design-records n/a --> |
-| Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit). Run all from the records parent | each cited id has a short plain name beside it <!-- hand:cited-id-names --> |
+| Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md docs/decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit) | each cited id has a short plain name beside it <!-- hand:cited-id-names --> |
 | Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste --> |
-| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no bloat or double-negative check (STE011, STE013). The Design probe counts the UI files | report the gap with its count; do not build a UI linter <!-- probe:design --> |
+| Output | the Design probe's `ui copy` item: `lint/ste_lint.py` reads the text of each app screen file. CI's STE step reads Markdown only | `ui copy` is `pass` <!-- probe:design --> |
 | Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` <!-- none --> |
 | Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |
 
@@ -75,6 +74,9 @@ Exit 0: in shape or not rolled out. Exit 1: out. Exit 2: unknown. Each top-level
 Claude Code's own folders in `.claude/`, count as tool folders, not repo choices, so they pass.
 The probe reads tracked files only, so an untracked folder is not there.
 
+A child with a waiting page keeps a copy of its text on its record branch. `missing waiting copy: <path>` (exit 1) says
+that the branch has none. `unknown - waiting copy: no record branch` says that this clone has no such branch: run the check in a clone that holds every branch.
+
 ## Design
 
 `$PY $P/lint/compliance_probes.py design .` grades each item on its own line, against `docs/design/`
@@ -86,9 +88,10 @@ The probe reads tracked files only, so an untracked folder is not there.
 | sizes named, themes named | `shoot.json` names them, or takes shoot's default (1440, 820 and 390; light and dark), the house sizes |
 | screenshot command | `shoot.json` exists, so the shared `bin/shoot` runs (decision shoot-is-one-shared-command, one shared screenshot command). The repo's own command is `partial` |
 | token file | one token source (`tokens.*`, `design-tokens.*`). A test file, and a file that says it is generated, do not count |
-| ui copy | never graded: the known STE gap in the Output row |
+| ui copy | `ste_lint` reads every app screen file (`screen_files` in `lint/ui_suffixes.py`) with 0 errors. An error is `gap`. A file it cannot read, or a kind with no reader, is `unknown`. The `pass` line names the text no reader covers |
 
-Then mark `docs/design/checklist.md` for each route in `shoot.json`, at each size and theme.
+Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each size and theme, and put the result in the
+`screen-checks` reading. Edit no file for it.
 
 ## iOS
 
@@ -103,13 +106,13 @@ Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
 | project file | no tracked `.xcodeproj`; XcodeGen writes it from `project.yml`. A tracked one is `partial` |
 | kit package | a tracked `Package.swift` holds the app logic. None is `partial` |
 | swift 6 | each project file sets `SWIFT_VERSION` 6, no `swift-tools-version` below 6, no language mode 5 |
-| ci runner | each macOS image a workflow names, matrix values too, is the pinned image (`IOS_RUNNER`) or a larger runner of it, never `macos-latest`. A valid `IOS_CI_EXEMPTION` form waives nothing here; a broken, untracked or unreadable one is a gap |
+| ci runner | each macOS image a workflow names, matrix values too, is the pinned image (`IOS_RUNNER`) or a larger runner of it, never `macos-latest`. A preview label `xcode-<N>` passes too when N is above the pinned Xcode major (`IOS_RUNNER_XCODE`) and one workflow comment block, or one decision record paragraph, holds the label and the word `SDK`. A valid `IOS_CI_EXEMPTION` form waives nothing here; a broken, untracked or unreadable one is a gap |
 | ci checks | a pull-request workflow runs the package tests (when a package exists) and compiles the app. `xcodebuild -showsdks`, `-list`, `-showBuildSettings`, `-help` and `-version` compile nothing. A valid, tracked `IOS_CI_EXEMPTION` form waives the app compile only, and the item passes as `exempt: <sdk> (app compile waived)` only when the app compile is actually missing, else with its normal detail; the package tests and the pull-request workflow stay required. A broken, untracked or unreadable form is a gap |
 | slow tests | no job that runs UI tests (`make ui-test`, `make native-check`, `sim-test`, or an `xcodebuild test` that covers a UI-test bundle by `-only-testing:` or the scheme's test targets) can start on a push, a queue run or a pull request with no label. A run by hand or on a schedule passes, and so does a pull-request job whose `if:` is false when each named-label test is false. A UI command in the workflow's `env:` counts against each job not on a `ubuntu-` or `windows-` runner. A run, an `on:` or an `if:` the probe cannot read is a gap, and so is any other event. `paths:` filters are not read. One gap line per workflow |
 | test diagnostics | each `xcodebuild test` or `test-without-building` run in a workflow, the Makefile or a tracked `*.sh` sets `-collect-test-diagnostics never`, so a failed test starts no `simctl diagnose` of up to 10 minutes. `sim-test` adds it; `build-for-testing` is no run. Named incident, landed 2026-10-29: Restyle and Duo each patched it alone |
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
-The lowest iOS, the tokens and the test style are read by hand in a repo visit.
+The lowest iOS, the tokens and the test style are read by hand in a repo visit. Strict does not ask for them.
 
 ## Test pick
 
@@ -143,7 +146,6 @@ jobs:
       group: pages
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -162,7 +164,7 @@ jobs:
 
 `$PY $P/lint/compliance_probes.py excel .` grades each item on its own line. A child with no tracked workbook
 or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .xla .xlt .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
-in shape or n/a. Exit 1: a gap. Exit 2: unknown, with no gap.
+in shape or n/a. A child whose tracked extras file names a kind other than excel is `n/a` too, when it tracks no VBA export and no workbook that can hold macros (`.xls .xlt .xlsm .xlsb .xlam .xltm .xla`). An unreadable `.bas`, `.frm` or `.cls` keeps it in scope. Exit 1: a gap. Exit 2: unknown, with no gap.
 
 | Item | Pass when |
 | --- | --- |
@@ -182,7 +184,7 @@ root. It never edits or pushes to the child.
 The probe holds no word list. On each run it reads `GLOSSARY.md` and `lint/check_glossary.py` from the
 parent clone. It calls the check's own readers: the path read, and the read of identifiers, rule
 anchors, record slugs and hook messages. A word the glossary brings back is gone from the next run. A
-`word (prose)` name is read in paths, anchors and slugs only, never in a code name. Prose is not read.
+`word (this sense)` name is read in paths, anchors and slugs only, never in a code name. Prose is not read.
 A term of the child's own `GLOSSARY.md`, at its root, spans a retired word, as a claude-settings term does.
 Terms come only from a four-column `## Terms` table there. Another shape gives no terms.
 A child term that repeats a claude-settings term, or is the retired word, does not.
@@ -233,9 +235,10 @@ Departure wording, in one sentence, in any case:
   `claude-settings`, `CLAUDE.md`.
 
 Technical prose has none of these: "overrides the parent method", "instead of the global tsc", "Env vars are
-not inherited by the worker". A paragraph or list item that only quotes or agrees with a rule is not a hit.
+not inherited by the worker". Two forms are no cue: "instead of" before copying, restating, repeating or pasting, and
+"override" in backticks or after "owner's". A paragraph or list item that only quotes or agrees with a rule is not a hit.
 A conflict with no departure wording, or a departure split over two sentences, is read by hand, and so is hook
-and code text.
+and code text. Strict does not ask for that reading.
 
 | Item line | Means |
 | --- | --- |
@@ -278,6 +281,7 @@ Child CI runs the same probe through the action `actions/claude-md-cites`, after
 ## Aligned
 
 `$PY $P/lint/compliance_probes.py aligned .` runs in a pull request, with `BASE_SHA` set (the action sets it to the base branch).
+Outside one, on a branch: `BASE_SHA=origin/main $PY $P/lint/compliance_probes.py aligned .`. At `main`'s tip it proves nothing.
 `HEAD_SHA` defaults to `HEAD`. `PR_BODY` defaults to the body in the event file that `GITHUB_EVENT_PATH` names. It finds a record and a rule unit that cites it moving apart. Either the record changes and no citing unit
 does, or a citing unit changes and its record does not. A unit cites a record by its slug alone in a
 code span, or by the `<!-- rule:X -->` anchor the record's `Home:` line names. A PR body line
@@ -299,7 +303,13 @@ of the live file. The live file is the one `install.sh` writes: `$CLAUDE_CONFIG_
 variable is set and not empty, else `~/.claude/settings.json`. `SessionStart` is dropped on
 both sides, since a cloud install rewrites it. Both sides print as key-sorted JSON, so key order is no
 difference. A difference prints as a unified diff, each line indented two spaces: `clone` is `-`, `live` is `+`.
-For in shape and out, the first line after the verdict is `  trusts: clone (<root>/settings.json); live (<live>) is the copy checked`, where `<live>` is `~/.claude/settings.json` or `<dir>/settings.json`, the file read. The clone is the trusted side, since `install.sh` writes the live file from it. A clone with no `settings.json` is n/a. The probe is `unknown` when the live file is missing, or when either file cannot be read, is not UTF-8 or is not JSON. It is also `unknown` when either file is not a JSON object, or its `hooks` is not an object. A file with no `hooks` key compares as empty hooks.
+For in shape and out, the first line after the verdict is `  trusts: clone (<root>/settings.json); live (<live>) is the copy checked`, where `<live>` is `~/.claude/settings.json` or `<dir>/settings.json`, the file read. The clone is the trusted side, since `install.sh` writes the live file from it. A clone with no `settings.json` is n/a. The probe is `unknown` when the live file is missing, or when either file cannot be read, is not UTF-8 or is not JSON. It is also `unknown` when either file is not a JSON object, or its `hooks` is not an object. A file with no `hooks` key compares as empty hooks. `in shape` compares the entries. It does not look for the script of each entry.
+
+## Facts
+
+`$PY $P/lint/compliance_probes.py facts .` reads each `Facts:` line of the child's records and asks GitHub whether it is
+still true (decision `facts-line-checks-state`). It needs `GITHUB_TOKEN` or `GH_TOKEN`, and an origin on GitHub: without
+them it is `unknown`. A false fact is a gap. The fix is the record: state what is true now.
 
 ## CI
 
@@ -310,8 +320,9 @@ action, the `queue-scope` action at `@stable`, or a detect step: its script make
 each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
 `read`, or `bash` or `python3` running a script under
 `.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
-whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
-unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
+whose action is not in the bookkeeping list is not excused. On a runner that is not a Mac, a shared lint action
+(`CI_DRAFT_LIGHT_USES` in `lint/compliance_probes.py`) is light too. Any other action or `run:` step on a draft is
+unknown, a lint command too: read it for the hand row `ci-heavy-on-draft`. Also unknown is an `if:` whose answer depends on the value of an output that is not known. An output is known
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
 
