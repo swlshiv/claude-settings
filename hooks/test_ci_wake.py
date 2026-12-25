@@ -2977,6 +2977,24 @@ def case_rejected_push_of_a_draft_pr_branch_starts_no_watch():
     expect_verdict("control: the same draft PR, a push that lands", control, "green")
 
 
+NEWER_SHA = "0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e"  # the head a newer push put on the PR after the push a case watches
+CANCELLED_ON_PUSHED = run(907, "checks", "cancelled", [job("unit", "cancelled")])  # the pushed head's run, cancelled by that push
+
+
+def case_cancelled_run_of_a_head_a_newer_push_replaced_prints_nothing():
+    """A push moves a draft PR's branch to SHA, and a newer push cancels the run of SHA. While the PR is still on SHA, the
+    cancelled verdict is the line the watch prints. When the PR's head is NEWER_SHA, that verdict is for a head the PR no
+    longer has, so the watch prints nothing: the newer push starts its own watch. Scope first: the cancelled line on SHA's
+    sha7, with the PR on SHA. Subject: the same push and run, with the PR on NEWER_SHA, prints nothing."""
+    push = push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA))
+    control = run_hook(push, fixture([pr(12, draft=True)], [CANCELLED_ON_PUSHED]),
+                       extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("control: draft push, its run cancelled, PR on the pushed head", control, "cancelled")
+    res = run_hook(push, fixture([pr(12, draft=True, sha=NEWER_SHA)], [CANCELLED_ON_PUSHED]),
+                   extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_silent("draft push, its run cancelled, PR on a newer head", res)
+
+
 def case_gh_pr_create_draft_watches_the_pr_its_output_names():
     """A `gh pr create --draft` whose stdout names the new PR's URL starts that PR's watch: green on its head. Control: the
     same command with no URL in its output (gh stopped before it made the PR) starts no watch and makes no gh call."""
@@ -4112,6 +4130,7 @@ def main():
     case_push_to_an_open_draft_pr_watches_the_pushed_head()
     case_push_to_a_draft_pr_watches_the_pushed_head_not_the_prs_old_one()
     case_rejected_push_of_a_draft_pr_branch_starts_no_watch()
+    case_cancelled_run_of_a_head_a_newer_push_replaced_prints_nothing()
     case_gh_pr_create_draft_watches_the_pr_its_output_names()
     case_push_then_create_draft_in_one_command_watches_the_pr_once()
     case_mcp_create_draft_true_watches_the_pr_and_names_its_repo()
