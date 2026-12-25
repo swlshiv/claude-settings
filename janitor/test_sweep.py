@@ -15730,11 +15730,18 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             path = self.tree(repo, "c8-" + label)
             write(os.path.join(path, "f.txt"), body)
             kept.append((label, path))
-        self.sweep([repo])
+        staged = self.tree(repo, "c8-staged")
+        self.stage_then_disk(staged, "f.txt", shapes[0][1], "base\n")
+        out = self.sweep([repo])
         self.assertTwinRemoved(twin)
         for label, path in kept:
             with self.subTest(shape=label):
                 self.expect_kept(path, repo, "lane-c8-" + label, "tracked diff holds a %s shape" % label)
+        with self.subTest(shape="token only in the staged blob"):
+            self.expect_kept(staged, repo, "lane-c8-staged", "staged blob holds a token shape")
+            line = self.row(out, staged) or ""
+            self.assertIn("a github-token shape in file f.txt", line,
+                          "the kept row does not name the staged blob's token shape: %r" % line)
         self.expect_archived(control, repo, "lane-c8-ctl", "control: dirty private tree, no token shape")
 
     def test_9_no_archive_file_in_the_tree_root_keeps_its_tree(self):
@@ -15972,20 +15979,25 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         blob_reverted = self.stage_then_disk(reverted, "f.txt", "staged-reverted\n", "base\n")
         edited = self.tree(repo, "c21a-edited")
         blob_edited = self.stage_then_disk(edited, "f.txt", "staged-edited\n", "disk-edited\n")
-        for path, head_dirty in ((reverted, False), (edited, True)):  # scope: the index is staged, the disk is as named
+        added = self.tree(repo, "c21a-added")
+        blob_added = self.stage_then_disk(added, "added.txt", "staged-added\n", "staged-added\n")
+        # scope: the index is staged, the disk is as named
+        for path, name, head_dirty in ((reverted, "f.txt", False), (edited, "f.txt", True),
+                                       (added, "added.txt", True)):
             cached = run_vcs(path, "diff", "--cached", "--name-only").stdout.split()
-            require(cached == ["f.txt"], "the index does not hold the staged f.txt in %r: %r" % (path, cached))
+            require(cached == [name], "the index does not hold the staged %s in %r: %r" % (name, path, cached))
             against_head = run_vcs(path, "diff", "HEAD", "--name-only").stdout.split()
-            require(against_head == (["f.txt"] if head_dirty else []),
+            require(against_head == ([name] if head_dirty else []),
                     "the disk does not match its case in %r: %r" % (path, against_head))
         self.sweep([repo])
         self.assertTwinRemoved(twin)
         self.expect_archived(control, repo, "lane-c21a-ctl", "control: dirty private tree, no staged change")
-        for label, path, blob in (("worktree back at HEAD", reverted, blob_reverted),
-                                  ("worktree edited on disk", edited, blob_edited)):
+        for label, path, branch, blob in (
+                ("staged edit, worktree back at HEAD", reverted, "lane-c21a-reverted", blob_reverted),
+                ("staged edit, worktree edited on disk", edited, "lane-c21a-edited", blob_edited),
+                ("staged new file", added, "lane-c21a-added", blob_added)):
             with self.subTest(case=label):
-                if os.path.isdir(path):
-                    continue  # kept: the index, with the staged blob, stays on disk
+                self.expect_archived(path, repo, branch, label)
                 self.assertTrue(self.reachable_in_archives(repo, blob),
                                 "the tree was removed and no archive/ ref holds its staged blob")
 
@@ -16148,6 +16160,9 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         keep = self.tree(pub, "c29-pub")
         self.dirty(keep)
         write(os.path.join(keep, "big.bin"), "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1))
+        staged = self.tree(pub, "c29-staged")
+        # only the staged blob is over the limit: the file on disk is small
+        self.stage_then_disk(staged, "big-staged.bin", "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1), "small\n")
         twin = self.twin(pub, "c29-pub")
         out = self.sweep([pub])
         self.assertTwinRemoved(twin)
@@ -16155,6 +16170,11 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
         line = self.row(out, keep) or ""
         self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
+        with self.subTest(arm="staged blob over the scan limit"):
+            self.expect_kept(staged, pub, "lane-c29-staged", "staged blob over the scan limit")
+            line = self.row(out, staged) or ""
+            self.assertIn("file big-staged.bin was not scanned", line,
+                          "the kept row does not name the unscanned staged file: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):

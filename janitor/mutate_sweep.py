@@ -1932,6 +1932,12 @@ MUTATIONS = [
      '        if parent is None or parent not in map(_path_identity, checkouts):\n',
      '        if parent is None:\n',
      'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it'),
+    ('dirty tree: staged rows carry short shas, so no staged blob is found',
+     'sweep',
+     '"--raw", "--no-abbrev", "-z"',
+     '"--raw", "-z"',
+     'test_21a_staged_blob_survives_when_the_worktree_is_back_at_head',
+     'posix'),
 ]
 
 
