@@ -205,7 +205,7 @@ Design:
   GCM_INTERACTIVE=never, and ssh in BatchMode with a 3 s ConnectTimeout, unless the caller set its own
   ssh command. A failure prints "mail unknown: <reason>", never "no mail". Cost per turn: one git start
   and one network call when the sha is unchanged (not pinned). When it moved, at most four git starts. Files are
-  written only in the cache, and only on a move. The same grep also reads the repo's page address, `repo/<owner>-<repo>`, and prints one line for page mail there past 30 min (`page-mail-overdue-seconds`); its cost is in "Missed answers" of `page-moves-off-claude-artifacts`. Test: a process-start stand-in and a files-written
+  written only in the cache, and only on a move. The same grep also reads the repo's page address, `repo/<owner>-<repo>`, and prints one line for page mail there on second sight: mail already open at the session's previous turn start and still open. Its cost is in "Missed answers" of `page-moves-off-claude-artifacts`. Test: a process-start stand-in and a files-written
   snapshot, as in `hooks/test_daily_note.py`.
 - Take and reply. `mail take [--addr <addr>] <id>` makes one commit that moves the file to
   `done/<addr>/<id>.md` and appends `Taken-by: <addr> <time> <token>`. It exits 0 and prints `taken <id>`
