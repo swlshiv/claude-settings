@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.environ.get("BLIND_BRIEF_UNDER_TEST") or os.path.join(HERE, "blind_brief.py")
@@ -456,6 +457,24 @@ class Devices(unittest.TestCase):
     def test_the_hook_reads_the_same_list_as_the_layout(self):
         root = self.repo(kind="ios")
         self.assertEqual(self.m.device_names(root), [d["name"] for d in self.layout.devices(root)])
+
+    def test_the_duo_pose_ids_come_from_the_layout(self):
+        import layout  # the module the hook imports, so the patch reaches it
+        table = layout.layout()["devices"]
+        with mock.patch.object(layout, "DUO_FOLDED", "iphone-regular", create=True), \
+                mock.patch.object(layout, "DUO_UNFOLDED", "phone-width", create=True):
+            self.assertEqual(self.m.duo_names(), (table["iphone-regular"]["name"], table["phone-width"]["name"]))
+
+    def test_a_brief_with_no_device_list_loads_no_layout(self):
+        code = ("import importlib.util, sys\n"
+                "spec = importlib.util.spec_from_file_location('blind_brief', sys.argv[1])\n"
+                "module = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(module)\n"
+                "module.brief_faults(sys.argv[2], devices=None)\n"
+                "module.run_faults([sys.argv[2]])\n"
+                "print('layout' in sys.modules)\n")
+        done = subprocess.run([sys.executable, "-c", code, MODULE, brief()], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), "False", done.stderr)
 
     def test_a_repo_with_no_kind_has_no_device_to_check(self):
         self.assertIsNone(self.m.device_names(self.repo()))
