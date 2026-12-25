@@ -37,7 +37,7 @@
 import '../../lint/_test_git.mjs'  // test-run signing opt-out (lint/_test_git.mjs)
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { register as registerHooks } from 'node:module'
@@ -299,6 +299,8 @@ function host(init = {}) {
         return st.run ? st.run(argv) : gitRun(argv, st)
       },
     },
+    // lstat, so a link answers as a link. A stubbed repo has no file on disk: stat rejects there.
+    fs: { stat: async path => ({ isLink: lstatSync(path).isSymbolicLink() }) },
     session: { messages: async () => st.messages },
     model: {
       complete: async req => {
@@ -765,19 +767,20 @@ async function paneOf(dir, answer = () => null) {
   await t.run()
   const rows = await t.rows()
   const codes = (await t.codes()).join('\n')
-  return { calls: t.calls, sent: JSON.stringify(t.calls), rows, codes, shown: rows + '\n' + codes }
+  return { argvs: t.argvs, calls: t.calls, sent: JSON.stringify(t.calls), rows, codes, shown: rows + '\n' + codes }
 }
 const diffOf = name => argv => argv.includes('--no-index') && argv.at(-1) === name
 
-for (const [label, initial, opts, cwd] of [
-  ['from the repo root', seed, {}, '.'],
-  ['from a subfolder', { ...seed, 'sub/kept.txt': 'k\n' }, {}, 'sub'],
-  ['in a repo with no commit', {}, { commit: false }, '.'],
+for (const [label, initial, opts, cwd, name] of [
+  ['from the repo root', seed, {}, '.', 'brand.txt'],
+  ['from a subfolder', { ...seed, 'sub/kept.txt': 'k\n' }, {}, 'sub', 'brand.txt'],
+  ['in a repo with no commit', {}, { commit: false }, '.', 'brand.txt'],
+  ['in a plain subfolder', seed, {}, '.', 'plain/brand.txt'],
 ]) {
   await test(`untracked: a new file shows with its diff, ${label}`, () =>
-    inRepo(repoWith(initial, { 'brand.txt': 'brand new line\n' }, {}, opts), async dir => {
+    inRepo(repoWith(initial, { [name]: 'brand new line\n' }, {}, opts), async dir => {
       const p = await paneOf(join(dir, cwd))
-      assert.ok(p.rows.includes('brand.txt'), `the new file has no row: ${show(p.rows)}`)
+      assert.ok(p.rows.includes(name), `the new file has no row: ${show(p.rows)}`)
       assert.ok(p.codes.includes('+brand new line'), `the new file has no diff block: ${show(p.codes)}`)
     }))
 }
@@ -828,18 +831,42 @@ await test('untracked: a new file git cannot read does not blank the pane', () =
     assert.ok(p.rows.includes('locked.txt'), `the unreadable file has no row: ${show(p.rows)}`)
   }))
 
-await test('untracked: a symlink to a folder is not followed', () =>
+await test('untracked: a symlink to a folder or to a file is not followed', () =>
   inRepo(mkdtempSync(join(tmpdir(), 'plain-diff-outside-')), outside => {
     // git pairs /dev/null with <folder>/null, so a file of that name is the one a followed link reads.
     writeFileSync(join(outside, 'null'), 'OUTSIDE-MARK\n')
     return inRepo(repoWith(seed, { 'plain.txt': 'plain\n' }), async dir => {
       symlinkSync(outside, join(dir, 'linked'), 'junction')
+      symlinkSync(join(outside, 'null'), join(dir, 'file-link.txt'), 'file')
       const p = await paneOf(dir)
       assert.ok(p.rows.includes('plain.txt'), `the plain new file has no row: ${show(p.rows)}`)
       assert.ok(!p.shown.includes('OUTSIDE-MARK'), 'a file behind the link is shown in the pane')
       assert.ok(!p.sent.includes('OUTSIDE-MARK'), 'a file behind the link was sent to the model')
+      const read = p.argvs.filter(a => a.includes('--no-index')).map(a => a.at(-1))
+      assert.ok(!read.includes('file-link.txt'), `git was asked to read the file link: ${read.join(', ')}`)
     })
   }))
+
+// A Windows junction needs Windows, so git's answers are stubbed: from inside the folder git reports another
+// checkout's root, and the same relative path there.
+await test('untracked: a new file behind a junction into another checkout, at the same path, is neither shown nor sent', async () => {
+  const ok = stdout => ({ exitCode: 0, stdout, stderr: '' })
+  const folder = { '--show-toplevel': '/other-checkout', '--show-prefix': 'sub/' }
+  const added = name => `diff --git a/${name} b/${name}\nnew file mode 100644\n--- /dev/null\n+++ b/${name}\n@@ -0,0 +1 @@\n+line of ${name}\n`
+  const t = host({
+    run: argv => {
+      if (argv.includes('/repo/sub')) return ok(argv.filter(a => a in folder).map(a => `${folder[a]}\n`).join(''))
+      if (argv.includes('ls-files')) return ok('plain.txt\0sub/behind.txt\0')
+      if (argv.includes('--no-index')) return { ...ok(added(argv.at(-1))), exitCode: 1 }
+      return gitRun(argv, { diff: '', hasHead: true })
+    },
+  })
+  await t.run()
+  const rows = await t.rows()
+  assert.ok(rows.includes('plain.txt'), `the plain new file has no row: ${show(rows)}`)
+  assert.ok(!rows.includes('sub/behind.txt'), `the file behind the junction has a row: ${show(rows)}`)
+  assert.ok(!JSON.stringify(t.calls).includes('sub/behind.txt'), 'the file behind the junction was sent to the model')
+})
 
 const r1Failed = r1.filter(r => r.startsWith('FAIL')).length
 console.log(r1.join('\n'))
