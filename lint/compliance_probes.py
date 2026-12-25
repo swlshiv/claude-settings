@@ -56,6 +56,7 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
+  The `ci` group reads the same one fact: whether any tracked workflow has a pull_request trigger.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
@@ -225,7 +226,7 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
   with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
   graded. A `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
-lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, offline (roadmap step c-lag).
+lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per item, offline (roadmap step c-lag).
   hooks/child_start.py prints it at session start. Items: the repo is not in docs/children.txt; no layout extras file, or
   none with "rolled-out": true; an iOS or screen repo with no `kind` (a screen file under docs/, artifacts/, the
   waiting-data folder or a test folder does not count); an iOS repo whose devices lack a Duo pose; no
@@ -233,16 +234,18 @@ lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, of
   lintSuites, or only listed steps that run no test or build (ci_heavy's read, a `make` target by its recipe; a listed
   command that cannot be read, with no test step beside it, is unknown); a tracked workflow or script that fetches a
   claude-settings file at a fixed 40-hex commit (a URL, a `ref:` or an env value; a `uses:` line is ci's); a readyChecks
-  name that no workflow step has. A pinned line whose comment (on it, directly above it, or directly above its step) says
+  name that no step of its job has (a bare name is a step of job `checks`, as the merge tool reads it). A pinned line whose comment (on it, directly above it, or directly above its step) says
   `pin` or `at a full commit sha`, and gives a reason (`pinned: <reason>` of one word or more, or a sentence with so,
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
-strict: every group but scorecard and lag, and lint/find_copies.py, over one child in this process (decision
-  `strict-run`). It also runs lint/check_agent_models.py on each tracked `.claude/agents/*.md` of the child. strict does
-  not count the `lag` group yet: read all of its items in the start line or with `lag`.
+strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
+  `strict-run`). It also runs lint/check_agent_models.py on each tracked `.claude/agents/*.md` of the child. Each `lag`
+  item is a miss of its own, and an unread one is unknown. Not counted: `no test on merge` in a private repo with
+  `requiredChecks` "none" and no pull_request workflow, and a rolled-out mark or extras file that `layout` already misses; one line says each. Each
+  `pinned on purpose` line is printed, and is a miss unless its comment cites a grant with a date, a time and quoted words.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -306,7 +309,8 @@ from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one ho
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
-from workflow_steps import ci_block, ci_list, ci_triggers, job_block, job_ids, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
+from workflow_steps import (  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
+    ci_block, ci_list, ci_triggers, job_block, job_ids, ready_job_groups, uncommented)
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -1743,7 +1747,7 @@ def probe_ios(root):
     app_compile_missing = bool(exempt_sdk) and not lacks and missing(compile_wants)
     waiting, waiting_unread = False, None
     try:
-        waiting = ci_off(root, files, on_pr)
+        waiting = ci_off(root, files)
     except CannotRun as err:
         waiting_unread = str(err)
     if exempt_problem:
@@ -3528,10 +3532,25 @@ def ci_waiting(root, files):
     return declared == ["private", "none"]
 
 
-def ci_off(root, files, on_pr):
-    """True when CI waits for compliance here: nothing runs on a pull request (`on_pr`), and ci_waiting. A repo whose CI
-    runs on pull requests keeps its gaps."""
-    return not on_pr and ci_waiting(root, files)
+def ci_off(root, files):
+    """True when CI waits for compliance here: no tracked workflow has a pull_request trigger, and ci_waiting. A repo whose
+    CI runs on pull requests keeps its gaps. CannotRun when the child waits and a workflow's `on:` is not read."""
+    unread = None
+    for rel in files:
+        if not WORKFLOW.match(rel):
+            continue
+        text = read(root, rel)
+        events = None if text is None else ci_triggers("\n".join(
+            line.rstrip() for line in uncommented(text.lstrip("\ufeff"))))
+        if events is None:
+            unread = rel
+        elif "pull_request" in events:
+            return False
+    if not ci_waiting(root, files):
+        return False
+    if unread:
+        raise CannotRun("%s: whether it runs on pull requests cannot be read" % unread)
+    return True
 
 
 # An expression in a value: a quoted string inside it may hold `}}`.
@@ -3668,7 +3687,7 @@ def ci_items(root, files, rel, flow):
         items.append(("pull-request", "unknown", "`on:` has a shape that is not read"))
     elif "pull_request" not in events:
         try:
-            if ci_off(root, files, False):
+            if ci_off(root, files):
                 items.append(("pull-request", "known gap", "waits for compliance: private repo, no required check"))
             else:
                 items.append(("pull-request", "gap", "no pull_request trigger"))
@@ -3699,7 +3718,7 @@ def ci_items(root, files, rel, flow):
         items.append(("queue-ready", "unknown", "`on:` has a shape that is not read"))
     elif "merge_group" not in events:
         try:
-            if ci_off(root, files, "pull_request" in events):
+            if ci_off(root, files):
                 items.append(("queue-ready", "known gap", "waits for compliance: private repo, no required check"))
             else:
                 items.append(("queue-ready", "gap", "no merge_group trigger"))
@@ -4150,7 +4169,7 @@ def ci_edited_tests(root, files, workflows, parent):
     if found:
         return found[0]
     try:
-        if ci_waiting(root, files):
+        if ci_off(root, files):
             return "known gap", "waits for compliance: private repo, no required check", where
     except CannotRun as err:
         return "unknown", str(err), where
@@ -4367,6 +4386,10 @@ LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.
 LAG_WHY = re.compile(r"\bpin(s|ned)?\b|\bat a full commit sha\b", re.I)
 LAG_STATED = re.compile(r"\bpin(s|ned)?\s*:\s*[A-Za-z]{2,}", re.I)  # `pinned: <reason>`: one word of reason is enough
 LAG_REASON = re.compile(r"\bpin(s|ned)?\s*:\s*\w|\b(so|because|until|since)\b", re.I)  # any other form needs four words
+LAG_GRANT_FORM = 'YYYY-MM-DD HH:MM and quoted words, as in: owner, 2026-12-24 19:32 CST: "keep the pin"'  # full_grant's
+LAG_NO_GRANT = " - no owner's grant cited as " + LAG_GRANT_FORM  # ends a pin line that strict counts
+LAG_PIN_LINE = "pinned on purpose: "
+LAG_UNREAD_LINE = "unknown: "
 LAG_MAKE_VAR = re.compile(r"^(?:export[ \t]+)?(\w+)[ \t]*[?:]?=[ \t]*(.*?)[ \t]*$", re.M)
 
 
@@ -4444,7 +4467,7 @@ def lag_step_start(codes, at):
 
 
 def lag_pins(root, files):
-    """[(file, line number, True when its comment says why)] of each fetch of a claude-settings file at a fixed commit.
+    """[(file, line number, True when its comment says why, True when it cites a grant)] of each fetch of a claude-settings file at a fixed commit.
     The comment is the line's own, with the comment-only lines directly above it and above the first line of its step."""
     found = []
     for rel in files:
@@ -4477,7 +4500,7 @@ def lag_pins(root, files):
             comment = " ".join(part.strip().lstrip("#/* ") for part in parts)
             why = bool(LAG_STATED.search(comment)) or (bool(LAG_WHY.search(comment) and LAG_REASON.search(comment))
                                                        and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4)
-            found.append((rel, at + 1, why))
+            found.append((rel, at + 1, why, full_grant(comment)))
     return found
 
 
@@ -4589,8 +4612,8 @@ def lag_merge_fix(root, steps, homes):
         return ("bin/ci-job cannot run any step that runs a test (it reads no job-level env: or defaults:, not every if:, "
                 "and no matrix, strategy or needs value in env or script) - add a named step that it can run, and list it "
                 "in merge.readyChecks")
-    return ("name a step that runs the tests with no matrix, strategy or needs value in its env or script, and list it in "
-            "merge.readyChecks")
+    return ("name a step that runs the tests and that bin/ci-job can run (no matrix, strategy or needs value in env or script, "
+            "no matrix value in its if:, no job-level env: or defaults:), and list it in merge.readyChecks")
 
 
 def lag_steps(root, files):
@@ -4606,6 +4629,8 @@ def lag_steps(root, files):
             if text is None:
                 raise ValueError("not UTF-8")
             flow = ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff"))))
+            if not re.search(r"""^(["']?)jobs\1[ \t]*:""", flow, re.M):
+                continue  # no job, so no step that a name could hide in
             for job, own, raw in workflow_parts(flow)[1]:
                 if not raw and any(line.startswith("    steps:") for line in own):
                     raise ValueError("job %s: its steps are at an indent that is not read" % job)
@@ -4625,7 +4650,7 @@ def lag_items(root):
     items, purposed, unread = [], [], None
 
     def item(name, why):
-        items.append("  %s: %s" % (name, why))
+        items.append("  %s: gap - %s" % (name, why))
 
     try:
         listed = {name.casefold() for name, _ in children.parse(children.DEFAULT_FILE, children.read_lines(children.DEFAULT_FILE))}
@@ -4650,7 +4675,9 @@ def lag_items(root):
             item("rolled-out mark", '%s has no "rolled-out": true, so tools read the legacy folders - add it' % where)
         if pbx or specs or screens:
             if not (extras or {}).get("kind"):
-                item("kind", 'an app or screen repo with no "kind" in %s - name "ios" or "web"' % where)
+                item("kind", 'an app or screen repo with no "kind" in %s - name "ios" or "web"; one with both an iPhone app '
+                     'and web files names "kind": "ios" and a "devices" list that holds %s and %s'
+                     % (where, layout.DUO_FOLDED, layout.DUO_UNFOLDED))
             elif pbx or specs:
                 held = {device["id"] for device in layout.devices(root) or []}
                 if not {layout.DUO_FOLDED, layout.DUO_UNFOLDED} <= held:
@@ -4672,12 +4699,14 @@ def lag_items(root):
             if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
                 raise CannotRun(".github/stamp.json: merge.%s is not a list of names" % key)
         steps, unread_flow, homes = lag_steps(root, files)
-        missing = [name for name in ready or [] if name not in steps]
+        groups = ready_job_groups(ready or [])
+        keys = [("%s:%s" % (job, name), entry) for job, group in groups.items() for entry, name in group]
+        missing = [entry for key, entry in keys if key not in steps]
         if missing and unread_flow:
             raise CannotRun(unread_flow)
         if (merge.get("requiredChecks") == "none"
                 and any(LAG_NAMED_TEST.search(f) or TEST_PATH.search(f) and LAG_CODE.search(f) for f in files)):
-            listed_steps = [*(ready or []), *(suites or [])]
+            listed_steps = [*(key for key, _ in keys), *(suites or [])]
             answers = [lag_step_runs_test(root, step) for name in listed_steps for step in steps.get(name, [])]
             if unread_flow and any(name not in steps for name in listed_steps):
                 answers.append(None)
@@ -4687,17 +4716,23 @@ def lag_items(root):
                 item("no test on merge", 'requiredChecks is "none" and no step of readyChecks or lintSuites runs a test, so '
                      "a merge runs no test - %s" % lag_merge_fix(root, steps, homes))
         for name in missing:
-            item("readyChecks", "no workflow step is named '%s' - name a step that exists" % name)
-    for rel, number, why in lag_pins(root, files):
+            if name in steps:  # only a job other than `checks` holds this bare name
+                item("readyChecks", "job checks has no step named '%s', and the merge tool looks for a bare name there - "
+                     "write it as <job>:<step>" % name)
+            else:
+                item("readyChecks", "no workflow step is named '%s' - name a step that exists" % name)
+    for rel, number, why, granted in lag_pins(root, files):
         if why:
-            purposed.append("  pinned on purpose: %s:%d" % (rel, number))
+            purposed.append("  %s%s:%d%s" % (LAG_PIN_LINE, rel, number, "" if granted else LAG_NO_GRANT))
         else:
-            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why in a comment on "
-                 'that line, above it or above its step, such as "pinned: <reason>"' % (rel, number))
+            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - read the file from the folder that a "
+                 "`uses: ...@stable` step downloads. A job that holds signing secrets keeps its pin only with the owner's "
+                 'grant: cite it in a comment "pinned: <reason>" on that line, above it or above its step, as %s'
+                 % (rel, number, LAG_GRANT_FORM))
     if unread and not items:
         raise CannotRun(unread)
     if unread:
-        purposed.append("  unknown: %s" % unread)
+        purposed.append("  %s%s" % (LAG_UNREAD_LINE, unread))
     return items, purposed
 
 
@@ -4719,8 +4754,8 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
-# The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file; lag is not counted yet.
-NOT_STRICT = ("scorecard", "lag")
+# The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
+NOT_STRICT = ("scorecard",)
 
 
 def report_only(group, root):
@@ -4777,19 +4812,34 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-def judge(group, text, exceptions=None):
+UNCOUNTED = ("excepted", "left", "note")  # classes that strict prints and counts neither as a miss nor as an unknown
+
+
+def judge(group, text, exceptions=None, left_out=None):
     """The (class, line) rows of what `group` printed. `exceptions` (Exceptions) may turn an item's miss into an
-    `excepted` row."""
+    `excepted` row. `left_out` {item name: line that says why} turns that item into a `left` row."""
     verdict, rows, ungraded = None, [], []
     for line in text.splitlines():
         head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
         if head and head.group(1) == group:
             verdict = (grade_class(group, head.group(2)), one_line(line))
+        elif group == "lag" and line.strip().startswith(LAG_PIN_LINE):  # a pin with a reason: a miss with no grant
+            kind = "miss" if line.rstrip().endswith(LAG_NO_GRANT) else "note"
+            rows.append((kind, "%s: %s" % (group, one_line(line))))
+        elif group == "lag" and line.strip().startswith(LAG_UNREAD_LINE):  # beside the items: one read did not run
+            rows.append(("unknown", "%s: unknown - %s" % (group, one_line(line).removeprefix(LAG_UNREAD_LINE))))
+            if exceptions:
+                exceptions.unread_groups.add(group)
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
             kind, key = grade_class(group, item.group(2)), "%s: %s" % (group, item.group(1).strip())
             row = (kind, "%s: %s" % (group, one_line(line)))
+            if left_out and item.group(1).strip() in left_out:
+                if exceptions:
+                    exceptions.unread.add(key)  # not judged here, so its row is not stale
+                rows.append(("left", left_out[item.group(1).strip()]))
+                continue
             if exceptions:
                 row = exceptions.apply(key, item.group(2), item.group(3).rstrip(), row)
             if kind:
@@ -4803,9 +4853,9 @@ def judge(group, text, exceptions=None):
     if verdict is None:
         return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
     kinds = [kind for kind, _ in rows]
-    # Excused items carry the group's miss when no other item missed. A `test-pick` that skips for no change is
+    # Excused and left-out items carry the group's miss when no other item missed. A `test-pick` that skips for no change is
     # `partial` by that alone, which no item line says.
-    carried = "excepted" in kinds and "miss" not in kinds and not (group == "test-pick" and "skip-any: 0 of " in verdict[1])
+    carried = ("excepted" in kinds or "left" in kinds) and "miss" not in kinds and not (group == "test-pick" and "skip-any: 0 of " in verdict[1])
     # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
     if verdict[0] and verdict[0] not in kinds and not (verdict[0] == "miss" and carried):
         kind, line = verdict
@@ -4825,10 +4875,26 @@ def captured(run):
     return out.getvalue()
 
 
-def strict_group(group, root, exceptions=None):
+def lag_left_out(root, rows):
+    """{lag item name: line that says why} of the items strict does not count: the `rows` so far hold layout's miss for a
+    child not rolled out, and a child whose CI is off (ci_off) has no test on merge by design."""
+    left = {}
+    if any(line.startswith("layout: not rolled out") for _, line in rows):
+        for name in ("rolled-out mark", "layout-extras.json"):
+            left[name] = "lag: %s counted once, under layout: not rolled out" % name
+    try:
+        if ci_off(root, tracked(root)):
+            left["no test on merge"] = ('lag: no test on merge left out: a private repo with requiredChecks "none" '
+                                        "and no pull_request workflow waits for compliance")
+    except CannotRun:
+        pass  # the item then counts, and `ci` names the file it cannot read
+    return left
+
+
+def strict_group(group, root, exceptions=None, left_out=None):
     at = os.path.dirname(HERE) if group == "hooks" else root
     try:
-        return judge(group, captured(lambda: GROUPS[group](at)), exceptions)
+        return judge(group, captured(lambda: GROUPS[group](at)), exceptions, left_out)
     except CannotRun as err:
         why = one_line(err)
     except (Exception, SystemExit) as err:
@@ -5192,8 +5258,7 @@ class Exceptions:
             return "the child list cannot be read: %s" % one_line(err)
         if row["repo"].casefold() not in names:  # `all` is no child either
             return "repo `%s` is not in docs/children.txt" % row["repo"]
-        if not (grant_date(row["grant"]) and re.search(r"\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}", row["grant"])
-                and re.search(r'"[^"]+"', row["grant"])):
+        if not full_grant(row["grant"]):
             return "the grant needs a date, a time and his quoted words"
         paths = row.get("paths")
         if row["row"] != SHARED_ROW:
@@ -5239,6 +5304,11 @@ def grant_date(grant):
     except ValueError:
         return None
     return found.group(0)
+
+
+def full_grant(text):
+    """True when `text` cites a grant: a real date, a time and quoted words. An exception row and a pin comment use it."""
+    return bool(grant_date(text) and re.search(r"\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}", text) and re.search(r'"[^"]+"', text))
 
 
 def shared_hits(finding):
@@ -5292,7 +5362,7 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         for group in GROUPS:
             if group not in NOT_STRICT:
-                rows += strict_group(group, root, exceptions)
+                rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
     finally:
@@ -5302,7 +5372,7 @@ def main_strict(argv):
     rows += exceptions.own_rows()
     for line in [line for _, line in rows] + notes:
         print(line)
-    rows = [row for row in rows if row[0] != "excepted"]  # shown above, and neither a miss nor an unknown
+    rows = [row for row in rows if row[0] not in UNCOUNTED]  # shown above, and neither a miss nor an unknown
     misses = sum(1 for kind, _ in rows if kind == "miss")
     if misses:
         last, code = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses), 1

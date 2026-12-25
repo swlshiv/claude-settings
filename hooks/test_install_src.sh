@@ -9055,14 +9055,14 @@ caseL3() {
 # caseL4: the owner's remote tools go in settings.json by exact name. The cloud install copies that file, so the
 # case reads the written copy. The server-level form would allow every remote tool, so it must not appear.
 caseL4() {
-  name="caseL4: a cloud install of this repo writes the remote add_repo, archive_session and delete_trigger tools as exact allow names, never the server-level form"
+  name="caseL4: a cloud install of this repo writes the remote add_repo, archive_session and delete_trigger tools and Cloudflare execute as exact allow names, never a server-level form"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   allow_case l4 1 repo
   missing=""
-  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session mcp__claude-code-remote__delete_trigger; do
+  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session mcp__claude-code-remote__delete_trigger mcp__Cloudflare__execute; do
     written_allow | grep -qxF "$tool" || missing="$missing $tool"
   done
-  server=$(written_allow | grep -E '^mcp__claude-code-remote(__\*)?$')
+  server=$(written_allow | grep -E '^mcp__(claude-code-remote|Cloudflare)(__\*)?$')
   if [ $rc -ne 0 ]; then
     bad "$name" "install.sh exited $rc: $(install_problems)"
   elif [ -n "$missing" ]; then
