@@ -83,8 +83,9 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
-# The calls that set a session's own check-in, each with the input field that holds the text its fire hands back
-# (hooks/override.py session_wrote; hooks/local_time.py capture).
+# The check-in calls whose text a later prompt is matched against, each with the input field that holds it
+# (hooks/override.py session_wrote; hooks/local_time.py capture): the desktop tools and the cloud's send_later, not
+# every CI_CHECKIN_TOOLS entry (create_trigger is not here). That a fire hands the text back unchanged is assumed.
 CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
 
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
@@ -169,8 +170,9 @@ CLOUD_EVENT_HEADS = tuple("<" + name + end
                           for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
                           for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
-# started session's seed, and a cloud event frame. The inbox skip reads it only behind an app block, so a prompt with no
-# block is saved unless MACHINE_TAGS marks it. The `typed` result of local_time.capture reads it for every prompt.
+# started session's seed, and a cloud event frame. The inbox skip of these heads reads it only behind an app block; with
+# no block that skip reads MACHINE_TAGS, and local_time.capture also skips a bash-input echo and a session's own harness
+# record. The `typed` result of local_time.capture reads it for every prompt.
 BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS + CLOUD_EVENT_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
@@ -327,11 +329,6 @@ def opens_fence(stripped: str) -> bool:
     itself (```git status``` first) is inline text, no fence. The one fence reader, shared by rules
     brief-destructive-git and spawn-searches-existing-builds."""
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
-
-
-def lane_title(slug: str, topic: str) -> str:
-    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
-    return "%s: %s" % (slug, topic)
 
 
 def lane_brief_line(slug: str, topic: str) -> str:
