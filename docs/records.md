@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ac4b684f8f746d7298e41c332b639d5959b485a1
+Built from commit 71056e754d8a2f815cda654fab844df9c688a995
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -942,6 +942,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `verifier-chain-refuses-prose` | `merge --review-record --fix-check` refuses to chain from the newest review log on a pull request when that log has a prose line below the line `CI: read live by merge --reviewed`. | [`docs/debts/verifier-chain-refuses-prose.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verifier-chain-refuses-prose.md) |
 | `wait-moves-card-order` | The page orders cards inside a tier by latest activity, and counts the writer's `replied` time as activity (ruling `page-newest-first`, owner, 2026-12-11 13:35 CST: comment times count). | [`docs/debts/wait-moves-card-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-moves-card-order.md) |
 | `wait-pid-unknown-no-next-step` | On macOS, a session's own job whose program is Apple-signed (`sleep`, `sh`, `env`) hides its environment from other processes. | [`docs/debts/wait-pid-unknown-no-next-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-pid-unknown-no-next-step.md) |
+| `waiter-refuses-monitor` | The owner allowed the Monitor tool (2026-10-11 and 2026-10-12). | [`docs/debts/waiter-refuses-monitor.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiter-refuses-monitor.md) |
 | `waiting-on-template-passes` | The check accepts the copied template `Waiting on: <what is stopped until his answer>; <who acts next>` as a filled line, and a `why` of `<the one-line reason>` as filled. | [`docs/debts/waiting-on-template-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-on-template-passes.md) |
 | `waiting-undo-overwrites-typed` | Undo on a sent "Message added" puts the sent text back into the add box. | [`docs/debts/waiting-undo-overwrites-typed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-undo-overwrites-typed.md) |
 | `wake-clear-rule-import-unknown` | At 06:37 CST on 2026-12-20 the CI watcher woke with `main run eb93e56cd: unknown. No module named 'clear_rule'`, though GitHub's checks for that commit were all success or skipped. | [`docs/debts/wake-clear-rule-import-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wake-clear-rule-import-unknown.md) |
