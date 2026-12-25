@@ -11,7 +11,7 @@ The command opens a pane. The pane lists each changed file. Each file has a shor
 - A diff longer than 40 lines stays closed. Press the button to open it.
 - The pane shows 30 files at most. It says so when there are more.
 - The diff is `git diff HEAD`: the working tree and the staged changes, against HEAD.
-- New files that git does not track yet are shown too, after the other files. The secret check and the limits are the same. Ignored files are not shown. A folder that is its own git repository is not shown. A symbolic link is not shown.
+- New files that git does not track yet are shown too, after the other files. The secret check and the limits are the same. Ignored files are not shown. A folder that is its own git repository is not shown. A symbolic link is not shown. A file behind a linked folder or a Windows junction is not shown.
 - A new file that git cannot read is listed with "Could not read this file" and no diff. The other files still show.
 - A new file past the 30 file cap is counted but not read. The header says that its lines are not counted. A symbolic link past the cap is in that count.
 - A new file whose diff git cut short is not sent to a model.

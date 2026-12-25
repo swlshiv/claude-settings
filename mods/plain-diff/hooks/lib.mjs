@@ -292,6 +292,10 @@ export function parseNewFiles(stdout, isCut) {
 export const gitNewDiffArgs = (root, name) =>
   gitArgs('-C', root, '-c', 'core.quotepath=off', 'diff', '--no-index', ...DIFF_FLAGS, '--', '/dev/null', name === '-' ? './-' : name)
 
+// The folder git finds itself in, from the repo root. git resolves a symlink or junction first, so a
+// folder behind one does not answer with its own name.
+export const gitPrefixArgs = (root, dir) => gitArgs('-C', `${root}/${dir}`, 'rev-parse', '--show-prefix')
+
 // The one-line header. A cut git result is never shown as a complete count.
 export const headerLine = ({ files, add, del, truncated, unread }) => {
   if (truncated) return `Diff truncated: some files are not shown. Read so far: ${files} files, +${add} -${del}.`

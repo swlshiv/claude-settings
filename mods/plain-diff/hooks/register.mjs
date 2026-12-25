@@ -23,6 +23,7 @@ import {
   gitDiffArgs,
   gitNewDiffArgs,
   gitNewFilesArgs,
+  gitPrefixArgs,
   headerLine,
   isSecretPath,
   isTooLargeForModel,
@@ -122,6 +123,15 @@ async function newFiles($, root, room) {
   const names = parseNewFiles(list.stdout, truncated)
   const files = []
   const cut = new Set()
+  // By folder: whether it is reached with no link on the way. Git for Windows lists the files behind a junction.
+  const dirs = new Map()
+  const isPlainDir = async dir => {
+    if (!dirs.has(dir)) {
+      const out = await $.process.run(['git', ...gitPrefixArgs(root, dir)]).catch(() => ({ exitCode: 128, stdout: '' }))
+      dirs.set(dir, out.exitCode === 0 && out.stdout.replace(/\r?\n$/, '') === `${dir}/`)
+    }
+    return dirs.get(dir)
+  }
   let i = 0
   // One at a time, until `room` files are listed.
   for (; i < names.length && files.length < room; i++) {
@@ -133,6 +143,8 @@ async function newFiles($, root, room) {
       isLink = (await $.fs.stat(`${root}/${name}`)).isLink
     } catch {}
     if (isLink) continue
+    const slash = name.lastIndexOf('/')
+    if (slash > 0 && !(await isPlainDir(name.slice(0, slash)))) continue
     // A call that rejects is treated as a file git could not read.
     const out = await $.process.run(['git', ...gitNewDiffArgs(root, name)]).catch(() => ({ exitCode: 128, stdout: '' }))
     // --no-index exits 1 when the two sides differ.
