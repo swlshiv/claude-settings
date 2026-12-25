@@ -1571,29 +1571,34 @@ class Host:
         # The old `gh pr merge` (no --admin) refused a BLOCKED or BEHIND pull request itself. The REST PUT does not: a token that may bypass branch
         # protection merges it. So read the pull request right before the PUT; blocked or behind is a proven refusal, and no PUT is sent. Clean, unstable and the rest go on.
         taken = self.take_base or self.base  # confirm sets take_base to the base it read under the lock; with none, the last pr() read. The PUT lands on whatever base the PR has now
-        def refusal(p):
-            """-> why no merge call may be sent for the pull request as read, else None."""
+        def refusal(p, sent="no merge call was sent"):
+            """-> why no merge call may be sent for the pull request as read, else None. `sent` says what was sent before this read."""
             if p["base"] != taken:
-                return f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. No merge call was sent."
+                return f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. {sent[0].upper()}{sent[1:]}."
             state_now = p["merge_state"]
             if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
-                return (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so no merge call was sent."
+                return (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so {sent}."
                         + (" " + _m.NONE_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
             return None
         why = refusal(self.pr(n))
         if why:
             return None, why
-        refused_late = []
+        refused_late, unread = [], []
+        after_one = "one merge call was sent and did not merge it, and no further one was sent"
 
         def unchanged():  # before a resend of the PUT, after a wait that can last 900 s: read the pull request again
-            p = self.pr(n)
+            try:
+                p = self.pr(n)
+            except (_m.Stop, _m.NetStop, ValueError, KeyError, TypeError) as e:
+                unread.append(str(e))
+                return False
             if p["state"] == "MERGED":
                 return False  # no resend: the read after the call reports the merge
             if p["state"] != "OPEN":
-                refused_late[:] = [f"#{n} is closed, and was not merged {_m.REFUSED_CITE}. No further merge call was sent."]
+                refused_late[:] = [f"#{n} is closed, and was not merged {_m.REFUSED_CITE}: {after_one}."]
                 return False
-            moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}. No further merge call was sent."
-            refused_late[:] = filter(None, [refusal(p) or moved])
+            moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}: {after_one}."
+            refused_late[:] = filter(None, [refusal(p, after_one) or moved])
             return not refused_late
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
@@ -1615,6 +1620,8 @@ class Host:
             lost, c, out = True, 1, str(e)
         finally:
             self.resend_check = None
+        if unread:
+            raise _m.NetStop(f"the merge of #{n} may have landed, and the read before a resend failed. Nothing was reverted. Read the pull request #{n} before a new run {_m.REFUSED_CITE}.\n{unread[0]}")
         if refused_late:
             return None, refused_late[0]  # no PUT sent has landed: a rate limit refuses it, and after a network error merged_at_sha read it as not landed
         try:
@@ -1631,6 +1638,8 @@ class Host:
                 self.merged_at = d.get("merged_at")
                 return oid, ""
             raise _m.Stop(f"#{n} is merged at {str(head)[:9]}, not at the proven head {sha[:9]}: not this run's merge. Nothing was reverted {_m.REFUSED_CITE}.\n{out}")
+        if state == "CLOSED":
+            return None, f"#{n} is closed, and was not merged {_m.REFUSED_CITE}.\n{out}"
         if state == "OPEN":
             held = self.main_merge_of(taken, sha)
             if held:
