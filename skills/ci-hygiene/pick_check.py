@@ -46,6 +46,7 @@ from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_sc
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
 from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
 import layout  # noqa: E402  the home of the design folder's path
+import limits  # noqa: E402  the home of an outsider's number
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
 from select_words import select_argv, takes_many  # noqa: E402
@@ -53,7 +54,7 @@ from shared_names import SETTINGS_REPO  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
-MOST_PATH_CHARS = 20000  # the most characters of paths in one run of many
+MOST_PATH_CHARS = limits.limit("windows-cmdline-chars") // 2  # paths of one run of many; the rest holds the command words
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 RED_RUNS = os.path.join("skills", "ci-hygiene", "red_runs")  # under --root: the stored red runs that checkout replays
 KNOWN_DEFECTS = ".github/known-defects.json"  # under --root: the planted defects that `mutate_guard --known-defects` replays
