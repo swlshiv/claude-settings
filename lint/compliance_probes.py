@@ -4364,7 +4364,7 @@ def lag_ci_job():
 def lag_ci_job_runs(root, step):
     """True when bin/ci-job would run the step, by its own `plan`; a tool this machine lacks does not count against it.
     One rule is added: ci-job reads a `needs` value in `env:` as empty, so such a step runs without its value."""
-    from workflow_steps import step_env, step_key
+    from workflow_steps import step_env
     ci_job = lag_ci_job()
     if any(re.search(r"(?<![\w.-])needs\.", expr) for raw in step_env(step).values() for expr in ci_job.EXPR.findall(raw)):
         return False
