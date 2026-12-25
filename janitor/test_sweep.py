@@ -14542,12 +14542,13 @@ class LeftoverFolderTests(unittest.TestCase):
 
 
 # The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
-# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read was added.
+# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read
+# (`status --porcelain --ignored`) and the hidden-edit read (`ls-files -v -s -z`) were added.
 CLEAN_TREE_GIT_STARTS_TODAY = 2
 
 
 class IgnoredReadCostTests(unittest.TestCase):
-    """The ignored read costs one git start on a tree with no ignored entry, and nothing else more."""
+    """On a tree with no ignored entry, the ignored read and the hidden-edit read cost one git start each."""
 
     @classmethod
     def setUpClass(cls):
@@ -14572,12 +14573,12 @@ class IgnoredReadCostTests(unittest.TestCase):
         self.assertEqual(len(ignored), 1, "git starts that read ignored files: %d, want 1\n  starts: %r"
                          % (len(ignored), [" ".join(call[3:]) for call in calls]))
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "the pinned git-start count is measured on Windows only")
-    def test_a_tree_with_no_ignored_entry_costs_one_git_start_over_today(self):
+    def test_a_tree_with_no_ignored_entry_costs_the_ignored_and_hidden_edit_reads_over_today(self):
         decision, calls = self.decide_counted()
         self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
-        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 1,
-                         "git starts for one clean tree: %d, want today's %d plus one\n  starts: %r"
+        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 2,
+                         "git starts for one clean tree: %d, want today's %d plus the ignored read and the "
+                         "hidden-edit read\n  starts: %r"
                          % (len(calls), CLEAN_TREE_GIT_STARTS_TODAY, [" ".join(call[3:]) for call in calls]))
 
 
@@ -15879,11 +15880,6 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                       "the unpushed check did not keep the tree")
 
 
-@unittest.skipIf(
-    os.name == "nt",
-    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
-)
 class HiddenEditSweepTests(_DirtyTreeFixture):
     """A tracked file under assume-unchanged or skip-worktree, on disk and differing from its index entry,
     keeps its tree, and the reason names it. A bit on an equal or absent file changes nothing."""
@@ -16024,6 +16020,7 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
         seen = run_vcs(path, "--no-optional-locks", "status", "--porcelain").stdout.strip()
         require(not seen, "git shows the replaced %s under %s: %r" % (rel, bit, seen))
 
+    @unittest.skipIf(os.name == "nt", "git on Windows checks a symlink out as a plain file unless core.symlinks is on")
     def test_a_hidden_symlink_keeps_the_tree_only_when_its_target_changed(self):
         repo = self.link_repo("ln")
         kept, gone = [], []
@@ -16045,7 +16042,9 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
 
     def test_a_hidden_file_replaced_by_another_type_keeps_the_tree(self):
         repo = self.repo("type", extra={"z.txt": "base\n"})
-        makers = (("folder", os.mkdir), ("link", lambda full: os.symlink("z.txt", full)))  # z.txt: equal text
+        makers = [("folder", os.mkdir)]
+        if os.name != "nt":  # os.symlink on Windows needs a privilege that not every account holds
+            makers.append(("link", lambda full: os.symlink("z.txt", full)))  # z.txt: equal text
         kept = []
         for bit, _flag in HIDING_BITS:
             for kind, make in makers:
@@ -16058,6 +16057,7 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
             with self.subTest(tree=name):
                 self.expect_hidden_kept(out, path, repo, "lane-" + name, name)
 
+    @unittest.skipIf(os.name == "nt", "Windows refuses a file name that holds a newline or a double quote")
     def test_a_hidden_name_that_needs_quoting_is_compared_by_content(self):
         names = (("nl", "new\nline.txt"), ("quote", '"lead.txt'))
         repo = self.repo("odd", extra={rel: "base\n" for _label, rel in names})
@@ -16092,6 +16092,11 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
         self.assertIs(decision.get("relocked"), True)
 
 
+@unittest.skipIf(
+    os.name == "nt",
+    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
+    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+)
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
