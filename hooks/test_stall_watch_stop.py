@@ -8175,7 +8175,7 @@ def GU01_green_ready_pr_with_no_confirm_blocks_and_names_the_call():
         run_problems, reason, _ = gu_run(gu_owed(repo), remote=remote)
         problems += run_problems
         for piece in ("PR %s" % CI_PR, "merge %s --confirm" % CI_PR, "this session has not queued it", "review",
-                      "no check of your own", "owner", "override green-unqueued 2h",
+                      "no check of your own", "If the owner told you to hold it", "override green-unqueued 2h",
                       "return it to draft", "never hold it on your own judgment"):
             problems += expect(piece in reason, f"remote={remote}: the block lacks {piece!r}: {reason!r}")
         for piece in ("only its refusal", "it is not in the merge queue", "--undo"):

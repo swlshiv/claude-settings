@@ -1058,8 +1058,9 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
 READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane marks by `merge <pr> --ready`, which sends the mark by REST, route pr-ready-gh-api-cloud; "
                 "where that run cannot send the mark, the lane hands it to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
-DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
-                "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
+DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true, or by "
+                "`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/convert_to_draft`; on a computer by `gh pr ready --undo` "
+                "(route pr-draft-mcp-cloud, route pr-draft-gh-api-cloud, route pr-draft-gh-cli-local)")
 
 def sibling_module(name):
     """-> merge/<name>.py. Loaded when used, not at the top: it imports nothing from this file, which may be the running script."""
