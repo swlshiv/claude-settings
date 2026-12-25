@@ -2,18 +2,20 @@
 """The session title status codes (decision session-title-status): the one home of the codes, the title form, the length
 cap and the short repo names.
 
-A title is `<code> [<repo>] <role>: <words>`, and `[<repo>-c]` in a cloud session. `code_of` splits one, the old
-`<code> - <rest>` form too. `short_name` gives a repo its short name. `reminder` is the printed line that asks a session to rename
+A work title is `<code> [<repo>] <Kind>: <words>` and a role title `<code> [<repo>] <Role>`, with `[<repo>-c]` in a
+cloud session. Words and kind change only after the owner's message or a pull request opens or merges (`_locked`).
+`code_of` splits a title, the old `<code> - <rest>` form too. `short_name` gives a repo its short name. `reminder` is the printed line that asks a session to rename
 itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `message_line` is the line
 hooks/local_time.py prints on each message the owner types: the rename that ends a `!!` or `??`, else a title check.
-`busy_line` is the Stop backstop's reason (hooks/stall_watch.py). `rules` gives the form and codes of each line: short
+`stop_line` is the Stop backstop's reason (hooks/stall_watch.py). `rules` gives the form and codes of each line: short
 when the title in hand has the form. No hook that sets a title is built: such a hook only copies text from the event's
 JSON, so it cannot write the words or pick the code.
 
 Modes:
 - --wrap-up: after the next-step box, prints the rename line, or a line that asks to check the whole title.
 - --pr-opened: after a shell call that opens a pull request, prints the `rev` line.
-- --check-rename: before a call of either rename tool, refuses a wrong title (`refusal`) and states the rule. A title
+- --check-rename: before a call of either rename tool, refuses a wrong title (`refusal`), or new words with
+  nothing to allow them (`_locked`), and states the rule. A title
   the owner types himself does not pass through it.
 
 `--wrap-up` is the PostToolUse hook of the next-step box (matcher mcp__ccd_turn__wrap_up on the desktop, WrapUp in the cloud). An ask that blocks wants
@@ -26,7 +28,8 @@ prints the `rev` line at once, in such a session, when the call printed a pull r
 
 No mode sends an agent a line: the session it runs in renames itself.
 
-Cost: no child process and no file written. `--check-rename` is one process per rename call. `--pr-opened` is one process per shell call whose text holds `create`, in
+Cost: no child process and no file written. `--check-rename` is one process per rename call, and reads the end of the
+transcript when the new title is a work title. `--pr-opened` is one process per shell call whose text holds `create`, in
 every kind of session. `--wrap-up` is one process per next-step box, and reads the end of the transcript. Under a `!!`
 or `??`, the title underneath and a check-in the session set are looked for backward through the transcript.
 
@@ -44,11 +47,17 @@ OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
 NO_HIGHER = " and no higher code applies"  # the condition of each line that asks for a code a higher one can hide
 TURN_CODES = OWNER_CLEARS + ("bz",)  # codes that hide the one underneath and never come back
 COMES_BACK = ("park", "rev", "mq", "W8")  # the codes that show again once a code above them is removed
-CAP = 40  # characters of a whole title  # time-pinned-ok: bounds what the owner reads in the session list
-SHORT_NAMES = {"claude-settings": "cs", "degen": "dg", "banchi": "bc", "home": "ha", "mailaudit": "ma"}
-ROLES = ("coo", "triage", "consultant")
-_TITLE = re.compile(r"(?:(?P<code>\S+) )?\[(?P<repo>[a-z0-9]+)(?P<cloud>-c)?\](?: (?:%s))?: (?P<words>\S.*)\Z"
-                    % "|".join(ROLES))
+CAP = 35  # characters of a whole title  # time-pinned-ok: bounds what the owner reads in the session list
+SHORT_NAMES = {"session-mailbox": "mb", "mailaudit": "ma", "excel-ui-kit": "eu", "claude-settings": "cs", "banchi": "bc",
+               "home": "ha", "ios-adblock": "ia", "degen": "dg", "q_max": "qm", "shiv-mac": "sm", "intake-triage": "it",
+               "joyous": "jo", "tile-windows": "tw", "frag-head-beta": "fh", "intake-submissions": "is",
+               "adblock-lists": "al", "claude-sharables": "cs2", "rea": "re", "inbox-engine": "ie", "Brewer-KYC": "bk",
+               "job-cost-reporting": "jc", "glen-tools": "gt", "teams-daily-digest": "td", "note-scrape": "ns"}
+KINDS = ("UX", "Feat", "Fix", "Plumb", "Rule", "Docs")
+ROLES = ("Coordinator", "Triage", "Consultant")
+_TITLE = re.compile(r"(?:(?P<code>\S+) )?\[(?P<repo>[a-z0-9]+)(?P<cloud>-c)?\] (?:(?P<kind>%s): (?P<words>\S.*)|"
+                    r"(?P<role>%s)(?: - C\d+)?)\Z" % ("|".join(KINDS), "|".join(ROLES)))
+_ENDING = re.compile(r" - C\d+\Z")
 # A `#12`, `PR 12` or `card 12`. "C# 8", "Card 3D" and "PR2" are names, not numbers.
 _NUMBER = re.compile(r"(?<![a-z])#\d+|\b(?:PR|card)(?:\s*#|\s+)\d+\b", re.IGNORECASE)
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
@@ -72,19 +81,31 @@ def code_of(title):
     return (code, rest) if sep and code in CODES and rest.startswith("[") else ("", title)
 
 
+def _letters(repo):
+    """The naming rule: the first letters of the first two words of `repo`, or the first two of a one-word name."""
+    words = [w for w in re.split(r"[-_.,]", repo.lower()) if w] or [repo]
+    return words[0][0] + words[1][0] if len(words) > 1 else words[0][:2]
+
+
+# The rows a printed line shows: those the naming rule does not give, and the one that keeps the plain letters a
+# numbered row shares.
+_SHOWN = [(repo, short) for repo, short in SHORT_NAMES.items()
+          if short.rstrip("0123456789") != _letters(repo)
+          or any(v.startswith(short) and v[len(short):].isdigit() for v in SHORT_NAMES.values())]
+
+
 def short_name(repo):
     """The short name of the repo `repo` (no owner part): its row, else the first letters of its first two words, or
     of a one-word name its first two. A derived name that equals a row's takes a number."""
     if repo in SHORT_NAMES:
         return SHORT_NAMES[repo]
-    words = [w for w in re.split(r"[-_.,]", repo.lower()) if w] or [repo]
-    short = words[0][0] + words[1][0] if len(words) > 1 else words[0][:2]
+    short = _letters(repo)
     return short + "2" if short in SHORT_NAMES.values() else short
 
 
 def cloud_title(repo: str, slug: str) -> str:
-    """The label bin/lane-start gives a cloud lane in `owner/name`: the words of its slug, cut at a word to fit the cap,
-    less any number or `Lane ` lead the rename check refuses. A slug of nothing else reads `New Work`. No rule reads or
+    """The label bin/lane-start gives a cloud lane in `owner/name`, with no kind: the words of its slug, cut at a word to
+    fit the cap, less any number or `Lane ` lead the rename check refuses. A slug of nothing else reads `New Work`. No rule reads or
     requires it (decision agent-model-cap, The lane title)."""
     lead = "[%s-c]: " % short_name(repo.rpartition("/")[2])
     text = " ".join(w[:1].upper() + w[1:] for w in slug.split("-") if w)
@@ -110,18 +131,121 @@ def refusal(title, tool):
     if code is not None and code not in CODES:
         return "`%s` is not a title code. Codes, highest first: %s. No code: drop it and its space." % (code, ", ".join(CODES))
     want = "[<repo>-c]" if cloud() else "[<repo>]"
-    form = ("A title is `<code> %s <role>: <words>`; the role (%s) is there only while its lease or hat is held, and the "
-            "code only when one applies." % (want, ", ".join(ROLES)))
+    form = ("A title is `<code> %s <Kind>: <words>` (kinds %s), or while you hold a role's lease or hat "
+            "`<code> %s <Role>` alone (%s). The code is there only when one applies."
+            % (want, ", ".join(KINDS), want, ", ".join(ROLES)))
     if not found:
         return form
     if (cloud() and not found.group("cloud")) or (tool != CLOUD_TOOL and not cloud() and found.group("cloud")):
         return "The bracket of this %s session is `%s`. %s" % ("cloud" if cloud() else "local", want, form)
-    words = found.group("words")
+    words = found.group("words") or ""
     if _NUMBER.search(words):
         return "The words hold no PR, card or item number: name the thing being worked on."
     if words.startswith("Lane "):
         return "The words do not start with `Lane `: name the thing being worked on."
     return None
+
+
+def _words_key(title):
+    """(kind, words less an ending) of a work title, or None for a role title or a title out of the form."""
+    found = _TITLE.match(title)
+    return (found.group("kind"), _ENDING.sub("", found.group("words"))) if found and found.group("kind") else None
+
+
+def _blocks(record, kind):
+    """The content blocks of type `kind` in a transcript record."""
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return [b for b in content if isinstance(b, dict) and b.get("type") == kind] if isinstance(content, list) else []
+
+
+def _tail(transcript):
+    """-> (the records of the transcript's last override.SEED_READ_MAX bytes, the check-in texts they set, the result
+    block of each answered call by its id). All empty when the transcript cannot be read."""
+    import override  # its tail reader: the one home of that read
+    records, checkins = [], []
+    override._tail_scan(transcript, checkins=checkins, records=records)
+    return records, checkins, {b.get("tool_use_id"): b for r in records for b in _blocks(r, "tool_result")}
+
+
+def _typed_by_owner(record, checkins):
+    """True when the record is a message the owner typed."""
+    import override
+    from shared_names import BEHIND_BLOCK_HEADS  # the notice and event frames that are no typed word
+    text = override._owner_text(record)
+    if text is None:
+        return False
+    head = text.lstrip()
+    return not (head.startswith(BEHIND_BLOCK_HEADS) or override.SESSION_TEXT_FRAME.match(head)
+                or override.is_checkin_text(text, checkins))
+
+
+def _result_text(block):
+    content = block.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    return content if isinstance(content, str) else ""
+
+
+def _opened_or_merged(call, output):
+    """True when the call `call` (a tool_use block), which did not fail, opened or merged a pull request."""
+    name, given = str(call.get("name")), call.get("input")
+    if name.endswith("__merge_pull_request"):
+        return True
+    command = given.get("command") if isinstance(given, dict) else None
+    shell = name in ("Bash", "PowerShell") and isinstance(command, str)
+    if not (name.endswith("__create_pull_request")
+            or shell and any(word in command for word in ("create", "pulls", "merge"))):
+        return False
+    import stall_watch  # its pull request URL readers
+    if not shell:
+        return bool(stall_watch.PR_FULL_URL.search(output))
+    import ci_wake  # its command split: the one home of it
+    from guard_merge import GH_PULLS_ROUTE, gh_api_parts, gh_call_of
+    from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE
+    merged = "|".join(re.sub(r"\\\{\w+\\\}", r"\\w+", re.escape(line)) for line in (MERGED_AS_LINE, MERGED_BY_QUEUE_LINE))
+    if "merge" in command and re.search("^(?:%s)" % merged, output, re.MULTILINE):
+        return True
+    for part in ci_wake.shell_segments(command, name == "PowerShell"):
+        gh = gh_call_of(part) or []
+        if gh[:2] == ["pr", ci_wake.CREATE_WORD] and stall_watch.created_urls(output):
+            return True
+        if gh[:2] == ["pr", "merge"] and "--auto" not in gh:
+            return True
+        api = gh_api_parts(gh[1:]) if gh[:1] == ["api"] else None
+        if (api and (api[0] or ("POST" if api[1] else "GET")) == "POST" and GH_PULLS_ROUTE.fullmatch(api[2] or "")
+                and stall_watch.PR_FULL_URL.search(output)):
+            return True
+    return False
+
+
+def _locked(hook, title):
+    """Why `title` may not change the words or the kind yet, or None. The tail of the transcript shows the title before,
+    and whether a typed message, or a pull request opened or merged, followed the last change of its words. No title
+    before, one out of the form, a role title on either side and an unreadable transcript all allow the change."""
+    new = _words_key(title)
+    if new is None:
+        return None
+    records, checkins, results = _tail(hook.get("transcript_path"))
+    failed = {call for call, block in results.items() if block.get("is_error")}
+    previous, allowed, calls = None, False, {}
+    for record in records:
+        uses = _blocks(record, "tool_use")
+        calls.update((b.get("id"), b) for b in uses)
+        shown = title_in(record)
+        # A cloud title is the session's own call: not this very call, and not one that failed.
+        renames = {b.get("id") for b in uses if b.get("name") == CLOUD_TOOL}
+        if shown is not None and not renames & (failed | {hook.get("tool_use_id")}):
+            if previous is None or _words_key(shown) != _words_key(previous):
+                allowed = False
+            previous = shown
+        allowed = allowed or _typed_by_owner(record, checkins) or any(
+            b.get("tool_use_id") in calls and not b.get("is_error")
+            and _opened_or_merged(calls[b.get("tool_use_id")], _result_text(b)) for b in _blocks(record, "tool_result"))
+    if allowed or previous is None or refusal(previous, hook.get("tool_name")) or _words_key(previous) in (None, new):
+        return None
+    return ("The words and the kind change only after the owner sends a message or a pull request opens or merges. "
+            "Keep those of `%s` and set only the code." % previous)
 
 
 def cloud():
@@ -168,37 +292,48 @@ def rules(title=None):
     bracket = "-c" if cloud() else ""
     found = _TITLE.match(title or "")
     if found and found.group("code") in (None,) + CODES:
-        return ("Form: `<code> [<repo>%s] <role>: <words>`, max %d, Title Case, role only while held, keep an ending "
-                "such as ` - C1`. Codes, highest first: %s." % (bracket, CAP, ", ".join(CODES)))
-    return ("Form: `<code> [<repo>%s] <role>: <words>`, at most %d characters in all. No code: drop it and its space. "
-            "Role: %s, only while you hold its lease or hat; a lane has none. An old role title such as `claude-settings "
-            "Triage - C1` becomes `[cs%s] triage: <words> - C1`. <repo> is the short name of the repo of your work (keep "
-            "the title's unless the work moved): %s; another repo takes the first letter of each of its first two words "
-            "(split on - _ . ,), or the first two letters of a one-word name, and a number if a listed one has them (ma2). "
-            "Words: in Title Case, name the thing being worked on, not the step, the distinctive word first; no repo name, "
-            "`Lane <slug>:`, PR, card or item number, or state the code says; change them only when the work changes. "
-            "Keep an ending such as ` - C1`. %s"
-            % (bracket, CAP, ", ".join(ROLES), bracket, ", ".join("%s %s" % row for row in SHORT_NAMES.items()),
-               _CODE_LIST))
+        return ("Form: `<code> [<repo>%s] <Kind>: <words>` (kinds %s) or a role name alone, max %d, Title Case, keep an "
+                "ending such as ` - C1`. Codes, highest first: %s." % (bracket, ", ".join(KINDS), CAP, ", ".join(CODES)))
+    return ("Form: `<code> [<repo>%s] <Kind>: <words>`, at most %d characters in all. No code: drop it and its space. "
+            "Kinds: %s. While you hold a role's lease or hat, the title is `<code> [<repo>%s] <Role>` alone (%s). An old "
+            "role title such as `claude-settings Triage - C1` becomes `[cs%s] Triage - C1`. <repo> is the short name of "
+            "the repo of your work (keep the title's unless the work moved): %s; another repo takes the first letter of "
+            "each of its first two words (split on - _ . ,), or the first two letters of a one-word name, and a number "
+            "if a listed one has them (cs2). Words: in Title Case, name the goal, not the step, the distinctive word "
+            "first; several pull requests share one goal; no repo name, `Lane <slug>:`, PR, card or item number, or "
+            "state the code says. Words and kind change only when the owner sends a message or a pull request opens or "
+            "merges. Keep an ending such as ` - C1`. %s"
+            % (bracket, CAP, ", ".join(KINDS), bracket, ", ".join(ROLES), bracket,
+               ", ".join("%s %s" % row for row in _SHOWN), _CODE_LIST))
 
 
-def reminder(code, old=None, when="", otherwise=""):
+def reminder(code, old=None, when="", otherwise="", keep=False):
     """The line that asks for a title of `code` and new words, or of new words alone when `code` is "". `old` is the
     title the session shows, named so that its ending and role are kept, never as the title to set. `when` states
-    a condition the session judges, and `otherwise` what to do when it fails."""
-    form = "%s[<repo>%s]: <new words>" % (code + " " if code else "", "-c" if cloud() else "")
-    named = "" if old is None else " The old title was `%s`: do not copy its words." % old
+    a condition the session judges, and `otherwise` what to do when it fails. `keep`: the words stay and only the code
+    changes. A role title has no words, so it is asked for as it reads."""
+    lead = code + " " if code else ""
+    body = code_of(old or "")[1]
+    found = _TITLE.match(body)
+    role = bool(found and found.group("role"))
+    if role:
+        form, words = lead + body, ""
+    else:
+        form = "%s[<repo>%s] <Kind>: <%s words>" % (lead, "-c" if cloud() else "", "same" if keep else "new")
+        words = "Keep the words; set only the code." if keep else _WRITE_FRESH
+    named = "" if old is None else " The old title was `%s`%s" % (old, "." if keep or role else ": do not copy its words.")
     return ("Title code: %sset this session's title to `%s`%s (%s).\n"
             "%s%s%s %s"
-            % (when, form, "" if code else ", with no code", _call_hint(), otherwise, _WRITE_FRESH, named, rules(old)))
+            % (when, form, "" if code else ", with no code", _call_hint(), otherwise, words, named, rules(old)))
 
 
-def check_line(title=None, after=""):
-    """The line that asks a session to check its whole title, code and words, when no code change is known. A cloud
-    session that never renamed itself has no title to quote. `after` is a sentence put after the line."""
+def check_line(title=None, after="", keep=False):
+    """The line that asks a session to check its title: the whole of it, or with `keep` its code alone, when no code change
+    is known. A cloud session that never renamed itself has no title to quote. `after` is a sentence put after the line."""
     old = "read this session's old title (get_session)" if title is None else "the old title reads `%s`" % title
-    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s).%s %s"
-            % (old, _WRITE_FRESH, _call_hint(), after, rules(title)))
+    ask = ("Keep its words; if its code is no longer true, set only the code" if keep
+           else "%s If the title then differs, or its code is no longer true, set the new one" % _WRITE_FRESH)
+    return "Title check: %s. %s (%s).%s %s" % (old, ask, _call_hint(), after, rules(title))
 
 
 def start_line():
@@ -212,8 +347,36 @@ def busy_line(title):
     if code_of(title)[0] != "bz":
         return None
     return ("The title still reads `%s`, and no agent or workflow of this session runs. Set the code that is now true, "
-            "or none, before you stop (%s). %s Do not copy the old title's words. %s"
-            % (title, _call_hint(), _WRITE_FRESH, rules(title)))
+            "or none, before you stop (%s). Keep the words. %s" % (title, _call_hint(), rules(title)))
+
+
+def _shape_line(transcript, title):
+    """The Stop backstop's reason when `title`, the one shown, breaks the form and the session's own rename call set it,
+    else None. A title that the owner or the app set is not the session's to fix."""
+    reason = refusal(title, rename_tool())
+    if not reason:
+        return None
+    import override
+    records, _checkins, results = _tail(transcript)
+    own = override.remote_session_id() if cloud() else "self"
+    mine = None
+    for record in records:
+        for block in _blocks(record, "tool_use"):
+            given, result = block.get("input"), results.get(block.get("id"))
+            if (block.get("name") in (TOOL, CLOUD_TOOL) and isinstance(given, dict) and given.get("session_id") == own
+                    and result is not None and not result.get("is_error")):
+                mine = given.get("title")
+    if mine != title:
+        return None
+    return "The title `%s` is out of form. %s Set one that passes before you stop (%s)." % (title, reason, _call_hint())
+
+
+def stop_line(transcript, idle):
+    """The Stop backstop's reason, or None. `idle`: no agent or workflow of the session runs, so a `bz` is stale."""
+    title = newest_title(transcript) if rename_tool() else None
+    if title is None:
+        return None
+    return " ".join(filter(None, (busy_line(title) if idle else None, _shape_line(transcript, title)))) or None
 
 
 def newest_title(transcript):
@@ -289,14 +452,14 @@ def wrap_up_line(hook):
         if not cloud():
             return None
         if box.get("ask"):
-            return reminder("!!" if box.get("blocked") else "??")
-        return check_line()
+            return reminder("!!" if box.get("blocked") else "??", keep=True)
+        return check_line(keep=True)
     code = code_of(title)[0]
     if box.get("ask"):
         want = "!!" if box.get("blocked") else "??"
-        return check_line(title) if code == want else reminder(want, title)
+        return check_line(title, keep=True) if code == want else reminder(want, title, keep=True)
     under = _code_under(transcript) if code in OWNER_CLEARS else None
-    return check_line(title) if under is None else reminder(under, title)
+    return check_line(title, keep=True) if under is None else reminder(under, title, keep=True)
 
 
 def pr_opened_line(hook):
@@ -323,7 +486,7 @@ def check_rename(hook):
     """Print the refusal of a wrong title."""
     given = hook.get("tool_input")
     title = given.get("title") if isinstance(given, dict) else None
-    reason = refusal(title, hook.get("tool_name")) if isinstance(title, str) else None
+    reason = (refusal(title, hook.get("tool_name")) or _locked(hook, title)) if isinstance(title, str) else None
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": "Title refused. %s (decision session-title-status)" % reason}}))
