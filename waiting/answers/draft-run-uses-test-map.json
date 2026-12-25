@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-24T23:47:40.282Z",
-  "choice": "none",
-  "commentOnly": true,
-  "item": "draft-run-uses-test-map",
-  "label": "comment",
-  "n": 1371,
-  "note": "wouldn't this go on the ready run? def ensure as part of like ci-hygiene or comlpiance check that tests are well split out and mapped so that draft / ready runs are very effective and time efficient "
-}

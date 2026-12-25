@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T18:35:00-06:00",
+  "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
+  "home": "typed-override-lifts-hard-limits",
+  "kind": "decision",
+  "n": 1379,
+  "options": [
+    {
+      "gain": "A slip cannot take down every session at once.",
+      "how": "Your override still cannot lift these commands.",
+      "id": "keep-blocked",
+      "key": "a",
+      "label": "Keep them blocked",
+      "lose": "You would run such a command yourself."
+    },
+    {
+      "gain": "Your override has no exceptions here.",
+      "how": "Your typed override allows these commands too.",
+      "id": "override-lifts",
+      "key": "b",
+      "label": "Let override lift them",
+      "lose": "One wrong command could stop all your work, and unsaved changes would be lost."
+    }
+  ],
+  "rank": 5,
+  "rankAt": "2026-12-24T18:35:00-06:00",
+  "rankWhy": "It guards against losing work across every session.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Stop-everything block",
+  "shown": [
+    {
+      "id": "keep-blocked",
+      "key": "a",
+      "label": "Keep them blocked"
+    },
+    {
+      "id": "override-lifts",
+      "key": "b",
+      "label": "Let override lift them"
+    }
+  ],
+  "status": "open",
+  "title": "Should your typed override also lift the block on stop-everything commands?",
+  "why": "The damage from one wrong command cannot be undone."
+}
