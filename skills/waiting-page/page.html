@@ -3751,8 +3751,8 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
   if (above) window.scrollBy(0, document.documentElement.scrollHeight - before);
 }));
 
-/* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
-// kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
+/* ---------- Replies strip: each reply he has not read or answered since, one row, above the tiers ---------- */
+// kept: rows opened this visit, each drawn until Close or until he answers its question. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
 // box: each row's reply box, by row key: { open, err, note }.
 const strip = { kept: {}, open: {}, box: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
@@ -3805,6 +3805,16 @@ function unsentWords(r) {
   const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
   return String(raw || "").trim();
 }
+// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+function actedAt(r) {
+  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
+  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+}
+// True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
+function rowReceipt(key) {
+  const s = askState, a = s.sent, where = "@" + key;
+  return (s.busy && s.busyAt === where) || (!!a && a.where === where && (a.busy || undoLeft(a) > 0));
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
@@ -3812,7 +3822,16 @@ function replyRows() {
   // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
   if (routeSure() && !askState.busy)
     all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
-  return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
+  const shown = all.filter((r) => {
+    if (unsentWords(r)) return true;
+    // A reply he has since answered leaves, read or not. One with no time cannot be compared, so it stays.
+    if (!r.at || actedAt(r) <= r.at) return r.unread || strip.kept[r.key];
+    if (strip.kept[r.key] && rowReceipt(r.key)) return true;
+    // A later reply brings the row back folded and new.
+    delete strip.open[r.key]; delete strip.kept[r.key]; delete strip.box[r.key];
+    return false;
+  });
+  return shown.sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3861,7 +3880,8 @@ function stripTarget(r) {
       box.err = ""; box.note = "";
       await sendAll([it], it, true);
       const a = document.activeElement;
-      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
+      // A sent reply takes its row away, so focus then goes to the strip, or to the tab above it.
+      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key) || (stripEl.isConnected ? stripEl : $("tabQ")); b.focus({ preventScroll: true }); }
     },
   };
 }
@@ -5341,7 +5361,8 @@ async function sendAsk(rk, row) {
     const marked = row ? row.key : rp ? "a-" + rk : "";
     if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
-    askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
+    // A strip row he answered stays only for its Undo, so the strip is drawn again when the count ends.
+    askTimer = setInterval(() => { const over = !s.sent || undoLeft(s.sent) <= 0; if (over) clearInterval(askTimer); renderAskForm(); if (over) renderStrip(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
