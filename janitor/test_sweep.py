@@ -15387,9 +15387,9 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
             self.publish_table()
         return root
 
-    def tree(self, repo, name):
-        """A clean linked worktree at main's commit, on branch lane-<name>."""
-        path = os.path.join(self.base, "wt-" + name)  # apart from the repo folder of the same name
+    def tree(self, repo, name, path=None):
+        """A clean linked worktree at main's commit, on branch lane-<name>, at PATH when given."""
+        path = path or os.path.join(self.base, "wt-" + name)  # apart from the repo folder of the same name
         made = run_vcs(repo, "worktree", "add", "-q", path, "-b", "lane-" + name)
         require(made.returncode == 0, "worktree add %r failed: %s" % (path, made.stderr.strip()))
         return path
@@ -15574,6 +15574,134 @@ class DirtyTreeArchiveAnyHostTests(_DirtyTreeFixture):
             got = sweep._remote_ref(repo, ref)
         self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
         self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
+
+
+class DirtyTreeOldShapeTests(_DirtyTreeFixture):
+    """A token shape that HEAD's version of the same file already holds, on the same whole lines, publishes
+    nothing new. Every token text is built here from parts, so this file holds no shape."""
+
+    OLD = "ghp_" + "Ab3" * 12
+    NEW = "ghp_" + "Cd4" * 12
+    OLD_LINE = "token = " + OLD + "\n"
+
+    def holding(self, name, files):
+        """A repository whose main holds FILES, one tree of it, and the clean twin."""
+        repo = self.repo(name, extra=files)
+        return repo, self.tree(repo, name), self.twin(repo, name)
+
+    def require_shape(self, text, kind):
+        require(sweep._token_kind(text) == kind, "the fixture text is not a %s shape" % kind)
+
+    def expect_unsent(self, repo, sha, path, branch, why):
+        self.assertFalse(self.origin_holds(repo, sha), "%s: the new text reached origin" % why)
+        self.expect_kept(path, repo, branch, why)
+
+    def test_an_old_token_beside_an_edit_is_archived(self):
+        self.require_shape(self.OLD_LINE, "github-token")
+        repo, tree, twin = self.holding("old", {"f.txt": self.OLD_LINE + "base\n"})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertEqual(self.archived(repo, "lane-old", "f.txt"), self.OLD_LINE + "edited\n",
+                         "an edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
+        self.expect_archived(tree, repo, "lane-old", "old token, edit on another line")
+
+    def test_an_old_token_beside_a_staged_edit_is_archived(self):
+        self.require_shape(self.OLD_LINE, "github-token")
+        repo, tree, twin = self.holding("stg", {"f.txt": self.OLD_LINE + "base\n"})
+        # the disk goes back to HEAD's text, so only the staged blob carries the edit
+        sha = self.stage_then_disk(tree, "f.txt", self.OLD_LINE + "staged\n", self.OLD_LINE + "base\n")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(self.reachable_in_archives(repo, sha),
+                        "a staged edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
+        self.expect_archived(tree, repo, "lane-stg", "old token, staged edit on another line")
+
+    def test_a_changed_value_on_a_matched_line_keeps_the_tree(self):
+        # the password shape matches the name and the separator only, not the value beside them
+        old, new = ("pass" + "word = " + value + "\n" for value in ("Zq7" * 4, "Wm8" * 4))
+        self.require_shape(old, "password")
+        self.require_shape(new, "password")
+        repo, tree, twin = self.holding("val", {"f.txt": old})
+        write(os.path.join(tree, "f.txt"), new)
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-val", "changed value beside the same name")
+
+    def test_a_second_token_in_a_file_that_holds_one_keeps_the_tree(self):
+        second = "other = " + self.NEW + "\n"
+        self.require_shape(second, "github-token")
+        repo, tree, twin = self.holding("two", {"f.txt": self.OLD_LINE})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + second)  # after the old one: the first match is old
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-two", "second token")
+
+    def test_a_changed_private_key_body_keeps_the_tree(self):
+        def block(body):
+            label = "PRIVATE" + " KEY"
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (label, body, label)
+
+        self.require_shape(block("AAAA"), "private-key")
+        repo, tree, twin = self.holding("key", {"f.txt": block("QWJj" * 16)})
+        write(os.path.join(tree, "f.txt"), block("RGVm" * 16))
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-key", "private key body changed under the same BEGIN line")
+
+    def test_an_old_token_copied_to_another_file_keeps_the_tree(self):
+        repo, untracked, twin = self.holding("cpy", {"f.txt": self.OLD_LINE, "g.txt": "base\n"})
+        tracked = self.tree(repo, "cpy-tracked")
+        write(os.path.join(untracked, "new.txt"), self.OLD_LINE)
+        write(os.path.join(tracked, "g.txt"), self.OLD_LINE)
+        rows = (("new file", untracked, "lane-cpy"), ("tracked file without it", tracked, "lane-cpy-tracked"))
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        # the copy's blob is on origin already, through f.txt: the archive ref is what would publish the copy
+        for label, path, branch in rows:
+            with self.subTest(copied_to=label):
+                self.expect_kept(path, repo, branch, "old token copied to a " + label)
+
+    def test_a_replaced_staged_token_blob_keeps_the_tree(self):
+        repo, tree, twin = self.holding("rpl", {})
+        sha = self.stage_then_disk(tree, "f.txt", self.OLD_LINE, "base\n")
+        beside = os.path.join(self.base, "rpl-clean.txt")  # outside the tree: an ignored file there would keep it
+        write(beside, "clean\n")
+        clean = run_vcs(tree, "hash-object", "-w", "--", beside).stdout.strip()
+        require(run_vcs(tree, "replace", sha, clean).returncode == 0, "git replace failed")
+        require(run_vcs(tree, "cat-file", "blob", sha).stdout == "clean\n", "the replacement is not in force")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-rpl", "staged token blob hidden by git replace")
+
+    def test_a_head_version_over_the_size_cap_keeps_the_tree(self):
+        big = self.OLD_LINE + "x" * sweep.ARCHIVE_SCAN_FILE_BYTES + "\n"
+        repo, tree, twin = self.holding("cap", {"f.txt": big})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-cap", "HEAD's version is over the size cap")
+
+    def test_a_token_in_an_unpushed_commit_keeps_the_tree(self):
+        repo = self.repo("unp")
+        # the sweep reads a tree's unpushed commits for their content only under .claude/worktrees
+        tree = self.tree(repo, "unp", os.path.join(repo, ".claude", "worktrees", "agent-unp"))
+        twin = self.twin(repo, "unp")
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "base\n")
+        require(run_vcs(tree, *IDENT, "commit", "-q", "-a", "-m", "local").returncode == 0, "commit failed")
+        committed = self.blob_of(tree, "f.txt")
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        edited = self.blob_of(tree, "f.txt")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertFalse(self.origin_holds(repo, committed), "the unpushed commit's token reached origin")
+        self.expect_unsent(repo, edited, tree, "lane-unp", "token in an unpushed commit")
+        self.assertIn("shape in an unpushed commit", self.row(out, tree) or "",
+                      "the unpushed check did not keep the tree")
 
 
 @unittest.skipIf(
