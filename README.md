@@ -198,7 +198,7 @@ merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process sta
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
                         --post posts it as a PR comment by REST, unless the PR's newest review log already matches it.
                         Without --post it posts nothing.
-merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch or batch run over its limit, is red.
+merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch over its limit, is red.
                         Then the PRs with no record. Then two number lines: the longest wait from a done record, and the count of open PRs with no next act.
 merge --reviewed --root DIR [--root DIR ...]
                         the same list for each repo checkout DIR, one block each. A failed root prints unknown.
