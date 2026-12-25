@@ -773,6 +773,8 @@ def _build_red_run_message_file():
                 "none.txt": _rr_message(),
                 "rel.txt": _rr_message(RR_NONE_LINE),            # the decoy of sub/rel.txt, which has no line
                 os.path.join("sub", "rel.txt"): _rr_message(),
+                "hash.txt": "# a kept line\n\n" + _rr_message(),
+                "hooks/test_new.py": RR_TEST_TEXT,                # untracked: the incident's call adds it
             }),
             (RRC_FILE, RRC_BASE, {
                 "new.txt": _rr_message(RR_NONE_LINE, RRC_NEW_LINE),
@@ -828,3 +830,40 @@ rr_allow("message file: a file that a redirect of the same call writes",
          "printf 's\\n\\nRed-run: none: x\\n' > none.txt && " + _rr_file_commit("-F none.txt"), RR_FILE)
 rr_allow("message file: a file that a cp of the same call writes",
          "cp good.txt none.txt && " + _rr_file_commit("-F none.txt"), RR_FILE)
+
+# 13. The call that made pull request 5806 need a replacement: reads around an add, a commit -F and a push of HEAD.
+rr_refuse("message file: the call with git branch --show-current, git add, commit -F, push and git rev-parse, whose file "
+          "has no Red-run line",
+          VCS + " branch --show-current; " + VCS + " add hooks/test_new.py && " + VCS + " commit -F none.txt && " + VCS
+          + " push origin HEAD:topic; " + VCS + " rev-parse HEAD", RR_FILE)
+rr_allow("message file: the same call, whose file has a Red-run line,",
+         VCS + " branch --show-current; " + VCS + " add hooks/test_new.py && " + VCS + " commit -F good.txt && " + VCS
+         + " push origin HEAD:topic; " + VCS + " rev-parse HEAD", RR_FILE)
+
+# 14. A --trailer value is part of the message git writes (debt red-run-trailer-flag-skipped). A --trailer with no
+# Red-run line clears nothing.
+RR_TRAILER_PUSH = VCS + " commit -m m --trailer%s" + RR_PUSH_AFTER
+rr_allow("message file: a commit -m with --trailer=Red-run: none: x, then a push", RR_TRAILER_PUSH % '="Red-run: none: x"',
+         RR_HEREDOC)
+rr_refuse("message file: a commit -m whose only --trailer is Co-Authored-By, then a push",
+          RR_TRAILER_PUSH % ' "Co-Authored-By: x <x@example.invalid>"', RR_HEREDOC)
+
+RR_HASH_LABEL = ("red-run: message file: a line that starts with # is kept, as git keeps it: the refusal of the push "
+                 "names it as the commit's subject")
+LOG_FAMILY[RR_HASH_LABEL] = FAMILY
+
+
+def rr_hash_line_case():
+    """git keeps a `#` line of an -F file, so a first line that starts with `#` is the commit's subject, and the refusal's
+    row for the commit names it."""
+    materialize(RR_FILE)
+    got, reason = decide(_rr_case(_rr_file_commit("-F hash.txt"), RR_FILE))
+    if got != "deny" or RR_RULE not in reason:
+        return False, "a commit -F of a file with no Red-run line, then a push, is %s, want deny under %s: %s" % (
+            got, RR_RULE, reason[:100])
+    if "new # a kept line" not in reason:
+        return False, "the refusal does not name the # line as the commit's subject: %s" % reason[:200]
+    return True, "the refusal names the # line as the commit's subject"
+
+
+LOG_CHECKS = LOG_CHECKS + ((RR_HASH_LABEL, rr_hash_line_case),)
