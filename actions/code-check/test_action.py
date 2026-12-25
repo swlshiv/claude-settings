@@ -480,11 +480,14 @@ class CodeCheck(unittest.TestCase):
     def test_mjs_named_import_the_sibling_does_not_export_is_red(self):
         rc, out = check({".code-check.json": config([]), "lib.mjs": "export const a = 1;\n",
                          "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n',
-                         "page.jsx": 'import { c } from "./lib.mjs";\nexport default () => <p>{c}</p>;\n'})
+                         "page.jsx": 'import { c } from "./lib.mjs";\nexport default () => <p>{c}</p>;\n',
+                         "index.jsx": "export const a = 1;\n",
+                         "sub/p.jsx": 'import { nope } from "..";\nexport default () => <p>{nope}</p>;\n'})
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("lib.mjs", out)
         self.assertTrue(one_line_with(out, "page.jsx", "lib.mjs"), "the missing export in the .jsx file is not named:\n" + out)
+        self.assertTrue(one_line_with(out, "sub/p.jsx", "nope"), 'the missing export of ".." is not named:\n' + out)
 
     @NEEDS_TSC
     def test_mjs_side_effect_import_of_missing_file_is_red(self):
@@ -504,8 +507,9 @@ class CodeCheck(unittest.TestCase):
                 'import View from "./view";\n'
                 'import "./page.css";\n'
                 'import logo from "./logo.svg";\n'
+                'import raw from "./logo.svg?raw";\n'
                 'const n = 1;\nn.foo;\n'
-                'export default () => <View data={data} react={React}><p>Don\'t {n}{logo}</p></View>;\n')
+                'export default () => <View data={data} react={React}><p>Don\'t {n}{logo}{raw}</p></View>;\n')
         rc, out = check({".code-check.json": config([]), "d.json": '{"a": 1}\n',
                          "view.jsx": "export default ({ children }) => <div>{children}</div>;\n", "page.jsx": view,
                          "page.css": "p {}\n", "logo.svg": "<svg/>\n",
@@ -593,7 +597,11 @@ class CodeCheck(unittest.TestCase):
         forms = {"sat.mjs": ("const c = {} satisfies object;\nexport default c;\n", "TS8037"),
                  "en.mjs": ("enum E {}\n", "TS8006"),
                  "ifc.mjs": ("interface I {}\n", "TS8006"),
-                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006")}
+                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006"),
+                 # JSX no bundler can build. An unclosed fragment also prints TS1005.
+                 "tag.jsx": ("export default () => <div></span>;\n", "TS17002"),
+                 "two.jsx": ("export default () => {\n  return <a/><b/>;\n};\n", "TS2657"),
+                 "frag.jsx": ("export default () => <>\n", "TS1005")}
         _, out = check({".code-check.json": config([]), "x.mjs": "export class X {}\n",
                         **{name: text for name, (text, _) in forms.items()}})
         for name, (_, code) in forms.items():
