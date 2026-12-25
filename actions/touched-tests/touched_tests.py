@@ -34,7 +34,28 @@ def batch_prefix() -> str:
     return merge.BATCH_PREFIX
 
 
-def install(root: str, parts: list, deps: str):
+def real_folders():
+    """A `place` for install() that copies each install into the checkout as a real folder: a test that reads its packages through a
+    link can fail on the link. Only for a checkout the caller throws away."""
+    placed = set()
+
+    def place(root: str, folder, part: dict) -> None:
+        name = part.get("link", "node_modules")
+        if not folder or not name:
+            return
+        source = os.path.join(folder, name)
+        target = os.path.join(root, os.path.dirname(part.get("lockfile", "package-lock.json")), name)
+        if target in placed or not os.path.isdir(source):
+            return
+        if os.path.lexists(target):
+            raise OSError("%s exists, so no install can go there" % target)
+        shutil.copytree(source, target, symlinks=True)
+        placed.add(target)
+
+    return place
+
+
+def install(root: str, parts: list, deps: str, place=None):
     """Install and link the packages of every part, because a test of one part may import another's.
     Return (each part's install folder, why one failed)."""
     folders = []
@@ -42,7 +63,7 @@ def install(root: str, parts: list, deps: str):
         folder, why = mutate_shared._ensure_deps(root, "HEAD", part, deps)
         if not why:
             try:
-                mutate_shared._link_deps(root, folder, part)
+                (place or mutate_shared._link_deps)(root, folder, part)
             except OSError as error:
                 why = str(error)
         if why:
@@ -59,12 +80,12 @@ def picked_suites(root: str, profile: dict, files: dict):
 
 
 @contextlib.contextmanager
-def installed(root: str, parts: list):
+def installed(root: str, parts: list, place=None):
     """install() of every part in a temporary folder, removed on the way out: yields (each part's install folder, why one failed)."""
     deps = tempfile.mkdtemp(prefix="touched_tests_")
     try:
         with mutate_guard.stop_on_signals():
-            yield install(root, parts, deps)
+            yield install(root, parts, deps, place)
     finally:
         # Each link goes first, as a link: a recursive delete that met one would empty the install it points at.
         if all([unlink_dir(link) for link in mutate_shared._LINKS.pop(root, [])]):
