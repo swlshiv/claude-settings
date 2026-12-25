@@ -40,7 +40,8 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    as one behind the branch for this folder, writes and commits nothing (`unknown`). One that passes it on a lane
    branch, on a detached HEAD that lacks the record branch tip, or with a copy folder that is the checkout root, is
    written and not committed. `--no-commit` writes the copy and makes no commit.
-   - `same`: stop. There is nothing to push. A run that writes nothing but finds the copy uncommitted, as an earlier
+   - `same`: stop. There is nothing to push only when no `committed` line was printed: push whenever `committed` is
+     printed. A run that writes nothing but finds the copy uncommitted, as an earlier
      run left it, says `changed <n>`.
    - `changed <n>`: push the record branch. Push before the next run: a commit that is not on the branch makes the
      next run `unknown`. `changed <n> deleted <k>`: the export
@@ -54,7 +55,7 @@ never runs it. There is one path: the record branch's own worktree. Never write 
      and lists each path.
    - `checks unknown: node is not installed` (exit 2): the copy was written and nothing was committed. Once node runs,
      export again: that run checks the pictures and commits the copy. Then push.
-   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, there is nothing to push. The page would
+   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, push only when `committed` was printed. The page would
      draw that item's picture wrong. Fix the item, export again, and do not republish while one is held.
    - `refused`: nothing was written or committed. The reply names each find: the file, the JSON path and
      the kind, never the value. Fix the item on the page first, then run the steps again.
