@@ -3137,8 +3137,8 @@ def case_read_pr_maps_rest_fields():
     with mock.patch.object(mod, "gh", fake_gh):
         got = mod.read_pr("7", "ghe.example.com/o/r", None)
     check("read_pr maps the REST names",
-          got == {"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
-                  "url": "https://github.com/o/r/pull/7", "baseRefName": "release"}, repr(got))
+          got == dict({"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
+                       "url": "https://github.com/o/r/pull/7"}, baseRefName="release"), repr(got))
     check("read_pr: a host-qualified repo reads repos/o/r with --hostname",
           seen == [["api", "repos/o/r/pulls/7", "--hostname", "ghe.example.com"]], repr(seen))
     open_pr = dict(rest_pr, draft=False, state="open", merged=False)
