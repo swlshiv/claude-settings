@@ -882,6 +882,7 @@ class RefusedLogin(MailCase):
     def env(self, repo=MAILBOX, cloud=True):
         self.counter += 1
         machine = Machine(self.case, "m%d" % self.counter, repo, session="sess-b")
+        machine.env.pop("CLAUDE_CODE_REMOTE", None)  # the suite may run in a cloud session itself
         if cloud:
             machine.env["CLAUDE_CODE_REMOTE"] = "true"
         return machine
