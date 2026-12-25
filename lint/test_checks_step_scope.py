@@ -520,6 +520,7 @@ MAIN_STEPS = [
     'Suites have main check',
     'Guard outcome claims fixture suite',
     'Verdict runner fixture suite',
+    'Screen check fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
