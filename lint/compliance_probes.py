@@ -196,6 +196,14 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   unread job, `if:` or `on:`, or a local reusable workflow call to such a job, is unknown, a private child that waits for compliance with no such job is a known gap, and
   the rest are gaps. No file that matches the `tests` of the child's replay profile (pick_check.profile_of) is n/a; no
   profile is unknown. Not read: `paths:` and `branches:` filters, and a local action that wraps the shared one.
+  group-clash, over every tracked workflow: a gap for a job whose concurrency group is its workflow's own group, which
+  makes GitHub fail the job at its start with no step and no log. `${{ github.workflow }}` reads as the workflow's
+  `name:`, else its path, and a job's `${{ github.job }}` as its id. Groups compare without case. Every other
+  `${{ }}` equals the expression in the same place, but one that reads `matrix.`. Expressions stand in the same places
+  when the groups hold as many, with fixed text before, between and after them alike: then equal fixed texts are the
+  gap and others pass. Otherwise, or with `matrix.`, groups that could read the same are unknown. So is a group or a
+  job list that cannot be read. Not read: a reusable workflow's
+  groups against its caller's, and an anchor or alias.
   hang-stop (decision hang-stop), over every tracked workflow: a gap for a `timeout-minutes` on a job or a step (file
   and line), for a `run:` step whose effective shell is not a hang-shell line or whose line runs another path than
   CI_CHILD_WRAPPER, and for a job with a `run:` step and no CI_DOWNLOADS `uses:` in it. claude-settings runs
@@ -294,7 +302,7 @@ from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one ho
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
-from workflow_steps import ci_block, ci_list, ci_triggers, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
+from workflow_steps import ci_block, ci_list, ci_triggers, job_block, job_ids, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -3522,6 +3530,103 @@ def ci_off(root, files, on_pr):
     return not on_pr and ci_waiting(root, files)
 
 
+# An expression in a value: a quoted string inside it may hold `}}`.
+CI_GROUP_EXPR = re.compile(r"\$\{\{(?:'[^']*'|[^'}]|\}(?!\}))*\}\}")
+CI_GROUP_FLOW = re.compile(r"""[{,]\s*["']?group["']?\s*:\s*('(?:[^']|'')*'|"(?:\\.|[^"\\])*"|(?:\$\{\{.*?\}\}|[^,{}])*)""")
+
+
+def ci_group(found):
+    """The group a `concurrency:` names, from its ci_block `found`: the string form, `group:` of the mapping form, or
+    None when neither is there."""
+    inline, body = found
+    if inline.startswith("{"):
+        flow = CI_GROUP_FLOW.search(inline)
+        value = flow.group(1) if flow else None
+    elif inline:
+        value = " ".join([inline, *(line.strip() for line in body)])
+    else:
+        depth = len(body[0]) - len(body[0].lstrip()) if body else 0
+        at = next((n for n, line in enumerate(body) if line.startswith(" " * depth + "group:")), None)
+        if at is not None:
+            tail = itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth, body[at + 1:])
+            value = " ".join([body[at].strip()[len("group:"):], *(line.strip() for line in tail)])
+        elif body and not re.match(r"""\s*["']?[\w-]+["']?:(\s|$)""", body[0]):
+            value = " ".join(line.strip() for line in body)
+        else:
+            value = None
+    if value is None:
+        return None
+    value = re.sub(r"^[|>][+-]?\d?(\s+|$)", "", value.strip()).strip()
+    if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].replace("''", "'") if value[0] == "'" else value[1:-1]
+    return value
+
+
+def ci_group_parts(value, names):
+    """(fixed texts, expressions) of a group, the texts casefolded: GitHub's concurrency group names are case insensitive
+    (docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+    `names`: {context: text} filled in first. None for a `${{` that does not close."""
+    for context, text in names.items():
+        value = re.sub(r"(?i)\$\{\{\s*%s\s*\}\}" % re.escape(context), lambda _, t=text: t, value)
+    texts = CI_GROUP_EXPR.split(value)
+    if any("${{" in text for text in texts):
+        return None
+    return [text.casefold() for text in texts], CI_GROUP_EXPR.findall(value)
+
+
+def ci_group_could_match(one, two):
+    """True when some text fits both lists of fixed texts, where each gap between two texts stands for any text."""
+    if len(one) > len(two):
+        one, two = two, one
+    if len(two) == 1:
+        return one == two
+    if len(one) == 1:
+        return re.fullmatch(".*".join(map(re.escape, two)), one[0], re.S) is not None
+    # Both hold an expression, so only the outer texts bind: each middle text fits inside the other side's gap.
+    return ((one[0].startswith(two[0]) or two[0].startswith(one[0]))
+            and (one[-1].endswith(two[-1]) or two[-1].endswith(one[-1])))
+
+
+def ci_group_clash(rel, text):
+    """[(grade, why, rel)] for each job of the workflow `text` (uncommented) whose concurrency group is, or could be,
+    the workflow's own group. GitHub fails such a job at its start, with no step and no log."""
+    text = ci_plain_keys(text)
+    top = ci_block(text, "concurrency")
+    jobs = re.search(r"^jobs:", text, re.M)
+    if not top or not jobs:
+        return []
+    named = ci_block(text, "name")
+    name = named[0].strip("\"'") if named and named[0] else rel
+    own = ci_group(top)
+    whole = None if own is None or own.startswith(("*", "&")) else ci_group_parts(own, {"github.workflow": name})
+    section = re.split(r"^(?=[^\s#-])", text[jobs.end():], maxsplit=1, flags=re.M)[0]
+    ids = job_ids(section)
+    if not ids or len(ids) != len(re.findall(r"^  [^\s-]", section, re.M)):
+        return [("unknown", "the jobs cannot all be read, so their concurrency groups are not compared", rel)]
+    found = []
+    for job in ids:
+        lines = (job_block(text, job) or "").split("\n")
+        depth = min((len(line) - len(line.lstrip()) for line in lines if line.strip()), default=0)
+        block = ci_block("\n".join(line[depth:] if line[:depth].isspace() else line for line in lines), "concurrency")
+        if not block:
+            continue
+        value = ci_group(block)
+        parts = None
+        if value is not None and not value.startswith(("*", "&")):
+            parts = ci_group_parts(value, {"github.workflow": name, "github.job": job})
+        if parts is None or whole is None:
+            found.append(("unknown", "job %s: its concurrency group or the workflow's cannot be read" % job, rel))
+            continue
+        matrix = any(re.search(r"(?i)(?<![\w.])matrix\.", expr) for expr in parts[1])
+        # Expressions in the same places are equal, so the fixed texts alone decide.
+        if not matrix and [not t for t in parts[0]] == [not t for t in whole[0]]:
+            if parts[0] == whole[0]:
+                found.append(("gap", "job %s: its group `%s` is the workflow's group, so GitHub fails the job at its start" % (job, value), rel))
+        elif ci_group_could_match(parts[0], whole[0]):
+            found.append(("unknown", "job %s: its group `%s` could read as the workflow's group `%s`" % (job, value, own), rel))
+    return found
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -3542,15 +3647,8 @@ def ci_items(root, files, rel, flow):
         if lacks:
             items.append(("pull-request", "gap", "pull_request types lack %s" % ", ".join(lacks)))
 
-    group = ""
     found = ci_block(flow.text, "concurrency")
-    if found:
-        group, body = found
-        at = next((n for n, line in enumerate(body) if line.lstrip().startswith("group:")), None)
-        if at is not None:
-            depth = len(body[at]) - len(body[at].lstrip())
-            tail = itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth, body[at + 1:])
-            group = " ".join([body[at], *tail])
+    group = ci_group(found) or "" if found else ""
     if "github.event.pull_request.draft" not in group:
         items.append(("draft-skip", "gap", "the concurrency group lacks the draft state"))
     needed = flow.needs(rollup)
@@ -4056,7 +4154,7 @@ def probe_ci(root):
     workflows = sorted(rel for rel in files if WORKFLOW.match(rel))
     if not workflows:
         return finish("ci", [], "n/a - no tracked workflow", 0)
-    lines, grades, hang, rolled = [], set(), [], False
+    lines, grades, hang, clash, rolled = [], set(), [], [], False
     parent = is_settings(root, live_anchors())
     for rel in workflows:
         text = read(root, rel)
@@ -4065,6 +4163,7 @@ def probe_ci(root):
             continue
         hang += ci_hang_stop(root, files, rel, text, parent)
         flow = CiWorkflow("\n".join(uncommented(text)))
+        clash += ci_group_clash(rel, flow.text)
         if flow.block(rollup) is not None:
             found, seen = ci_items(root, files, rel, flow)
             rolled = True
@@ -4081,6 +4180,10 @@ def probe_ci(root):
         lines.append("  shared-checks: %s - %s (.github/workflows)" % (grade, why))
         if grade != "n/a":
             grades.add(grade)
+    lines += ["  group-clash: %s - %s (%s)" % item for item in clash]
+    grades |= {grade for grade, _, _ in clash}
+    if not clash:
+        lines.append("  group-clash: pass - no job's concurrency group is its workflow's group")
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
