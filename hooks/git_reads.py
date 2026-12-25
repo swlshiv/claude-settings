@@ -161,7 +161,7 @@ def retry_lock_loss(args, run, where=None, time_left=None):
     fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
     repeat. Any other failure returns as it is. The one home of that retry.
     When the retry also fails on a lock file git names, and `where` (the folder the fetch ran in) is given, a dead lock is cleared
-    (`_clear_dead_ref_locks`: a killed git left it) and the fetch runs again, while a pass cleared one, for REF_LOCK_CLEAR_MAX locks at most.
+    (`_clear_dead_ref_locks`: a killed git left it) and the fetch runs again, while a pass cleared one, for the row REF_LOCK_CLEAR_ROW locks at most.
     `time_left` gives the seconds a caller's deadline leaves: with none left, nothing is retried or cleared.
     Cost: none on a run that loses no lock; one more `git fetch` start and one pause on a lost one. Processes are read
     (`git_processes`) only after the second loss, and only for a lock that is empty and old enough."""
@@ -179,16 +179,18 @@ def retry_lock_loss(args, run, where=None, time_left=None):
     return result
 
 
-REF_LOCK_CLEAR_MAX = 8  # dead locks one call may try to clear
-REF_LOCK_DEAD_SECONDS = 300  # an empty lock no older than this is never dead: a live git may be about to write it
+REF_LOCK_CLEAR_ROW = "ref-lock-clear-max"  # the row of hooks/limits.json: dead locks one call may try to clear
+REF_LOCK_DEAD_ROW = "ref-lock-dead-seconds"  # the row: an empty lock no older than this is never dead, a live git may be about to write it
 _REF_LOCK_NAMED = re.compile(r"Unable to create '(.+?\.lock)': File exists")
 _REPARSE_POINT = 0x400  # a Windows junction: lstat does not call it a link
 
 
 def _dead_lock_stat(common: str, path: str):
     """`path`'s lstat when it may be a dead ref lock: under `common`/refs/remotes with no link on the way, a regular empty
-    file older than REF_LOCK_DEAD_SECONDS. None otherwise, and for any failed read."""
+    file older than the row REF_LOCK_DEAD_ROW. None otherwise, and for any failed read."""
     try:
+        import limits
+        REF_LOCK_DEAD_SECONDS = limits.limit(REF_LOCK_DEAD_ROW)
         parts, folder = [], path
         while True:
             folder, name = os.path.split(folder)
@@ -231,9 +233,11 @@ def _may_be_held(processes, roots, mtime: float) -> bool:
 
 def _clear_dead_ref_locks(where: str, said: str, tried: set) -> int:
     """Remove each dead ref lock that git's output `said` names in the clone of `where`, and say so on stderr. -> the count
-    removed. `tried` holds the paths this call has tried, and grows no past REF_LOCK_CLEAR_MAX. Any failed read keeps the lock."""
+    removed. `tried` holds the paths this call has tried, and grows no past the row REF_LOCK_CLEAR_ROW. Any failed read keeps the lock."""
     cleared = 0
     try:
+        import limits
+        REF_LOCK_CLEAR_MAX = limits.limit(REF_LOCK_CLEAR_ROW)
         common = git_common_dir(where)
         checkouts = clone_checkouts(where)
         if not common or checkouts is None:
@@ -1546,32 +1550,47 @@ def _git_pids():
         return None
 
 
-def _named_git_dir(pid: int, cwd):
-    """The git dir on disk that PID names by `--git-dir`, or None when it names none or its arguments were not read. Windows has no cheap
-    read of them. The arguments are never printed or logged."""
+def _named_git_dirs(pid: int, cwd):
+    """The git dirs on disk that PID names by `--git-dir`, with None for one that cannot be read for certain. Empty when it names
+    none. Windows has no cheap read of the arguments. The arguments are never printed or logged."""
+    named = []
     try:
         if sys.platform.startswith("win"):
-            return None
-        if sys.platform.startswith("linux"):
+            return named
+        exact = sys.platform.startswith("linux")
+        if exact:
             with open("/proc/%d/cmdline" % pid, "rb") as handle:
                 words = handle.read().decode("utf-8", "replace").split("\0")
-        else:
+        else:  # `ps` joins the arguments with spaces, so a path that holds one reads as several words
             words = _nowindow.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, encoding="utf-8",
-                                  errors="replace", timeout=5).stdout.split()  # time-pinned-ok: one per-pid read
+                                  errors="replace", timeout=5).stdout.rstrip("\n").split(" ")  # time-pinned-ok: one per-pid read
         for at, word in enumerate(words):
-            if word == "--git-dir" or word.startswith("--git-dir="):
-                value = word[len("--git-dir="):] if "=" in word else words[at + 1]
-                folder = os.path.join(cwd or "", value) if cwd or os.path.isabs(value) else ""
-                if os.path.isdir(folder):  # text inside a longer argument, such as a helper script's "$1", names no folder
-                    return folder
+            if word != "--git-dir" and not word.startswith("--git-dir="):
+                continue
+            joined = word != "--git-dir"
+            value = word[len("--git-dir="):] if joined else words[at + 1]
+            if value[:1] in ('"', "'", "$"):
+                continue  # shell text inside a longer argument, such as a helper script's "$1": it names no folder
+            folder = os.path.join(cwd or "", value) if cwd or os.path.isabs(value) else ""
+            if exact:
+                if os.path.isdir(folder):
+                    named.append(folder)
+                continue
+            # certain: a git dir, and no join with the words that follow is a folder too
+            certain = os.path.isfile(os.path.join(folder, "HEAD"))
+            longer = folder
+            for more in words[at + (1 if joined else 2):]:
+                longer += " " + more
+                certain = certain and not os.path.isdir(longer)
+            named.append(folder if certain else None)
     except Exception:
-        pass
-    return None
+        named.append(None)
+    return named
 
 
 def git_processes():
     """[(folder or None, start in epoch seconds or None)] of each live git process, or None when they could not be listed.
-    A process that names a git dir by `--git-dir` has a second row for that folder. Cost: one listing, then per git process
+    A process has one more row for each git dir it names by `--git-dir`, with no folder when that one is not certain. Cost: one listing, then per git process
     a start read, a folder read and, off Windows, an argument read."""
     pids = _git_pids()
     if pids is None:
@@ -1584,9 +1603,7 @@ def git_processes():
         start = None if started is PROCESS_START_UNREADABLE else started / 1000.0
         cwd = _process_cwd(pid)
         rows.append((cwd, start))
-        named = _named_git_dir(pid, cwd)
-        if named:
-            rows.append((named, start))
+        rows.extend((named, start) for named in _named_git_dirs(pid, cwd))
     return rows
 
 

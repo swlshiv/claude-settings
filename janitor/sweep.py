@@ -4492,15 +4492,20 @@ def _fetch_prune(root: str, why=None) -> bool:
     def time_left():
         return 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
 
+    failed = (1, "no time was left before the deadline")
+
     def once():
+        nonlocal failed
         left = time_left()
         if left <= 0:
-            return 1, "no time was left before the deadline"
+            return failed  # the retry's pause can use up the deadline: keep what git said before it
         done = git_reads._git(  # prompts off: an unattended run never waits on a login window
             root, "fetch", "--prune", "--no-tags",
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
         if done is None:
             return 1, "git gave no answer"
+        if done.returncode:
+            failed = done.returncode, done.stderr
         return done.returncode, done.stderr
 
     code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)
