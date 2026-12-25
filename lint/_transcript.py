@@ -223,6 +223,17 @@ def strip_app_notes(text, keep=None):
         text = text[note.end():]
 
 
+_APP_BLOCK_CLOSE = re.compile(r"</system-reminder\s*>", re.I)
+
+
+def typed_after_notes(text, keep=None):
+    """The words the owner typed after the app blocks at the start of `text` (strip_app_notes, `keep` as there), or `text` as it
+    is when the rest still holds a closing tag of such a block: a block may quote its own closing tag, so nothing says where it
+    ended, and a caller's notice check then reads the text as the app's."""
+    typed = strip_app_notes(text, keep)
+    return text if typed != text and _APP_BLOCK_CLOSE.search(typed) else typed
+
+
 def opens_with_frame(rec, frames):
     """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
     of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
@@ -255,7 +266,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     (an owner message typed while the session runs; its text is attachment.prompt) with no peer
     origin. Text that starts with one of `notice_tags` (shared_names.MACHINE_TAGS) is a machine
     notice, never the owner's: the notice queued while a task runs is a queued_command too.
-    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (strip_app_notes,
+    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (typed_after_notes,
     which `app_notes` guards); a record that holds nothing else is no owner message.
     """
     if rec.get("type") == "user":
@@ -266,7 +277,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
         return None
     text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
-        typed = strip_app_notes(text, app_notes)
+        typed = typed_after_notes(text, app_notes)
         if typed is not text and not typed.strip():
             return None
         text = typed
@@ -753,7 +764,9 @@ def as_artifact_data(name, inp):
         ops = inp.get("ops" if verb == "write" else "files")
         ops = ops if isinstance(ops, list) else []
         shaped["action"] = "batch"
-        shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
+        # the server takes a db_write_files document from its file, so an inline `data` there is never judged in its place
+        dropped = ("path",) if verb == "write" else ("path", "data")
+        shaped["writes"] = [dict({k: v for k, v in op.items() if k not in dropped}, **_split_path(op.get("path")))
                             for op in ops if isinstance(op, dict)]
         for write in shaped["writes"]:
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
@@ -819,8 +832,22 @@ def _has_n(node, n, verb=None):
             return False
         if is_n(node.get("n"), n):
             return True
-        return any(_has_n(c, n) for c in node.values())
+        return any(_has_n(c, n) for c in node.values()) or _file_has_n(node, n)
     return isinstance(node, list) and any(_has_n(c, n) for c in node)
+
+
+def _file_has_n(write, n):
+    """True when a write with no inline `data` names a `file_path` whose document holds n. The transcript keeps the path
+    alone, so the file is read as it stands now; one that is gone, changed or unreadable proves nothing."""
+    path = write.get("file_path")
+    if "data" in write or not isinstance(path, str) or not path:
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            document = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and is_n(document.get("n"), n)
 
 
 def writes_n(node, n, verb=None):

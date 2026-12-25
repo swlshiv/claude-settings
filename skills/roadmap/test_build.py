@@ -33,7 +33,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import build  # noqa: E402
 import layout  # noqa: E402  the waiting page and record branch readers (lint/layout.py)
-import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
+import shared_names  # noqa: E402  the lane branch forms and lease names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
@@ -7129,7 +7129,7 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
 
     def test_a_repo_tag_with_outer_whitespace_is_not_this_repo(self):
-        # The one reading of a repo tag takes no strip (hooks/shared_names.py, repo_tag_names). idle_lanes strips each
+        # The one reading of a repo tag takes no strip (build.repo_tag_names). idle_lanes strips each
         # tag before it reads it, so these two lanes are listed unless the strip goes.
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2},
                    "c3": {"status": "done", "order": 3}})
@@ -8231,23 +8231,13 @@ class LaneBoard(UpkeepFixture):
 
 
 class SharedTagNames(unittest.TestCase):
-    """The roadmap's tag names have one home, hooks/shared_names.py. build reads the very objects, so a
-    copied literal cannot drift from the guard's check. Identity, not equality: an equal copy fails."""
+    """build reads lane_head_refs, the lane branch forms, as the very object hooks/shared_names.py holds (identity, not
+    equality: an equal copy fails). The tag names and their one reader are build's own: no other module reads a tag."""
 
     def test_lane_head_refs_is_the_shared_function(self):
         self.assertTrue(hasattr(shared_names, "lane_head_refs"), "hooks/shared_names.py has no lane_head_refs")
         self.assertTrue(hasattr(build, "lane_head_refs"), "build has no lane_head_refs")
         self.assertIs(build.lane_head_refs, shared_names.lane_head_refs)
-
-    def test_repo_and_step_tags_are_the_shared_objects(self):
-        for name in ("REPO_TAG", "STEP_TAG"):
-            with self.subTest(name=name):
-                self.assertTrue(hasattr(shared_names, name), "hooks/shared_names.py has no %s" % name)
-                self.assertIs(getattr(build, name), getattr(shared_names, name))
-
-    def test_repo_tag_names_is_the_shared_function(self):
-        self.assertTrue(hasattr(shared_names, "repo_tag_names"), "hooks/shared_names.py has no repo_tag_names")
-        self.assertIs(build.repo_tag_names, shared_names.repo_tag_names)
 
     def test_repo_tag_names_reads_the_tag_strictly(self):
         # The one reading of a repo tag: the exact `cs-repo:` prefix, no strip, owner/name without case.

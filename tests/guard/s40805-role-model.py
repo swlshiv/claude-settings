@@ -1167,6 +1167,9 @@ def brief_markers_order_check():
     return True, "brief_markers keeps line order; a reviewer on haiku gets the Round 3 refusal"
 
 
+FENCE = "`" * 3  # built from parts, so this file opens no fence of its own
+
+
 _BRIEF_MARKER_CHECKS = (
     ("brief markers: BRIEF_MARKERS has round, try and audit rows, each positioned, and the audit row holds "
      "EXPLORE_AUDIT_MARKER", brief_marker_table_check),
@@ -1198,10 +1201,28 @@ _BRIEF_MARKER_CHECKS = (
                        ("Round 2 Of 3 and Round 3 of 3", "round", "3", False))),
     ("brief markers: brief_markers keeps line order, and a reviewer on haiku gets the Round 3 refusal from it",
      brief_markers_order_check),
+    ("brief markers: fence: a Round or Try line inside a closed ``` fence does not count",
+     marker_rows_check(("Find X.\n" + FENCE + "\nRound 3 of 3\n" + FENCE, "round", "3", False),
+                       ("Find X.\n" + FENCE + "\nTry 3 of 3\n" + FENCE, "try", "3", False),
+                       ("Find X.\n  " + FENCE + "text\nRound 3 of 3\n  " + FENCE, "round", "3", False))),
+    ("brief markers: fence: a Round line outside a fence still counts",
+     marker_rows_check((FENCE + "\nquoted\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       ("Run " + FENCE + "x" + FENCE + " now.\nRound 2 of 3", "round", "2", True),
+                       (FENCE + "git status" + FENCE + " first.\nRound 2 of 3", "round", "2", True))),
+    ("brief markers: fence: an unclosed or odd fence hides no Round line",
+     marker_rows_check(("Find X.\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       (FENCE + "\nquoted\n" + FENCE + "\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       ("Stray:\n" + FENCE + "\nRound 2 of 3\n" + FENCE + "\nquoted\n" + FENCE,
+                        "round", "2", True))),
 )
 for _label, _check in _BRIEF_MARKER_CHECKS:
     LOG_CHECKS_EXTRA.append((_label, _check))
     FIXTURELESS_CHECKS.add(_check)
+
+# The verdict reads the same scan: a reviewer whose brief only quotes a fourth round is not refused for one.
+add("brief markers: fence: a sonnet reviewer with a fenced Round 4 of 3 quote is allowed",
+    "allow", tool="Agent", config=ROLE_REAL_CFG,
+    **role_input("reviewer", "sonnet", "Review the diff.\n" + FENCE + "\nRound 4 of 3\n" + FENCE))
 
 
 # ---- B4: the fix verifier marker (owner item 444 a). A reviewer's fix verifier carries no round, so it

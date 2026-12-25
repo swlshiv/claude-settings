@@ -8,7 +8,7 @@ How does a roadmap step's shown state stay true? Owner, 2026-11-06 11:39 CST: "h
 
 - Nobody types a step's `doing` status. Triage's build (`skills/roadmap/build.py`) sets it from live PRs. GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
 - Triage closes the stale drafts on build.py's upkeep list (the row "draft PRs over STALE_DRAFT_HOURS h with no live lane") once, then again at each batch.
-- A `doing` or `active` step with no live lane is a **stalled step**. A live lane is a session in this repo tagged `cs-step` that is not completed or failed (idle and `review_ready` stay live), or an open PR on branch `<id>` or `lane/<id>`. Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
+- A `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still holds a parked read of old session tags (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
 - An answered waiting-page item whose lane is gone is stalled too.
 - Each stalled step needs a disposition:
   - **resume**: a lane goes live.
@@ -32,7 +32,6 @@ Process picks, reported to the owner, 2026-11-06 11:48 and 12:49 CST:
 - The hold sits in triage's Stop.
 - A live `doing` step reads "In progress".
 - `lane/<id>` counts as the lane.
-- A `cs-topic` session counts as live for items only.
 - Part 2, 2026-11-06 14:38 CST: the build lists ready-not-started steps (`todo` or `ready`, phase
   `now`, no live lane, no valid `paused` field, no open unanswered item). `ready` reads as todo. The
   `Unstarted:` refusal is held until a re-measure (debt `unstarted-guard-held`, the Unstarted guard
