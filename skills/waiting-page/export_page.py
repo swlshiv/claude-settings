@@ -44,6 +44,7 @@ the page's bytes land in `page/page.html`, and its designData block in `page/des
 only when its bytes differ.
 The commit step also writes `view.json` beside the copy (view.py: the open items and rulings the phone page
 reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
+`status.json`, the hosted page's Status data (`roadmap build --status-json`), is no doc: committed, not counted.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
@@ -106,7 +107,7 @@ Rebuild, the recovery path. It reads only the repo copy, never the live page:
     python3 ~/.claude/skills/waiting-page/export_page.py --rebuild WAITING_DIR --batches OUT_DIR [--collections NAME ...]
 
 Writes OUT_DIR/batch-NNN.json, each a JSON list of at most 50 `{op: "set", collection, doc_id, data}` entries and
-under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/` and `view.json`, and prints `batches K docs N`.
+under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/`, `view.json` and `status.json`, and prints `batches K docs N`.
 A closed item the owner marked read (`dismissed`, with no later `replied`) that is no arbiter ruling, its answer and its
 receipt get no entry, in --merge too. A closed item that is not marked read is kept with both. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
 sends each list as an `ArtifactData batch`. Unknown, exit 2: a missing or empty WAITING_DIR, a folder in it that is
@@ -195,6 +196,7 @@ KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
 VIEW_FILE = "view.json"  # the waiting copy's view (view.py): derived from the copy, written in the commit step, no doc
+STATUS_FILE = "status.json"  # the hosted page's Status data (`roadmap build --status-json`), no doc
 MARKER = ".complete"  # the session touches it in a collection folder after the last list page
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
@@ -998,13 +1000,13 @@ def batch_bytes(count, entries_total):
 
 def read_copy(waiting, collections, page_rules=True):
     """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
-    `page_rules` (the waiting page's copy, no --collections), `sightings/` and `view.json` are no docs either, and a closed
+    `page_rules` (the waiting page's copy, no --collections), `sightings/`, `view.json` and `status.json` are no docs either, and a closed
     item the owner read that is no arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
             folder = os.path.join(waiting, name)
-            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE) and page_rules):
+            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE, STATUS_FILE) and page_rules):
                 continue
             if name not in collections or not os.path.isdir(folder):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
@@ -1179,8 +1181,8 @@ def leftover_verdict(verdict, folder):
     if verdict != "same" or not in_checkout(folder):
         return verdict
     top, where = place_in_checkout(folder)
-    derived = "%s/%s" % (where, VIEW_FILE)  # the view is derived from the copy, so it adds no count
-    found = [line for line in uncommitted(top, where) if line[3:] != derived]
+    no_docs = {"%s/%s" % (where, name) for name in (VIEW_FILE, STATUS_FILE)}  # committed, but they add no count
+    found = [line for line in uncommitted(top, where) if line[3:] not in no_docs]
     if not found:
         return verdict
     return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
