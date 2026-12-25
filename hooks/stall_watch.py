@@ -2574,8 +2574,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
 
     with open(transcript, "rb") as f:
         for line in f:
-            ci = any(k in line for k in CI_KEYS) or any(m in line for m in id_marks) \
-                or (unqueued is not None and bool(unqueued.running) and any(k in line for k in NOTICE_KEY))
+            ci = any(k in line for k in CI_KEYS) or any(m in line for m in id_marks)
             # A prompt line holds no CI word. A tool result is never a prompt, so its bytes rule it out before any parse.
             if not ci and not (b'"user"' in line and not any(m in line for m in TOOL_RESULT_MARKS)):
                 continue
