@@ -264,6 +264,8 @@ NOT_PHASES = {
         "_m.os.path.join": at(C=2), "_m.os.path.exists": at(C=2), "_m.os.makedirs": at(C=2), "_m.os.getpid": at(C=2),},
     "a stop or a failure path, run only when the merge does not go on": {
         "_m.revert_claim": at(C=2), "_m.shutil.rmtree": at(C=2),},
+    "builds a thread object, which does no I/O and starts nothing; its target is scanned by this case itself, call by call": {
+        "_m.threading.Thread": at(A=1),},
     "scanned by this case itself, call by call": {
         "confirm_merged": at(C=1), "_m.after_landed": at(C=1, M=1), "_m.after_lock": at(C=1, M=1),},
     "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": {
