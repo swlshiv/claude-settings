@@ -55,7 +55,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
-  A repo with no Excel or VBA file is n/a. Comments do not count.
+  A repo with no Excel or VBA file is n/a. So is a repo of another declared kind with no VBA export and no
+  workbook that can hold macros. Comments do not count.
 words: each retired word in a checked repo, one item per line: `  <word>: <file>:<line> <detail>`, with `-` for
   the line of a path hit. The word list is read live from lint/check_glossary.py and the GLOSSARY.md beside
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
@@ -159,7 +160,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
   CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
-  list, with no `${{`, no `macos` in any letter case and no `xcode-N` label) action or a detect step: a step
+  list, with no `${{`, no `macos` in any letter case and no `xcode-N` or `xcode-latest` label) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -968,10 +969,11 @@ XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
 TOOLS_VERSION = re.compile(r"^//\s*swift-tools-version:\s*([0-9][0-9.]*)", re.M)
 MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(ersion\(\"?)?5|\.swiftLanguageMode\(\s*\.v5\b")
-# A GitHub macOS image label: `macos-<name>`, or a preview image, `xcode-<number>`. names_macos and MACOS_IMAGE read it.
-MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-\d+(?![\w.-]))"
-# A macOS image on a runs-on line, or in a matrix `os:` or a `labels:` value. A job name is not an image.
-MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL, re.M)
+# A GitHub macOS image label: `macos-<name>`, or `xcode-<number>` or `xcode-latest`. names_macos, MACOS_IMAGE and probe_ios read it.
+MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-(?:\d+|latest)(?![\w.-]))"
+# A runs-on line, or a matrix `os:` or `labels:` line, that names a macOS image. A job name is not an image. The match
+# ends at the first label, so probe_ios reads every label on the whole line.
+MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL + ".*", re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
@@ -1310,7 +1312,8 @@ def ci_exemption(root, files):
 
 def newer_xcode(label):
     """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
-    return label.startswith("xcode-") and int(label[len("xcode-"):]) > IOS_RUNNER_XCODE
+    major = label[len("xcode-"):]
+    return label.startswith("xcode-") and major.isdigit() and int(major) > IOS_RUNNER_XCODE
 
 
 def states_sdk(label, text):
@@ -1390,7 +1393,8 @@ def probe_ios(root):
     item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode")
     flows = [f for f in files if WORKFLOW.search(f)]
     # The pinned image, or a larger runner of it (macos-26-xlarge).
-    images = [(f, r) for f in flows for r in sorted(set(MACOS_IMAGE.findall(text[f])))]
+    images = [(f, r) for f in flows for r in sorted(
+        {r for line in MACOS_IMAGE.finditer(text[f]) for r in re.findall(MACOS_LABEL, line.group())})]
     on_pin = [r for _, r in images if r == IOS_RUNNER or r.startswith(IOS_RUNNER + "-")]
     # One statement of the SDK serves every workflow that names the label.
     stated = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
