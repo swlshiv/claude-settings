@@ -16005,6 +16005,14 @@ class OwnAgentLockTests(unittest.TestCase):
         self.assertEqual(decision["action"], "keep")
         self.assertEqual(decision["reason"], "locked: " + self.entry_for(root, path)["locked_reason"],
                          "kept for another reason, or a live holder gained words")
+        with self.subTest(arm="the parent has ended, as Windows shows it"):
+            ended = subprocess.Popen([sys.executable, "-c", ""])
+            ended.wait(timeout=60)
+            with mock.patch.object(sweep, "_parent_pid", {os.getpid(): ended.pid}.get):
+                decision = sweep.decide_worktree(root, self.entry_for(root, path))
+            self.assertEqual((decision["action"], decision["reason"]),
+                             ("keep", "locked: " + self.entry_for(root, path)["locked_reason"]),
+                             "an ended parent was reported as a failed read")
 
     def test_an_unreadable_ancestor_read_keeps_the_own_lock(self):
         # Red on the positive arm today (kept as "locked: ..."). The negative arm keeps today, but the
@@ -17377,11 +17385,6 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
                       "the kept line does not name the archive")
 
 
-@unittest.skipIf(
-    os.name == "nt",
-    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
-)
 class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
     """A tree whose unpushed commits are archived, and which is then not removed: the kept line still names
     the archive."""
@@ -17432,6 +17435,11 @@ class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
                 self.assertRegex(line, r"; the archive stays at \S*archive/lane-%s$" % name)
 
 
+@unittest.skipIf(
+    os.name == "nt",
+    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
+    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+)
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
