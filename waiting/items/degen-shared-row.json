@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T19:24:00-06:00",
+  "closed": "2026-12-24T19:44:00-06:00",
   "context": "Goal: degen passes the strict check, so its CI can go back on.\nProblem (rule): You said to split degen's shared test code, but that cannot bring its two busiest files under half, so your word is needed on what the check does then.\nBased on (notes): The compliance session measured 220 of degen's 317 test files picking server/db.py and 211 picking server/api.py, where the limit is 158.\nBased on (notes): It reports that the shared standard says a file every test reads stays and is recorded.\nBased on (notes): It reports that the strict check counts every such file as a miss, recorded or not.\nDeparts from: main fails every such file \u2014 this fails only one with no recorded reason, in every repo alike.\nWaiting on: degen's strict pass waits; the compliance session acts next.\nThe compliance session recommends Yes. I recommend No only because Yes loosens a shared check.",
   "holds": "degen's strict pass waits until this is answered.",
   "home": "step test-map-design",
@@ -29,6 +30,8 @@
   "rankWhy": "It alone holds degen's CI from coming back on.",
   "recommended": "b",
   "ref": "the strict check's rule on test files most tests use (decision strict-run), and card 1381",
+  "replied": "2026-12-24T19:44:00-06:00",
+  "reply": "Relayed by the compliance session: you answered at 19:32. A named exception is allowed only after the tests are split and mapped as far as possible and two refuters agree.",
   "repo": "swlshiv/claude-settings",
   "short": "Accept recorded reason",
   "shown": [
@@ -43,7 +46,7 @@
       "label": "No, keep the check as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "The split cannot get degen's two busiest files under half. May the check accept a recorded reason?",
   "why": "It keeps your ruling that a shared tool is not loosened so one repo passes."
 }

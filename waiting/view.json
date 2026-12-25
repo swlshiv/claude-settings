@@ -1022,55 +1022,6 @@
       "title": "Should the changes pane also show brand-new files?",
       "why": "Seeing what was created is the point of the pane."
     },
-    "degen-shared-row": {
-      "added": "2026-12-24T19:24:00-06:00",
-      "context": "Goal: degen passes the strict check, so its CI can go back on.\nProblem (rule): You said to split degen's shared test code, but that cannot bring its two busiest files under half, so your word is needed on what the check does then.\nBased on (notes): The compliance session measured 220 of degen's 317 test files picking server/db.py and 211 picking server/api.py, where the limit is 158.\nBased on (notes): It reports that the shared standard says a file every test reads stays and is recorded.\nBased on (notes): It reports that the strict check counts every such file as a miss, recorded or not.\nDeparts from: main fails every such file \u2014 this fails only one with no recorded reason, in every repo alike.\nWaiting on: degen's strict pass waits; the compliance session acts next.\nThe compliance session recommends Yes. I recommend No only because Yes loosens a shared check.",
-      "holds": "degen's strict pass waits until this is answered.",
-      "home": "step test-map-design",
-      "kind": "decision",
-      "n": 1384,
-      "options": [
-        {
-          "gain": "degen can pass honestly.",
-          "how": "The check passes such a file when its reason is recorded, and degen moves the tests that need no server.",
-          "id": "recorded-reason",
-          "key": "a",
-          "label": "Yes, accept a recorded reason",
-          "lose": "A change to degen's database file still runs about 70% of its test files.",
-          "widens": true
-        },
-        {
-          "gain": "The check does not change.",
-          "how": "The check still fails each such file.",
-          "id": "keep-check",
-          "key": "b",
-          "label": "No, keep the check as it is",
-          "lose": "degen cannot pass, so its CI stays off."
-        }
-      ],
-      "rank": 20,
-      "rankAt": "2026-12-24T19:24:00-06:00",
-      "rankWhy": "It alone holds degen's CI from coming back on.",
-      "recommended": "b",
-      "ref": "the strict check's rule on test files most tests use (decision strict-run), and card 1381",
-      "repo": "swlshiv/claude-settings",
-      "short": "Accept recorded reason",
-      "shown": [
-        {
-          "id": "recorded-reason",
-          "key": "a",
-          "label": "Yes, accept a recorded reason"
-        },
-        {
-          "id": "keep-check",
-          "key": "b",
-          "label": "No, keep the check as it is"
-        }
-      ],
-      "status": "open",
-      "title": "The split cannot get degen's two busiest files under half. May the check accept a recorded reason?",
-      "why": "It keeps your ruling that a shared tool is not loosened so one repo passes."
-    },
     "failed-run-note-on-record": {
       "added": "2026-12-24T19:27:00-06:00",
       "context": "Goal: a failed run on the main code is seen by a session that can fix it.\nProblem (goal): A failed daily run only opens a GitHub issue that wakes no session.\nBased on (ruling): On Dec 16 you put the git mailbox work on hold, and a message would travel by it.\nBased on (notes): The alarm on main names the coordinator in an issue and wakes nobody.\nDeparts from: main only opens an issue \u2014 this adds a note on the roadmap branch that the page writer reads.\nWaiting on: the second half of the alarm plan; you answer, then a session builds it.\nYour idea: the failed run commits a note, and the next page writer tells you.",
