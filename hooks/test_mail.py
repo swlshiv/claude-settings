@@ -878,6 +878,7 @@ class Cost(MailCase):
             lines = turn(receiver)
         self.assertEqual(len(listed_with(lines, "0a1b2c3d4e53")), 1,
                          "control: the moved turn does not list the open message: %r" % lines)
+        self.assertEqual(page_lines(lines), [], "page mail seen for the first time printed a line: %r" % lines)
         self.assertLessEqual(len(moved.git_starts()), 4,
                              "a moved turn started %d git processes, at most 4 allowed" % len(moved.git_starts()))
         before = snapshot(self.case)
@@ -896,7 +897,7 @@ class Cost(MailCase):
         self.assertEqual([added, removed, changed], [[], [], []],
                          "an unchanged turn wrote files: added %r, removed %r, changed %r" % (added, removed, changed))
         self.assertEqual(len(page_lines(lines)), 1,
-                         "the unchanged turn does not say that page mail has waited too long: %r" % lines)
+                         "the unchanged turn does not name the page mail it saw last turn: %r" % lines)
 
 
 class NotSent(MailCase):
@@ -1178,43 +1179,56 @@ class PageMailNotOwn(MailCase):
 
 
 class PageMailOverdue(MailCase):
-    """A turn start says once that page mail to this repo has waited past the limit, and prints none of it."""
+    """A turn start names page mail to this repo that was already open at the session's previous turn start, and prints
+    none of it."""
 
     def seed_at(self, store, mid, minutes, addr=REPO_PAGE, sender="page/phone"):
         store.seed(addr, mid, "answer", sender, "Body marker: %s\n" % mid, when=CLOCK - minutes * 60)
 
-    def test_old_page_mail_gives_one_line_with_count_and_oldest_age(self):
+    def turn_at_clock(self, box):
+        with at_clock(CLOCK):
+            return turn(box)
+
+    def assert_counts(self, lines, count, oldest):
+        self.assertEqual(len(page_lines(lines)), 1,
+                         "page mail open since the previous turn did not give one line with lease/triage: %r" % lines)
+        self.assertEqual(lines, page_lines(lines), "a line besides the page mail line was printed: %r" % lines)
+        self.assertRegex(lines[0], r"\b%d\b" % count, "the line does not count the second-sight messages alone")
+        self.assertRegex(lines[0], r"\b%s\b" % oldest, "the line does not give the oldest age")
+
+    def test_page_mail_still_open_at_the_next_turn_gives_one_line_with_count_and_oldest_age(self):
         store = self.store()
         box = self.machine("c", store, session="cse_C", origin=ORIGIN)
         self.seed_at(store, "0a1b2c3d4e81", 45)
-        self.seed_at(store, "0a1b2c3d4e82", 31)
-        self.seed_at(store, "0a1b2c3d4e83", 29)  # fresh
+        self.seed_at(store, "0a1b2c3d4e82", 5)
         self.seed_at(store, "0a1b2c3d4e84", 90, addr="repo/other-gadgets")  # another repo's
         self.seed_at(store, "0a1b2c3d4e85", 90, sender="pc/box/acme-widgets")  # not from the page
-        with at_clock(CLOCK - 20 * 60):  # the oldest is 25 minutes old: nothing is late yet
-            early = turn(box)
-        self.assertEqual(early, [], "fresh page mail printed a line: %r" % early)
-        with at_clock(CLOCK):  # the same mailbox, later
-            lines = turn(box)
-        self.assertEqual(len(page_lines(lines)), 1,
-                         "late page mail did not give one line that names lease/triage: %r" % lines)
-        self.assertEqual(lines, page_lines(lines), "a line besides the page mail line was printed: %r" % lines)
-        said = lines[0]
-        self.assertRegex(said, r"\b2\b", "the line does not count the two late messages alone: %r" % said)
-        self.assertRegex(said, r"\b45m\b", "the line does not give the oldest age: %r" % said)
-        self.assertNotIn("Body marker", said, "the line prints the answer's text")
-        self.assertNotIn("0a1b2c3d4e8", said, "the line names a message to act on: %r" % said)
-        self.assertIn("page-mail-overdue-seconds", [row["id"] for row in limits.rows()],
-                      "the limit is not a row of hooks/limits.json")
-        self.assertEqual(limits.limit("page-mail-overdue-seconds"), 30 * 60, "the limit is not 30 minutes")
+        first = self.turn_at_clock(box)
+        self.assertEqual(first, [], "page mail seen for the first time printed a line: %r" % first)
+        lines = self.turn_at_clock(box)  # the mailbox has not moved
+        self.assert_counts(lines, 2, "45m")
+        self.assertNotIn("30m", lines[0], "the line still names a limit")
+        self.assertNotIn("over", lines[0].split(), "the line still says the mail is over a limit")
+        self.assertNotIn("Body marker", lines[0], "the line prints the answer's text")
+        self.assertNotIn("0a1b2c3d4e8", lines[0], "the line names a message to act on: %r" % lines[0])
+        self.seed_at(store, "0a1b2c3d4e83", 120)  # new to this session, however old
+        self.assert_counts(self.turn_at_clock(box), 2, "45m")  # the mailbox moved
+        store.drop(REPO_PAGE, "0a1b2c3d4e81")  # taken
+        self.assert_counts(self.turn_at_clock(box), 2, "2h")
+        store.drop(REPO_PAGE, "0a1b2c3d4e82")
+        store.drop(REPO_PAGE, "0a1b2c3d4e83")
+        taken = self.turn_at_clock(box)
+        self.assertEqual(taken, [], "taken page mail still gives a line: %r" % taken)
 
-    def test_page_mail_whose_age_cannot_be_read_is_unknown_and_never_fresh(self):
+    def test_page_mail_whose_age_cannot_be_read_is_unknown(self):
         store = self.store()
         box = self.machine("c", store, session="cse_C", origin=ORIGIN)
         self.seed_at(store, "0a1b2c3d4e86", 1)
-        with Starts(expire=("log",)), at_clock(CLOCK):
-            lines = turn(box)
-        self.assertEqual(len(page_lines(lines)), 1, "page mail with no readable age read as fresh: %r" % lines)
+        with Starts(expire=("log",)):
+            first = self.turn_at_clock(box)
+        self.assertEqual(first, [], "page mail seen for the first time printed a line: %r" % first)
+        lines = self.turn_at_clock(box)
+        self.assertEqual(len(page_lines(lines)), 1, "page mail with no readable age gave no line: %r" % lines)
         self.assertIn("unknown", lines[0], "the line does not say the age is unknown")
 
 
