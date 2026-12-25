@@ -1951,6 +1951,13 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
+# Selectors that say they cannot tell, with an `all: <reason>` line: alone, and beside one real suite.
+ALL_REASON = "cannot read x.toml"
+SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
+SELECTOR_SAYS_ALL_BESIDE_A = SELECTOR_SAYS_ALL + "console.log('test/a.test.mjs');\n"
+SELECTOR_SAYS_NOTHING = "console.log('tests for ' + process.argv[2]);\n"
+
+
 class SelectTests(unittest.TestCase):
     """The profile's `select` argv names the suites to run against each product file's mutants, and the selector a
     replay reads when its commit has none."""
@@ -2020,6 +2027,47 @@ class SelectTests(unittest.TestCase):
         notes = repr(row.get("notes"))
         self.assertIn("src/x.mjs", notes, "the row must record the fallback for src/x.mjs")
         self.assertIn("src/y.mjs", notes, "the row must record the fallback for src/y.mjs")
+
+    def assert_every_suite_ran(self, row, runs, fixture):
+        """Both suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, {"a": 1 + made, "b": 1 + made}, "an `all:` line must run every changed suite on "
+                         "each of the %d mutants" % made)
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+
+    def test_an_all_line_beside_one_suite_still_runs_every_changed_suite(self):
+        self.assert_every_suite_ran(*select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A))
+
+    def test_an_all_line_in_select_all_mode_never_reads_as_no_tests_needed(self):
+        fixture = select_fixture("all-mode", selector=SELECTOR_SAYS_ALL)
+        row = api("replay_pr")(fixture["repo"], fixture["sha"], SELECT_PROFILE, limit=1000, seed=0,
+                               suite_timeout=60, jobs=2, select_all=True)
+        runs = {suite: runs_in(path) for suite, path in fixture["logs"].items()}
+        self.assertFalse([note for note in row["notes"] if "reaches it" in note],
+                         "an `all:` line reads as no tests needed: %r" % row["notes"])
+        self.assert_every_suite_ran(row, runs, fixture)
+
+    def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
+        row, runs, fixture = select_run("says-nothing", selector=SELECTOR_SAYS_NOTHING)
+        self.assertEqual(row["not_run"], row["made"], "an empty list ran a suite on a mutant: %r" % row)
+        self.assertEqual(runs, {"a": 1, "b": 1}, "an empty list ran a suite beyond its clean run")
+
+    def test_a_suite_whose_name_begins_with_all_is_a_suite(self):
+        dest = fresh()
+        put(dest, {"allow.test.py": "", "all.test.py": "", "other.test.py": ""})
+        profile = {"tests": r"\.test\.py$",
+                   "select": [sys.executable, "-c", "print('allow.test.py'); print('all.test.py')", "{path}"]}
+        for suites in (["all.test.py", "allow.test.py", "other.test.py"], None):
+            with self.subTest(suites=suites):
+                chosen, note = api("_select_suites")(profile, dest, "src/x.py", suites)
+                self.assertEqual((sorted(chosen or []), note), (["all.test.py", "allow.test.py"], ""),
+                                 "a suite that begins with `all` is not picked as a suite")
 
     def test_the_banchi_ts_part_names_the_per_file_selector(self):
         self.assertEqual(banchi_part("ts").get("select"), BANCHI_SELECT, "the banchi ts part has no per-file selector")
