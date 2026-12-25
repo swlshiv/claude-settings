@@ -9504,6 +9504,62 @@ test("replies strip: a second reply on an item whose row was read brings the row
   assert.match(await row().innerText(), /Second reply\./, `No. ${STRIP_ITEM.n}'s row does not show the second reply's words`);
 });
 
+// Choice 5 (owner, 19:46 CST Dec 24): a row leaves once he replied or answered on its question after the reply came.
+// Each kind loads two questions: No. 1 acted on after its reply, No. 2 before it. The second is the control.
+const ACT_BEFORE = "2026-10-27T00:00:00Z", ACT_AFTER = "2026-10-29T00:00:00Z";
+const ACTED = [STRIP_ITEM, { ...STRIP_ITEM, id: "strip-item-b", n: 2 }];
+const actedEach = (make) => Object.assign({}, ...ACTED.map((it, i) => make(it, i ? ACT_BEFORE : ACT_AFTER)));
+for (const [kind, opts] of [
+  ["a saved answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: when })) }],
+  ["a comment with no pick, so the question waits on triage", { answers: actedEach((it, when) => answerOf(it, "none", { at: when, note: "Which shade?" })) }],
+  ["a later message on an older answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: ANSWERED_AT, note: "More.", followup: true, messages: [{ text: "More.", at: when }] })) }],
+  ["a filed answer", { items: ACTED.map((it, i) => ({ ...it, lastAnswer: { choice: "a", note: "", at: i ? ACT_BEFORE : ACT_AFTER } })) }],
+  ["an ask about the item", { dbExtra: { asks: actedEach((it, when) => ({ ["about-" + it.n]: { id: "about-" + it.n, text: "And this?", about: it.n, at: when } })) } }],
+]) {
+  test(`replies strip: a row he has since answered is not drawn: ${kind}`, async (t) => {
+    const page = await open(t, { items: ACTED, ...opts }); if (!page) return;
+    await stripMust(page);
+    assert.equal(await stripRow(page, "No. 2").count(), 1, "the reply newer than what he did has no row");
+    assert.equal(await stripRow(page, "No. 1").count(), 0, "the reply he has since answered still has a row");
+  });
+}
+
+test("replies strip: an ask reply he has since replied to in its thread is not drawn", async (t) => {
+  const b = { ...STRIP_ASK, id: "ask-strip-b", reply: "The second thread's reply." };
+  const later = { id: "ask-strip-later", text: "And the other one?", re: STRIP_ASK.id, at: "2026-11-11T00:00:00Z" };
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK, [b.id]: b, [later.id]: later } } }); if (!page) return;
+  await stripMust(page);
+  assert.equal(await stripOf(page).locator("li").filter({ hasText: b.reply }).count(), 1, "the reply he has not replied to has no row");
+  assert.equal(await stripOf(page).locator("li").count(), 1, "the reply he has since replied to still has a row");
+});
+
+test("replies strip: an answer on the card takes the open row away, and a newer reply brings it back folded", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], clock: LOAD_AT }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  await headOf(row).click();
+  await choose(page, STRIP_ITEM, "a");
+  await send(page);
+  assert.ok(await srRowGone(row), "the row stays after he answered on the card");
+  await page.evaluate((it) => window.__putItem(it), { ...STRIP_ITEM, reply: SECOND_REPLY, replied: "2026-11-06T19:00:00Z" });
+  await stripMust(page);
+  assert.equal(await row.count(), 1, "a reply newer than his answer has no row");
+  assert.equal(await headOf(row).getAttribute("aria-expanded"), "false", "the row came back open");
+});
+
+test("replies strip: a row with unsent words stays after a later reply of his in the thread, and leaves once they are cleared", async (t) => {
+  const page = await srAsk(t); if (!page) return;
+  const row = await srRow(page, "Your ask");
+  await srType(row);
+  const later = { id: "ask-sr-later", text: "Sent from another device.", re: SR_ASK.id, at: "2026-11-11T00:00:00Z" };
+  await page.evaluate((a) => window.__putDoc("asks", a.id, a), later);
+  assert.ok(await holds(page, (words) => document.body.textContent.includes(words), later.text), "the later ask did not reach the page");
+  assert.equal(await row.count(), 1, "the row with unsent words left the strip");
+  await srBox(row).fill("");
+  await row.getByRole("button", { name: "Close", exact: true }).click();
+  assert.ok(await srRowGone(row), "the row he has since answered stays with no words left");
+});
+
 test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
   const page = await open(t, { items: [TASK, DECISION] }); if (!page) return;
   assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
@@ -9550,18 +9606,19 @@ const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] ===
 const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
 const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
 const srRowText = async (row) => flat((await row.innerText()) || "");
+// True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
+const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
 
 // Each kind of item row: the answers the store holds, and what Send reply leaves in the item's record.
 const SR_KINDS = [
   { kind: "a kept pick that is back", answers: SR_KEPT, receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Kept it.", SR_WORDS] },
-  { kind: "a question that waits on triage", answers: answerOf(SR_ITEM, "none", { at: "2026-10-29T00:00:00Z", note: "Which shade?" }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "none", at: "2026-10-29T00:00:00Z" }, texts: ["Which shade?", SR_WORDS] },
   { kind: "a question still his to answer", answers: {}, receipt: "Comment sent. Waiting on triage.", saved: { choice: "none", commentOnly: true, note: SR_WORDS }, texts: [] },
   { kind: "an answer in Sent with no note", answers: answerOf(SR_ITEM, "a"), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: [SR_WORDS] },
   { kind: "an answer in Sent with a note", answers: answerOf(SR_ITEM, "a", { note: "Only if cheap." }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Only if cheap.", SR_WORDS] },
 ];
 
 for (const k of SR_KINDS) {
-  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row keeps his words and who has them, and the bar's Undo puts the record back`, async (t) => {
+  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row leaves, and the bar's Undo puts the record back`, async (t) => {
     const page = await srOpen(t, { answers: k.answers }); if (!page) return;
     const row = await srItemRow(page);
     const before = await srAnswer(page);
@@ -9571,9 +9628,7 @@ for (const k of SR_KINDS) {
     assert.deepEqual(Object.fromEntries(Object.keys(k.saved).map((f) => [f, body[f]])), k.saved, `the saved record differs: ${JSON.stringify(body)}`);
     assert.deepEqual(srTexts(body), k.texts, "the saved messages differ");
     assert.equal(await sectionOf(page, SR_ITEM), "tier-wait", "the item is not in Waiting on triage after Send reply");
-    const said = await srRowText(row);
-    assert.ok(said.includes(SR_WORDS), `the row does not keep his words after Send reply: "${said}"`);
-    assert.match(said, /Waiting for cs triage/, "the row does not say who has his words");
+    assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
     assert.ok(flat(await page.locator("#sent").textContent()).includes(k.receipt), "the bar's receipt has other words");
     assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
     await srBarUndo(page).click();
@@ -9718,9 +9773,10 @@ test("strip reply: a reply that lands while he types a second comment keeps the 
   await srSendWords(row);
   assert.ok(await srSaved(page, SR_WORDS), "the first comment was not saved");
   assert.ok(await srIdle(page), "the first send did not finish");
-  await srType(row, SR_MORE);
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: "Checking.", replied: "2026-11-06T19:00:00Z" });
+  await srType(await srItemRow(page), SR_MORE);
   const next = "Yes, it names it.";
-  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:00:00Z" });
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:30:00Z" });
   assert.ok(await holds(page, (words) => document.querySelector(".rstrip").innerText.includes(words), next), "the new reply did not reach the strip");
   await need(srBox(row), "the new reply shut the row's box");
   assert.equal(await srBox(row).inputValue(), SR_MORE, "the typed words left the open box when the reply landed");
@@ -9909,6 +9965,8 @@ test("strip reply: an ask row's Send reply writes the Ask area's reply record, k
 
 test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   const page = await srAsk(t, { timers: true }); if (!page) return;
+  // The reply he sends must be later than the answer it replies to, whatever the real date is.
+  await page.clock.setSystemTime(new Date("2026-11-12T10:00:00Z"));
   await page.clock.runFor(100);
   const row = await srRow(page, "Your ask");
   await srSendWords(row);
@@ -9917,6 +9975,7 @@ test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   await need(undo, "the row has no Undo send inside 8 s");
   await page.clock.runFor(9000);
   assert.equal(await undo.count(), 0, "Undo send still shows after 8 s");
+  assert.equal(await stripRow(page, "Your ask").count(), 0, "the row he replied to stays after the Undo count ended");
 });
 
 test("strip reply: words typed in an ask row's box are in the Ask area's reply box", async (t) => {
@@ -9980,8 +10039,8 @@ const SU_HEAD = "It leaves once you close it, unless a reply is not sent.";
 const SU_ROUTES = [
   { route: "add", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => { const box = page.locator(`#add-${SR_ITEM.id}`); if (!(await box.count())) await page.click(`#keptreply-${SR_ITEM.id}`); return box; }, load: (t, o) => srOpen(t, { answers: SR_KEPT, ...o }) },
   { route: "draft", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => page.locator(`#n-${SR_ITEM.id}`), load: (t, o) => srOpen(t, o) },
-  { route: "about", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
-  { route: "ask", words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
+  { route: "about", stays: true, words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
+  { route: "ask", stays: true, words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
 ];
 const suStrip = async (page) => ((await stripOf(page).count()) ? flat(await stripOf(page).innerText()) : "");
 // Waits up to 3 s for the row, so a redraw or a reload has drawn it, then asserts it by name.
@@ -10040,24 +10099,30 @@ for (const k of SU_ROUTES) {
     await suOpen(row);
     await srStart(row);
     assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the unsent words after a reload");
+    // The about and ask routes keep the row while their own ask can be undone. The others take it away at once.
     const sendWords = async () => {
       await srSend(row).click();
+      if (!k.stays) return assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
       assert.ok(await holds(page, (w) => !document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("Waiting for") && document.body.innerText.includes(w), SR_WORDS), "Send reply did not send the words");
     };
     await sendWords();
     const undo = k.undo(page, row);
     await need(undo, "no Undo send after Send reply");
     await undo.click();
-    await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
-    await need(srBox(row), "Undo did not open the row's box again");
-    await suClose(row);
+    if (k.stays) {
+      await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
+      await need(srBox(row), "Undo did not open the row's box again");
+      await suClose(row);
+    }
     row = await suMustRow(page, k.words, "after Undo and Close");
     await suMustSay(page, row, k.lead, "after Undo and Close");
     await suOpen(row);
-    await srStart(row);
+    // An Undo from the bar can bring the row back with its box already open.
+    if (!(await srBox(row).count())) await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "Undo did not put the words back in the row's box");
     await sendWords();
-    await suClose(row);
-    await suGone(page, k.words, "after its words were sent and Close");
+    if (k.stays) await suClose(row);
+    await suGone(page, k.words, "after its words were sent");
   });
 
   test(`strip unsent: ${k.route}: the row leaves once he clears the words`, async (t) => {
