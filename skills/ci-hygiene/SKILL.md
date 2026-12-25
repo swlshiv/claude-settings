@@ -299,6 +299,7 @@ lint is owed.
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
+    Where the repo has a merge queue, a gate on a step is true there: `github.event_name == 'merge_group' || (...)`.
     Audit item 12 lists every form that a job-level `if:` may take. Any other scope flag there skips a needed job.
     The draft guard of a heavy job is `needs.scope.outputs.pr_full != 'false'`. The records-only condition is
     `needs.scope.outputs.records_only_skip != 'true'`. A records-only run skips those

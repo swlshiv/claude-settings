@@ -37,6 +37,10 @@ sys.dont_write_bytecode = True  # the check writes no file
 # The skill folder is a link into the checkout, so the hooks and lint sit beside its real path.
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path[:0] = [os.path.join(HOME, "hooks"), os.path.join(HOME, "lint")]
+import guard_pointer  # noqa: E402  the one reader of the pointer checkout
+
+if __name__ == "__main__":
+    guard_pointer.run_from_pointer(__file__)  # before the imports that an installed copy cannot make
 import _nowindow  # noqa: E402
 from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
