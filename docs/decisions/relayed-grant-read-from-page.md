@@ -13,6 +13,7 @@ A relayed act has the owner's grant only when all hold:
 - The receiving session fetched `answers/<id>` and `items/<id>` itself, with ArtifactData, from the registered waiting page, into an empty folder that `page_grant.py --new-fetch` made for that check. The checker proves it: the folder's stamp sits beside it, a check uses the stamp up, the folder holds only those two files, and neither is older than the stamp. A reused folder (a withdrawn answer stays in it, as a re-fetch of an absent doc saves no file) or a folder with no stamp is not counted. A check uses the stamp up as its first step, so every verdict uses the folder up. Measured 2026-11-06 11:45 CST (the fetched file's mtime): one `ArtifactData get` with `out_dir` wrote only `items/<id>.json`, timed after the stamp.
 - `skills/waiting-page/page_grant.py` printed `counted` for that item, run with `--pick` equal to the page's choice. The line ends with `label=<label>`: the picked option's label as one JSON string, a JSON list for a multi item, `null` for an overturn. The receiver reads the act from that label, not from the page.
 - The item is open. Two closed items count. An arbiter ruling counts as an overturn. A routed close counts under rule 4 of `page_grant.py`: `status` is `closed`, `lane` and `home` are non-blank strings, `arbiter` is not true, and `lastAnswer.at` equals the answer's `at`. Rule 4 also needs `--as-lane` equal to `lane`: the receiver passes its own lane, and the owning session on another lane is refused. The grant is still the fetched `answers/<id>`. `lastAnswer` only says this answer is the routed one.
+- In a repo that switched to the hosted page, `--fetched` asks git's record branch too: an answer that git holds differently or took back is not counted, one that git never held still counts, and a branch or history it cannot read is unknown (`page_grant.py` `switched_item`).
 - The act is the one the picked option's label on the page names. Nothing wider.
 - One settings change counts as that act only when the label names `settings.json` and the entry by its exact title or key. One entry per grant.
 
@@ -78,7 +79,7 @@ Auto mode trusts only words typed in the session's own chat. A relay is text ano
 ## Check and cost
 
 - Check: `skills/waiting-page/test_page_grant.py`, the checker's own test, its `Provenance` class for the fetch folder; `hooks/test_auto_mode_allow.py` for the entry.
-- Cost: two python processes per relayed act (unmeasured). `--new-fetch` makes one folder and one stamp file (unmeasured). The check reads the stamp and two files (`answers/<id>.json` and `items/<id>.json`) and renames the stamp once (`skills/waiting-page/test_page_grant.py`, case `test_checker_writes_only_its_stamp`). The two ArtifactData gets, not the checker, save those files.
+- Cost: two python processes per relayed act (unmeasured). `--new-fetch` makes one folder and one stamp file (unmeasured). The check reads the stamp and two files (`answers/<id>.json` and `items/<id>.json`) and renames the stamp once (`skills/waiting-page/test_page_grant.py`, case `test_checker_writes_only_its_stamp`). In a switched repo it also fetches the record branch once, at most eight git starts (case `test_switched_repo_costs_one_fetch_and_bounded_git_starts`). The two ArtifactData gets, not the checker, save those files.
 
 Kind: process
 Home: skills/waiting-page/SKILL.md
