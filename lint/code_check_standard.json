@@ -3,7 +3,7 @@
   "layers": ["typecheck", "lint", "format"],
   "not_code": {
     "reason": "prose, data and markup: nothing to type check or lint",
-    "extensions": [".md", ".json", ".yml", ".yaml", ".toml", ".txt", ".tmpl", ".html", ".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".webmanifest", ".gitignore", ".gitattributes", ".ste-lint-exclude", ".entitlements", ".xcconfig", ".worktreeinclude", ".example", ".gz", ".xlsx", ".onnx", ".npz", ".nvmrc", ".npmrc", ".tool-versions", ".dockerignore"]
+    "extensions": [".md", ".json", ".yml", ".yaml", ".toml", ".txt", ".tmpl", ".html", ".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".webmanifest", ".gitignore", ".gitattributes", ".ste-lint-exclude", ".entitlements", ".xcconfig", ".worktreeinclude", ".example", ".gz", ".xlsx", ".onnx", ".npz", ".nvmrc", ".npmrc", ".tool-versions", ".dockerignore", ".plist", ".gitkeep", ".keep", ".tsv", ".regex", ".resolved", ".service"]
   },
   "languages": {
     "python": {
@@ -51,6 +51,14 @@
       "shebangs": ["node"],
       "gold": {"typecheck": "tsc --noEmit with checkJs", "lint": "ESLint, bug rules", "format": "Prettier"},
       "typecheck": {"run": "mjs-imports"},
+      "lint": {"skip": "no bug-rule set chosen for ESLint yet"},
+      "format": {"skip": "after o2"}
+    },
+    "jsx": {
+      "extensions": [".jsx"],
+      "shebangs": [],
+      "gold": {"typecheck": "tsc --noEmit with checkJs", "lint": "ESLint, bug rules", "format": "Prettier"},
+      "typecheck": {"run": "jsx-imports"},
       "lint": {"skip": "no bug-rule set chosen for ESLint yet"},
       "format": {"skip": "after o2"}
     },

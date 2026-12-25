@@ -11,7 +11,9 @@ Tools are pinned in lint/code_check_standard.json and run through pipx or npx. A
 @astrojs/check CLI that `astro check` calls. CODE_CHECK_TOOLS=path runs the tools already on PATH instead (tests,
 a dev machine). The javascript typecheck layer runs tsc over the tracked .mjs files and keeps only broken imports of
 a relative specifier, extensionless relative imports, TypeScript-only syntax and syntax errors ("mjs-imports"); checkJs is on for
-import diagnostics only, and type errors are dropped. Formatter layers are skipped until o2 (one layout) lands; their rows say so.
+import diagnostics only, and type errors are dropped. The tracked .js and .cjs files are not read, and a line says so.
+The jsx layer ("jsx-imports") runs the same filter over the .jsx files, resolved as a bundler does, so an import of a file
+that exists (a stylesheet, an image) is not a problem. Formatter layers are skipped until o2 (one layout) lands; their rows say so.
 It also runs lint/check_comment_narration.py (rule building-comments-say-why) on the Python, JS/TS, Astro, Swift and shell lines the change adds
 since --base, minus the exclude folders. It reads the lint/ and hooks/ folders of the repo the action is pinned to,
 which GitHub fetches whole at the pinned sha.
@@ -561,12 +563,23 @@ TS_ONLY_SYNTAX_CODES = {"80%02d" % n for n in range(2, 18)} | {"8037"}
 RELATIVE_SPECIFIER = re.compile(r"""['"]\.{1,2}/""")
 
 
-def mjs_import_problems(lines, stderr=""):
-    """The tsc stdout lines that are a problem. Kept in a .mjs file: a broken import of a relative specifier, an
+UNRESOLVED_CODES = {"2307", "2882"}  # cannot find module, or its types; 2882 is the side-effect import form
+SPECIFIER_PATH = re.compile(r"""['"](\.{1,2}/[^'"?#]*)""")
+
+
+def names_a_file(root, m):
+    """True when the unresolved relative specifier of a diagnostic is a file on disk: an asset only a bundler loads."""
+    spec = SPECIFIER_PATH.search(m["msg"])
+    return bool(spec) and os.path.isfile(os.path.join(root, os.path.dirname(m["file"]), spec[1]))
+
+
+def mjs_import_problems(lines, stderr="", ext=".mjs", bundled_root=None):
+    """The tsc stdout lines that are a problem. Kept in an `ext` file: a broken import of a relative specifier, an
     extensionless relative import, TypeScript-only syntax, and a syntax error (TS1xxx). Dropped: type errors and bare
     or node: modules. checkJs is on for import diagnostics only. A diagnostic with no file (an option or config
     error), a line that is no diagnostic, and no output at all are problems, so a tsc that did not check never reads
-    as a pass; stderr text joins the no-output message."""
+    as a pass; stderr text joins the no-output message. bundled_root (the repo root) also drops an unresolved import
+    of a file that exists."""
     if not lines:
         return ["tsc exited with an error and printed no diagnostics" + (": " + stderr.strip()[:500] if stderr.strip() else "")]
     kept, keeping = [], False
@@ -581,17 +594,18 @@ def mjs_import_problems(lines, stderr=""):
         if not m["file"]:
             return [line]
         code = m["code"]
-        keeping = m["file"].endswith(".mjs") and (
+        keeping = m["file"].endswith(ext) and not (
+            bundled_root and code in UNRESOLVED_CODES and names_a_file(bundled_root, m)) and (
             (len(code) == 4 and code[0] == "1")  # TS1xxx; TS18048 and the like are type errors
             or code in EXTENSION_CODES or code in TS_ONLY_SYNTAX_CODES
-            or (code in IMPORT_CODES and RELATIVE_SPECIFIER.search(m["msg"])))
+            or (code in IMPORT_CODES | UNRESOLVED_CODES and RELATIVE_SPECIFIER.search(m["msg"])))
         if keeping:
             kept.append(line)
     return kept
 
 
-def mjs_tsconfig(files, root):
-    """The text of the tsconfig for the mjs check: the compiler options, and the tracked .mjs as `files`, so the list stays
+def mjs_tsconfig(files, root, **overrides):
+    """The text of the tsconfig for an import check: the compiler options, and the files to read as `files`, so the list stays
     off the command line (Windows cmd.exe shims cap it near 8191 characters, and tsc reads no response file). It sits in a
     temp folder, so the files are absolute. The default type folders resolve from the tsconfig's own folder, so typeRoots
     names every node_modules/@types from the root up, which is where tsc looks for a cwd at the root."""
@@ -606,6 +620,7 @@ def mjs_tsconfig(files, root):
         here = parent
     options = {"noEmit": True, "allowJs": True, "checkJs": True, "module": "nodenext", "moduleResolution": "nodenext",
                "resolveJsonModule": True, "noUncheckedSideEffectImports": True, "skipLibCheck": True, "typeRoots": roots}
+    options.update(overrides)
     names = [os.path.join(os.path.abspath(root), n).replace(os.sep, "/") for n in files]
     return json.dumps({"compilerOptions": options, "files": names}, indent=1)
 
@@ -616,12 +631,29 @@ def run_mjs_imports(ctx):
     # root: a file there could be staged, picked up by another tool, or left behind by a killed run. tsc runs with the
     # root as cwd, so the paths it prints are relative to the root.
     files = [n for n in ctx["files"] if n.endswith(".mjs")]
+    unread = [n for n in ctx["found"].get("javascript", []) if not n.endswith(".mjs")]
+    if unread:
+        print("code-check: javascript typecheck: skipped for %d .js, .cjs or node script files, mjs-imports reads .mjs only" % len(unread))
     cmd = tool(ctx["std"], "typescript") + ["--pretty", "false", "-p"]
     return ("mjs-imports", cmd, mjs_import_problems, lambda root: mjs_tsconfig(files, root)) if files else None
 
 
+def run_jsx_imports(ctx):
+    # A .jsx file is built by a bundler, not run by node, so it resolves as a bundler does and needs no extension.
+    files = ctx["found"].get("jsx", [])
+
+    def keep(lines, stderr):
+        return mjs_import_problems(lines, stderr, ".jsx", ctx["root"])
+
+    def project(root):
+        return mjs_tsconfig(files, root, jsx="preserve", target="esnext", module="esnext", moduleResolution="bundler")
+
+    cmd = tool(ctx["std"], "typescript") + ["--pretty", "false", "-p"]
+    return ("jsx-imports", cmd, keep, project) if files else None
+
+
 RUNNERS = {"ruff": run_ruff, "mypy": run_mypy, "shellcheck": run_shellcheck, "tsc": run_tsc, "astro-check": run_astro_check,
-           "mjs-imports": run_mjs_imports}
+           "mjs-imports": run_mjs_imports, "jsx-imports": run_jsx_imports}
 
 
 def execute(name, cmd, root, keep=None, project=None):
@@ -719,7 +751,7 @@ def main(argv):
             failures.append("mypy list names %s, which is not a tracked file; remove it from mypy_modules, or list its new path" % m)
     if "python" not in found and modules:
         failures.append("mypy list is set but the repo tracks no Python")
-    ctx = {"std": std, "files": files, "found": found, "modules": [m for m in modules if m in files]}
+    ctx = {"std": std, "root": root, "files": files, "found": found, "modules": [m for m in modules if m in files]}
     for lang in sorted(found):
         row = std["languages"][lang]
         for layer in std["layers"]:
