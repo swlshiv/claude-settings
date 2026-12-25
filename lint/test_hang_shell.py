@@ -13,12 +13,14 @@ there.
 import os
 import queue
 import re
+import select
 import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -315,6 +317,52 @@ class HangShellOnEveryRunner(unittest.TestCase):
         self.assertNotIn("\nEND-MARK", r.stdout, "the step ran to its end before the stop")
 
 
+# The process the case kills: it starts the waiting step as the live-output case does, reports, and waits on it.
+WAITING_OWNER = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import test_hang_shell as suite
+proc = suite.HangShellBehaviour().start_waiting(sys.argv[2], sys.argv[3])
+if proc.stdout.readline().strip() == b"first-line":
+    print("waiting", flush=True)
+proc.wait()
+"""
+
+
+def processes_in(folder):
+    """The pids whose working folder is FOLDER (a real path): /proc where it is there, else lsof."""
+    found = []
+    if os.path.isdir("/proc/self"):
+        for name in os.listdir("/proc"):
+            try:
+                if name.isdigit() and os.readlink("/proc/%s/cwd" % name) == folder:
+                    found.append(int(name))
+            except OSError:
+                continue
+        return found
+    pid = None
+    for line in subprocess.run(["lsof", "-d", "cwd", "-Fpn"], capture_output=True, text=True).stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line == "n" + folder:
+            found.append(pid)
+    return found
+
+
+def end_processes_in(folder):
+    """Kill what still runs in FOLDER, so a red run leaves no shell behind."""
+    deadline = time.monotonic() + HANG_CAP
+    while time.monotonic() < deadline:
+        pids = processes_in(folder)
+        if not pids:
+            return
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 class HangShellBehaviour(unittest.TestCase):
     """The shell line the workflow declares, run on a script. Each case runs in its own folder in the run folder."""
 
@@ -339,6 +387,13 @@ class HangShellBehaviour(unittest.TestCase):
         env.update(extra)
         return subprocess.Popen(self.shell_line(script), cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True)
+
+    def start_waiting(self, folder, release):
+        """The step that prints a line, then loops until RELEASE exists. The loop also ends when this process is gone: the
+        step has its own session, so a killed test run would otherwise leave it looping."""
+        body = ("echo first-line\nwhile [ ! -e \"$RELEASE\" ] && kill -0 \"$OWNER\" 2>/dev/null; do sleep 0.05; done\n"
+                "echo second-line\n")
+        return self.start(folder, body, {"RELEASE": release, "OWNER": str(os.getpid())})
 
     def kill(self, proc):
         try:
@@ -365,7 +420,7 @@ class HangShellBehaviour(unittest.TestCase):
         # wrapper never shows the line, so the case fails at its cap, not at the end.
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             release = os.path.join(d, "release")
-            proc = self.start(d, "echo first-line\nwhile [ ! -e \"$RELEASE\" ]; do sleep 0.05; done\necho second-line\n", {"RELEASE": release})
+            proc = self.start_waiting(d, release)
             lines = queue.Queue()
 
             def pump():
@@ -399,6 +454,32 @@ class HangShellBehaviour(unittest.TestCase):
                     self.kill(proc)
             self.assertEqual(proc.returncode, 0, "the step exited %r after its release: %r" % (proc.returncode, seen))
             self.assertIn(b"second-line", b"".join(seen), "the line after the release is missing: %r" % seen)
+
+    def test_the_waiting_step_ends_when_its_test_process_is_killed(self):
+        # SIGKILL runs no cleanup in the test process, and the step has its own session, so only the loop itself can end it.
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, tempfile.TemporaryDirectory(dir=RUN_FOLDER) as temp:
+            folder = os.path.realpath(d)
+            owner = subprocess.Popen([sys.executable, "-c", WAITING_OWNER, HERE, d, os.path.join(d, "release")],
+                                     cwd=temp, env=dict(os.environ, TMPDIR=temp), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE)
+            try:
+                ready, _, _ = select.select([owner.stdout], [], [], HANG_CAP)
+                self.assertTrue(ready, "the owner process reported no waiting step within %d s" % HANG_CAP)
+                self.assertEqual(owner.stdout.readline().strip(), b"waiting", "the owner process never saw its step's first line")
+                self.assertTrue(processes_in(folder), "no process has the case's folder while the step waits, so the check below proves nothing")
+                owner.kill()
+                owner.wait()
+                deadline = time.monotonic() + HANG_CAP
+                while processes_in(folder) and time.monotonic() < deadline:
+                    threading.Event().wait(0.05)
+                left = processes_in(folder)
+                self.assertFalse(left, "%d process(es) still run in the case's folder %d s after its test process was killed: the "
+                                       "waiting loop does not end with its owner" % (len(left), HANG_CAP))
+            finally:
+                owner.kill()
+                owner.wait()
+                owner.stdout.close()
+                end_processes_in(folder)  # while the folder exists: a deleted one no longer matches
 
     def test_a_github_env_write_reaches_the_next_step(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
