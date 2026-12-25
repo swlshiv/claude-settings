@@ -497,14 +497,18 @@ class CodeCheck(unittest.TestCase):
     def test_mjs_imports_that_resolve_or_are_out_of_scope_are_green(self):
         # Node builtins, a bare package that is not installed, a JSON file with an import attribute, a .cjs file by
         # default import, and a type error (checkJs reports it; the import check drops it): none is a broken import.
-        # A .jsx file is bundled, not run by Node: markup, a JSON import with no attribute and an extensionless import pass.
+        # A .jsx file is bundled, not run by Node: markup, a JSON import with no attribute, an extensionless import and an
+        # import of a stylesheet or image that exists pass.
         view = ('import React from "react";\n'
                 'import data from "./d.json";\n'
                 'import View from "./view";\n'
+                'import "./page.css";\n'
+                'import logo from "./logo.svg";\n'
                 'const n = 1;\nn.foo;\n'
-                'export default () => <View data={data} react={React}><p>Don\'t {n}</p></View>;\n')
+                'export default () => <View data={data} react={React}><p>Don\'t {n}{logo}</p></View>;\n')
         rc, out = check({".code-check.json": config([]), "d.json": '{"a": 1}\n',
                          "view.jsx": "export default ({ children }) => <div>{children}</div>;\n", "page.jsx": view,
+                         "page.css": "p {}\n", "logo.svg": "<svg/>\n",
                          "c.cjs": "module.exports = { a: 1 };\n",
                          "app.mjs": ('import fs from "node:fs";\n'
                                      'import x from "somepkg";\n'
@@ -520,7 +524,8 @@ class CodeCheck(unittest.TestCase):
         rc, out = check({".code-check.json": config([]),
                          "app.js": 'import { x } from "./gone.js";\nexport default x;\n',
                          "app.cjs": 'const { y } = require("./gone.cjs");\nmodule.exports = y;\n'})
-        self.assertIn("javascript typecheck", out, out)
+        self.assertTrue(one_line_with(out, "javascript typecheck: skipped", ".js"),
+                        "no line says that .js and .cjs are not read:\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_mjs_import_check_fails_closed_when_tsc_cannot_start(self):
