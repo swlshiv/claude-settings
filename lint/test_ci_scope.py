@@ -3399,12 +3399,12 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         self.assertNarrow(workflow_run(base, head), on=("shoot",), off=("checks_windows_merge",))
 
     def test_a_narrowed_run_keeps_the_flags_its_picked_suites_need(self):
-        # The stub selector picks a suite that only a `shoot` step runs. The scope script and the deriver both change.
+        # The stub selector picks a suite that only a `shoot` step runs. Only the scope script changes: no guard suite reads it, so
+        # the guard flags stay off. lint/workflow_steps.py would turn them on, since hooks/ci_wake.py imports it.
         script = successor_tree("narrow_pick_shoot", "print('lint/test_shoot.mjs')\n")
-        paths = [SCOPE_REL, "lint/workflow_steps.py"]
-        got = run(paths, event="merge_group", existing=paths, script=script)
-        # windows_guard is not read: lint/workflow_steps.py is a guard input (.github/guard-inputs.txt), so it stays on.
+        got = run([SCOPE_REL], event="merge_group", existing=[SCOPE_REL], script=script)
         self.assertFlags(got, want_true=["code", "shoot"], want_false=["guard", "checks_guard"])
+        self.assertEqual(got.get("windows_guard"), "false", f"the narrowed diff starts the Windows guard shards: {got}")
         self.assertSuitesAll(got)
 
     def test_every_other_workflow_change_keeps_every_flag(self):
