@@ -65,9 +65,9 @@ Cost, per `outcomes-mechanize-rules`: the `if` filter is a substring match, so a
 Mistake it guards: a `merge N --confirm` in a repo that numbers records pushes a claim commit, merges nothing and exits 0. No watch read the new head, and the Stop read the call as a merge, so a pull request could sit forgotten. banchi numbers its records (its `.github/stamp.json`, read 2026-12-25). No such pull request is on record: the gap was found by reading the code.
 
 - The merge tool prints one line, `MERGE_CLAIM_PUSHED_LINE` in `hooks/shared_names.py`, with the pull request's number and the claim's full sha. `bin/verdict` keeps that line.
-- `hooks/ci_wake.py` starts the ready watch from that printed line, in place of the merge watch, whatever form the command had (`make merge ARGS="7 --confirm"` too). It waits until the pull request shows that sha, so it never wakes on the head under the claim. Its lock is per pull request and sha, as for a draft.
+- `hooks/ci_wake.py` starts the ready watch from that printed line, in place of the merge watch, for any command that holds `--confirm` (`make merge ARGS="7 --confirm"` too). It waits until the pull request shows that sha, so it never wakes on the head under the claim. Its lock is per pull request and sha, as for a draft.
 - `scan_ci_wait` in `hooks/stall_watch.py` reads the line as not merged, so a live check-in stays. In a cloud session it opens the wait again, uncovered, so the Stop asks for a check-in. It opens none after `make merge`, which the scan does not read as a merge call.
-- It starts nothing for a confirm run in the background (the hook runs before any output exists), or for a pull request of another repo than the call's folder.
+- It wakes nobody after a confirm run in the background (the hook runs before any output exists), or for a pull request of another repo than the call's folder.
 - Cost: no process start of its own. The confirm call's hook process lives as long as a ready watch, with its reads and its lock file.
 
 ### The green, unqueued check
