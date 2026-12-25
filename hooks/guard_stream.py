@@ -767,10 +767,8 @@ def _full_lint_command(tokens, index: int, exported: bool) -> str:
     if word in CHEAP_LINTS_WORDS or basename(script) in CHEAP_LINTS_WORDS:
         return "" if any(t == "--diff" or t.startswith("--diff=") for t in rest) else "cheap-lints"
     if word in CHECK_COMMANDS or script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
-        if any(t in CI_JOB_NO_RUN for t in rest):
-            return ""
-        one_step = any(t == "--step" or t.startswith("--step=") for t in rest)
-        return "" if one_step and "--lint" not in rest else "ci-job"
+        narrowed = any(t in CI_JOB_NO_RUN or t == "--step" or t.startswith("--step=") for t in rest)
+        return "" if narrowed else "ci-job"
     if basename(script.replace("\\", "/")) == MUTATION_SCRIPT:
         at = next((at for at in range(index, len(tokens)) if basename(tokens[at].replace("\\", "/")) == MUTATION_SCRIPT), index)
         cursor = at + 1
