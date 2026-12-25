@@ -8621,6 +8621,33 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                 result = self.picked(answers)[0]
                 self.still_missed(result, "`test-pick: shared` passes in swlshiv/degen, so delete the row")
 
+    def test_a_listed_file_that_no_rule_names_a_test_for_is_not_narrow(self):
+        # The real pick_check.py, over a profile whose select names two of three tests for api.py and none for db.py.
+        folder = tempfile.mkdtemp(prefix="norule-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        select, profile, script = (os.path.join(folder, name) for name in ("select.py", "profile.json", "pick_check.py"))
+        api, db = "server/api.py", "server/db.py"
+        tests = ["tests/test_%s.py" % letter for letter in "abc"]
+        picks = {api: tests[:2], db: []}
+        for path, text in (
+                (select, "import sys\nfor line in %r.get(sys.argv[1], [%r]):\n    print(line)\n" % (picks, tests[2])),
+                (profile, json.dumps({"code": r"\.py$", "tests": r"^tests/", "select": [sys.executable, select, "{path}"]})),
+                (script, "import subprocess, sys\nsys.exit(subprocess.call([sys.executable, %r, '--profile-file', %r]"
+                         " + sys.argv[1:]))\n" % (load_probes().PICK_CHECK, profile))):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        for case, paths in (("beside a wide file", [api, db]), ("alone in the row", [db])):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("test-pick: shared", "partial", paths=paths),
+                                          files=[(rel, "x = 1\n") for rel in [api, db, *tests]])
+                repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")  # pick_check reads it
+                result = self.judge(repo, parent, pick_check=script)
+                said = "\n".join(result[1])
+                self.assertNotIn("delete the row", said)
+                self.assertNotIn("narrow", said)
+                self.assertNotIn("picks 0 of", said)
+                self.still_missed(result, "no rule names a test for `server/db.py`")
+
     def test_a_listed_file_whose_select_fails_keeps_the_row(self):
         answers = {"server/api.py": "90/319 narrow", "server/db.py": None}
         for case, extra, want in (("the report is unread", (), 2),
@@ -8675,6 +8702,8 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
             ("undated grant", {"rows": [undated]}, "grant"),
             ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("shared graded gap", {"rows": [exception("test-pick: shared", "gap", paths=["server/api.py"])]}, "partial"),
+            ("shared graded out", {"rows": [exception("test-pick: shared", "out", paths=["server/api.py"])]}, "partial"),
             ("paths on another row", {"rows": [exception("ci: queue-ready", "gap", paths=["server/api.py"])]}, "paths"),
             ("grant with no time", {"rows": [dict(good, grant='owner, 2026-12-24: "ok ill allow"')]}, "grant"),
             ("grant with no quoted words", {"rows": [dict(good, grant="owner, 2026-12-24 19:32 CST: ok ill allow")]}, "grant"),

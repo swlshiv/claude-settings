@@ -20,7 +20,8 @@ The contract the cases pin:
   (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
   `missing-test: <path>: <suite>`, `checked-by: <path> <check>`, `gone: <count>`, `every-test: <path>`.
 - `--also <path>`, any number of times, picks each such path once and prints `also: <path> <picked>/<all> wide`,
-  `... narrow` or `also: <path> gone` (HEAD does not hold it). It changes no other line.
+  `... narrow`, `also: <path> no rule` (no part names a test for it) or `also: <path> gone` (HEAD does not hold it). A
+  listed test that does not exist gives the `missing-test` line. It changes no other line.
 - A config path that a shared check reads, with no pick, is `checked-by`, not `no-rule`, when the checkout runs
   that check. A changed path that HEAD does not hold is counted in `gone`. A profile's lockfile, and the manifest
   beside a `package-lock.json`, that picks every test is `every-test`, not `shared`.
@@ -726,20 +727,27 @@ class AlsoPaths(ReportCase):
 
     def test_also_judges_a_path_and_joins_no_other_count(self):
         fixture = Fixture("also", {"src/hub.py": TESTS[:3], "src/my hub.py": TESTS, "src/half.py": TESTS[:2],
-                                   "src/one.py": [TESTS[0], "cover/test_e.py"]})
-        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "cover/test_e.py"], "old files")
+                                   "src/one.py": [TESTS[0], "cover/test_e.py"], "src/bare.py": [],
+                                   "src/stale.py": ["t/test_gone.py"]})
+        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "src/bare.py", "src/stale.py", "cover/test_e.py"],
+                       "old files")
         fixture.squash("src/one.py")  # the one change judged: no --also path is in it
         fixture.publish()
         select = [sys.executable, fixture.select, "{path}"]
         profile = fixture.profile({"parts": {
             "app": {"code": r"\.py$", "tests": r"^t/test_[^/]*\.py$", "select": select},
             "cover": {"code": r"\.py$", "tests": r"^cover/", "select": select, "pick_only": True}}})
-        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py"]
+        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py", "src/bare.py"]
         plain = run(fixture.root, "--count", "1", "--profile-file", profile)
         done = run(fixture.root, "--count", "1", "--profile-file", profile,
                    *[word for path in asked for word in ("--also", path)])
         self.assertEqual((plain.returncode, done.returncode), (0, 0), done.stdout + done.stderr)
-        self.assertEqual(lines(done, "also"), ["src/half.py 2/4 narrow", "src/hub.py 3/4 wide",
+        with self.subTest(case="a listed test that is gone"):
+            stale = run(fixture.root, "--count", "1", "--profile-file", profile, "--also", "src/stale.py")
+            self.assertEqual((stale.returncode, lines(stale, "missing-test")), (1, ["src/stale.py: t/test_gone.py"]),
+                             "an --also path got no missing-test line:\n" + stale.stdout)
+        # A path that no part names a test for runs every test: it is not narrow.
+        self.assertEqual(lines(done, "also"), ["src/bare.py no rule", "src/half.py 2/4 narrow", "src/hub.py 3/4 wide",
                                                "src/my hub.py 4/4 wide", "src/nope.py gone"], done.stdout)
         self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("also: ")],
                          plain.stdout.splitlines(), "an --also path changed another line of the report")
