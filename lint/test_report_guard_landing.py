@@ -103,6 +103,10 @@ class LandingToolTests(unittest.TestCase):
             self.assert_blocks([("Bash", {"command": "ls"}), ("PowerShell", {"command": "git push"})],
                                "a PowerShell git push beside a Bash ls")
         self.assert_quiet([("PowerShell", {"command": "git status"})], "PowerShell: git status")
+        # PowerShell text is split by PowerShell's rules: bash reads this block comment's `#` as hiding the push.
+        with self.subTest(case="a PowerShell push after a block comment"):
+            self.assert_blocks([("PowerShell", {"command": "<# don't #> git push"})],
+                               "PowerShell: a git push after a block comment")
 
     def test_lt_red_landing_after_quoted_text_or_a_comment_still_blocks(self):
         # Catches: a comment opener inside quotes, or a lone quote in a comment, hides the landing after it.

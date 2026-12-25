@@ -3728,8 +3728,10 @@ MUTATIONS = [
      '    return True',
      "guard", "an owed audit with memory full and a fine disk refuses the sweep"),
     ("compaction-audit: any Bash command is a disk cleanup, so an ordinary call passes under a full disk",
-     '    if tool != "Bash" or not isinstance(command, str):\n        return False',
-     '    if tool != "Bash" or not isinstance(command, str):\n        return False\n    return True',
+     '    if tool != "Bash" or not isinstance(command, str):   # bash-only: judges bash\'s rm and its expansions; fails closed\n'
+     '        return False',
+     '    if tool != "Bash" or not isinstance(command, str):   # bash-only: judges bash\'s rm and its expansions; fails closed\n'
+     '        return False\n    return True',
      "guard", "after the disk cleanup call the audit stays owed"),
     # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
     # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.

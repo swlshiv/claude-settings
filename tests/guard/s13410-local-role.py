@@ -525,6 +525,9 @@ hat_case("a local session with the remote id set is refused merge --role batch-r
 hat_case("merge 12 --confirm is refused when another session holds lease/coordinator", "deny",
          HAT_CONFIRM, STAND_LEASE_OTHER, rule=HAT_CONFIRM_RULE)
 hat_case("merge 12 --confirm is refused when lease/coordinator is free", "deny", HAT_CONFIRM, HS_FREE, rule=HAT_CONFIRM_RULE)
+# Windows runs the merge tool as merge.cmd: it is judged as merge is.
+hat_case("merge.cmd 12 --confirm is refused when lease/coordinator is free", "deny",
+         "merge.cmd 12 --confirm --head " + LT_HEAD, HS_FREE, rule=HAT_CONFIRM_RULE)
 hat_case("merge 12 --confirm is refused when lease/coordinator cannot be read", "deny",
          HAT_CONFIRM, HS_MISSING, rule=HAT_CONFIRM_RULE)
 # Revoke: the merge tool's role file names standing, so the guard reads the lease again at confirm.
