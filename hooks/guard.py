@@ -423,7 +423,7 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
                        claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
-                       brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
+                       brief (a cloud or desktop `send_message`, or a `SendMessage`, whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
                        when the session transcript shows a `bin/item-search --prior-work` run of those words that read every

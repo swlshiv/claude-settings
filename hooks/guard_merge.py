@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
+from shared_names import APP_SENDS, CLOUD_SEND_TOOL, session_send, opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -4521,7 +4521,7 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
 
 
 # ---- send_message: a lane brief goes to a lane of its own topic (rule lane-one-topic)
-BRIEF_TOOL = "mcp__claude-code-remote__send_message"
+BRIEF_TOOL = CLOUD_SEND_TOOL  # the one send the target rules judge
 # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
 # (LANE_BRIEF_MARKER, shared_names).
 _MARKDOWN_LEAD = MARKDOWN_LEAD  # a brief may open with markdown: a heading, bold, a quote
@@ -5107,13 +5107,14 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
 
 def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
-    None. A lane start is a create_session that is_lane_create_session names (its prompt). A lane brief is a send_message whose first
-    non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
-    Agent side of the rule is prior_work_agent_hit."""
+    None. A lane start is a create_session that is_lane_create_session names (its prompt). A lane brief is a session send
+    (shared_names.SESSION_SENDS) whose first non-blank line after any Grant line starts the Lane brief marker (its
+    message), read as _step_call reads it. The Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
         return None
-    if tool == BRIEF_TOOL:
-        message = tool_input.get("message")
+    sent = session_send(tool, tool_input)
+    if sent is not None:
+        message = sent[1]
         lines = [line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else []
         if lines and lines[0].startswith(LANE_GRANT_MARKER):
             lines = lines[1:]
@@ -5161,14 +5162,20 @@ def _bare_ids_in(text: str) -> list[str]:
 
 def brief_roster_hit(tool: str, tool_input, cwd: str):
     """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that is a
-    lane start (is_lane_create_session; its prompt), and a send_message with a line that starts LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word
-    marker (ROLE_BRIEF_MARKERS), whatever session it goes to (its message). An id inside backticks or double quotes is
-    data and passes. The send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
+    lane start (is_lane_create_session; its prompt); a cloud or desktop send_message (APP_SENDS) with a line that starts
+    LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word marker (ROLE_BRIEF_MARKERS), whatever session it goes to; and a
+    SendMessage whose first non-blank line after any Grant line is the lane brief line. An id inside backticks or double
+    quotes is data and passes. The cloud send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
     if not isinstance(tool_input, dict):
         return None
-    if tool == BRIEF_TOOL:
-        text = tool_input.get("message")
-        if not isinstance(text, str) or not any(_BRIEF_OPENER.match(ln) for ln in text.splitlines()):
+    sent = session_send(tool, tool_input)
+    if sent is not None:
+        text = sent[1]
+        if not isinstance(text, str):
+            return None
+        opens = (any(_BRIEF_OPENER.match(ln) for ln in text.splitlines()) if tool in APP_SENDS
+                 else lane_brief_first_line(tool_input, "message"))
+        if not opens:
             return None
     elif is_lane_create_session(tool, tool_input):
         text = tool_input.get("prompt")
@@ -5258,7 +5265,7 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
 # The send tools the desktop app forwards a filled SendMessage to: there a filled time is not judged as typed.
-FORWARD_TARGETS = (BRIEF_TOOL, "mcp__ccd_session_mgmt__send_message")
+FORWARD_TARGETS = APP_SENDS
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its

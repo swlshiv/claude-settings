@@ -24,8 +24,8 @@ import sys
 import guard_core
 from git_reads import checkout_repo
 from local_time import FILL_TOKENS
-from guard_merge import BRIEF_TOOL, brief_search_words, ready_budget_left, spawn_role_of
-from shared_names import (LANE_BRIEF_LINE, LANE_GRANT_MARKER, is_lane_create_session, lane_brief_first_line,
+from guard_merge import brief_search_words, ready_budget_left, spawn_role_of
+from shared_names import (APP_SENDS, LANE_BRIEF_LINE, LANE_GRANT_MARKER, is_lane_create_session, lane_brief_first_line,
                           lane_lease_lead, lane_source_repo, lane_switch_line, step_lease_name)
 
 MARK = "Prior-work hits, run by the guard (the spawner did not write this):"
@@ -231,10 +231,11 @@ def lane_target(tool, tool_input, cwd):
     refusal goes only where the block takes over). No block: the body names no work, `cwd` is in no git repo, the text
     already holds the block's first line, a lane brief holds a clock mark (hooks/send_fill.py rewrites that call, and one
     rewrite reaches a call), or a lane start names a repo other than `cwd`'s, whose work a search here
-    cannot see. A lane brief names no repo, so it is searched in `cwd`'s."""
+    cannot see. A lane brief names no repo, so it is searched in `cwd`'s. A lane brief gets the block on the cloud or
+    desktop send only: the app forwards a SendMessage as the desktop send, which would judge the block's text again."""
     if not isinstance(tool_input, dict):
         return None
-    if tool == BRIEF_TOOL:
+    if tool in APP_SENDS:
         field = "message"
     elif is_lane_create_session(tool, tool_input):
         field = "prompt"
@@ -242,9 +243,9 @@ def lane_target(tool, tool_input, cwd):
         return None
     text = tool_input.get(field)
     first = lane_brief_first_line(tool_input, field)
-    if not isinstance(text, str) or (tool == BRIEF_TOOL and not first) or MARK in (ln.strip() for ln in text.splitlines()):
+    if not isinstance(text, str) or (field == "message" and not first) or MARK in (ln.strip() for ln in text.splitlines()):
         return None
-    if tool == BRIEF_TOOL and any(token in text for token, _ in FILL_TOKENS):
+    if field == "message" and any(token in text for token, _ in FILL_TOKENS):
         return None
     words = brief_search_words(_lane_body(text, first))
     if not words or not _git_folder(cwd):

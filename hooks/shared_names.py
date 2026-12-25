@@ -49,6 +49,28 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
 
+# THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
+# The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is
+# the order lint/_transcript.py send_remedy prints.
+CLOUD_SEND_TOOL = "mcp__claude-code-remote__send_message"
+DESKTOP_SEND_TOOL = "mcp__ccd_session_mgmt__send_message"
+# The sends that name a session by id. The app forwards a SendMessage as the desktop send.
+APP_SENDS = (CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL)
+SESSION_SENDS = dict({tool: ("session_id", "message") for tool in APP_SENDS}, SendMessage=("to", "message"))
+
+
+def session_send(tool: str, tool_input: Any) -> Optional[tuple[Any, Any]]:
+    """(target, text) of a session send (SESSION_SENDS), each as the call holds it, else None."""
+    fields = SESSION_SENDS.get(tool)
+    if fields is None or not isinstance(tool_input, dict):
+        return None
+    return tool_input.get(fields[0]), tool_input.get(fields[1])
+
+
+# The claude-artifacts verbs that publish a page. skills/waiting-page/session_lists.py adds edit_version, which the
+# guard's page check does not judge.
+PAGE_PUBLISH_VERBS = ("publish_files", "publish_version")
+
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
 CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
