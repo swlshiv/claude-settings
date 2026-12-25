@@ -20,8 +20,8 @@ remote-tracking refs only: no local branch, no tag, no working tree.
 The sweep never stops a program a live session still needs. It can stop four
 kinds. The first is an orphaned TCP listener inside a repository or worktree this
 sweep covers. The second is an orphaned dead-rooted server. The third is an
-orphan of a test run whose test folder is gone (a full run only). The fourth is an
-iOS simulator that a session booted. The first three must be owned by the account
+orphan of a test run whose test folder is gone (a full run only, never the run at
+a session's end). The fourth is an iOS simulator that a session booted. The first three must be owned by the account
 running the sweep. See "Orphaned TCP listeners" and "Dead-rooted servers" below.
 A simulator is machine-wide. The sweep stops only a device that a session booted,
 that is idle, and that the owner did not boot (decision
