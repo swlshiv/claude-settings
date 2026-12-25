@@ -104,7 +104,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
             queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
             _m.record_lift(lifts, _m.RED_FLAG, _m.red_base(root, host, base, red_ok))
         branch = info["branch"]
-        tmp, wt = _m.open_worktree(root, info, base)  # the fetch that makes the head readable below
+        with _m.timed_phase("open-head"):
+            tmp, wt = _m.open_worktree(root, info, base)  # the fetch that makes the head readable below
         refused = _m.head_config_refusal(root, info["head"], base)  # a head stamp the running tool cannot read must stop before any claim or push, as on the ready path
         if refused:
             raise _m.Stop(f"{refused} #{n} was not claimed or merged. {_m.HEAD_CONFIG_CITE}")
@@ -121,7 +122,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
             raise _m.Stop(clash)
         sc = _m.base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp  # glossary-ok: base_stamp_config is the existing function name, read by its tests
         def waited_for_head(pushed_sha, wait, stays):
-            """Under a queue (no merge lock is held): run `wait` (a bounded wait on GitHub or a run), then re-read the pull request:
+            """Under a queue (no merge lock is held): run `wait` (a wait on GitHub or a run), then re-read the pull request:
             it must still be on `base` at `pushed_sha`, the head this run pushed."""
             wait()
             again = host.pr(n)
@@ -181,16 +182,17 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                 claim_sha = info["head"]
                 _m.say(f"merge: resumed. {branch} already holds the claim {resumed}.")
             if trailer:  # the head was read green above, before this push cancels its run
-                _m.require_lock(lock)
-                claim_sha = _m.commit_claim(wt, trailer)
-                _m.push_branch(wt, branch)
-                pushed = True
-                _m.say(f"merge: {trailer} pushed to {branch} at {claim_sha[:9]}.")
-                if no_ci:  # no run starts on the pushed commit, so there is no second step to wait for: the merge call names it once GitHub shows it
-                    if queue:  # the wait is up to five minutes
-                        waited_for_head(claim_sha, lambda: _m.wait_claimed_head(host, n, claim_sha, branch), f"The claim stays on {branch}.")
-                    else:
-                        _m.wait_claimed_head(host, n, claim_sha, branch)
+                with _m.timed_phase("record-claim"):  # the claim commit, its push and, with no CI, the wait for GitHub to show it
+                    _m.require_lock(lock)
+                    claim_sha = _m.commit_claim(wt, trailer)
+                    _m.push_branch(wt, branch)
+                    pushed = True
+                    _m.say(f"merge: {trailer} pushed to {branch} at {claim_sha[:9]}.")
+                    if no_ci:  # no run starts on the pushed commit, so there is no second step to wait for: the merge call names it once GitHub shows it
+                        if queue:  # the wait has no time limit (wait_pushed_head)
+                            waited_for_head(claim_sha, lambda: _m.wait_claimed_head(host, n, claim_sha, branch), f"The claim stays on {branch}.")
+                        else:
+                            _m.wait_claimed_head(host, n, claim_sha, branch)
             elif not resumed:
                 _m.say("merge: nothing to claim.")
         sha = claim_sha or info["head"]
@@ -342,7 +344,8 @@ def confirm_merged(root, cfg, n, host, info):
         plan_base = parent.strip() if c == 0 and parent.strip() else None
         names, c = "", 1
         if _m.git(root, "cat-file", "-e", sha + "^{commit}")[0] == 0:
-            tmp, wt = _m.add_worktree(root, sha)
+            with _m.timed_phase("open-head"):
+                tmp, wt = _m.add_worktree(root, sha)
             if plan_base:
                 try:
                     c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{plan_base}...{sha}")

@@ -39,7 +39,7 @@ A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.p
 - The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
 - The Stop input's `background_tasks` and `session_crons` are both there and empty.
 - No prompt or wake reached the transcript after the hook started.
-- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the last 2 MB of the transcript, the finding holds.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the transcript, the finding holds.
 
 Limits:
 

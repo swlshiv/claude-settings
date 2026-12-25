@@ -276,7 +276,7 @@ class GhLock(Lock):
         self.now, self.pause = now, pause
         self.cwd = cwd  # where `gh` runs: {owner}/{repo} in a route names the repo of this directory
 
-    def api(self, *a, once=False, idempotent=False, landed=None):
+    def api(self, *a, once=False, idempotent=False, landed=None, resend=None):
         """The one home of every lock `gh api` call. A rate limit, or a network error on a GET, an `idempotent` call or a write whose `landed` check says it did not land, is retried NET_RETRIES times with `self.pause`
         (the ladder or GitHub's reset time on a rate limit), then the last (code, output) returns: the caller raises NetStop when is_net says so.
         Every call asks for the headers (-i), and retry_net drops the block.
@@ -284,7 +284,7 @@ class GhLock(Lock):
         ponytail: no retry where merge.no_retry says so, as in Host.gh. A rate wait follows the ladder: 60 + 300 + 900 s = 21 minutes per call at most."""
         path = next((x for x in a if x.startswith("repos/")), " ".join(a))
         retries = 0 if once or _m.no_retry() else _m.NET_RETRIES
-        c, out, _ = _m.retry_net(lambda: _m.sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, _m.net_method(a), idempotent, landed)
+        c, out, _ = _m.retry_net(lambda: _m.sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, _m.net_method(a), idempotent, landed, None, resend)
         return c, out
 
     def ref_sha(self, b):
@@ -344,6 +344,16 @@ class GhLock(Lock):
         A network error or rate limit is never "gone", though its text may hold "404" (a user id, a request id)."""
         return not _m.is_net(1, out) and ("404" in out or "Not Found" in out or "does not exist" in out)
 
+    def delete_ref(self, b, token, landed=None):
+        """DELETE the lock ref. After each wait, a rate limit's included, the ref is read again, and the DELETE is resent only while the ref holds `token`.
+        -> (code, output, what the ref held at the last such read; `token` when there was none). A failed re-read raises, with no resend."""
+        held = [token]
+        def resend():
+            held[0] = self.ref_sha(b)
+            return held[0] == token
+        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}", landed=landed, resend=resend)
+        return c, out, held[0]
+
     def delete(self, b, token):
         """A release that meets a network error is retried: no expiry backs up a lock this leaves."""
         def landed():  # a lost reply may have removed the ref, and another run taken the lock since: resend only while it holds this run's commit
@@ -351,16 +361,21 @@ class GhLock(Lock):
                 return self.ref_sha(b) != token
             except _m.Stop:
                 return None
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}", landed=landed)
-        return (0, out) if c and self.gone(out) else (c, out)
+        c, out, held = self.delete_ref(b, token, landed)
+        return (0, out) if c and (held != token or self.gone(out)) else (c, out)  # off the ref: this run's lock is released
 
     def unlock(self, b):
-        """-> True when it removed the lock, False when no lock was there. The ref is read again just before the delete, and a lock another run took
-        since the first read stays. ponytail: a take between that second read and the DELETE is still removed; the API has no leased delete."""
+        """-> True when it removed the lock, False when no lock was there. The ref is read again just before the delete and before each resend, and a lock
+        another run took since the first read stays. ponytail: a take between such a read and its DELETE is still removed; the API has no leased delete."""
+        taken = "another run took the merge lock since it was read, so it is left as is " + _m.LOCK_CITE + ". Run merge --unlock again only if no run holds it."
         judged = self.ref_sha(b)
         if self.ref_sha(b) != judged:
-            raise _m.Stop("another run took the merge lock since it was read, so it is left as is " + _m.LOCK_CITE + ". Run merge --unlock again only if no run holds it.")
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
+            raise _m.Stop(taken)
+        c, out, held = self.delete_ref(b, judged)
+        if c and held != judged:
+            if held is None:
+                return False  # removed by someone else during the wait
+            raise _m.Stop(taken)
         if c and _m.is_net(c, out):
             raise _m.NetStop("unlock failed " + _m.LOCK_CITE + ", still failing. Run again: " + out)
         if c and not self.gone(out):

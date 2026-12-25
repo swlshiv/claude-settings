@@ -256,6 +256,7 @@ FAMILIES = {
     "rework-off-page": "the page writer: an item whose text says being reworked is not written unless its status is closed, and a str_replace that adds the phrase is refused",
     "item-field-rendered": "the page writer: a write names only item fields the page renders (the itemFields block of page.html)",
     "page-item-design": "the page writer: a design picture that misses its focus, its state or its height is refused at write, and an allowed publish of the waiting page records the published file",
+    "page-call-unread": "a page database call with a method or an input shape the checks cannot read is refused; any server's call reaches the page rules; reads and unrelated tools pass",
     "page-writer-only": "the page writer: an item write of the waiting page is refused unless the session holds lease/triage, an agent of the holder passes, and a lease that cannot be read refuses",
     "rule9": "rule 9, the agent model floor",
     "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder, test-author or designer spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer, Explore, refuter, design-reviewer or record-writer spawn passes",
@@ -700,6 +701,11 @@ MACOS_REACH = {
     ("hooks/guard_rm_var.py", "_rm_real"): lambda family, session: family == "rm-var",
     ("hooks/proc_env.py", "_entries"): lambda family, session: session is not None,
     ("hooks/git_reads.py", "_process_start_ms"): lambda family, session: family in ("kill", "branch-worktree"),
+    # No guard case calls these three readers of a live git (the dead-ref-lock clear); hooks/test_git_reads.py proves them, and
+    # janitor/test_sweep.py runs the cwd read on macOS. The rows name the kill family, already in the slice, so they add no case.
+    ("hooks/git_reads.py", "_git_pids"): lambda family, session: family == "kill",
+    ("hooks/git_reads.py", "_named_git_dirs"): lambda family, session: family == "kill",
+    ("hooks/git_reads.py", "_process_cwd_lsof"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_process_parents"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_pid_cwd"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_ps_ppid"): lambda family, session: family == "kill",

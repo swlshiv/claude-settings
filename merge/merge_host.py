@@ -41,29 +41,38 @@ class Host:
     commit_message = None  # set by confirm just before the merge: one line per reason flag that lifted a check. None leaves GitHub's default message
     merged_at = None  # the pull request's merged_at, set by merge from its read after the PUT; None when that read did not show this head merged
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
+    resend_check = None  # set by merge around its PUT: runs before each resend of a write, never of a GET, and False stops it (retry_net)
+    instead = None  # set by api around its own gh call: gh asks it on a rate limit, before the wait, and True means another identity takes the read, so the failed reply returns at once. Not a keyword of gh, so an override with fewer keywords keeps working
 
     def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `once`: no retry at all, a rate limit included.
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        raw = []
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
+        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait (resend_check runs one) never sees it
+        raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
         def call():
             c, out = _m.sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
             out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
-            raw[:] = [out]
+            raw[:] = [out, c]
             return c, out
 
         def app_refused():
             return app and bool(_m.APP_REFUSED.match(raw[0]))
-        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, _m.net_method(args), idempotent, landed, app_refused)
+
+        def final():
+            body = _m.split_headers(raw[0])[1]
+            if instead and _m.is_net(raw[1], body) and _m.RATE_LIMIT.search(body) and instead():
+                left.append(True)
+            return app_refused() or bool(left)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, _m.net_method(args), idempotent, landed, final, None if _m.net_method(args) == "GET" else self.resend_check)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
-        if _m.is_net(c, out) and not app_refused():
+        if _m.is_net(c, out) and not (app_refused() or left):
             raise _m.NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
         return c, raw[0] if "-i" in args else out
 
@@ -143,8 +152,8 @@ class Host:
         A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
         reads fresh. A write is never refused.
-        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
-        a 401 also drops the token (drop_app_token)."""
+        A GET of an App route with no `token` goes with an App's token (app_token). A 401, 403, 404 or 429 to it is sent again as the owner, with one line;
+        a 401 also drops the token (drop_app_token). Any GET with no `token` that meets the owner's rate limit goes to an App in place of the wait."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -161,18 +170,35 @@ class Host:
         app = _m.app_token(self, rel) if keep and token is None and _m.net_method([*args, *extra]) == "GET" else None
         if keep and bulk:
             self.refuse_bulk(rel or "(repo)", app=bool(app))
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
-        if body is None:
-            c, out = self.gh([*args, *extra], self.cwd, **opts)
-        else:
+        spare = []  # the App token that takes over a read the owner's rate limit stopped
+
+        def instead():
+            spare[:] = filter(None, [_m.app_token(self, rel, rate_limited=True)])
+            return bool(spare)
+
+        def send():
+            takes_over = instead if keep and not app and token is None and _m.net_method([*args, *extra]) == "GET" else None
+            opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
+            if body is None:
+                self.instead = takes_over
+                try:
+                    return self.gh([*args, *extra], self.cwd, **opts)
+                finally:
+                    self.instead = None
             fd, tmp = _m.tempfile.mkstemp(prefix="merge-body-", suffix=".json")
             try:
                 with _m.os.fdopen(fd, "w", encoding="utf-8") as f:
                     _m.json.dump(body, f)
-                c, out = self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
+                return self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
             finally:
                 with _m.contextlib.suppress(OSError):
                     _m.os.unlink(tmp)
+
+        c, out = send()
+        if spare:
+            app = spare[0]
+            print(f"merge: the owner's login hit GitHub's rate limit on the read of {rel}, so an App reads it {_m.APP_CITE}.", file=_m.sys.stderr)
+            c, out = send()
         refused = _m.APP_REFUSED.match(out) if app and c else None
         if refused:
             if refused.group(1) == "401":
@@ -324,7 +350,7 @@ class Host:
         """-> the pr() fields of pull request n, one read, with no change to this Host. A failed read is a Stop."""
         c, out = self.api(f"pulls/{self.pr_number(n)}", memo=False)  # a poll waits for the head to move after a push, so it never reads the memo
         if c:
-            raise _m.Stop("reading the pull request failed " + _m.READ_CITE + ": " + out)
+            raise _m.UnknownStop("reading the pull request failed " + _m.READ_CITE + ": " + out)
         return self.info(_m.json.loads(out))
 
     def pr(self, n):
@@ -1549,13 +1575,32 @@ class Host:
         # The old `gh pr merge` (no --admin) refused a BLOCKED or BEHIND pull request itself. The REST PUT does not: a token that may bypass branch
         # protection merges it. So read the pull request right before the PUT; blocked or behind is a proven refusal, and no PUT is sent. Clean, unstable and the rest go on.
         taken = self.take_base or self.base  # confirm sets take_base to the base it read under the lock; with none, the last pr() read. The PUT lands on whatever base the PR has now
-        p = self.pr(n)
-        if p["base"] != taken:
-            return None, f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. No merge call was sent."
-        state_now = p["merge_state"]
-        if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
-            return None, (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so no merge call was sent."
-                          + (" " + _m.NONE_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
+        def refusal(p, sent="no merge call was sent"):
+            """-> why no merge call may be sent for the pull request as read, else None. `sent` says what was sent before this read."""
+            if p["base"] != taken:
+                return f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. {sent[0].upper()}{sent[1:]}."
+            state_now = p["merge_state"]
+            if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
+                return (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so {sent}."
+                        + (" " + _m.NONE_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
+            return None
+        why = refusal(self.pr(n))
+        if why:
+            return None, why
+        refused_late, unread = [], []
+        after_one = "what was sent did not merge it, and no further merge call was sent"
+
+        def unchanged():  # before a resend of the PUT, after a wait that can last 900 s: read the pull request again
+            try:
+                p = self.pr(n)
+            except (_m.Stop, _m.NetStop, ValueError, KeyError, TypeError) as e:
+                unread.append(str(e))
+                return False
+            if p["state"] != "OPEN":
+                return False  # merged or closed: no resend, and the read after the call reports which. A closed one keeps the claim: only an open one is a refusal
+            moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}: {after_one}."
+            refused_late[:] = filter(None, [refusal(p, after_one) or moved])
+            return not refused_late
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
             try:
@@ -1569,10 +1614,17 @@ class Host:
             except (ValueError, KeyError, TypeError, AttributeError):
                 return None
         lost = False
+        self.resend_check = unchanged
         try:
             c, out = self.api(f"pulls/{n}/merge", method="PUT", landed=merged_at_sha, body={"merge_method": method, "sha": sha, **({"commit_message": self.commit_message} if self.commit_message else {})})
         except _m.NetStop as e:
             lost, c, out = True, 1, str(e)
+        finally:
+            self.resend_check = None
+        if unread:
+            raise _m.NetStop(f"the merge of #{n} may have landed, and the read before a resend failed. Nothing was reverted. Read the pull request #{n} before a new run {_m.REFUSED_CITE}.\n{unread[0]}")
+        if refused_late:
+            return None, refused_late[0]  # no PUT sent has landed: a rate limit refuses it, and after a network error merged_at_sha read it as not landed
         try:
             c2, view = self.api(f"pulls/{n}", memo=False)
             d = _m.json.loads(view) if not c2 else None
@@ -1595,7 +1647,8 @@ class Host:
                 raise _m.NetStop(f"the merge call of #{n} did not merge it by the pull request's read, and main cannot be read to tell whether the merge landed. Nothing was reverted. Check {taken} for the merge of #{n}: "
                               f"if it is there, do the after-merge steps by hand; if not, run again {_m.REFUSED_CITE}.\n{out}")
         if lost:
-            raise _m.NetStop(f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
+            raise _m.NetStop(f"#{n} is closed, and was not merged. Nothing was reverted {_m.REFUSED_CITE}." if state == "CLOSED"  # no gh text: it says to run again
+                             else f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
         if not c:  # exit 0 and still OPEN: not a refusal (a queued merge, or a lagging read). The claim stays.
             raise _m.NetStop(f"the merge call of #{n} exited 0, but the pull request still reads OPEN. Nothing was reverted. Check the pull request #{n} on GitHub: "
                           f"if it merged, do the after-merge steps by hand; if it is open, run again {_m.REFUSED_CITE}.\n{view}")
