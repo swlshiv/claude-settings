@@ -391,9 +391,10 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn(layer, row, name)
                 self.assertTrue(row["gold"][layer], name)
                 cell = row[layer]
-                self.assertEqual(len(cell), 1, name)
+                self.assertEqual(len(set(cell) - ({"select"} if cell.get("run") == "ruff" else set())), 1, name)
                 if "skip" in cell:
                     self.assertTrue(cell["skip"].strip() and "\n" not in cell["skip"], name)
+        self.assertEqual(std["languages"]["python"]["lint"].get("select"), ["F", "E9"])
         self.assertEqual(std["languages"]["astro"]["typecheck"], {"run": "astro-check"})
         for tool in ("ruff", "mypy", "shellcheck-py", "typescript", "@astrojs/check"):
             self.assertRegex(std["tools"][tool], r"^\d+\.\d+\.\d+(\.\d+)?$")
@@ -907,6 +908,11 @@ class RuffRuleSet(unittest.TestCase):
         out = self.ran({"sub/pyproject.toml": '[tool.ruff]\nselect = ["E", "F"]\n', "sub/b.py": STYLE_PY}, 1)
         self.assertIn("E722", out)
         self.own_line(out, "sub/pyproject.toml")
+
+    def test_select_in_an_extended_file_is_kept(self):
+        out = self.ran({"ruff.toml": 'extend = "base.toml"\n', "base.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "base.toml")
 
     def test_config_that_does_not_parse_fails_and_is_named(self):
         # No Python sits under docs/, so ruff itself never reads this file.
