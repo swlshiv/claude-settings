@@ -120,15 +120,13 @@ REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in prop
 REPLY_ANCHOR = "style-simple-answer-short"
 REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", "style-correct-over-brief")
 # THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
-# command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
+# command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less one full hang stop less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
 # refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
 # Each judge's model and effort are its row of the model table (decision agent-model-cap), read when the call runs. SPAWN_ROW and QUESTION_ROW
 # key the JUDGES table, and judge_call below is the one place that passes each. The plain asks use the `local_time` row.
 SPAWN_ROW = "agent spawn judge"
 QUESTION_ROW = "question reviewer"
-QUESTION_MARGIN_ROW = "judge-margin-question"
-SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 600 (limits row
 # `local-time-hook-timeout`), so OPUS_ASK_TIMEOUT plus start-up fits. The owner's text follows the last line of each prompt.
@@ -208,9 +206,8 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the row's
-# time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
-PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the hook's
+# time left (limits.judge_seconds_left, called there).
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
     "1. The Goal is in the owner's terms.\n"
@@ -344,14 +341,14 @@ PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
 
 
 def spawn_timeout(started):
-    """The spawn call's limit: the row's time left after its margin row and the seconds since `started`. Read inside main's
+    """The spawn call's limit: the time left of its hook since `started` (limits.judge_seconds_left). Read inside main's
     try, so an unimportable limits module fails the spawn judge open with one stderr line and touches no question call."""
     import limits
-    return limits.judge_seconds_left(SPAWN_MARGIN_ROW, started)
+    return limits.judge_seconds_left(started)
 
 
 def call_timeout(tool, started):
-    """The limit of tool `tool`'s one model call: the row's time left after its margin row and the seconds since `started`,
+    """The limit of tool `tool`'s one model call: the time left of its hook (limits.judge_seconds_left) since `started`,
     the hook's time.monotonic reading at the start of main(). A question or page call whose limits module cannot be imported
     has no time to wait: 0, so the call ends at once and the question is refused as Unvetted, never passed."""
     if tool in ("Agent", "Workflow"):
@@ -360,7 +357,7 @@ def call_timeout(tool, started):
         import limits
     except Exception:
         return 0.0
-    return limits.judge_seconds_left(QUESTION_MARGIN_ROW, started)
+    return limits.judge_seconds_left(started)
 
 
 def writes_an_item(args):
@@ -953,8 +950,8 @@ def main():
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
-        if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
-            if isinstance(tool, str) and tool.startswith(shared_names.CLAUDE_ARTIFACTS_DB):
+        if tool not in JUDGES:  # a db_write reads as the ArtifactData write it stands for
+            if shared_names.is_page_call(tool, args):
                 tool, args = _artifact_data(tool, args)
             if tool not in JUDGES:
                 return 0
@@ -986,7 +983,8 @@ def main():
             units = question_form.chat_units(args)
             if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused
                 import guard_search_claim  # the send-side family: one reader of a Sheet check line, shared with Stop
-                why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
+                claimed = "\n".join(words for _, words in question_form.chat_units(args, sources=True))
+                why = guard_search_claim.box_refusal(claimed, payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.RULE, why)
                 why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))
@@ -998,7 +996,7 @@ def main():
                     if why:
                         return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
-            if payload.get("tool_name") == shared_names.CLAUDE_ARTIFACTS_DB + "write_files":
+            if shared_names.page_db_method(payload.get("tool_name")) == "write_files":
                 unread_files = _unread_files(args, payload.get("cwd") or "")
                 if unread_files:
                     return refuse(payload, tool, args, QUESTION_RULE, UNREAD_FILE % ", ".join(unread_files))

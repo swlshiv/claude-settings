@@ -50,8 +50,8 @@ def with_stake(item, departs=True):
 
 def with_shown(data):
     """A copy of a waiting-page write's data with the fields a session's write carries when it writes options: `shown`,
-    the options as first shown (key, id, label), and an id on each option that has none (opt-<n>, n its 1-based
-    position). Data with no options list is returned as it is. The fill's one home is hooks/test_call_judge.py
+    the options as first shown (key, id, label), an id on each option that has none (opt-<n>, n its 1-based
+    position), and the `source` of its loss that rule question-form wants. Data with no options list is returned as it is. The fill's one home is hooks/test_call_judge.py
     (with_frozen_fields). A section cannot import it, since that import makes and sweeps a run folder, so this copy
     holds the same fill for the guard's sections."""
     if not isinstance(data, dict) or not isinstance(data.get("options"), list):
@@ -61,6 +61,7 @@ def with_shown(data):
         if isinstance(option, dict):
             option = dict(option)
             option.setdefault("id", "opt-%d" % (i + 1))
+            option.setdefault("source", "docs/plan.md:12")
         filled.append(option)
     found = dict(data, options=filled)
     found["shown"] = [{"key": o.get("key"), "id": o.get("id"), "label": o.get("label")}
@@ -183,6 +184,12 @@ add("port question: a copy install with lint/ beside it denies a batch with toda
     tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch", guard=QF_COPY_GUARD,
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": pq_item()}])
+# The page call check loads lint/_transcript.py first, which puts lint/ on the path, so the case above passes even when
+# question_form.py is not told its install folder. page.html has no such second route, so this case needs that folder.
+add("port question: a copy install finds the page's own field list and refuses a field outside it", "deny",
+    "item-field-rendered", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
+    guard=QF_COPY_GUARD, writes=[{"op": "set", "collection": "items", "doc_id": "suspense-cards",
+                                  "data": dict(PQ_GOOD, zzUnrenderedField="x")}])
 add("port question: a copy install with lint/ beside it allows a plain call (control)", "allow",
     cwd=NOGIT, guard=QF_COPY_GUARD, command="ls")
 # A module that a copy install loads from hooks/guard.d/<id>/ finds the install's lint/ from there (decision

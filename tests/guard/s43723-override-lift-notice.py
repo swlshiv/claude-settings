@@ -255,11 +255,11 @@ def ovl_veto_crash_check():
     guard_file = os.path.join(folder, "hooks", "guard.py")
     with open(guard_file, encoding="utf-8") as handle:
         source = handle.read()
-    head = "def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:\n"
+    head = "def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: bool = False) -> bool:\n"
     if source.count(head) != 1:
         return False, "setup: guard.py does not hold one never_lifted definition line"
     crashing = source.replace("\ndef judge(payload)",
-                              "\ndef never_lifted(*_args):\n    raise RuntimeError(\"veto read\")\n\n\ndef judge(payload)")
+                              "\ndef never_lifted(*_args, **_kwargs):\n    raise RuntimeError(\"veto read\")\n\n\ndef judge(payload)")
     if crashing == source:
         return False, "setup: guard.py holds no judge definition to put the crashing veto before"
     write(guard_file, crashing)

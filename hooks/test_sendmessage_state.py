@@ -1608,9 +1608,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(busy, [], "no busy call in either run; got %r" % busy)
 
     def test_the_wording_call_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
-        # Pick 92b, on a fake clock in this process, so it holds on Windows too. The deadline is the 600 s row less the busy
-        # margin row judge-margin-send-busy: the wording call waits that less its own margin, and the join waits the deadline.
-        # No busy call runs and no board read runs (the reader stub counts any call).
+        # Pick 92b, on a fake clock in this process, so it holds on Windows too. The wording call waits the 600 s row less
+        # one full hang stop. The join waits for that bounded call: longer than the call and short of the app's cut, or
+        # with no limit of its own. No busy call runs and no board read runs (the reader stub counts any call).
         import contextlib
         import io
         import threading
@@ -1642,12 +1642,13 @@ class CostTests(unittest.TestCase):
         self.assertEqual(reads, [], "no board read runs for a send; got %r" % reads)
         self.assertEqual([key for key, _ in calls], ["wording"], "the wording call only; got %r" % calls)
         row = limits.limit(limits.COMMAND_HOOK_ROW)
-        margin_busy = limits.limit("judge-margin-send-busy")
-        margin_wording = limits.limit("judge-margin-send-wording")
-        self.assertEqual(calls[0][1], row - margin_busy - margin_wording,
-                         "the wording call waits %r s, want the deadline less its margin %r s" % (calls[0][1], margin_wording))
-        self.assertEqual(joins, [row - margin_busy],
-                         "the join waits %r s, want the deadline, 600 s row less the busy margin" % (joins,))
+        room = cost_probe.judge_room()  # the clock is frozen, so no time is spent
+        self.assertEqual(calls[0][1], room,
+                         "the wording call waits %r s, want the 600 s row less one hang stop, %r s" % (calls[0][1], room))
+        self.assertEqual(len(joins), 1, "one join of the wording call; got %r" % (joins,))
+        self.assertTrue(joins[0] is None or calls[0][1] < joins[0] < row,
+                        "the join waits %r s: it must outlast the %r s call and end before the app's %r s cut"
+                        % (joins[0], calls[0][1], row))
 
     def test_the_send_judge_calls_name_their_log_on_every_platform(self):
         # Pick 94b, in this process so it holds on Windows too: the wording call names the log its judge-call line goes to, by

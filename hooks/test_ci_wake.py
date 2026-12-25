@@ -3,7 +3,9 @@
 
 Run it from the repository root:
 
-    python hooks/test_ci_wake.py
+    python hooks/test_ci_wake.py                    every case
+    python hooks/test_ci_wake.py <case_name>...     only the named `case_` functions, on the same fixtures
+    python hooks/test_ci_wake.py --list             the names
 
 The hook is a PostToolUse command hook for the Bash and PowerShell tools, registered with
 `asyncRewake: true`. Claude Code runs it in the background. Exit 2 wakes the session, and its
@@ -34,7 +36,7 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
 - One watcher runs per PR. A second watcher for the same PR exits 0 with no output and no watch.
   A killed watcher, or a finished one, releases the PR.
 - Any uncaught error exits 2 with one "unknown" line, never exit 1.
-- A repo with no active workflow wakes once, exit 2, with one CI line on the head sha7. That line is
+- A head that no run can start for wakes once, exit 2, with one CI line on the head sha7. That line is
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
   merge tool's verdict on that commit (merge/merge_main_run.py main_run_verdict, faked by VERDICT_LAUNCHER here)
@@ -262,11 +264,13 @@ def repo_of(args):
 
 def call_repo(args, fx):
     """The repo a gh call reaches, as gh picks it: its own -R or --repo or the repo in its api path,
-    else GH_REPO, else the folder's repo (the fixture's cwd_repo)."""
+    else GH_REPO, else the folder's repo: the fixture's folder_repos entry for the name of the folder gh runs in,
+    else its cwd_repo."""
     named = repo_of(args)
     if named:
         return named
-    return os.environ.get("GH_REPO") or fx.get("cwd_repo", "")
+    folder = os.path.basename(os.getcwd())
+    return os.environ.get("GH_REPO") or fx.get("folder_repos", {}).get(folder) or fx.get("cwd_repo", "")
 
 def here(entry, args, fx):
     """True when a gh call reaches a fixture entry. An entry with no repo is in every repo."""
@@ -361,7 +365,7 @@ def rest_pr(p):
     set in the fixture) reads closed, with merged true and its merge commit's sha."""
     merged = bool(p.get("merge_commit_sha"))
     return {"number": p["number"], "draft": p["isDraft"], "state": "closed" if merged else p["state"].lower(),
-            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "base": {"ref": "main"},
+            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "base": {"ref": p.get("base", "main")},
             "merged": merged, "merged_at": "2026-12-05T23:00:00Z" if merged else None,
             "merge_commit_sha": p.get("merge_commit_sha")}
 
@@ -820,7 +824,7 @@ NO_ROLLUP_RED = run(995, "checks", "failure", [job("lint", "success"), job("unit
 
 def workflow_text(jobs):
     """A minimal workflow file that defines each named job: plain YAML, one key per job under `jobs:`."""
-    return "name: checks\non: pull_request\njobs:\n" + "".join(
+    return "name: checks\non: [pull_request, push]\njobs:\n" + "".join(
         "  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n" % name for name in jobs)
 
 
@@ -1137,8 +1141,8 @@ def write_checkout(folder, checkout, git=None):
         flow = os.path.join(folder, ".github", "workflows")
         os.makedirs(flow)
         for name, text in checkout.items():
-            with open(os.path.join(flow, name), "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+            with open(os.path.join(flow, name), "wb") as f:   # bytes pass as they are, for a file that is not UTF-8
+                f.write(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
 def nested_folder(root, sub):
@@ -1328,14 +1332,15 @@ def expect_silent(label, res):
     check("%s: exit 0, no output" % label, res.rc == 0 and not res.hung and res.lines == [], why(res))
 
 
-def expect_closing_line(label, res):
-    """A repo with no active workflow wakes once: exit 2, and one CI line on the head sha7. The line reads
-    `CI none on <sha7>: no active workflow`, never green: a green line would say CI passed. The line reaches
+def expect_closing_line(label, res, sha7=SHA7):
+    """A head with no CI to wait for wakes once: exit 2, and one CI line on the head sha7. The line reads
+    `CI none on <sha7>: no workflow starts for this head`, true with no active workflow and with active workflows that
+    none start for the head, never green: a green line would say CI passed. The line reaches
     the transcript only through that exit-2 wake, and the Stop cases read whether a none line closes the wait."""
     v = verdict_of(res)
     check("%s: exit 2, one CI none line on sha7 (the wake line)" % label,
-          res.rc == 2 and not res.hung and v is not None and v[0] == "none" and v[1] == SHA7
-          and "no active workflow" in v[2], why(res))
+          res.rc == 2 and not res.hung and v is not None and v[0] == "none" and v[1] == sha7
+          and "no workflow starts for this head" in v[2], why(res))
 
 
 def expect_no_watch(label, res):
@@ -3122,11 +3127,11 @@ def load_module():
 
 def case_read_pr_maps_rest_fields():
     """read_pr gives the watch the names it reads (number, isDraft, headRefName, headRefOid, state, url)
-    from the REST names (number, draft, head.ref, head.sha, state + merged, html_url). A host-qualified repo
-    reads with --hostname. In process, on a fake gh."""
+    from the REST names (number, draft, head.ref, head.sha, state + merged, html_url), and baseRefName from base.ref,
+    absent when the answer names no base. A host-qualified repo reads with --hostname. In process, on a fake gh."""
     mod = load_module()
     rest_pr = {"number": 7, "draft": True, "state": "closed", "merged": True, "html_url": "https://github.com/o/r/pull/7",
-               "head": {"ref": "topic", "sha": SHA}}
+               "head": {"ref": "topic", "sha": SHA}, "base": {"ref": "release"}}
     seen = []
 
     def fake_gh(args, cwd, timeout=None):
@@ -3136,8 +3141,8 @@ def case_read_pr_maps_rest_fields():
     with mock.patch.object(mod, "gh", fake_gh):
         got = mod.read_pr("7", "ghe.example.com/o/r", None)
     check("read_pr maps the REST names",
-          got == {"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
-                  "url": "https://github.com/o/r/pull/7"}, repr(got))
+          got == dict({"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
+                       "url": "https://github.com/o/r/pull/7"}, baseRefName="release"), repr(got))
     check("read_pr: a host-qualified repo reads repos/o/r with --hostname",
           seen == [["api", "repos/o/r/pulls/7", "--hostname", "ghe.example.com"]], repr(seen))
     open_pr = dict(rest_pr, draft=False, state="open", merged=False)
@@ -3145,6 +3150,11 @@ def case_read_pr_maps_rest_fields():
         got = mod.read_pr("topic", "o/r", None)
     check("read_pr: a branch list answers its first PR as OPEN, not a draft",
           got["state"] == "OPEN" and got["isDraft"] is False and got["headRefOid"] == SHA, repr(got))
+    for name, base in (("no base key", {}), ("a null base", {"base": None}), ("a base with no ref", {"base": {}})):
+        answer = dict({k: v for k, v in rest_pr.items() if k != "base"}, **base)
+        with mock.patch.object(mod, "gh", lambda a, c, timeout=None: (0, json.dumps(answer), "")):
+            got = mod.read_pr("7", "o/r", None)
+        check("read_pr: an answer with %s names no baseRefName" % name, "baseRefName" not in got, repr(got))
 
 
 def case_gh_json_passes_its_timeout_to_gh():
@@ -3266,6 +3276,8 @@ def case_push_to_an_open_draft_pr_watches_the_pushed_head():
     for command in PUSH_BRANCH_FORMS:
         res = run_hook(push_payload(command, push_line(OLD_PUSH_SHA, SHA)), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
         expect_verdict("push to a draft PR, %s: green" % command, res, "green")
+        check("push to a draft PR, %s: a draft's green line names no merge step" % command,
+              "run merge" not in first_line(res), why(res))
         expect_watch("push to a draft PR, %s" % command, res, ["901"])
     res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
                    fixture([pr(12, draft=True)], [RED]), extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
@@ -3385,6 +3397,197 @@ def case_push_with_no_open_pr_costs_one_gh_read_and_writes_no_lock():
     expect_no_watch("push with no open PR: cost case", res)
     check("push with no open PR: no file written in the lock folder", os.listdir(lock) == [],
           "lock folder holds %r" % os.listdir(lock))
+
+
+# A head whose workflows cannot start a run for it. The workflow shapes are those of the owner's child repos: a
+# dispatch-only checks workflow beside a pages workflow that runs on a push to main (home, ios-adblock, degen), a
+# dispatch-only checks workflow alone (q_max), and a checks workflow on pull_request (banchi, mailaudit). The checkout
+# is a git repo whose HEAD is the PR's head (or the merge commit), so the workflows are tracked at that sha.
+PAGES_FLOW = "name: pages\non:\n  push:\n    branches: [main]\njobs: {}\n"
+DISPATCH_FLOW = "name: checks\n# pull_request: and push: are off\non:\n  workflow_dispatch:\njobs: {}\n"
+HOME_FLOWS = {"checks.yml": DISPATCH_FLOW, "pages.yml": PAGES_FLOW}
+DISPATCH_ONLY = {"checks.yml": 'name: checks\n"on": [workflow_dispatch]\njobs: {}\n'}
+NO_IGNORE_CONFIG = json.dumps({"defaultBranch": "main", "merge": {"ignoreChecks": []}})
+
+
+def flow(on):
+    """A workflow file whose `on:` block is `on`."""
+    return "name: checks\n%s\njobs: {}\n" % on
+
+
+def commit_on(folder, flows):
+    """A commit on HEAD of the fixture checkout `folder` whose workflow files are `flows`. -> its sha. HEAD stays."""
+    was = git_run(folder, "rev-parse", "HEAD")
+    shutil.rmtree(os.path.join(folder, ".github", "workflows"))
+    write_checkout(folder, flows)
+    git_run(folder, "add", "-A", ".github")
+    git_run(folder, "-c", "user.name=ci-wake-test", "-c", "user.email=ci-wake-test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "flows")
+    sha = git_run(folder, "rev-parse", "HEAD")
+    git_run(folder, "reset", "-q", "--soft", was)
+    return sha
+
+
+def head_checkout(flows, stamp=PAGES_MERGE_CONFIG, base_flows=None, base="main"):
+    """-> (folder, sha): a checkout whose HEAD commit tracks `flows` and `stamp`, and that commit's sha. Its origin/main
+    is HEAD, or with `base_flows` an earlier commit that tracks those: origin/<base> then holds `base_flows`, and a
+    `base` other than main leaves origin/main at HEAD. base=None, a PR answer that names no base: `base_flows` go to
+    origin/release and origin/main stays at HEAD."""
+    folder = checkout_folder(flows if base_flows is None else base_flows, stamp=stamp)
+    if base_flows is not None:
+        before = git_run(folder, "rev-parse", "HEAD")
+        git_run(folder, "reset", "-q", "--soft", commit_on(folder, flows))
+        if base != "main":
+            git_run(folder, "update-ref", "refs/remotes/origin/" + (base or "release"), before)
+            git_run(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return folder, git_run(folder, "rev-parse", "HEAD")
+
+
+def ready_at_head(flows, runs_green=True, files=(), base_flows=None, base="main"):
+    """`gh pr ready 12` in a checkout at the PR's head. -> (the result, the head's sha7). runs_green: the head has a
+    green run; else it has none, as a head no workflow starts for."""
+    folder, sha = head_checkout(flows, base_flows=base_flows, base=base)
+    p = dict(pr(12, sha=sha), files=list(files), base=base)
+    runs = [dict(GREEN, headSha=sha)] if runs_green else []
+    res = run_hook(dict(bash("gh pr ready 12"), cwd=folder), fixture([p], runs),
+                   extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE if runs_green else "4"})
+    return res, sha[:7]
+
+
+def case_head_that_no_workflow_starts_for_closes_the_wait():
+    """No tracked workflow at the head has a pull_request or pull_request_target trigger, or a push trigger that
+    matches the PR's branch (hook-wave-2), and no workflow at origin/<base> has a pull_request or pull_request_target
+    trigger: no run can start, so the ready and draft watches close with the no-CI line. The workflow list still shows
+    an active workflow."""
+    rows = (
+        ("dispatch checks and a pages push to main", HOME_FLOWS),
+        ("a quoted key and a flow list, dispatch only", DISPATCH_ONLY),
+        ("push to another branch only", {"checks.yml": flow("on:\n  push:\n    branches:\n      - 'release/**'")}),
+    )
+    for name, flows in rows:
+        label = "no run can start, %s" % name
+        res, sha7 = ready_at_head(flows, runs_green=False)
+        expect_closing_line(label, res, sha7)
+        expect_no_watch(label, res)
+    # The base differs from the head and still starts nothing for it: a push trigger of the base does not count, and
+    # the base read is the PR's own base, not main.
+    rows = (
+        ("the base runs pages on a push", DISPATCH_ONLY, HOME_FLOWS, "main"),
+        ("base release is dispatch only, main has pull_request", DISPATCH_ONLY, DISPATCH_ONLY, "release"),
+    )
+    for name, flows, base_flows, base in rows:
+        label = "no run can start, %s" % name
+        folder, sha = head_checkout(flows, base_flows=base_flows, base=base)
+        if base != "main":   # origin/main gets a pull_request file: a read of main in place of the base keeps watching
+            git_run(folder, "update-ref", "refs/remotes/origin/main",
+                    commit_on(folder, {"checks.yml": flow("on:\n  pull_request:")}))
+        res = run_hook(dict(bash("gh pr ready 12"), cwd=folder), fixture([dict(pr(12, sha=sha), base=base)], []),
+                       extra={"CI_WAKE_DEADLINE": "4"})
+        sha7 = sha[:7]
+        expect_closing_line(label, res, sha7)
+        expect_no_watch(label, res)
+    folder, sha = head_checkout(HOME_FLOWS)
+    res = run_hook(dict(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, sha)), cwd=folder),
+                   fixture([pr(12, draft=True, sha=sha)], []), extra={"CI_WAKE_DEADLINE": "4"})
+    label = "no run can start, a push to a draft PR"
+    expect_closing_line(label, res, sha[:7])
+    expect_no_watch(label, res)
+
+
+def case_head_that_a_workflow_may_start_for_is_still_watched():
+    """The other side of the no-CI close: a trigger that covers the head, or an `on:` the reader cannot read, keeps the
+    watch, and the head's green run wakes."""
+    rows = (
+        ("pull_request with types, and a push to main", {"checks.yml": flow(
+            "on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+            "  push:\n    branches: [main]\n  workflow_dispatch:"), "pages.yml": PAGES_FLOW}),
+        ("pull_request with a base filter and paths", {"checks.yml": flow(
+            'on:\n  push:\n    branches: [main]\n    paths:\n      - "src/**"\n  pull_request:\n    branches: [main]'),
+            "pages.yml": PAGES_FLOW}),
+        ("pull_request_target", {"checks.yml": flow("on:\n  pull_request_target:")}),
+        ("push with no branch filter", {"checks.yml": flow("on: [push, workflow_dispatch]")}),
+        ("push whose pattern matches the branch", {"checks.yml": flow("on:\n  push:\n    branches: ['hook-*']")}),
+        ("an on: map in braces", {"checks.yml": flow("on: {push: {}}"), "pages.yml": PAGES_FLOW}),
+        ("a second file that is not UTF-8", {"checks.yml": DISPATCH_FLOW, "other.yml": b"on: \xff\xfe\n"}),
+    )
+    for name, flows in rows:
+        label = "a run may start, %s" % name
+        res, sha7 = ready_at_head(flows)
+        expect_verdict(label, res, "green", sha7=sha7)
+        expect_watch(label, res, ["901"])
+    # The head is dispatch only, but GitHub reads the pull_request triggers from the merge ref and the base side: a
+    # branch cut before the base gained them still gets a run.
+    for name, base_on, base in (("pull_request", "on:\n  pull_request:", "main"),
+                                ("pull_request_target", "on: [pull_request_target]", "main"),
+                                ("pull_request, a base that is not main", "on:\n  pull_request:", "release")):
+        label = "a run may start, origin/%s has %s" % (base, name)
+        res, sha7 = ready_at_head(DISPATCH_ONLY, base_flows={"checks.yml": flow(base_on)}, base=base)
+        expect_verdict(label, res, "green", sha7=sha7)
+        expect_watch(label, res, ["901"])
+    folder, sha = head_checkout(DISPATCH_ONLY, base_flows={"checks.yml": flow("on:\n  pull_request:")})
+    res = run_hook(dict(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, sha)), cwd=folder),
+                   fixture([pr(12, draft=True, sha=sha)], [dict(GREEN, headSha=sha)]),
+                   extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    label = "a run may start, a push to a draft PR, origin/main has pull_request"
+    expect_verdict(label, res, "green", sha7=sha[:7])
+    expect_watch(label, res, ["901"])
+    # The answer names no base, so which base to read is unknown: origin/main is dispatch only and origin/release has
+    # pull_request.
+    label = "a run may start, the PR answer names no base"
+    res, sha7 = ready_at_head(DISPATCH_ONLY, base_flows={"checks.yml": flow("on:\n  pull_request:")}, base=None)
+    expect_verdict(label, res, "green", sha7=sha7)
+    expect_watch(label, res, ["901"])
+    # The head's own diff adds a workflow, which the checkout does not show yet.
+    label = "dispatch only in the checkout, the PR adds a workflow file"
+    res, sha7 = ready_at_head(HOME_FLOWS, files=[".github/workflows/ci.yml"])
+    expect_verdict(label, res, "green", sha7=sha7)
+    expect_watch(label, res, ["901"])
+
+
+def merge_at_head(flows, stamp, run_name, deadline):
+    """`merge 4399 --confirm` in a checkout at the merge commit, with one green push run of `run_name`, or none when
+    run_name is None. -> (the result, the merge sha, the fake verdict's env)."""
+    folder, sha = head_checkout(flows, stamp)
+    outcome = merge_tool_outcome("RUN_GREEN")
+    env = verdict_env(outcome, merge_line(outcome, sha))
+    runs = [run(940, run_name, "success", [job("lint", "success")], sha=sha, event="push")] if run_name else []
+    res = run_hook(dict(bash(MERGE_CMD), cwd=folder), fixture([pr(4399, merge_commit=sha)], runs),
+                   extra=dict(env, CI_WAKE_DEADLINE=deadline), launcher=VERDICT_LAUNCHER)
+    return res, sha, env
+
+
+def case_merge_with_no_push_run_to_wait_for_closes():
+    """No workflow outside merge.ignoreChecks runs on a push to the base: the merge watch waits for no run and wakes
+    with no unknown line. It ends silent, or with a CI none line."""
+    rows = (
+        ("only pages runs on main, and pages is ignored", HOME_FLOWS, PAGES_MERGE_CONFIG, "pages"),
+        ("dispatch only, nothing ignored", DISPATCH_ONLY, NO_IGNORE_CONFIG, None),
+        ("push to another branch only", {"checks.yml": flow("on:\n  push:\n    branches: [release]")},
+         NO_IGNORE_CONFIG, None),
+    )
+    for name, flows, stamp, run_name in rows:
+        label = "merge, %s" % name
+        res, sha, env = merge_at_head(flows, stamp, run_name, "4")
+        v = verdict_of(res)
+        check("%s: silent, or one CI none line" % label,
+              not res.hung and (res.rc == 0 and res.lines == [] or res.rc == 2 and v is not None and v[0] == "none"),
+              why(res))
+        check("%s: no run list or run view" % label, count(res, "run") == 0, why(res))
+        check("%s: the merge tool is not asked" % label, verdict_calls(env) == [], why(res))
+
+
+def case_merge_with_a_push_run_on_the_base_is_still_watched():
+    """The other side: a push to the base starts a workflow that merge.ignoreChecks does not name."""
+    checks = flow("on:\n  pull_request:\n  push:\n    branches: ['main']")
+    rows = (
+        ("checks and pages run on main", {"checks.yml": checks, "pages.yml": PAGES_FLOW}, PAGES_MERGE_CONFIG, "checks"),
+        ("only pages runs on main, and pages is not ignored", HOME_FLOWS, NO_IGNORE_CONFIG, "pages"),
+    )
+    for name, flows, stamp, run_name in rows:
+        label = "merge, %s" % name
+        res, sha, env = merge_at_head(flows, stamp, run_name, VERDICT_DEADLINE)
+        expect_main_run_wake(label, res, merge_tool_outcome("RUN_GREEN"), sha)
+        merge_watch_footprint(label, res, ["940"], sha=sha)
 
 
 class CostTests(unittest.TestCase):
@@ -4963,13 +5166,21 @@ def case_background_ready_ends_silent_when_the_pr_closes():
 def case_background_merge_ready_watches_the_head_then_says_the_next_step():
     """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
     re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
-    12 --confirm`."""
+    12 --confirm`, for a repo of the merge grant only: a PR of any other repo gets the plain green line."""
     label = "background merge 12 --ready, PR ready at its second read"
     res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
                    launcher=FAST_SLEEP_LAUNCHER)
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
-          and "run merge 12 --confirm" in first_line(res), why(res))
+          and first_line(res).count("run merge 12 --confirm") == 1, why(res))
+    for repo, granted in (("compassdc/q_max", True), ("example-org/example-repo", False)):
+        url = "https://github.com/%s/pull/12" % repo
+        res = run_hook(bash("merge 12 --ready", background=True),
+                       fixture([dict(pr(12, draft=True), url=url, turns_ready_at_read=2)], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+        line = first_line(res)
+        check("%s: a PR of %s %s the next step" % (label, repo, "names" if granted else "does not name"),
+              res.rc == 2 and not res.hung and line.startswith("CI green on %s" % SHA7)
+              and ("run merge" in line) == granted, why(res))
 
 
 def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
@@ -5041,13 +5252,160 @@ def case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_conf
     check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
 
 
-def main():
+REPO_SESSION, REPO_CLONE, REPO_TWIN = "o/session", "o/clone", "o/twin"
+# The name of the folder gh runs in picks the repo it reads (folder_repos). "my clone" is a path with a space.
+FOLDER_REPOS = {"session": REPO_SESSION, "clone": REPO_CLONE, "my clone": REPO_CLONE, "twin": REPO_TWIN}
+
+
+CD_BASE = []   # the one folder tree of the cd cases, built at its first use: no case writes into it
+TWIN_SHA = "a1" * 20   # the merge commit of the twin's merged pull request
+
+
+def cd_base():
+    """The base folder of the cd cases: the session's own folder, two clones, a clone below another folder, and a path
+    with a space. Each is a checkout whose origin's main holds the merge config, which the merge watch reads."""
+    if not CD_BASE:
+        base = tempfile.mkdtemp(prefix="cd-", dir=TMP)
+        for name in ("session", "clone", "my clone", "twin", "work/clone"):
+            folder = os.path.join(base, *name.split("/"))
+            os.makedirs(folder)
+            write_checkout(folder, CHECKOUT_DEFINES)
+            write_origin_main(folder, PAGES_MERGE_CONFIG)
+        CD_BASE.append(base)
+    return CD_BASE[0]
+
+
+def folder_case(command):
+    """Run `command` (with {base} for cd_base) from the session folder. PR 12 is red in the session's repo and green in
+    the clone's. The confirm cases' pull request is open in the session's and merged in the clone's and the twin's.
+    PR 5 is green in the clone's
+    and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
+    base = cd_base()
+    prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
+           pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
+           pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
+           pr(5, repo=REPO_CLONE), pr(5, sha=SHA_B, repo=REPO_TWIN)]
+    runs = [in_repo(RED_B, REPO_SESSION), in_repo(GREEN, REPO_CLONE), in_repo(RED_B, REPO_TWIN),
+            in_repo(PUSH_GREEN, REPO_CLONE), in_repo(dict(PUSH_GREEN, databaseId=934, headSha=TWIN_SHA), REPO_TWIN)]
+    green = merge_tool_outcome("RUN_GREEN")
+    env = verdict_env(green, merge_line(green))
+    # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
+    payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
+    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
+                   launcher=VERDICT_LAUNCHER if "4399" in command else None)
+    return res, env
+
+
+# A `cd` that `&&` joins to the call: the call runs only when that `cd` ran, so its folder is known.
+AND_PREFIXES = (
+    ("git fetch && cd", "git fetch && cd {base}/clone && "),
+    ("mkdir && cd", "mkdir -p {base}/clone && cd {base}/clone && "),
+    ("git fetch && cd && relative cd", "git fetch && cd {base}/work && cd clone && "),
+)
+
+
+def expect_two_folders(label, command, verdicts):
+    """One wake for each of two calls: `verdicts` holds the (colour, sha7) that each call's folder gives."""
+    res = folder_case(command)[0]
+    vs = verdicts_of(res)
+    check(label, res.rc == 2 and not res.hung and vs is not None and sorted((v[0], v[1]) for v in vs) == sorted(verdicts),
+          why(res))
+
+
+def case_the_watch_reads_the_folder_the_call_runs_in():
+    """A `cd` ahead of a merge or ready call, and a merge call's own -C, name the folder the watch reads. A move that
+    does not reach the call, or that cannot be told, leaves the session's folder."""
+    ready_rows = (
+        ("cd, then merge --ready", "cd {base}/clone && merge 12 --ready"),
+        ("cd, then verdict merge --ready", "cd {base}/clone && verdict merge 12 --ready"),
+        ("quoted cd to a path with a space, then merge --ready", 'cd "{base}/my clone" && merge 12 --ready'),
+        ("cd, then gh pr ready", "cd {base}/clone && gh pr ready 12"),
+        ("cd, then a relative merge -C", "cd {base}/work && merge -C clone 12 --ready"),
+    )
+    for name, command in ready_rows:
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    for name, command in (("cd, then merge --confirm", "cd {base}/clone && merge 4399 --confirm"),
+                          ("merge -C, then --confirm", "merge -C {base}/clone 4399 --confirm")):
+        expect_main_run_wake("%s: the clone's folder is read" % name, folder_case(command)[0],
+                             merge_tool_outcome("RUN_GREEN"))
+
+    for form, prefix in AND_PREFIXES:
+        for call in ("merge 12 --ready", "gh pr ready 12"):
+            expect_verdict("%s && %s: the clone's folder is read" % (form, call), folder_case(prefix + call)[0], "green")
+        expect_main_run_wake("%s && merge --confirm: the clone's folder is read" % form,
+                             folder_case(prefix + "merge 4399 --confirm")[0], merge_tool_outcome("RUN_GREEN"))
+    for name, command in (
+            ("a doubted cd, then a sure cd", "true && cd {base}/work; cd {base}/clone && merge 12 --ready"),
+            ("cd after a lone &", "sleep 1 & cd {base}/clone && merge 12 --ready"),
+            ("cd and merge --ready in a subshell", "(cd {base}/clone && merge 12 --ready)")):
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    expect_main_run_wake("cd and merge --confirm in a subshell: the clone's folder is read",
+                         folder_case("(cd {base}/clone && merge 4399 --confirm)")[0], merge_tool_outcome("RUN_GREEN"))
+    expect_verdict("merge --ready in a subshell with no cd: the session's folder is read",
+                   folder_case("(merge 12 --ready)")[0], "red", sha7=SHA7_B)
+    expect_two_folders("a merge --ready after a subshell's cd and call: each call reads its own folder",
+                       "(cd {base}/clone && merge 5 --ready); merge 12 --ready", [("green", SHA7), ("red", SHA7_B)])
+    expect_two_folders("two cds and two calls in one && chain: each call reads its own folder",
+                       "cd {base}/clone && merge 12 --ready && cd {base}/twin && merge 5 --ready",
+                       [("green", SHA7), ("red", SHA7_B)])
+
+    res, _env = folder_case("cd {base}/clone && merge 5 --ready; cd {base}/twin && merge 5 --ready")
+    vs = verdicts_of(res)
+    check("merge 5 --ready in two folders: one wake per folder, the clone's green and the twin's red",
+          res.rc == 2 and not res.hung and vs is not None
+          and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]), why(res))
+    res, env = folder_case("merge -C {base}/clone 4399 --confirm; merge -C {base}/twin 4399 --confirm")
+    judged = sorted(word for call in verdict_calls(env) for word in call if word in (MERGE_SHA, TWIN_SHA))
+    check("merge 4399 --confirm in two folders: the merge tool judges each folder's merge commit, once",
+          res.rc == 2 and not res.hung and judged == sorted([MERGE_SHA, TWIN_SHA]), "judged=%r %s" % (judged, why(res)))
+
+    # Controls: the session's folder is read, so PR 12 is red.
+    session_rows = (
+        ("no cd", "merge 12 --ready"),
+        ("cd after the call", "merge 12 --ready; cd {base}/clone"),
+        ("cd in a subshell", "(cd {base}/clone); merge 12 --ready"),
+        ("cd in a pipe", "cd {base}/clone | cat; merge 12 --ready"),
+        ("cd to an unset variable", 'cd "$CI_WAKE_UNSET" && merge 12 --ready'),
+        ("cd that may not have run", "false && cd {base}/clone; merge 12 --ready"),
+        ("cd after ||", "true || cd {base}/clone && merge 12 --ready"),
+        ("|| after a cd that && joins", "git fetch && cd {base}/clone || merge 12 --ready"),
+        ("& after a cd that && joins", "git fetch && cd {base}/clone & merge 12 --ready"),
+        ("cd inside an if", "if x; then cd {base}/clone; fi; merge 12 --ready"),
+        ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
+        ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
+        ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
+        ("no cd, gh pr ready", "gh pr ready 12"),
+        ("cd, then gh pr ready -R: the flag wins", "cd {base}/clone && gh pr ready 12 -R " + REPO_SESSION),
+    )
+    for name, command in session_rows:
+        expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
+
+
+def case_names():
+    return sorted(name for name, value in globals().items() if name.startswith("case_") and callable(value))
+
+
+def main(args=()):
+    """Every case, or only the `case_` functions that `args` names. `--list` prints the names and runs none."""
+    if list(args) == ["--list"]:
+        print("\n".join(case_names()))
+        return 0
+    unknown = [name for name in args if name not in case_names()]
+    if unknown:
+        print("unknown case name, so nothing ran: %s (--list prints the names)" % ", ".join(unknown))
+        return 2
     hook_exists = os.path.isfile(MODULE)
     check("module under test exists (missing module = red for this reason)", hook_exists, MODULE)
+    if args:
+        for name in args:
+            globals()[name]()
+        return finish()
 
     # Watch starts: only gh pr ready.
     res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("gh pr ready 12 (green)", res, "green")
+    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm",
+          first_line(res).endswith("; run merge 12 --confirm"), why(res))
     expect_watch("gh pr ready 12", res, ["901"])
 
     res = run_hook(powershell("gh pr ready 12"), fixture(READY, [GREEN]))
@@ -5074,6 +5432,8 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: one line per PR (12 green on sha7, 13 red on sha7)",
           vs is not None and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]),
           why(res))
+    check("gh pr ready 12 && gh pr ready 13: the green line names its own PR's next step, the red one names none",
+          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm"], why(res))
     check("gh pr ready 12 && gh pr ready 13: reads the status of runs 901 and 911, one each, no run watch",
           sorted(watched(res)) == ["901", "911"] and run_watches(res) == [], why(res))
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
@@ -5217,6 +5577,7 @@ def main():
     case_background_push_whose_tip_never_reaches_the_pr_ends_silent()
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
+    case_the_watch_reads_the_folder_the_call_runs_in()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
     case_watch_run_reads_the_status_until_completed()
@@ -5354,8 +5715,18 @@ def main():
     case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once()
     case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once()
 
+    case_head_that_no_workflow_starts_for_closes_the_wait()
+    case_head_that_a_workflow_may_start_for_is_still_watched()
+    case_merge_with_no_push_run_to_wait_for_closes()
+    case_merge_with_a_push_run_on_the_base_is_still_watched()
+
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
+    return finish()
+
+
+def finish():
+    """The end of a run, whole or named: the sweep of the gh calls, then the counts. -> the exit code."""
     check_api_reads()
 
     print()
@@ -5366,4 +5737,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -944,6 +944,23 @@ test("a context in the required form shows its Goal and Problem lines, and one D
   for (const line of [DEPARTS_LINE, WAIT_LINE]) assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
 });
 
+// Decision question-form: an option's loss names its source, and the card holds it behind Details.
+// This item has no other fact and a short context, so only the sources can give it a Details control.
+test("each option's loss source is behind Details, named by its option's letter", async (t) => {
+  const sources = ["hooks/guard.py:120", "unmeasured: checked the open items; none records a time"];
+  const it = mk("loss-source", 1, { ref: "", home: "", options: DECISION.options.map((o, i) => ({ ...o, source: sources[i] })) });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const c = card(page, it);
+  const lines = [`Option A's loss: ${sources[0]}`, `Option B's loss: ${sources[1]}`];
+  for (const line of lines) assert.equal(await c.getByText(line).isVisible(), false, `"${line}" shows before Details is pressed`);
+  await need(c.getByRole("button", { name: "Details", exact: true }), `No. ${it.n} has no Details control for its loss sources`);
+  await c.getByRole("button", { name: "Details", exact: true }).click();
+  for (const line of lines) {
+    await need(c.getByText(line), `Details of No. ${it.n} does not draw "${line}"`);
+    assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
+  }
+});
+
 test("A to C pick on the focused card, and Ctrl+Enter sends", async (t) => {
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   await card(page, DECISION).locator(".title").click();
@@ -9165,6 +9182,62 @@ test("replies strip: a second reply on an item whose row was read brings the row
   assert.match(await row().innerText(), /Second reply\./, `No. ${STRIP_ITEM.n}'s row does not show the second reply's words`);
 });
 
+// Choice 5 (owner, 19:46 CST Dec 24): a row leaves once he replied or answered on its question after the reply came.
+// Each kind loads two questions: No. 1 acted on after its reply, No. 2 before it. The second is the control.
+const ACT_BEFORE = "2026-10-27T00:00:00Z", ACT_AFTER = "2026-10-29T00:00:00Z";
+const ACTED = [STRIP_ITEM, { ...STRIP_ITEM, id: "strip-item-b", n: 2 }];
+const actedEach = (make) => Object.assign({}, ...ACTED.map((it, i) => make(it, i ? ACT_BEFORE : ACT_AFTER)));
+for (const [kind, opts] of [
+  ["a saved answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: when })) }],
+  ["a comment with no pick, so the question waits on triage", { answers: actedEach((it, when) => answerOf(it, "none", { at: when, note: "Which shade?" })) }],
+  ["a later message on an older answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: ANSWERED_AT, note: "More.", followup: true, messages: [{ text: "More.", at: when }] })) }],
+  ["a filed answer", { items: ACTED.map((it, i) => ({ ...it, lastAnswer: { choice: "a", note: "", at: i ? ACT_BEFORE : ACT_AFTER } })) }],
+  ["an ask about the item", { dbExtra: { asks: actedEach((it, when) => ({ ["about-" + it.n]: { id: "about-" + it.n, text: "And this?", about: it.n, at: when } })) } }],
+]) {
+  test(`replies strip: a row he has since answered is not drawn: ${kind}`, async (t) => {
+    const page = await open(t, { items: ACTED, ...opts }); if (!page) return;
+    await stripMust(page);
+    assert.equal(await stripRow(page, "No. 2").count(), 1, "the reply newer than what he did has no row");
+    assert.equal(await stripRow(page, "No. 1").count(), 0, "the reply he has since answered still has a row");
+  });
+}
+
+test("replies strip: an ask reply he has since replied to in its thread is not drawn", async (t) => {
+  const b = { ...STRIP_ASK, id: "ask-strip-b", reply: "The second thread's reply." };
+  const later = { id: "ask-strip-later", text: "And the other one?", re: STRIP_ASK.id, at: "2026-11-11T00:00:00Z" };
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK, [b.id]: b, [later.id]: later } } }); if (!page) return;
+  await stripMust(page);
+  assert.equal(await stripOf(page).locator("li").filter({ hasText: b.reply }).count(), 1, "the reply he has not replied to has no row");
+  assert.equal(await stripOf(page).locator("li").count(), 1, "the reply he has since replied to still has a row");
+});
+
+test("replies strip: an answer on the card takes the open row away, and a newer reply brings it back folded", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], clock: LOAD_AT }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  await headOf(row).click();
+  await choose(page, STRIP_ITEM, "a");
+  await send(page);
+  assert.ok(await srRowGone(row), "the row stays after he answered on the card");
+  await page.evaluate((it) => window.__putItem(it), { ...STRIP_ITEM, reply: SECOND_REPLY, replied: "2026-11-06T19:00:00Z" });
+  await stripMust(page);
+  assert.equal(await row.count(), 1, "a reply newer than his answer has no row");
+  assert.equal(await headOf(row).getAttribute("aria-expanded"), "false", "the row came back open");
+});
+
+test("replies strip: a row with unsent words stays after a later reply of his in the thread, and leaves once they are cleared", async (t) => {
+  const page = await srAsk(t); if (!page) return;
+  const row = await srRow(page, "Your ask");
+  await srType(row);
+  const later = { id: "ask-sr-later", text: "Sent from another device.", re: SR_ASK.id, at: "2026-11-11T00:00:00Z" };
+  await page.evaluate((a) => window.__putDoc("asks", a.id, a), later);
+  assert.ok(await holds(page, (words) => document.body.textContent.includes(words), later.text), "the later ask did not reach the page");
+  assert.equal(await row.count(), 1, "the row with unsent words left the strip");
+  await srBox(row).fill("");
+  await row.getByRole("button", { name: "Close", exact: true }).click();
+  assert.ok(await srRowGone(row), "the row he has since answered stays with no words left");
+});
+
 test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
   const page = await open(t, { items: [TASK, DECISION] }); if (!page) return;
   assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
@@ -9211,18 +9284,19 @@ const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] ===
 const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
 const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
 const srRowText = async (row) => flat((await row.innerText()) || "");
+// True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
+const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
 
 // Each kind of item row: the answers the store holds, and what Send reply leaves in the item's record.
 const SR_KINDS = [
   { kind: "a kept pick that is back", answers: SR_KEPT, receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Kept it.", SR_WORDS] },
-  { kind: "a question that waits on triage", answers: answerOf(SR_ITEM, "none", { at: "2026-10-29T00:00:00Z", note: "Which shade?" }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "none", at: "2026-10-29T00:00:00Z" }, texts: ["Which shade?", SR_WORDS] },
   { kind: "a question still his to answer", answers: {}, receipt: "Comment sent. Waiting on triage.", saved: { choice: "none", commentOnly: true, note: SR_WORDS }, texts: [] },
   { kind: "an answer in Sent with no note", answers: answerOf(SR_ITEM, "a"), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: [SR_WORDS] },
   { kind: "an answer in Sent with a note", answers: answerOf(SR_ITEM, "a", { note: "Only if cheap." }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Only if cheap.", SR_WORDS] },
 ];
 
 for (const k of SR_KINDS) {
-  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row keeps his words and who has them, and the bar's Undo puts the record back`, async (t) => {
+  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row leaves, and the bar's Undo puts the record back`, async (t) => {
     const page = await srOpen(t, { answers: k.answers }); if (!page) return;
     const row = await srItemRow(page);
     const before = await srAnswer(page);
@@ -9232,9 +9306,7 @@ for (const k of SR_KINDS) {
     assert.deepEqual(Object.fromEntries(Object.keys(k.saved).map((f) => [f, body[f]])), k.saved, `the saved record differs: ${JSON.stringify(body)}`);
     assert.deepEqual(srTexts(body), k.texts, "the saved messages differ");
     assert.equal(await sectionOf(page, SR_ITEM), "tier-wait", "the item is not in Waiting on triage after Send reply");
-    const said = await srRowText(row);
-    assert.ok(said.includes(SR_WORDS), `the row does not keep his words after Send reply: "${said}"`);
-    assert.match(said, /Waiting for cs triage/, "the row does not say who has his words");
+    assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
     assert.ok(flat(await page.locator("#sent").textContent()).includes(k.receipt), "the bar's receipt has other words");
     assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
     await srBarUndo(page).click();
@@ -9379,9 +9451,10 @@ test("strip reply: a reply that lands while he types a second comment keeps the 
   await srSendWords(row);
   assert.ok(await srSaved(page, SR_WORDS), "the first comment was not saved");
   assert.ok(await srIdle(page), "the first send did not finish");
-  await srType(row, SR_MORE);
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: "Checking.", replied: "2026-11-06T19:00:00Z" });
+  await srType(await srItemRow(page), SR_MORE);
   const next = "Yes, it names it.";
-  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:00:00Z" });
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:30:00Z" });
   assert.ok(await holds(page, (words) => document.querySelector(".rstrip").innerText.includes(words), next), "the new reply did not reach the strip");
   await need(srBox(row), "the new reply shut the row's box");
   assert.equal(await srBox(row).inputValue(), SR_MORE, "the typed words left the open box when the reply landed");
@@ -9570,6 +9643,8 @@ test("strip reply: an ask row's Send reply writes the Ask area's reply record, k
 
 test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   const page = await srAsk(t, { timers: true }); if (!page) return;
+  // The reply he sends must be later than the answer it replies to, whatever the real date is.
+  await page.clock.setSystemTime(new Date("2026-11-12T10:00:00Z"));
   await page.clock.runFor(100);
   const row = await srRow(page, "Your ask");
   await srSendWords(row);
@@ -9578,6 +9653,7 @@ test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   await need(undo, "the row has no Undo send inside 8 s");
   await page.clock.runFor(9000);
   assert.equal(await undo.count(), 0, "Undo send still shows after 8 s");
+  assert.equal(await stripRow(page, "Your ask").count(), 0, "the row he replied to stays after the Undo count ended");
 });
 
 test("strip reply: words typed in an ask row's box are in the Ask area's reply box", async (t) => {
@@ -9641,8 +9717,8 @@ const SU_HEAD = "It leaves once you close it, unless a reply is not sent.";
 const SU_ROUTES = [
   { route: "add", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => { const box = page.locator(`#add-${SR_ITEM.id}`); if (!(await box.count())) await page.click(`#keptreply-${SR_ITEM.id}`); return box; }, load: (t, o) => srOpen(t, { answers: SR_KEPT, ...o }) },
   { route: "draft", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => page.locator(`#n-${SR_ITEM.id}`), load: (t, o) => srOpen(t, o) },
-  { route: "about", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
-  { route: "ask", words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
+  { route: "about", stays: true, words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
+  { route: "ask", stays: true, words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
 ];
 const suStrip = async (page) => ((await stripOf(page).count()) ? flat(await stripOf(page).innerText()) : "");
 // Waits up to 3 s for the row, so a redraw or a reload has drawn it, then asserts it by name.
@@ -9701,24 +9777,30 @@ for (const k of SU_ROUTES) {
     await suOpen(row);
     await srStart(row);
     assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the unsent words after a reload");
+    // The about and ask routes keep the row while their own ask can be undone. The others take it away at once.
     const sendWords = async () => {
       await srSend(row).click();
+      if (!k.stays) return assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
       assert.ok(await holds(page, (w) => !document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("Waiting for") && document.body.innerText.includes(w), SR_WORDS), "Send reply did not send the words");
     };
     await sendWords();
     const undo = k.undo(page, row);
     await need(undo, "no Undo send after Send reply");
     await undo.click();
-    await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
-    await need(srBox(row), "Undo did not open the row's box again");
-    await suClose(row);
+    if (k.stays) {
+      await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
+      await need(srBox(row), "Undo did not open the row's box again");
+      await suClose(row);
+    }
     row = await suMustRow(page, k.words, "after Undo and Close");
     await suMustSay(page, row, k.lead, "after Undo and Close");
     await suOpen(row);
-    await srStart(row);
+    // An Undo from the bar can bring the row back with its box already open.
+    if (!(await srBox(row).count())) await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "Undo did not put the words back in the row's box");
     await sendWords();
-    await suClose(row);
-    await suGone(page, k.words, "after its words were sent and Close");
+    if (k.stays) await suClose(row);
+    await suGone(page, k.words, "after its words were sent");
   });
 
   test(`strip unsent: ${k.route}: the row leaves once he clears the words`, async (t) => {
@@ -17130,7 +17212,7 @@ const NEW_KEY = "phone-key-9c1e";
 const keyHashes = (keys) => keys.map((k, i) => "phone" + (i || "") + ":" + createHash("sha256").update(k).digest("hex")).join(",");
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
 const HOST_ENV = { DEVICE_KEY_HASHES: keyHashes([HOST_KEY]), ALLOWED_ADDRS: HOST_ADDR,
-  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY, STORE_REPOS: HOST_ADDR + "=acme/store@roadmap" };
+  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY, STORE_REPOS: HOST_ADDR + "=acme/store@roadmap", SEND_ONLY_ADDRS: "*" };
 
 // The view file view.py writes, from the collections given.
 const viewOf = ({ items = [], answers = {}, asks = {}, parked = null, lastSend = null, docs = null } = {}) => ({
@@ -17148,7 +17230,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
-  // .status is the status file: an object, raw text, or null for no file. .statusFail: "" | "502" | "offline" | "refused" (the
+  // .status is the status file: an object, raw text, or null for no file, which the Worker then reads from the fake GitHub as a 404. .statusFail: "" | "502" | "offline" | "refused" (the
   // Worker gets a wrong key). .statusHold: a promise the reply waits for. .statusSeen lists each /status request.
   // .keys lists the device keys the Worker takes: any other key gets its 401.
   // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
@@ -17250,6 +17332,11 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
       const u = new URL(url), text = designText(u.pathname.split("/contents/")[1], u.searchParams.get("ref"));
       return text === undefined ? new Response("{}", { status: 404 }) : new Response(text, { status: 200 });
     }
+    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/status.json?ref=roadmap") return new Response("{}", { status: 404 });
+    // The store repo itself, which POST /send reads, as does a store read that got 404.
+    if (String(url) === "https://api.github.com/repos/acme/store") return new Response('{"full_name":"acme/store"}', { status: 200 });
+    // The store repo's page mark, which POST /send reads before its write.
+    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
@@ -17262,7 +17349,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     return store.fail === "garbled" ? '{"items":' : store.fail === "shapeless" ? '{"meta":{}}' : JSON.stringify(store.view);
   };
   const readStatus = async () => {
-    if (store.statusFail === "502" || store.status === null) throw new Error("no status file");
+    if (store.statusFail === "502") throw new Error("down");
     return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
   };
   const answerStatus = async (r) => {
@@ -17273,7 +17360,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     await store.statusHold;
     if (store.statusFail === "offline") return r.abort();
     if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
-    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readStatus });
+    // With no status file the Worker's own read runs, so its answer for a 404 is the one the page gets.
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), store.status === null && !store.statusFail ? { fetch: github } : { fetch: github, readStatus });
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
@@ -18446,10 +18534,11 @@ test("hosted page: the Status tab says the status was not read while GET /status
 });
 
 test("hosted page: a failed GET /status says the status was not read, and the tab's next opening reads again", async (t) => {
-  // A missing status file and any other failed read of it are one reply from the Worker: 502, "status read failed".
+  // A failed read of the status file is 502 from the Worker, "status read failed". A missing file is a state, not a failed read:
+  // the Worker answers 200 {"none":true}, and the tab says the repo has no status yet.
   const cases = [
     ["a body the tab cannot draw", { status: '{"steps":{},"build":{"panels":[null]}}' }, 200],
-    ["a missing status file", { status: null }, 502], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
+    ["a missing status file", { status: null }, 200, /\bno status\b[^.]{0,30}\byet\b/i], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
     ["a refused key", { statusFail: "refused" }, 401, /Status not read: the key was refused\./], ["a body that is not JSON", { status: '{"steps":' }, 200],
     ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
     ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
@@ -18461,7 +18550,7 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
     assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
     assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
     const panel = await partText(page, "#sPanel");
-    assert.match(panel, says, `${name}: the tab does not show the not-read line`);
+    assert.match(panel, says, `${name}: the tab does not show the line for this reply`);
     assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
     Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
     await questionsTab(page).click();

@@ -249,8 +249,9 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
+    SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses,
+    is_page_call, page_call_is_read, written_docs)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
@@ -2826,7 +2827,7 @@ def consult_problem(records, turn, text, hook):
         return ""
     uses, sends = _turn_acts(records, turn, _turn_acks(records, hook))
     root = repo_root(hook.get("cwd"))
-    writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
+    writes = [u for u in uses if is_page_call(u.get("name"), u.get("input")) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
         if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
@@ -3162,7 +3163,7 @@ def _question_route(records, turn, hook, text=None):
     here = None if page == "unknown" else page
     for u in uses:
         inp = u.get("input")
-        if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
+        if (is_page_call(u.get("name"), inp) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
             return ("" if here is None else chat_form()), ""
     if _stored_item(records, uses):
@@ -5203,7 +5204,7 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
     verdict, error = decision_watch.invoke_model(
-        prompt, timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        prompt, timeout=limits.judge_seconds_left(started),
         shape=call_judge.OK_SHAPE, row="report guard past-ruling check", log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
@@ -5585,6 +5586,42 @@ def mark_turn_landed(records, hook, text):
         return False
 
 
+def unlisted_page_call_problem(records):
+    """The refusal text for the page database writes in `records` by tool names settings.json does not list, so no check
+    judged them (rule page-call-unlisted), else ''. A failed call and a known read are none, and a later write of the same
+    documents by a listed name clears one."""
+    failed, owed = None, []
+    for rec in records:
+        for use in tool_uses(rec):
+            name, inp = use.get("name"), use.get("input")
+            if not isinstance(inp, dict) or not is_page_call(name, inp) or page_call_is_read(name, inp):
+                continue
+            failed = failed_tool_use_ids(records) if failed is None else failed
+            if use.get("id") in failed:
+                continue
+            _hooks_on_path()
+            import shared_names
+            docs = written_docs(inp)
+            if name in shared_names.PAGE_HOOK_TOOLS:
+                owed = [(other, sent) for other, sent in owed if not sent <= docs]
+            else:
+                owed.append((name, docs))
+    if not owed:
+        return ""
+    return owner_line(
+        "page-call-unlisted", "no check judged the page write by %s, a tool name the settings do not list; "
+        "the same write is owed again through db_write" % ", ".join("`%s`" % n for n in dict.fromkeys(n for n, _ in owed)))
+
+
+def unlisted_page_call_refusal(records):
+    """unlisted_page_call_problem of a Stop's own window, or '' with one stderr line when the check cannot run."""
+    try:
+        return unlisted_page_call_problem(records)
+    except Exception as exc:
+        print_unknown("page-call-unlisted guard", exc, "the page calls went unchecked")
+        return ""
+
+
 def main():
     HOOK_STARTED[:] = [time.monotonic()]
     try:
@@ -5622,6 +5659,9 @@ def _stop_hook():
         if marked and marked not in reasons:  # a missing-report block's rewrite checks the markup already
             reasons.append(marked)
         reasons += rewrite_relay(hook)
+        unlisted = unlisted_page_call_refusal(records_after_last_human(records))  # the calls made since the block
+        if unlisted:
+            reasons.append(unlisted)
         try:  # a rewrite that keeps the mark must still be a clean one-line report
             reply = last_reply(hook)
             mark = quiet_mark_problem(reply, mark_turn_landed(records, hook, reply)) if isinstance(reply, str) else ""
@@ -5762,6 +5802,8 @@ def _stop_hook():
             relay.append(placeholder_problem(text))
         except Exception:
             pass
+    # A session that no owner typed in, such as a lane fed by peers, is read from its last message.
+    relay.append(unlisted_page_call_refusal(turn if last_human_idx is None else after))
     relay.append(notification)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:

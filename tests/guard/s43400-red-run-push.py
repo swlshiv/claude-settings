@@ -318,14 +318,15 @@ def rr_below_remedy_case():
     return True, "the refusal prints a git command that names the commit below the tip, and each one is allowed"
 
 
-# 11. known-limit: a commit whose message comes from a place the guard cannot read (-F, -C, -c, -t, --fixup or
-# --squash) makes the whole push no-hit, so an untrailered test commit below it is allowed. This pins the current
-# behaviour, not a desired one. A fix that reads these forms turns these cases red, and then they are re-pointed.
+# 11. known-limit: a commit whose message comes from a place the guard cannot read (-C, -c, -t, --fixup or --squash)
+# makes the whole push no-hit, so an untrailered test commit below it is allowed. This pins the current behaviour, not
+# a desired one. A fix that reads these forms turns these cases red, and then they are re-pointed.
 LIMIT_COMMIT_THEN_PUSH = VCS + " commit %s && " + VCS + " push"
-for limit_form in ("-F msg.txt", "-C HEAD", "-c HEAD", "-t msg.txt", "--fixup=HEAD", "--squash=HEAD"):
+for limit_form in ("-C HEAD", "-c HEAD", "-t msg.txt", "--fixup=HEAD", "--squash=HEAD"):
     rr_allow("known-limit: a commit with %s, then a push, sends an untrailered test commit below it and is allowed"
              % limit_form, LIMIT_COMMIT_THEN_PUSH % limit_form, RR_LIMIT)
-
+rr_refuse("message file: a commit with -F msg.txt, a file that exists, then a push, sends an untrailered test commit "
+          "below it", LIMIT_COMMIT_THEN_PUSH % "-F msg.txt", RR_LIMIT)
 
 def rr_remedy_case():
     """The refusal of a test commit with no Red-run line prints only commit and push, and the amend it prints, run
@@ -754,3 +755,115 @@ rr_refuse("a Case-fix line on a target the remote holds, naming a case the paren
 rr_allow("a Case-fix line on a target the remote holds, correcting a cite in the file it names", VCS + " push", RRC_FIXP_OK)
 rr_refuse("a Case-fix line on a target the remote holds, naming a case in a file other than its cite's", VCS + " push", RRC_FIXP_OTHER)
 rr_refuse("a Case-fix line on a target the remote holds, with two wrong cites in one file, correcting one", VCS + " push", RRC_FIXP_TWO)
+
+# 12. -F, --file=<file> and --file <file> that name a plain file, present before the call and not written by it, are
+# read and judged as a -m text is. git keeps comment lines of such a file (its cleanup for -F is `whitespace`).
+RR_FILE = os.path.join(RRROOT, "rr-file")              # test lines staged and not committed, with untracked message files
+RRC_FILE = os.path.join(RRC_ROOT, "rrc-file")          # the same, on the base that holds the Case rollout marker
+
+
+def _rr_message(*paragraphs):
+    return "\n\n".join((RR_SUBJECT,) + paragraphs) + "\n"
+
+
+def _build_red_run_message_file():
+    for where, base, files in (
+            (RR_FILE, RR_BASE, {
+                "good.txt": _rr_message(RR_NONE_LINE),
+                "none.txt": _rr_message(),
+                "rel.txt": _rr_message(RR_NONE_LINE),            # the decoy of sub/rel.txt, which has no line
+                os.path.join("sub", "rel.txt"): _rr_message(),
+                "hash.txt": "# a kept line\n\n" + _rr_message(),
+                "hooks/test_new.py": RR_TEST_TEXT,                # untracked: the incident's call adds it
+            }),
+            (RRC_FILE, RRC_BASE, {
+                "new.txt": _rr_message(RR_NONE_LINE, RRC_NEW_LINE),
+                "cite.txt": _rr_message(RR_NONE_LINE, RRC_CITE_OK),
+            })):
+        _cmk_pushed(where, base)
+        write(os.path.join(where, RR_TEST), RR_TEST_TEXT)
+        _rr_run(where, "add", RR_TEST)
+        for rel, text in files.items():
+            write(os.path.join(where, rel), text)
+    with open(os.path.join(RR_FILE, "latin1.txt"), "wb") as handle:
+        handle.write(b"add hooks/test_x.py \xe9\n")
+    write(os.path.join(RR_FILE, "huge.txt"), _rr_message() + ("x" * 99 + "\n") * 80000)   # 8 MB
+
+
+lazy_fixture([RR_FILE, RRC_FILE], _build_red_run_message_file)
+
+RR_PUSH_AFTER = " && " + VCS + " push"
+
+
+def _rr_file_commit(flag):
+    return VCS + " commit " + flag + RR_PUSH_AFTER
+
+
+rr_allow("message file: commit -F of a file with a Red-run line, then a push", _rr_file_commit("-F good.txt"), RR_FILE)
+rr_refuse("message file: commit -F of a file with no Red-run line, then a push", _rr_file_commit("-F none.txt"), RR_FILE)
+rr_refuse("message file: commit --file=<absolute file> with no Red-run line, then a push",
+          _rr_file_commit('--file="%s"' % os.path.join(RR_FILE, "none.txt").replace(os.sep, "/")), RR_FILE)
+rr_refuse("message file: commit --file <file> with no Red-run line, then a push", _rr_file_commit("--file none.txt"),
+          RR_FILE)
+rr_refuse("message file: a lone commit -F of a file with no Red-run line", VCS + " commit -F none.txt", RR_FILE)
+rr_refuse("message file: a relative path after cd, to the file in that folder, which has no Red-run line",
+          "cd sub && " + _rr_file_commit("-F rel.txt"), RR_FILE)
+rr_refuse("message file: a relative path with git -C, to the file in that folder, which has no Red-run line",
+          VCS + " -C sub commit -F rel.txt && " + VCS + " -C sub push", RR_FILE)
+# The Case read. The -m refusal is the control: the fixture does refuse this message.
+rr_refuse("message file: the control, -m with Case: new beside Red-run: none, then a push",
+          VCS + ' commit -m s -m "%s" -m "%s"' % (RR_NONE_LINE, RRC_NEW_LINE) + RR_PUSH_AFTER, RRC_FILE)
+rr_refuse("message file: commit -F of a file with Case: new beside Red-run: none, then a push",
+          _rr_file_commit("-F new.txt"), RRC_FILE)
+rr_allow("message file: commit -F of a file with a Case cite the parent holds, then a push",
+         _rr_file_commit("-F cite.txt"), RRC_FILE)
+# A file the red-run read does not judge. Where the file exists, it holds no Red-run line. cite-by-id already refuses a
+# file it cannot open (decision cite-by-id-refuses-unread-file), so for those the pin is that its refusal still answers.
+for unread_name, unread_flag in (("a file that is missing", "-F absent.txt"), ("a path that is a folder", "-F sub"),
+                                 ("a path with a variable", '-F "$MSG"'),
+                                 ("a path with a substitution", '-F "$(echo none.txt)"')):
+    sh("red-run: message file: %s is refused by cite-by-id, not by red-run" % unread_name, _rr_file_commit(unread_flag),
+       "deny", "cite-by-id", cwd=RR_FILE)
+rr_allow("message file: a file that is not UTF-8", _rr_file_commit("-F latin1.txt"), RR_FILE)
+rr_allow("message file: a file of 8 MB", _rr_file_commit("-F huge.txt"), RR_FILE)
+rr_allow("message file: a file that a redirect of the same call writes",
+         "printf 's\\n\\nRed-run: none: x\\n' > none.txt && " + _rr_file_commit("-F none.txt"), RR_FILE)
+rr_allow("message file: a file that a cp of the same call writes",
+         "cp good.txt none.txt && " + _rr_file_commit("-F none.txt"), RR_FILE)
+
+# 13. The call that made pull request 5806 need a replacement: reads around an add, a commit -F and a push of HEAD.
+rr_refuse("message file: the call with git branch --show-current, git add, commit -F, push and git rev-parse, whose file "
+          "has no Red-run line",
+          VCS + " branch --show-current; " + VCS + " add hooks/test_new.py && " + VCS + " commit -F none.txt && " + VCS
+          + " push origin HEAD:topic; " + VCS + " rev-parse HEAD", RR_FILE)
+rr_allow("message file: the same call, whose file has a Red-run line,",
+         VCS + " branch --show-current; " + VCS + " add hooks/test_new.py && " + VCS + " commit -F good.txt && " + VCS
+         + " push origin HEAD:topic; " + VCS + " rev-parse HEAD", RR_FILE)
+
+# 14. A --trailer value is part of the message git writes (debt red-run-trailer-flag-skipped). A --trailer with no
+# Red-run line clears nothing.
+RR_TRAILER_PUSH = VCS + " commit -m m --trailer%s" + RR_PUSH_AFTER
+rr_allow("message file: a commit -m with --trailer=Red-run: none: x, then a push", RR_TRAILER_PUSH % '="Red-run: none: x"',
+         RR_HEREDOC)
+rr_refuse("message file: a commit -m whose only --trailer is Co-Authored-By, then a push",
+          RR_TRAILER_PUSH % ' "Co-Authored-By: x <x@example.invalid>"', RR_HEREDOC)
+
+RR_HASH_LABEL = ("red-run: message file: a line that starts with # is kept, as git keeps it: the refusal of the push "
+                 "names it as the commit's subject")
+LOG_FAMILY[RR_HASH_LABEL] = FAMILY
+
+
+def rr_hash_line_case():
+    """git keeps a `#` line of an -F file, so a first line that starts with `#` is the commit's subject, and the refusal's
+    row for the commit names it."""
+    materialize(RR_FILE)
+    got, reason = decide(_rr_case(_rr_file_commit("-F hash.txt"), RR_FILE))
+    if got != "deny" or RR_RULE not in reason:
+        return False, "a commit -F of a file with no Red-run line, then a push, is %s, want deny under %s: %s" % (
+            got, RR_RULE, reason[:100])
+    if "new # a kept line" not in reason:
+        return False, "the refusal does not name the # line as the commit's subject: %s" % reason[:200]
+    return True, "the refusal names the # line as the commit's subject"
+
+
+LOG_CHECKS = LOG_CHECKS + ((RR_HASH_LABEL, rr_hash_line_case),)

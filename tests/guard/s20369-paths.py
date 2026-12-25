@@ -9,7 +9,7 @@ for ordinary in (
     VCS + " add -A && " + VCS + " commit -m WIP",
     'grep -rn "tieOutState" src/',
     'sed -i "s/a/b/" src/components/Dashboard.tsx',
-    "python hooks/test_guard.py",
+    "GUARD_FAMILY=paths python hooks/test_guard.py",
 ):
     sh("ordinary: " + ordinary[:44], ordinary, "allow", cwd=NOGIT)
 sh("ordinary: npm ci is not the PowerShell ci alias", "npm ci", "allow", tool="PowerShell",
@@ -929,6 +929,37 @@ add("builder-test: a bash -k test run deleted from checks.yml is refused", "deny
     file_path=WF, old_string=LINT + R3_BASH_K, new_string=LINT, carries=("test-author", "Report"), **B)
 add("builder-test: a bash -p test run deleted from checks.yml is refused", "deny", rule=BT, tool="Edit",
     file_path=WF, old_string=LINT + R3_BASH_P, new_string=LINT, carries=("test-author", "Report"), **B)
+
+# A shell `case` pattern (the words before its `)`) is no command, so deleting one drops no test, though a glob in it
+# has a test path's shape. What follows the `)` is a command, and each line outside a pattern is read as before.
+def _case_step(*lines):
+    return "      - name: Pick\n        run: |\n" + "".join("          %s\n" % line for line in lines)
+
+
+CASE_OPEN = ('case "$f" in', "  docs/*) docs=true ;;")
+CASE_KEPT = _case_step(*CASE_OPEN, "esac")
+for _form, _arm in (
+    ("a one-line pattern", ("  tests/fixtures/*|tokens.json) native=true ;;",)),
+    ("a pattern with its body on the next line",
+     ("  tests/fixtures/*|tokens.json|app/src/*.ts|app/src/*.tsx|app/public/*.svg|docs/specs/*.md)",
+      "    native=true ;;")),
+    ("a pattern over several lines", ("  tokens.json|\\", "  tests/fixtures/*|\\", "  app/src/*.ts)",
+                                      "    native=true ;;")),
+    ("a pattern with an opening bracket", ("  (tokens.json|tests/fixtures/*) native=true ;;",)),
+):
+    add("builder-test: a shell case arm, %s, deleted from checks.yml is allowed" % _form, "allow", tool="Edit",
+        file_path=WF, old_string=LINT + _case_step(*CASE_OPEN, *_arm, "esac"), new_string=LINT + CASE_KEPT, **B)
+for _form, _old, _new in (
+    ("a test run in a shell case arm's body", _case_step(*CASE_OPEN, "  tests/*) python3 tests/test_a.py ;;", "esac"),
+     CASE_KEPT),
+    ("a test run piped to tee, with no shell case", "      - name: Unit\n        run: bash tests/run.sh | tee log\n", ""),
+    ("a test run after the esac of a shell case", _case_step(*CASE_OPEN, "esac", "python3 tests/test_a.py"), CASE_KEPT),
+    ("a test run after a quoted shell case opener and a comment with a lone quote",
+     _case_step('echo "case $f in # /* //"', "# don't read case x in", "python3 tests/test_a.py"),
+     _case_step('echo "case $f in # /* //"', "# don't read case x in")),
+):
+    add("builder-test: %s, deleted from checks.yml is refused" % _form, "deny", rule=BT, tool="Edit",
+        file_path=WF, old_string=LINT + _old, new_string=LINT + _new, carries=("test-author", "Report"), **B)
 
 # ---- test-path shapes: one table on the builder's early warning. Each row is one path, judged by
 # a Write, for one role (the builder). A test shape is refused, a near miss is allowed. Shapes, with

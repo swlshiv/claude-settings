@@ -506,11 +506,17 @@ DEPARTS_LINE = "Departs from: lint/stamp.py:run_stamp — the stamp check moves 
 WAITING_LINE = "Waiting on: the change waits until your answer; the session acts next."
 
 
+# A loss names its source (decision question-form): a page option's `source` field, a chat
+# description's `Source:` after its `Lose:`. SOURCE_TAIL is what a passing chat description ends with.
+LOSS_SOURCE = "hooks/guard.py:120"
+SOURCE_TAIL = " Source: " + LOSS_SOURCE
+
+
 def good_options():
     return [{"label": "Ship it (Recommended)",
-             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first."},
+             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first." + SOURCE_TAIL},
             {"label": "Hold it",
-             "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+             "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]
 
 
 def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=None, departs=DEPARTS_LINE, extra=()):
@@ -583,9 +589,9 @@ def good_page_item(mark=PAGE_MARK, **over):
     item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "added": FIXTURE_ADDED, "context": context,
             "recommended": "a", "why": "A ships the change today, and nothing else waits on it.",
             "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today, " + mark + ".",
-                         "lose": "Nobody reads it first."},
+                         "lose": "Nobody reads it first.", "source": LOSS_SOURCE},
                         {"key": "b", "label": "Hold it", "gain": "A reviewer reads it first.",
-                         "lose": "The change lands a day later."}]}
+                         "lose": "The change lands a day later.", "source": LOSS_SOURCE}]}
     item.update(over)
     return with_frozen_fields(item)
 
@@ -1191,6 +1197,12 @@ def case_question_box_prose_none_with_no_search_is_refused():
     r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
           detail(r))
+    # Catches: the same none written inside a loss's Source text, where a reader that skips sources misses it.
+    hidden = " Source: unmeasured: checked the settings; " + SC_BOX_PROBLEM_NONE.split(": ", 1)[1]
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, hidden)) for o in good_options()]
+    r = run_hook(question_input(box=good_box(options=options), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a none of the repo inside a loss source, with no search, is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
@@ -1248,6 +1260,9 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
 # search_claims.prior_run_gap, over the box's words less the form's labels. The result text is the tool's, sources line first.
 PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
 PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
+# Words that only a loss source holds: a run over them backs no question.
+PW_SOURCE_WORDS = "zebra walrus ledger tally"
+PW_SOURCE_ONLY = (PW_SOURCE_WORDS, PW_RESULT % ("", 0, PW_SOURCE_WORDS))
 PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
 PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 10/11\nunknown: pull requests (gh failed)\n"
               "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
@@ -1273,7 +1288,10 @@ def case_question_box_prior_work():
     # The allowed row's box cites a finished refuter run that its turn holds (the consult rule, decision consult-before-ask);
     # the refused rows keep the plain box, and prior-work refuses them before the consult check reads anything.
     plain, cited = good_box(), good_box(based=cb_based(CB_RUN))
-    cases = (("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
+    sourced = good_box(options=[dict(o, description=o["description"].replace(
+        SOURCE_TAIL, " Source: unmeasured: checked the %s; none holds one" % PW_SOURCE_WORDS)) for o in good_options()])
+    cases = (("a run that shares only a loss source's words", pw_transcript("pw-source", [PW_SOURCE_ONLY]), True, sourced),
+             ("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
              ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True, plain),
              ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING],
                                                                  before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_POINTER)), False, cited))
@@ -1286,8 +1304,8 @@ def case_question_box_prior_work():
                                                                problem="Problem (risk): the rename moves the queue reader across every lane",
                                                                based=("Based on (read): the reader has two callers (lib/queue.py:9)",),
                                                                departs="Departs from: lib/queue.py:read_queue — the reader gets a new name",
-                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break."},
-                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader."}])["questions"][0]]}
+                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break. Source: lib/queue.py:9"},
+                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader. Source: lib/queue.py:9"}])["questions"][0]]}
     r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
     check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
     # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
@@ -1338,11 +1356,11 @@ CB_POINTER = "Read /private/tmp/refute/plan.md and refute the plan. Give one ver
 CB_OTHER_BRIEF = "Refute the rename of the queue reader in lib/queue.py. Give one verdict first."
 CB_FULL_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which of these two options "
                  "holds: Ship it (Recommended), or Hold it.")  # both option labels fall after the twelfth word
-CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first."},
-             {"label": "No", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]  # a Yes/No box
+CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first." + SOURCE_TAIL},
+             {"label": "No", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]  # a Yes/No box
 # A box whose option labels carry their keys, as a lettered list in a brief writes them: the key is no part of the label's words.
-CB_KEYED_OPTIONS = [{"label": "a) Ship it (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first."},
-                    {"label": "b) Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+CB_KEYED_OPTIONS = [{"label": "a) Ship it (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first." + SOURCE_TAIL},
+                    {"label": "b) Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + SOURCE_TAIL}]
 # Two briefs that hold the words yes and no. The first holds them as parts of other phrases, so it does not back the box.
 CB_YES_PATH_BRIEF = "Refute the change to the guard file: check the yes path and the no rollback. Give one verdict first."
 CB_YES_OR_NO_BRIEF = ("Refute the change to the guard file before the owner sees it, and say which option holds: Yes or No. "
@@ -1562,7 +1580,7 @@ def case_question_departs():
     check("question departs: a one-option question with no line is not refused",
           r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
     options = good_options()
-    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later."}
+    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later." + SOURCE_TAIL}
     r = run_hook(question_input(box=good_box(options=options, departs=None)), answer=ALLOW)
     check("question departs: a box with no line and an option with no gain is refused as question-form first",
           r.code == 0 and "\tdeny\tquestion-form\t" in r.log and "\tdeny\tquestion-departs\t" not in r.log, detail(r))
@@ -1655,6 +1673,13 @@ def case_page_files_unreadable_file_is_not_passed_silently():
               and os.path.basename(paths[0]) in r.reason(), detail(r))
 
 
+    # A renamed server's db_write_files is the same call. No settings.json matcher names it, so the hook is fed directly.
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "items/p1", "text": "{ not json"}])
+    renamed = json.loads(stdin_text)
+    renamed["tool_name"] = "mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__db_write_files"
+    r = run_hook(json.dumps(renamed), answer=ALLOW)
+    check("page files: an unreadable file sent by a renamed server's db_write_files is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
     stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
     r = run_hook(stdin_text, answer=ALLOW)
     check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
@@ -2865,10 +2890,11 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, Workflow, AskUserQuestion, ArtifactData and the three claude-artifacts db writes",
-          matcher == {"Agent", "Workflow", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
-                      "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_str_replace"},
-          entry.get("matcher"))
+    # The page tools come from the one constant (ruling own-tool-name-translator). db_delete is left out: it writes no
+    # text for the judge to read.
+    page_tools = set(getattr(shared_names, "PAGE_HOOK_TOOLS", ())) - {"mcp__claude-artifacts__db_delete"}
+    check("settings: its matcher is Agent, Workflow, AskUserQuestion and PAGE_HOOK_TOOLS without db_delete",
+          bool(page_tools) and matcher == {"Agent", "Workflow", "AskUserQuestion"} | page_tools, entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
@@ -2906,25 +2932,25 @@ APPS_BASED = ("Based on (read): the GitHub audit lists Cloudflare, Render and Re
 APPS_CITED = ("Based on (ruling): %s says revisit only if the apps get bloated; Renovate opened 2 PRs here" % APPS_SLUG,)
 APPS_OPTIONS = [
     {"label": "Keep the apps (Recommended)",
-     "description": "Gain: calls into the repo stay straightforward. Lose: an unused app keeps its access."},
+     "description": "Gain: calls into the repo stay straightforward. Lose: an unused app keeps its access." + SOURCE_TAIL},
     {"label": "Remove the apps",
-     "description": "Gain: fewer apps can write to the repo. Lose: each call into the repo needs a manual step."}]
+     "description": "Gain: fewer apps can write to the repo. Lose: each call into the repo needs a manual step." + SOURCE_TAIL}]
 CAPS_GOAL = "Goal: know whether the CI job cap rule means about 2x or under 80%"
 CAPS_PROBLEM = "Problem (rule): the cap decides when a full CI run goes red, so the rule needs your word"
 CAPS_BASED = ("Based on (measured): the slowest checks job ran at about 2x its cap in the last 30 runs",)
 CAPS_OPTIONS = [
     {"label": "Set the cap to about 2x (Recommended)",
-     "description": "Gain: jobs keep their headroom. Lose: a slow job can still end at its cap."},
+     "description": "Gain: jobs keep their headroom. Lose: a slow job can still end at its cap." + SOURCE_TAIL},
     {"label": "Set the cap under 80%",
-     "description": "Gain: a slow job gets a tighter bar. Lose: a normal run ends at its cap more often."}]
+     "description": "Gain: a slow job gets a tighter bar. Lose: a normal run ends at its cap more often." + SOURCE_TAIL}]
 CI_GOAL = "Goal: finish CI milestone runs without a false red"
 CI_PROBLEM = "Problem (risk): a milestone run ended at its job cap again, so the cap needs your word"
 CI_BASED = ("Based on (measured): the milestone job ran out of time at its cap on the last run",)
 CI_CHAT_OPTIONS = [
     {"label": "Raise the cap (Recommended)",
-     "description": "Gain: the milestone run stops ending at its cap. Lose: each run takes longer."},
+     "description": "Gain: the milestone run stops ending at its cap. Lose: each run takes longer." + SOURCE_TAIL},
     {"label": "Keep the cap",
-     "description": "Gain: nothing changes on main. Lose: the milestone run may end at its cap again."}]
+     "description": "Gain: nothing changes on main. Lose: the milestone run may end at its cap again." + SOURCE_TAIL}]
 CI_PAGE_CONTEXT = "\n".join((CI_GOAL, CI_PROBLEM, CI_BASED[0], DEPARTS_LINE, WAITING_LINE))
 CI_PAGE_OPTIONS = [
     {"key": "a", "label": "Raise the cap", "gain": "The milestone run stops ending at its cap.",
@@ -2962,6 +2988,18 @@ def case_past_ruling_replay_item_145():
     check("past ruling 145: the prompt holds the keep-the-apps ruling's slug and its line",
           len(r.calls) == 1 and APPS_SLUG in without_call(prompt, box) and APPS_RULING in without_call(prompt, box),
           detail(r))
+    # Catches: a loss source's words pulling a ruling into the prompt of a question about something else.
+    tail = "unmeasured: checked the GitHub audit of Cloudflare, Render and Renovate apps; none counts bloated ones"
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, " Source: " + tail)) for o in good_options()]
+    item = good_page_item()
+    item["options"] = [dict(o, source=tail) for o in item["options"]]
+    for label, asked, payload in (
+            ("box", good_box(options=options), question_input(box=good_box(options=options), cwd=DECISIONS_REPO)),
+            ("page item", item, page_input("set", item, cwd=DECISIONS_REPO))):
+        r = run_hook(payload, answer=ALLOW)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("past ruling: a ruling that shares words only with a %s's loss sources is not listed" % label,
+              len(r.calls) == 1 and APPS_RULING not in without_call(prompt, asked), detail(r))
 
 
 def case_past_ruling_replay_item_133():
@@ -3542,10 +3580,9 @@ class CostTests(unittest.TestCase):
         """One judged call on a synthetic clock that starts at 1000 s and moves `step` s per child start (cost_probe)."""
         return self.fire(stdin_text, [[json.loads(ALLOW), None]], env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": str(step)})
 
-    def assert_time_left(self, fast, slow, margin_id):
-        """A judged call waits the command-hook-timeout row less its margin row less the time spent before the call. Two
-        runs with different time spent show the limit falls by exactly that difference; that check reads no margin row. The
-        margin row then gives the exact limit at no time spent."""
+    def assert_time_left(self, fast, slow):
+        """A judged call waits the command-hook-timeout row less one full hang stop (cost_probe.judge_room) less the time
+        spent before the call. Two runs with different time spent show the limit falls by exactly that difference."""
         self.assertEqual((len(fast["models"]), len(slow["models"])), (1, 1),
                          "one judged call per run; got %r, %r" % (fast["models"], slow["models"]))
         spent_fast, spent_slow = fast["models"][0]["now"] - 1000.0, slow["models"][0]["now"] - 1000.0
@@ -3553,10 +3590,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(fast["models"][0]["timeout"] - slow["models"][0]["timeout"], spent_slow - spent_fast,
                          "the call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
                          % (fast["models"][0]["timeout"], spent_fast, slow["models"][0]["timeout"], spent_slow))
-        margin = limits.limit(margin_id)
-        self.assertEqual(fast["models"][0]["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
-                         "the call waits %r s, want the 600 s row less the margin %r s (%s) less the time spent %r s"
-                         % (fast["models"][0]["timeout"], margin, margin_id, spent_fast))
+        self.assertEqual(fast["models"][0]["timeout"], cost_probe.judge_room() - spent_fast,
+                         "the call waits %r s, want the 600 s row less one hang stop (%r s) less the time spent %r s"
+                         % (fast["models"][0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
     def test_a_tool_this_hook_does_not_judge_starts_nothing(self):
         run = self.fire(json.dumps({"session_id": SID_A, "tool_name": "Bash", "tool_input": {"command": "ls"}}))
@@ -3584,18 +3620,16 @@ class CostTests(unittest.TestCase):
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "Explore", "model": "haiku", "description": "audit",
                                 "prompt": "Audit the parser."}}
-        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less one hang stop (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
         row = limits.limit("command-hook-timeout")
         self.assertLess(run["models"][0]["timeout"], row,
                         "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
                         % run["models"][0]["timeout"])
-        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
-                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
-        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
-        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
-                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
-                         % (run["models"][0]["timeout"], row, margin, spent))
+        spent = run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], cost_probe.judge_room() - spent,
+                         "the spawn call waits %r s, want the row %r s less one hang stop %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, cost_probe.hang_reserve(), spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
         # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
         # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
@@ -3617,8 +3651,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
-        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
-        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
+        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10))
 
     def test_a_judged_reply_costs_one_model_call_and_no_git_read(self):
         # A reply-only write reads the reply and its note in one model call. It reads no git: the ruled store and the roadmap
@@ -3638,8 +3672,8 @@ class CostTests(unittest.TestCase):
         stdin_text = question_input(box=box, cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
-        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
-        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
+        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10))
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
                          "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])

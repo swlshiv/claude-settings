@@ -324,7 +324,8 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
-22. **Run the test-pick check.** Every run of this skill on a repo runs
+22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
+    and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
@@ -352,6 +353,9 @@ lint is owed.
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
 
+    A test of a profile's `pick_only` part, such as a Swift suite, covers a path and is not counted in the
+    totals of `shared` and `skip-any`. A `.gitignore`, a lock file and a mockup need no test
+    (`NEEDS_NO_TEST` in `pick_check.py`; the profile's own lockfile is not excused).
     `no-rule` clears by a printed test, or as `checked-by` or `gone`. `CHECKED_BY` in `pick_check.py` lists the
     configs of `checked-by`. A `zizmor` or `code-check` config needs a workflow step that runs the check on a
     change. For claude-settings itself, the score lines use a narrower pick than the merge queue does,
@@ -364,7 +368,7 @@ lint is owed.
       file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
       `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
-    - No test covers it. A test-author extends or writes one, or you record the gap.
+    - No test covers it. A test-author extends or writes one. A recorded gap still counts as a miss: the probe reads no record.
     - Never print an unrelated test to clear the line.
 
 ## Public repos
@@ -481,7 +485,7 @@ The other composite actions in `actions/`, in the same home:
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by
   default (`platforms.md`, Browsers).
-- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown, or on every file with `scope: all`. The caller needs
+- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown and app screen files, or on the `paths` files with `scope: all`. The caller needs
   checkout at `fetch-depth: 0`.
 - `stamp`: runs `stamp.mjs --check` on the records. A pending record on the default branch fails it. The caller sets
   `with: config: <stamp config path>`.
@@ -583,3 +587,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
 22. Does a job run each test folder, and build each thing the repo ships (an app scheme, a Docker image)? List them,
     and name the job for each. One with no job is a no. <!-- hand:ci-coverage -->
+23. Where a scope output narrows a queue run: does an unread or empty diff, or a failed match command, turn everything
+    on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
+    suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
+    <!-- hand:ci-queue-narrowing n/a -->

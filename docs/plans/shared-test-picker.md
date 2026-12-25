@@ -1,0 +1,39 @@
+# One shared test picker for every repo
+
+Kind: process
+
+Refuter: refuter opus, 2026-12-24, holds with changes, all four in the text below (run a9283345c455fba16)
+
+Step `test-map-design` (the shared test map). It replaces the draft plan of pull request 5250 (a map made from code) and takes in pull request 5256 (a data file as a read). Rulings, on the record branch: `own-repos-may-take-test-picker`, `own-draft-keeps-edited-tests`, `own-skills-ensure-tests-mapped`, `own-test-map-covers-all-tests`, `own-child-repos-copy-test-split`.
+
+## What it is for
+
+A picker takes one changed file and prints the tests that can catch a mistake in it. degen, home, ios-adblock and mailaudit each keep their own, and so do q_max, banchi, joyous and tile_windows. One shared picker gives fewer missed tests and one program to maintain. It saves no CI time in the children today: only the mutation report and `pick_check.py` read a child's pick. A draft run and a child's lane lint keep to the edited tests.
+
+Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/known-defects.json`). In 3 of 19, all in ios-adblock, the pick left out the suite that catches the defect. Nothing went red.
+
+## The parts
+
+- **One home.** `lint/test_map.py`, with `lint/test_map_js.mjs` for JavaScript. Python reading stays in `hooks/mutate_guard.py`, and the new tool calls it. A child takes it through the `select` entry of its `REPLAY_PROFILES` row, so there is no new action and no installer change. A child keeps only that row and the `reads:` lines in its suites.
+- **Readers.** Python: `ast`. JavaScript and TypeScript: the tokenizer of the map skill (`source-text.mjs`), which needs no install. Shell: the splitter in `hooks/guard_core.py`, with new code that follows `$root/` paths. Data files: a string or path that names the file. Swift: a folder-to-suites row in the profile, with no name matching. Reads that no reader sees: a `reads:` line, and an entry that matches no file is an error.
+- **Unknown is said.** A suite that does not parse is always picked. Any other unknown prints `all: <reason>` alone and exits 0, never nothing. An exit code other than 0 reads as a failed picker, which under `--changed` runs only the changed suites. Every reader takes an `all:` line with no suite beside it as every test, and keeps a list that has one: `_select_suites` in `hooks/mutate_shared.py` and `path_tests` in `pick_check.py`.
+- **The proof.** `pick_check.py` also asks whether the pick for each planted defect's file holds the suite that catches it. If not, it prints `pick-miss`, which the strict check grades as a gap. It reads a catcher named with dots (a unittest name) too. It runs only inside a `ci-hygiene` or strict run: no timer and no hook.
+- **The test list.** The profile's `tests` list is derived, or each tracked test outside it is reported. A list typed by hand would hide a new test.
+
+## The lanes, in order
+
+1. The `all:` line in the mutation tool.
+2. The catcher check in `pick_check.py`, with its half of the `all:` line. It starts from `lane/test-pick-fair`.
+3. Two `reads:` lines in ios-adblock, so its three misses are gone.
+4. The shared picker, with ios-adblock as its first user. Then an ios-adblock pull request deletes its own picker and the CI step that tests it, and moves its cases to the shared table.
+5. Home, then mailaudit, the same way. mailaudit's `test/tests-for-real.json` goes with its picker, and its rule for `app.test.mjs` stays as a profile key.
+6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
+7. q_max, banchi, joyous and tile_windows get a plan of their own after mailaudit.
+
+In each of lanes 4 to 6, no path names fewer tests after the switch than before it.
+
+## Left out
+
+- A stored map from recorded runs: tests ran 1.66 times as slow, and the map goes stale.
+- A narrower merge queue by data file: at most 0.2 percent of queue job time.
+- Narrowing any child's CI by this pick. Before that, the child needs a full run each day and stored red runs with no miss.
