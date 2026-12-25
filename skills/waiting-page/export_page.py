@@ -612,6 +612,26 @@ def docs_in(folder, label):
     return found
 
 
+def store_docs(folder, collection):
+    """{doc_id: data} of one collection of a `waiting` folder on the record branch: bare docs at
+    <collection>/<doc id>.json, with no marker. The one loader of stale_pages --store and roadmap build --items-from. git
+    keeps no empty folder, so a missing collection is empty; a missing store folder, or a doc that is not one JSON object,
+    is unknown."""
+    if not os.path.isdir(folder):
+        raise Stop("unknown - %s is not a folder" % folder, UNKNOWN)
+    path = os.path.join(folder, collection)
+    if not os.path.lexists(path):
+        return {}
+    try:
+        found = docs_in(path, collection)
+    except OSError as err:
+        raise Stop("unknown - %s cannot be read (%s)" % (collection, type(err).__name__), UNKNOWN)
+    for doc_id, data in found.items():
+        if not isinstance(data, dict):
+            raise Stop("unknown - %s/%s.json is not a JSON object" % (collection, doc_id), UNKNOWN)
+    return found
+
+
 def read_page(page_path):
     """(bytes, text) of the page at `page_path`. The bytes are what lands in the copy; the text is what is scanned."""
     try:

@@ -22,6 +22,10 @@ With --block this script writes only the marked data block (window.ROADMAP_DATA 
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
 
+With --items-from <waiting folder> (the record branch's `waiting`, the store of a page that moved to the hosted page), the
+waiting page's items are read from items/<id>.json in place of the live file's `items`; a missing `lane` counts as null, and
+a missing `home` stays a bad row. It needs --live, which every reader of the items needs. It adds no git process and no network.
+
 With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
 ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
 The folder of FILE must exist: a missing folder stops the build before anything is written.
@@ -861,7 +865,23 @@ def read_step_leases(repo, slug=None):
     return {name[len(step_lease_name("")):]: own_session.record_send_id(rec.fields) for name, rec in got.items()}, None
 
 
-def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answer, or a no-argument function that gives it
+def store_items(folder):
+    """(the items rows of the `waiting` folder of the record branch, None), or (None, why). Sessions set no `lane` on a new
+    item there, so a missing one reads as null; any other missing field is a bad row, as in the live file."""
+    sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "waiting-page"))
+    try:
+        from export_page import Stop, store_docs  # the one loader of that folder, shared with stale_pages --store
+    except ImportError as err:
+        return None, "unknown (the waiting folder's reader cannot be loaded: %s)" % err
+    try:
+        docs = store_docs(folder, "items")
+    except Stop as err:
+        return None, "unknown (%s)" % str(err).replace("unknown - ", "", 1)
+    rows = [dict({"lane": None}, **doc) for doc in docs.values()]
+    return sorted(rows, key=lambda r: r["n"] if type(r.get("n")) is int else 0), None
+
+
+def live_work(path, steps, slug=None, leases=(None, None), items_from=None):  # leases: the answer, or a no-argument function that gives it
     """window.ROADMAP_BUILD.live: the publisher's threads, pull requests and branches, or why unknown.
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
@@ -1026,7 +1046,12 @@ def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answe
         live_steps = sorted(set(live_steps) | set(lease_map))
     keep, keep_why = keep_sessions(raw)
     page_items, items_why = None, None
-    if read_why:
+    if items_from is not None:  # the store replaces the live file's `items`, and its rows are checked the same way
+        rows, items_why = store_items(items_from)
+        raw = dict(raw, items=rows)
+    if items_why:
+        pass
+    elif read_why:
         items_why = read_why
     elif not isinstance(raw.get("items"), list):
         items_why = ITEMS_MISSING_WHY
@@ -1351,6 +1376,9 @@ def main(argv=None):
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
     ap.add_argument("--status-json", metavar="FILE",
                     help="write the Status tab's data as canonical JSON to FILE; with no --out it writes only FILE")
+    ap.add_argument("--items-from", metavar="FOLDER",
+                    help="read the waiting page's items from the `waiting` folder of the record branch (items/<id>.json) in "
+                         "place of the live file's `items`; a missing `lane` reads as null; needs --live")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
@@ -1389,7 +1417,7 @@ def main(argv=None):
     info["records"] = records(repo, found, slug, args.main_branch)
     info["health"] = health(repo, extra, where, slug, args.main_branch)
     info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug,
-                                           lambda: read_step_leases(repo, slug)))
+                                           lambda: read_step_leases(repo, slug), args.items_from))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
