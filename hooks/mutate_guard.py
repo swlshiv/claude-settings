@@ -66,6 +66,7 @@ import tempfile
 import time
 
 import mutate_shared
+from select_words import SHARED_PICKER
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
@@ -4393,7 +4394,7 @@ BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
 set -e

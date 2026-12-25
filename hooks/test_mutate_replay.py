@@ -1532,6 +1532,8 @@ if [ -f "$req" ]; then
 fi
 exec "$py" "$0"
 """, "{suite}"]}
+# copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+IOS_SELECT_PIN = ["python3", "{settings}/lint/shared_picker.py", "--profile", "ios_adblock", "{path}"]
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1548,12 +1550,12 @@ CHILD_ROWS = [
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-        "lockfile": "chrome/package-lock.json", "link": "node_modules"}),
+        "lockfile": "chrome/package-lock.json", "link": "node_modules", "select": IOS_SELECT_PIN}),
     ("ios_adblock", "shell", "ios/WebExtension/src/strictmode.js", "tests/test_strictmode.sh", {
         "classify": "fail_line", "argv": ["bash", "{suite}"],
         "install": ["sh", "-c",
                     "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"],
-        "lockfile": "chrome/package-lock.json", "link": None}),
+        "lockfile": "chrome/package-lock.json", "link": None, "select": IOS_SELECT_PIN}),
     ("joyous", None, "src/lib/conversions/normalize.ts", "tests/conversions/normalize.test.ts", {
         "classify": "node_tap",
         "argv": ["node", "--experimental-strip-types", "--test", "--test-reporter=tap", "{suite}"],
