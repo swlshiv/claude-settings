@@ -2,25 +2,34 @@
 """Check how well a repository picks the tests of a change (skill ci-hygiene). Standard library only.
 
     python3 skills/ci-hygiene/pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
-                                            [--replay-only]
+                                            [--replay-only] [--also PATH]...
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`, one run per core at most. The stored runs share those answers. The profile is a replay
 profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a path, and do not count in the totals of
 `shared` and `skip-any`. A path of `NEEDS_NO_TEST`, a profile's own lockfile aside, is no `no-rule`.
+`--also PATH` picks a path whether or not a change holds it, once, and judges it as `shared` does: `also: <path>
+<picked>/<total> wide` or `narrow`, `also: <path> no rule` when the path runs every test because no part names a test
+for it or the picker answers `all:`, or `also: <path> gone` when HEAD does not hold it. A listed test that does not
+exist gives `missing-test`, as for a changed path. It changes no other line. A failed select gives `select-failed` and
+no `also` line.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
 with the `.md` paths left out unless every path is `.md`. The replay judges the picker, not the whole run, so a
 run that ran every test is judged the same. Only failures that the run's change caused are stored. `--replay-only`
 replays them and reads no history. `--profile-file` replays none and says so.
+It asks each planted defect of `.github/known-defects.json` too: `pick-miss` when the pick of the defect's file
+leaves out the suite of its `argv`, `stale-case` when its file or suite cannot be read. A select line `all: <reason>`
+with no suite beside it picks every test: it is no miss, and a `note` gives the reason.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
 A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`. For zizmor and code-check, only
 when a step of the checkout's workflows runs the check on a change. A changed path that HEAD does not hold is no
 `no-rule` and no `shared`: `gone` counts them. A profile's lockfile, or
 the package.json beside a package-lock.json, that picks every test is `every-test`, not `shared`.
-Exit 0: a complete report. Exit 1: a select failed, a listed test is missing or a stored run is missed. Exit 2:
-the report or a stored run could not be read, the picker of the stored runs failed, or a stored run is stale. A
+Exit 0: a complete report. Exit 1: a select failed, a listed test is missing, or a stored run or a planted defect is
+missed. Exit 2: the report, a stored run or a planted defect could not be read, the picker of the stored runs failed,
+or a stored run or a planted defect is stale. A
 non-zero exit is never a pass. A `missing-test` or `pick-miss` line is a real finding. Any other non-zero exit is
 unknown.
 """
@@ -50,6 +59,7 @@ BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 RED_RUNS = os.path.join("skills", "ci-hygiene", "red_runs")  # under --root: the stored red runs that checkout replays
+KNOWN_DEFECTS = ".github/known-defects.json"  # under --root: the planted defects that `mutate_guard --known-defects` replays
 # The home of the records-only rule: the case arm that names the record folders, and the arm that names the records it
 # counts as unmapped. Both are read from this script's own checkout.
 SCOPE_SCRIPT = os.path.join(HOME, mutate_guard.SCOPE_SCRIPT)
@@ -76,7 +86,7 @@ print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES)
 
 # Every `kind: ...` line a report prints. lint/compliance_probes.py reads a line of any other kind as unknown.
 LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", "every-test", "whole-tree",
-              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed")
+              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed", "also")
 WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
 # The config paths that a shared check reads: (path pattern, the check).
 CHECKED_BY = (
@@ -326,9 +336,15 @@ class Selects:
         return self.ask(command, path).result()
 
 
-def path_tests(root, parts, path, is_test, answer):
+def cannot_tell(line):
+    """True for a picker's `all: <reason>` line. `all::family` is a family line of a file named `all`."""
+    return line.startswith("all:") and not line.startswith("all::")
+
+
+def path_tests(root, parts, path, is_test, answer, said=None):
     """(tests, select-failed lines, missing-test lines) for one changed path, `answer(command, path)` being `select`'s
-    result. tests is None when the path runs every test: no part names a test for it, or a select failed."""
+    result. tests is None when the path runs every test: no part names a test for it, a select failed, or a select
+    answered `all:` with no suite beside it for a path that is no test. Such an answer adds (path, line) to `said`."""
     answers = {}  # parts that share one select command share its one run
     chosen, covered, failed, missing = set(), False, [], set()
     for part in parts:
@@ -341,6 +357,8 @@ def path_tests(root, parts, path, is_test, answer):
         if why:
             continue
         for line in lines:
+            if cannot_tell(line):
+                continue
             suite = mutate_shared.split_suite(line)[0]
             if not re.search(part["tests"], suite):
                 continue
@@ -352,7 +370,86 @@ def path_tests(root, parts, path, is_test, answer):
     if any(is_test(part, path) for part in parts):
         chosen.add(path)
         covered = True
-    return (chosen if covered and not failed else None), failed, missing
+    every_test = set()
+    for command, (lines, _) in answers.items():
+        reasons = [line for line in lines or [] if cannot_tell(line)]
+        files = [mutate_shared.split_suite(line)[0] for line in lines or [] if not cannot_tell(line)]
+        # The list stands only beside a suite: a file that `tests` matches and the checkout holds.
+        if reasons and not any(re.search(part["tests"], file) and os.path.isfile(os.path.join(root, file))
+                               for file in files for part in parts if tuple(part["select"]) == command):
+            every_test.update(reasons)
+    if said is not None:
+        said.update((path, line) for line in every_test)
+    every = every_test and not any(is_test(part, path) for part in parts)  # a test still picks itself
+    return (chosen if covered and not failed and not every else None), failed, missing
+
+
+def planted_defects(root):
+    """(the entries of the defect list of `root`, the line that says why there is none or None)."""
+    path = os.path.join(root, KNOWN_DEFECTS)
+    if not os.path.exists(path):
+        return [], "note: no %s, so no planted defect was asked" % KNOWN_DEFECTS
+    try:
+        with open(path, encoding="utf-8") as handle:
+            defects = json.load(handle)
+        if not isinstance(defects, list):
+            raise ValueError("the top level is not a list")
+    except (OSError, ValueError) as error:
+        return [], "ERROR cannot read %s: %s" % (path, error)
+    return defects, None
+
+
+def catchers(argv, held, every):
+    """The tests of the profile that the words of a defect's `argv` name: a path, `path::case`, or a unittest name
+    with dots. A file that is no test, such as a start script, names no suite."""
+    found = set()
+    for word in argv:
+        name = mutate_shared.split_suite(word)[0]
+        name = name[2:] if name.startswith("./") else name
+        if name not in held:
+            dotted = word.split(".")
+            modules = ("/".join(dotted[:end]) + ".py" for end in range(len(dotted), 0, -1))
+            name = next((module for module in modules if module in held), None)
+        if name:
+            found.add(name)
+    return found & every
+
+
+def defect_plan(defects, held, every):
+    """([(id, file, catching suites)] to ask the picker about, one `stale-case` line per entry that cannot be read)."""
+    asked, stale = [], []
+    for number, defect in enumerate(defects, 1):
+        entry = defect if isinstance(defect, dict) else {}
+        label, path, argv = entry.get("id", "entry %d" % number), entry.get("file"), entry.get("argv")
+        if not isinstance(path, str) or path not in held:
+            stale.append("stale-case: %s: its file cannot be read: %s" % (label, path))
+            continue
+        words = argv if isinstance(argv, list) and all(isinstance(word, str) for word in argv) else []
+        suites = catchers(words, held, every)
+        if suites:
+            asked.append((label, path, sorted(suites)))
+        else:
+            stale.append("stale-case: %s: its catcher cannot be read: %s" % (label, argv))
+    return asked, stale
+
+
+def defect_misses(root, parts, asked, is_test, every, selects, said):
+    """(`pick-miss` lines, select-failed lines, missing-test lines) of the planted defects of `asked`."""
+    misses, failed, missing = [], [], set()
+    for label, path, suites in asked:
+        every_test = set()
+        _, broke, lost = path_tests(root, parts, path, is_test, selects.answer, every_test)
+        said |= every_test
+        failed += broke
+        missing |= lost
+        if broke or every_test:  # no answer to judge, or every test
+            continue
+        named = {path} & every  # a test picks itself
+        for part in parts:
+            named |= {mutate_shared.split_suite(line)[0] for line in selects.answer(tuple(part["select"]), path)[0]}
+        if not named & set(suites):
+            misses.append("pick-miss: %s: %s: %s" % (label, path, " ".join(suites)))
+    return misses, failed, missing
 
 
 def stored_runs(root, name):
@@ -428,7 +525,7 @@ def judged_changes(name, case):
     return [change for change in case["changes"] if not change[1].endswith(".md")] or case["changes"]
 
 
-def replay(root, name, parts, is_test, every, selects):
+def replay(root, name, parts, is_test, every, selects, said=None):
     """(report lines, exit code, how many runs) of the stored red runs: 1 for a miss or a failed select, else 2 for a
     stale case or an unread run or picker, else 0. A run with a gone changed path is not judged, since its pick is no
     longer the run's. `name` is None for a profile file, which no stored run names, so none is read."""
@@ -466,7 +563,7 @@ def replay(root, name, parts, is_test, every, selects):
         for _, case, changed, failed in live:
             chosen = set()
             for _, item in changed:
-                tests, broke, _ = path_tests(root, parts, item, is_test, selects.answer)
+                tests, broke, _ = path_tests(root, parts, item, is_test, selects.answer, said)
                 broken += broke
                 chosen = None if tests is None or chosen is None else chosen | (tests & every)
             judged.append((case["run"], failed, chosen))
@@ -514,16 +611,22 @@ def judge(args, selects):
     # The tests of the parts that the replay runs: the totals of `shared` and `skip-any`. A pick_only suite would grow
     # the total and hide a finding.
     counted = {path for path in every if any(is_test(part, path) for part in parts if not part.get("pick_only"))} or every
-    for change in history:
-        for path in change:
-            for part in parts:
-                selects.ask(tuple(part["select"]), path)
+    said = set()  # (path, `all:` line) of each path that the picker gave every test
+    held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+    also = sorted(set(args.also))
+    defects, no_defects = planted_defects(args.root)
+    asked, unread = defect_plan(defects, held, every)
+    # All asks start before the first answer is read, so they run side by side. `selects` runs each path once.
+    for path in ([path for change in history for path in change] + [path for path in also if path in held]
+                 + [path for _, path, _ in asked]):
+        for part in parts:
+            selects.ask(tuple(part["select"]), path)
     for number, change in enumerate(history, 1):
         print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
         for path in change:
             if path in picks:
                 continue
-            tests, broke, lost = path_tests(args.root, parts, path, is_test, selects.answer)
+            tests, broke, lost = path_tests(args.root, parts, path, is_test, selects.answer, said)
             failed += broke
             if broke:
                 failed_paths.add(path)
@@ -538,7 +641,6 @@ def judge(args, selects):
                     and len(counted & set().union(*(picks[path] for path in change))) < len(counted))
         out.append("skip-any: %d of %d" % (skips, len(history)))
     picks = dict(sorted(picks.items()))
-    held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
     runs_checks = step_checks(args.root, mutate_shared._git(args.root, "ls-files", "-z").split("\0"))
     checked = {}  # path with no pick -> the shared check that reads it
     for path, chosen in picks.items():
@@ -549,27 +651,58 @@ def judge(args, selects):
     locks = {part["lockfile"] for part in parts if part.get("lockfile")}
     locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
               if lock.rsplit("/", 1)[-1] == "package-lock.json"}
-    whole = [path for path, chosen in picks.items()
-             if path in locks and path in held and chosen is not None and chosen >= counted]
+
+    def every_test(path, chosen):
+        return path in locks and path in held and chosen is not None and chosen >= counted
+
+    def wide(path, chosen):  # the rule of `shared`
+        return (chosen is not None and 2 * len(chosen & counted) > len(counted) and path in held
+                and not every_test(path, chosen))
+
+    whole = [path for path, chosen in picks.items() if every_test(path, chosen)]
     out += ["no-rule: %s" % path for path, chosen in picks.items()
             if chosen is None and path in held and path not in failed_paths and path not in checked
             and (path in locks or not needs_no_test(args.root, path))]
     out += ["shared: %s %d/%d" % (path, len(chosen & counted), len(counted)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen & counted) > len(counted) and path in held and path not in whole]
+            if wide(path, chosen)]
     out += ["checked-by: %s %s" % item for item in checked.items()]
     gone = sum(1 for path in picks if path not in held)
     if gone:
         out.append("gone: %d" % gone)
     out += ["every-test: %s" % path for path in whole]
+    also_failed = []  # of the --also paths that no change holds: a failed select of a changed one is in `failed`
+    for path in also:
+        if path not in held:
+            out.append("also: %s gone" % path)
+            continue
+        if path in picks:
+            chosen, broke = picks[path], path in failed_paths
+        else:
+            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer)
+            chosen, broke = None if tests is None else tests & every, bool(why)
+            also_failed += why
+            missing |= lost
+        if not broke:
+            out.append("also: %s no rule" % path if chosen is None else "also: %s %d/%d %s" % (
+                path, len(chosen & counted), len(counted), "wide" if wide(path, chosen) else "narrow"))
     if name == OWN_PROFILE:
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:
         out.append("whole-tree: none known for this profile")
-    out += failed + sorted(missing)
+    misses, broke, lost = defect_misses(args.root, parts, asked, is_test, every, selects, said)
+    # A file that the history changed too has its failed and missing lines already.
+    broke = [line for line in dict.fromkeys(broke) if line not in failed + also_failed]
+    out += failed + also_failed + broke + sorted(missing | lost)
     if failed:
         out.append("ERROR %d select run(s) failed, so there is no skip-any score" % len(failed))
-    replayed, code, _ = replay(args.root, name, parts, is_test, every, selects)
-    return out + replayed, 1 if failed or missing else code
+    replayed, code, _ = replay(args.root, name, parts, is_test, every, selects, said)
+    out += misses + unread + ([no_defects] if no_defects else [])
+    out += ["note: %s %s" % item for item in sorted(said)]
+    if failed or also_failed or broke or missing or lost or misses:
+        code = 1
+    elif not code and (unread or (no_defects or "").startswith("ERROR ")):
+        code = 2
+    return out + replayed, code
 
 
 def main(argv=None):
@@ -580,7 +713,11 @@ def main(argv=None):
     which.add_argument("--profile-file", metavar="JSON")
     parser.add_argument("--count", type=int, default=20, help="how many changes to judge")
     parser.add_argument("--replay-only", action="store_true", help="replay the stored red runs and read no history")
+    parser.add_argument("--also", action="append", default=[], metavar="PATH",
+                        help="a path to judge as `shared` does, whether or not a change holds it")
     args = parser.parse_args(argv)
+    if args.also and args.replay_only:
+        parser.error("--replay-only picks no --also path")
     if args.count < 1:
         parser.error("--count must be 1 or more")
     args.root = os.path.abspath(args.root)

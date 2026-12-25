@@ -129,7 +129,7 @@ MAX_DIFFED_FILES = 8
 # "why") knows evidence was dropped rather than concluding nothing else changed.
 PROMPT_MAX_LEN = 20000
 
-PEER_MESSAGE_TOOLS = ("SendMessage", "Task")
+PEER_MESSAGE_TOOLS = tuple(shared_names.SESSION_SENDS) + ("Task",)
 
 # Deliberately broad: a substring match against a lowercased relative path, on top of
 # `guard.is_settings_file`. Named files this repo actually has (`decisions/*.md`,

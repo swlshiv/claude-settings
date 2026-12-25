@@ -36,6 +36,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
 import git_reads  # noqa: E402  the one home of git's lock-loss text
+import shared_names  # noqa: E402  the one home of the act that attaches the mailbox
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -53,6 +54,7 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
+NO_ACCESS = re.compile(r"Authentication failed|could not read (Username|Password)|returned error: 40[13]\b|[Rr]epository not found|repository '[^']*' not found")  # git's words for a refused repository
 FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
@@ -129,11 +131,22 @@ def reason(stderr):
     return re.sub(r"^(fatal|error): ", "", cause)[:160]
 
 
+def refusal(stderr, env):
+    """`reason`, and for a cloud session that GitHub refused, the act that attaches the mailbox. Such a session reaches only the
+    repositories attached to it, and GitHub answers for any other one as for a wrong login or a missing repository."""
+    text = reason(stderr)
+    slug = shared_names.lane_source_repo({"source_url": env.get("MAILBOX_REPO")})
+    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not NO_ACCESS.search(stderr or ""):
+        return text
+    return "%s. This cloud session has no access to the mailbox: %s. Then start `~/.claude/bin/mail wait` in the background." % (
+        text, shared_names.mailbox_attach(slug))
+
+
 def must(args, env, cache=None, timeout=None, input_text=None, run=None):
     """git that raises MailError on a failure. `run` replaces git for one caller (mail wait's injected runner)."""
     code, out, err = (run or git)(args, env, cache, timeout, input_text)
     if code:
-        raise MailError(reason(err))
+        raise MailError(refusal(err, env))
     # git exits 0 when core.protectNTFS skips an index path and prints only "Ignoring path" on stderr.
     if "Ignoring path" in (err or ""):
         raise MailError("git ignored a path")
@@ -233,7 +246,7 @@ def push(env, commit):
         return True
     if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):
         return False
-    raise MailError(reason(err))
+    raise MailError(refusal(err, env))
 
 
 def build_message(mid, sender, to, kind, re_id, attempt, body):

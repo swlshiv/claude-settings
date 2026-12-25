@@ -66,6 +66,28 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
 
+# THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
+# The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is
+# the order lint/_transcript.py send_remedy prints.
+CLOUD_SEND_TOOL = "mcp__claude-code-remote__send_message"
+DESKTOP_SEND_TOOL = "mcp__ccd_session_mgmt__send_message"
+# The sends that name a session by id. The app forwards a SendMessage as the desktop send.
+APP_SENDS = (CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL)
+SESSION_SENDS = dict({tool: ("session_id", "message") for tool in APP_SENDS}, SendMessage=("to", "message"))
+
+
+def session_send(tool: str, tool_input: Any) -> Optional[tuple[Any, Any]]:
+    """(target, text) of a session send (SESSION_SENDS), each as the call holds it, else None."""
+    fields = SESSION_SENDS.get(tool)
+    if fields is None or not isinstance(tool_input, dict):
+        return None
+    return tool_input.get(fields[0]), tool_input.get(fields[1])
+
+
+# The claude-artifacts verbs that publish a page. skills/waiting-page/session_lists.py adds edit_version, which the
+# guard's page check does not judge.
+PAGE_PUBLISH_VERBS = ("publish_files", "publish_version")
+
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
 CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
@@ -255,6 +277,10 @@ CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
 # The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
 # through the desktop start tool, so each check that reads a start call after it runs reads this name too.
 START_LANE_TOOL = "mcp__start-lane__start_lane"
+# The desktop app's own start, and the start table: every tool name that starts a session. create_session is judged before
+# the call; the others are read after it (hooks/start_check.py start_call_names, hooks/start_session_audit.py).
+DESKTOP_START_TOOL = "mcp__ccd_session__start_session"
+SESSION_STARTS = (DESKTOP_START_TOOL, START_LANE_TOOL, CREATE_SESSION_TOOL)
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
@@ -362,6 +388,21 @@ def lane_lease_lead(lease_name: str) -> str:
     """The start of lane_lease_line up to its topic, for the lease `lease_name`. A reader that must tell a take line from another
     line, whatever its topic, matches this prefix, so it never copies the wording."""
     return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
+
+
+MAILBOX_SLUG = "swlshiv/session-mailbox"  # the repository of settings.json's MAILBOX_REPO, which lint/test_lane_start.py compares
+
+
+def mailbox_attach(slug: str = MAILBOX_SLUG) -> str:
+    """The act that gives a cloud session its mail: a session reaches only the repositories attached to it, and no setup
+    script or variable can attach one (docs/decisions/session-messages.md)."""
+    return "call `add_repo` with owner `%s`, repo `%s` and access `push`" % tuple(slug.split("/"))
+
+
+def lane_mail_line() -> str:
+    """The prompt line that follows the lease line: create_session gives a session its source_url's repository only."""
+    return ("Then attach the mailbox, since this session starts with its own repository only: " + mailbox_attach() + ". No clone is needed. "
+            "Then keep `~/.claude/bin/mail wait` running in the background.")
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:

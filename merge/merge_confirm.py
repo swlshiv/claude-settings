@@ -321,7 +321,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         _m.say(_m.MERGED_AS_LINE.format(n=n, commit=commit[:9]))
-        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
+        code, judge, where_else, root = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
     finally:
         if wt:
             _m.drop_worktree(root, tmp, wt)
@@ -356,7 +356,7 @@ def confirm_merged(root, cfg, n, host, info):
                     c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{plan_base}...{sha}")
                 except (_m.subprocess.TimeoutExpired, OSError):
                     c, names = 1, ""
-        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
+        code, judge, where_else, root = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
     finally:
         if wt:
             _m.drop_worktree(root, tmp, wt)
