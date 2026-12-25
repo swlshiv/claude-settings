@@ -120,8 +120,8 @@ class DeadRefLockTests(unittest.TestCase):
         run_git(bare, "update-ref", "refs/heads/" + branch, tip)
 
     def other_layout(self, kind):
-        """A clone whose git folder is not the `.git` of its working folder: a submodule, or `--separate-git-dir`.
-        -> (the working folder, the git folder). Its origin's main has moved on, as in `clone`."""
+        """A clone whose git folder is not the `.git` of a listed checkout: a submodule, `--separate-git-dir`, or a bare
+        `proj/.git` with a linked worktree. -> (the working folder, the git folder). Its origin's main has moved on, as in `clone`."""
         work = self.clone()
         top = os.path.dirname(work)
         if kind == "submodule":
@@ -129,6 +129,12 @@ class DeadRefLockTests(unittest.TestCase):
             run_git(top, "init", "-q", "-b", "main", outer)
             run_git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", os.path.join(top, "o.git"), "sub")
             where, gitdir = os.path.join(outer, "sub"), os.path.join(outer, ".git", "modules", "sub")
+        elif kind == "bare":
+            where, gitdir = os.path.join(top, "linked"), os.path.join(top, "proj", ".git")
+            run_git(top, "clone", "-q", "--bare", os.path.join(top, "o.git"), gitdir)
+            run_git(gitdir, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+            run_git(gitdir, "fetch", "-q", "origin")
+            run_git(gitdir, "worktree", "add", "-q", "--detach", where)
         else:
             where, gitdir = work, os.path.join(top, "gitdir")
             run_git(work, "init", "-q", "--separate-git-dir=" + gitdir)
@@ -370,7 +376,8 @@ class DeadRefLockTests(unittest.TestCase):
                 ("kept: an older git here", "here", -60, True),
                 ("kept: an older git in a linked worktree", "linked", -60, True),
                 ("kept: an older git in a submodule's working folder", "submodule", -60, True),
-                ("kept: an older git in the working folder of a --separate-git-dir clone", "separate-git-dir", -60, True))
+                ("kept: an older git in the working folder of a --separate-git-dir clone", "separate-git-dir", -60, True),
+                ("kept: an older git in the folder that holds a bare .git", "bare", -60, True))
         if not sys.platform.startswith("win"):  # no cheap read of another process's arguments there
             rows += (("kept: an older git elsewhere that names this clone by --git-dir=", "--git-dir=", -60, True),
                      ("kept: an older git elsewhere that names this clone by --git-dir", "--git-dir", -60, True),
@@ -379,12 +386,14 @@ class DeadRefLockTests(unittest.TestCase):
             with self.subTest(what):
                 ours.clear()
                 gitdir = None
-                if folder in ("submodule", "separate-git-dir"):
+                if folder in ("submodule", "separate-git-dir", "bare"):
                     work, gitdir = self.other_layout(folder)
                 else:
                     work = self.clone("c " if folder.endswith("space") else "c")
                 where = work
-                if folder == "elsewhere":
+                if folder == "bare":
+                    where = os.path.dirname(gitdir)  # proj: it holds the bare .git and is no listed checkout
+                elif folder == "elsewhere":
                     where = self.clone()
                 elif folder == "linked":
                     where = self.linked(work)

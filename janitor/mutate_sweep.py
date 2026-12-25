@@ -1927,6 +1927,11 @@ MUTATIONS = [
      '        if not common or checkouts is None:\n'
      '            return 0\n',
      'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ("dead lock: a clone whose .git's parent is no listed checkout is cleared",
+     'git_reads_locks',
+     '        if parent is None or parent not in map(_path_identity, checkouts):\n',
+     '        if parent is None:\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it'),
 ]
 
 
