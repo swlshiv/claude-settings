@@ -1439,7 +1439,8 @@ class WindowsKillGroupTests(unittest.TestCase):
         self.assertEqual(self.tree_kills, [child.pid],
                          "the live child's tree was not killed once: none leaves its grandchildren running, and a "
                          "second kill after it ended can hit another process's pid")
-        self.assertTrue(child.ended, "the leader was left running when taskkill ended nothing")
+        self.assertGreaterEqual(child.kills, 1, "the leader was never killed, so it runs on when taskkill ends nothing")
+        self.assertNotIn(child, mutate_shared._LIVE_GROUPS, "a child that ended stays in the live set of a later stop")
 
     def test_a_stop_kills_the_tree_of_a_live_child(self):
         child, _result = self.run_child(lambda proc: mutate_shared.request_stop())
