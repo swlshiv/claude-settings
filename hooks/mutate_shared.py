@@ -1156,8 +1156,8 @@ def format_report(rows, gold=None) -> str:
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
 # "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
-# that fails, or is missing, runs every changed suite and adds a row note; a line `all: <reason>` does the same, and
-# under `select_all` runs every suite at the commit). A part whose `code` is
+# that fails, or is missing, runs every changed suite and adds a row note; a line `all: <reason>` with no suite beside
+# it does the same, and under `select_all` runs every suite at the commit). A part whose `code` is
 # mutate_guard.NO_PRODUCT only lets an edited test file run, and readers of `select` leave it out.
 # A script the argv names that the commit
 # lacks is read from the clone's HEAD instead, with its whole folder, so the siblings it loads come along; the row
@@ -1505,7 +1505,9 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
                    said_all: set = None):
     """The changed `suites` that the profile's `select` lists for product file `path`, run in checkout `dest`:
     (suites or None, note). None means no list: select is missing from the profile, failed, or printed a line
-    `all: <reason>` (it cannot tell), and the note says why for the last two. An `all:` line adds `path` to `said_all`.
+    `all: <reason>` and named no suite beside it (it cannot tell). An `all:` line beside named suites leaves the list
+    standing. The note says why for a failure and for each `all:` line. An `all:` that gives no list adds `path` to
+    `said_all`.
     A suite name is a line of the output; any other line is ignored. A line may be `file::family`
     (`split_suite`): the regex and the file check read its file part. With `suites` None, every listed line that the
     profile's `tests` regex matches and `dest` holds is a suite, changed or not. Otherwise a changed file is chosen by
@@ -1528,21 +1530,26 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     listed = {line.strip() for line in output.splitlines()}
     # `all::family` is a family line of a file named `all`, not the picker's `all:` answer
     cannot_tell = sorted(line for line in listed if line.startswith("all:") and not line.startswith("all::"))
+    note = ""
+    if cannot_tell or suites is None:  # the suites the answer names, changed or not
+        named = sorted(name for name in listed if name and re.search(profile["tests"], split_suite(name)[0])
+                       and os.path.isfile(os.path.join(dest, split_suite(name)[0])))
     if cannot_tell:
-        if said_all is not None:
-            said_all.add(path)
-        return None, "%s: select said `%s`, every %s runs" % (path, "`, `".join(cannot_tell),
-                                                             "test" if suites is None else "changed suite")
+        said = "%s: select said `%s`" % (path, "`, `".join(cannot_tell))
+        if not named:  # no list beside it: the picker cannot tell, so every test
+            if said_all is not None:
+                said_all.add(path)
+            return None, "%s, every %s runs" % (said, "test" if suites is None else "changed suite")
+        note = "%s, the suites it lists stand" % said  # a list beside it is the answer
     if suites is None:
-        return sorted(name for name in listed if name and re.search(profile["tests"], split_suite(name)[0])
-                      and os.path.isfile(os.path.join(dest, split_suite(name)[0]))), ""
+        return named, note
     chosen = []
     for suite in suites:
         if suite in listed:
             chosen.append(suite)
         # a changed file that the select lists by family: each of its `file::family` lines
         chosen.extend(sorted(name for name in listed if split_suite(name)[1] and split_suite(name)[0] == suite))
-    return chosen, ""
+    return chosen, note
 
 
 def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, suite_timeout, jobs, deps,

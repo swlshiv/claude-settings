@@ -4289,7 +4289,7 @@ def report_main(argv) -> int:
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
-# A failed or missing select runs every changed suite, as an `all:` line does (under `--changed`, every suite).
+# A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill

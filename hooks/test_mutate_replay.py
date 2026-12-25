@@ -14,8 +14,8 @@ asks for the score. The failure classes under test:
 - a mutant that a suite kills is not run on the suites after it, and a mutant that suite misses is;
 - each finished mutant prints one line before its pull request's row, so a long pull request shows progress;
 - a profile's `select` gives the suites to run against each product file's mutants, and a failed select falls
-  back to every changed suite, with a note in the row. A line `all: <reason>` does the same, and under `select_all`
-  runs every suite the commit holds;
+  back to every changed suite, with a note in the row. A line `all: <reason>` with no suite beside it does the same, and
+  under `select_all` runs every suite the commit holds. Beside listed suites, the list stands;
 - a `pr_budget` leaves the mutants not started past it as `not_run`, never as a kill, a survivor or a crash;
 - a replay leaves the repository, the temp folders and the child processes as it found them;
 - a banchi pull request that changes a T7 group module, harness/tests/t7/<group>.py, is scored by that group's own
@@ -1956,7 +1956,7 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
-# Selectors that say they cannot tell, with an `all: <reason>` line: alone, and beside one real suite.
+# Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"
 SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
 SELECTOR_SAYS_ALL_BESIDE_A = SELECTOR_SAYS_ALL + "console.log('test/a.test.mjs');\n"
@@ -1967,6 +1967,12 @@ if (process.argv[2] === 'src/x.mjs') {
   console.log('test/b.test.mjs');
 }
 """ % ALL_REASON
+# q_max's form: the list of a file's suites, then why the list is short of every test.
+SELECTOR_LISTS_THEN_HUB = """\
+const path = process.argv[2];
+console.log(path === 'src/x.mjs' ? 'test/a.test.mjs' : 'test/b.test.mjs');
+console.log('all: ' + path + ' is a hub');
+"""
 SELECTOR_SAYS_NOTHING = "console.log('tests for ' + process.argv[2]);\n"
 
 
@@ -2060,8 +2066,21 @@ class SelectTests(unittest.TestCase):
     def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
         self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
 
-    def test_an_all_line_beside_one_suite_still_runs_every_changed_suite(self):
-        self.assert_every_suite_ran(*select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A))
+    def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
+        row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made, "b": 1}, "an `all:` line beside a list replaced the list")
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+                         "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
+        self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
+                        "no note gives the reason of the `all:` line: %r" % row["notes"])
 
     def test_an_all_line_in_select_all_mode_never_reads_as_no_tests_needed(self):
         row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
