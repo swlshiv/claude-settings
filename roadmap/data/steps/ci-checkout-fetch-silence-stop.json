@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T02:44:07-06:00",
+ "id": "ci-checkout-fetch-silence-stop",
+ "title": "End a hung CI checkout fetch sooner",
+ "why": "Two merge queue runs stood 24 and 28 minutes in the checkout fetch and everything behind them waited.",
+ "source": "CI speed lane mail d09818fa5133, 02:43 CST Dec 25; waiting page card 1396.",
+ "note": "The lane builds with the 600 s from decision hang-stop and changes one number to 60 s on the owner's yes."
+}
