@@ -1503,7 +1503,6 @@ body.sheet-open { overflow: hidden; }
 .keybox label { font-size: 14px; font-weight: 600; }
 /* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
 .keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-/* The result line stays in the tree to be read out, and takes no room until it has words. */
 .keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
 .keybox input:focus-visible { border-color: var(--acc); }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
@@ -2586,13 +2585,32 @@ function ruledOf(it) {
   const ks = pickKeys(it) || [], lab = (k) => String(((it.options || []).find((o) => o.key === k) || {}).label || k);
   return { letters: ks.map((k) => letterOf(it, k)).join(", "), label: ks.length ? ks.map(lab).join(" and ") : "an option" };
 }
+// The hosted page says how long a sent answer or ask has waited. One sent before this time shows no age. The switch to the new page sets
+// it to its own date.
+const AGE_FROM = Date.parse("2026-12-25T06:00:00Z");
+// The words for `id`, last sent at `at` (ms). "" when a receipt says it was handled, and on a page with no page mail. After a failed read the
+// age is the one at the last good read, which the words name.
+function unpassedWords(id, at, handled) {
+  const mail = state.db && state.db.pageMail;
+  if (!mail || handled || !(at >= AGE_FROM) || at === Infinity) return "";
+  const asOf = mail.asOf(), ms = (asOf === null ? Date.now() : asOf) - at;
+  const min = Math.floor(ms / 6e4), hrs = Math.floor(ms / 36e5);
+  const age = min < 1 ? "just sent" : min < 60 ? min + " min" : hrs <= 48 ? hrs + " h" : Math.floor(hrs / 24) + " days";
+  return (mail.open().has(id) ? "not picked up, " : "picked up, not passed on, ") + age + (asOf === null ? "" : ", as of " + fmt(asOf, false));
+}
+function itemUnpassed(it) {
+  const a = savedOf(it);
+  if (!a || it.status === "closed" || a.act === "park") return "";
+  const at = askedAt(a), r = state.receipts[it.id] || {};
+  return unpassedWords(it.id, at, ["read", "answered", "filed"].some((k) => Date.parse(r[k]) >= at));
+}
 // Saved answers from before the page stopped preselecting carry this as their note. It is no note of the owner's, so no receipt shows it.
 const LEGACY_NOTE = "accepted pick";
 // A saved note as the owner's own: the old placeholder reads as no note. The Copy line and Change take their saved note through it.
 const ownNote = (n) => n === LEGACY_NOTE ? "" : n;
 // noNote: the owner's note is held by the fold of a card in the Answered section, so the answer line shows without it.
 function receipt(it, noNote) {
-  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {};
+  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {}, waiting = itemUnpassed(it);
   let what, picks = null;
   if (sv.act === "park") what = ACT_DONE.park;
   else if (isRuling(it) && sv.choice === OVERTURN) { const r = ruledOf(it); what = "You overturned " + (r.letters ? r.letters + ": " : "") + r.label; }
@@ -2605,7 +2623,7 @@ function receipt(it, noNote) {
   else { const o = (it.options || []).find((x) => x.key === sv.choice); what = "You chose " + (o ? letterOf(it, o.key) + ": " + o.label : "an option"); }
   return h("div", { class: "receipt" },
     h("div", { class: "line" }, glyph("done"), h("b", {}, picks ? what : what + "."),
-      rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
+      waiting || (rc.read && !rc.filed) ? h("span", { class: "read" }, waiting || "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
       h("button", { class: "btn quiet changebtn", type: "button", onclick: () => { state.changing[it.id] = true; edited(); setDraft(it, sv.act === "park" ? { act: "park", note: ownNote(sv.note) || "" } : { choice: sv.commentOnly === true ? null : Array.isArray(sv.choice) ? sv.choice.slice() : sv.choice, note: ownNote(sv.note) || "", done: !!sv.done }); repaint(it); } }, "Change")),
     picks,
     !noNote && sv.note && sv.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + sv.note) : null);
@@ -2951,7 +2969,7 @@ function buildLine(it) {
   return el;
 }
 function lineBody(it, a, msgs, kept) {
-  const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
+  const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true, age = itemUnpassed(it);
   // A last answer the writer copied from this same record is the message below, so the thread of the exchange before leaves it out.
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
@@ -2962,7 +2980,7 @@ function lineBody(it, a, msgs, kept) {
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
-  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (lane ? "." : "") : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
+  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (age ? ": " + age + "." : lane ? "." : "") : age ? "Waiting for triage to reply: " + age + "." : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
@@ -3317,7 +3335,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), itemUnpassed(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -5190,9 +5208,14 @@ function openAsk(k) {
   markAskRead(k);
 }
 // What a record that waits says: not read yet, or read by the session that holds it.
-const askWaitWords = (a) => (typeof a.owner === "string" && a.owner.trim() && validT(a.read)
-  ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
-  : ["Waiting for " + askWriter() + " to read it."]);
+const askUnpassed = (a) => unpassedWords(a.id, ts(a.at), Date.parse(a.read) >= ts(a.at));
+const askWaitWords = (a) => {
+  const age = askUnpassed(a);
+  if (age) return ["Waiting for " + askWriter() + ": " + age + "."];
+  return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
+    ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
+    : ["Waiting for " + askWriter() + " to read it."];
+};
 // A session's answer to a record: who, when, the words, and where it was filed.
 function askAnswer(a) {
   const when = fmt(a.answered) || "", fl = typeof a.home === "string" && a.home.trim() ? a.home.trim() : "";
@@ -6124,8 +6147,12 @@ function hostDb(addr) {
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
   const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
   // Whether the latest /state read to end was good (applied, or a 304). An overtaken read says nothing.
-  let asking = false, good = false, ended = 0;
-  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; } };
+  let asking = false, good = false, ended = 0, goodAt = null;
+  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; if (ok) goodAt = Date.now(); } };
+  const told = []; // each is called when a read ends
+  // The answered items and the asks whose mail no writer has taken: this device's mail on the list, and a send not yet on it.
+  const unpicked = () => new Set([...(raw ? openMail().filter((m) => m.from.startsWith("page/")) : []), ...kept.sends.filter((s) => !s.captured)]
+    .flatMap((m) => (m.kind === "answer" ? [m.re] : m.kind === "ask" ? [m.body.id] : [])));
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
@@ -6188,7 +6215,7 @@ function hostDb(addr) {
     } finally { asking = false; }
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
-  const read = async () => {
+  const readState = async () => {
     if (!heldKey()) return; // the key form is the page until a key is saved
     const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
     // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
@@ -6223,6 +6250,7 @@ function hostDb(addr) {
     etag = writes === before ? tag : null;
     askGone(known); // not awaited: what /state gave is drawn already
   };
+  const read = async () => { await readState(); told.forEach((f) => f()); };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
     if (polling) return;
@@ -6374,7 +6402,9 @@ function hostDb(addr) {
   };
   // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
   const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
-  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
+  // asOf: null while the latest read was good, else the time of the last good one.
+  const pageMail = { open: unpicked, asOf: () => (good ? null : goodAt), onRead: (f) => told.push(f) };
+  return { comments, pageMail, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
@@ -6387,6 +6417,13 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
+  // The age words move with time and with a failed read, which change no snapshot, so each read's end draws again what changed in them.
+  let ages = "";
+  if (db.pageMail) db.pageMail.onRead(() => {
+    const now = JSON.stringify([state.items.map(itemUnpassed), askAll().map(askUnpassed)]);
+    if (now === ages) return;
+    ages = now; render(); renderAskList();
+  });
   // A failed read is named on the page until a snapshot of it arrives.
   const readFailed = (name) => () => { feed.failed.add(name); render(); };
   db.collection("items").onSnapshot((s) => {
