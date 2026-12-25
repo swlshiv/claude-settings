@@ -3045,6 +3045,16 @@ class StrayTestProcessKeepTests(unittest.TestCase):
                 self.assertEqual(self.on_machine("darwin", temp, {self.PID: folders[what]}, found=first)[0], [],
                                  "the %s folder exists, and the second read's name was taken as gone" % what)
 
+    def test_a_true_name_with_an_escape_character_is_judged_like_any_other(self):
+        """Linux and Windows give the folder's true name, unlike macOS `lsof`; on Windows every path
+        holds a backslash."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        for what, name in (("backslash", "a\\b"), ("caret", "a^b")):
+            with self.subTest(what):
+                cwds = {self.PID: os.path.join(temp, self.GONE, name)}
+                self.assertEqual(self.on_machine("linux", temp, cwds)[0], [self.PID],
+                                 "the orphan in a deleted folder whose name holds a %s was kept" % what)
+
 
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
     """`sweep_repo` must never record a decision against the clone's one primary checkout, NO
