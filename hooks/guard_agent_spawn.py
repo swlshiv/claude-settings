@@ -28,7 +28,7 @@ from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, floor_hit, script_agent_calls
 
 
 # The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
-from shared_names import BRIEF_MARKERS  # noqa: E402  the one home of the marker rows
+from shared_names import BRIEF_MARKERS, opens_fence  # noqa: E402  the one homes of the marker rows and the fence line
 _MARKER_ROWS = tuple((kind, re.compile(text), position) for kind, text, position in BRIEF_MARKERS)
 
 
@@ -39,20 +39,33 @@ def brief_first_line(brief) -> str:
     return next((line for line in brief.split("\n") if line.strip()), "")
 
 
+def _fenced_spans(brief: str) -> list:
+    """The (start, end) offsets between each pair of ``` fence lines (shared_names.opens_fence). An odd number of
+    fence lines gives no span: which line is the stray one is unknown, and a fence must never hide a real marker."""
+    fences, offset = [], 0
+    for line in brief.split("\n"):
+        if opens_fence(line.strip()):
+            fences.append(offset)
+        offset += len(line) + 1
+    return [] if len(fences) % 2 else list(zip(fences[::2], fences[1::2]))
+
+
 def marker_scan(brief) -> list:
     """The [(kind, n)] markers of a brief, read from BRIEF_MARKERS, in the order a reader meets them: each "line-start"
     match in line order, then each "first-line" row's hit in table order. A "line-start" row reads every line of the
-    brief; a "first-line" row reads the first non-blank line alone. n is the row's group 1, or None for a row with none
+    brief outside a closed ``` fence (_fenced_spans); a "first-line" row reads the first non-blank line alone. n is the row's group 1, or None for a row with none
     (the audit marker). A brief that is not text has none. Pure: no I/O, no process, no file. The two positions read
     different spans of the brief (decision agent-model-cap); BRIEF_MARKERS says which row uses which."""
     if not isinstance(brief, str):
         return []
     first = brief_first_line(brief)
+    fenced = _fenced_spans(brief)
     starts, leads = [], []
     for kind, rx, position in _MARKER_ROWS:
         if position == "line-start":
             found = list(rx.finditer(brief))
-            starts.extend((hit.start(), kind, hit.group(1) if rx.groups else None) for hit in found)
+            starts.extend((hit.start(), kind, hit.group(1) if rx.groups else None) for hit in found
+                          if not any(start < hit.start() < end for start, end in fenced))
         else:
             hit = rx.search(first)
             found = [hit] if hit else []
