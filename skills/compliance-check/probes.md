@@ -315,7 +315,8 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 
 `"$CLAUDE_PROJECT_DIR"` stays the folder where the session started. In a worktree, a hook anchored by it alone runs that
 tree's script, and reads that tree. `run-hook.sh`, beside this file, runs the script of the checkout that the current
-folder is in, and falls back to its own copy. A child keeps it as `scripts/run-hook.sh`, executable, and names each hook
+folder is in, only when that checkout is the launch repo or one of its worktrees. In every other case it runs its own
+copy. A child keeps it as `scripts/run-hook.sh`, executable, and names each hook
 in `.claude/settings.json` as `"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh <script> [args]`.
 
 ## Facts
@@ -329,7 +330,8 @@ them it is `unknown`. A false fact is a gap. The fix is the record: state what i
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
 draft, or runs a script on macOS there, is a gap. Off a Mac, a step whose name `merge.readyChecks` lists for its job is
-meant to run on a draft, and is no gap. A job is light when each step it runs on a draft is a bookkeeping
+meant to run on a draft, and is no gap. That holds only where the merge tool reads it: a workflow named `checks`, a job
+with no matrix, and not a row it never reads from a draft. A job is light when each step it runs on a draft is a bookkeeping
 action, the `queue-scope` action at `@stable`, or a detect step: its script makes an output that gates other work, and
 each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
 `read`, or `bash` or `python3` running a script under
@@ -342,7 +344,8 @@ resolved to a test or a build is a gap. Any other action or `run:` step on a dra
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown, but
 for one on `merge_group`: an earlier step with an `id` and an `env:` value that is a test, whose script writes
-`echo "name=${VAR}" >> "$GITHUB_OUTPUT"` once, with only plain commands before it. The probe judges that test.
+`echo "name=${VAR}" >> "$GITHUB_OUTPUT"` once, with only plain commands before it. Each later line writes a fixed text
+under another name, or only tests and prints. The probe judges that test.
 
 `shared-checks` asks for the shared actions at `@stable`: `ste-lint` and `claude-md-cites` of a repo with Markdown,
 `zizmor` of a repo with a workflow, `code-check` of a repo with code the action reads. A missing one is a gap.
@@ -371,7 +374,9 @@ the event is another one, or an `&&` list after either. The variable is one of t
 `git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
 No queue run starts a step whose `&&` chain, with no `||` and no grouping, holds `github.event_name == 'push'`, or, in a
 workflow with no `workflow_call`, `github.event_name == 'workflow_dispatch'` or `inputs.<name>`. Its outputs are empty
-there: it is excused when only `if:`, `env:`, `strategy:` and `outputs:` read them.
+there: it is excused when only `if:`, `strategy:` and `outputs:` read them, or an `env:` value that the probe judges:
+one of a step that no queue run starts, or of a gate whose script only writes it as above, tests it and prints. Any
+other `env:` read is unknown.
 The line for a job names its first such step, its `if:` and, where one is known, the edit that clears it.
 The module docstring holds the rest.
 
