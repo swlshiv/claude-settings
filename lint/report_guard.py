@@ -319,6 +319,7 @@ def _hooks_on_path():
 
 _hooks_on_path()
 from shared_names import MAKE_VALUE_FLAGS  # noqa: E402
+from shared_names import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names
 from shared_names import CI_CHECKIN_TOOLS  # noqa: E402  the one home of the check-in tool names, shared with hooks/stall_watch.py
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
@@ -765,15 +766,23 @@ def _merge_tool_pr(segment):
     return ANY_PR if number.strip("\"'").startswith("$") else 0
 
 
-def _pr_calls(command):
-    """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
+def _segments_of(command, tool):
+    """The simple commands of the command line of a `tool` call, one of SHELL_TOOLS (hooks/ci_wake.py shell_segments, the
+    one home). Each call sets the guard's reading for its own tool, so read its segments before the next call's.
+    Needs `guard` loaded."""
+    from ci_wake import shell_segments
+    return shell_segments(command, tool == "PowerShell")
+
+
+def _pr_calls(command, tool="Bash"):
+    """[(kind, pull request number)] for the segments of a `tool` call's `command`: kind "merge" for a run of the merge tool
     (`merge 12 --confirm`), kind "read" for a read of one pull request's state: `gh pr view 12` (the number may follow the
     flags) or `gh api repos/o/r/pulls/12`. Needs `guard` loaded."""
     import guard_merge  # on the path once guard loaded
     calls = []
     if not any(word in command for word in ("merge", "view", "pulls")):
         return calls
-    for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
+    for segment in _segments_of(command, tool):
         merge_args = guard_merge.merge_tool_args(segment)   # the one reader of which segment runs the merge tool
         if merge_args is not None:
             number = _merge_tool_pr(segment)
@@ -810,9 +819,9 @@ def own_prs(records):
             cmd = (b.get("input") or {}).get("command")
             if b.get("name") == guard_merge.CREATE_PR_MCP_TOOL:
                 creates.add(b.get("id"))
-            elif b.get("name") == "Bash" and isinstance(cmd, str) and ("merge" in cmd or "create" in cmd):
-                own.update(n for kind, n in _pr_calls(cmd) if kind == "merge" and n != ANY_PR)
-                segments = guard.split_segments(guard.strip_heredoc_bodies(cmd))
+            elif b.get("name") in SHELL_TOOLS and isinstance(cmd, str) and ("merge" in cmd or "create" in cmd):
+                own.update(n for kind, n in _pr_calls(cmd, b.get("name")) if kind == "merge" and n != ANY_PR)
+                segments = _segments_of(cmd, b.get("name"))
                 if any((rest := guard.gh_call_of(seg)) is not None and rest[:2] == ["pr", "create"] for seg in segments):
                     creates.add(b.get("id"))
         for result in tool_results(rec):
@@ -872,8 +881,8 @@ _firsts_memo = []   # [history, its length, its firsts]: one read per Stop, thou
 def _merge_firsts(history):
     """{pull request number: index in `history` of the first main-session tool result that shows it merged}. A result shows a
     merge when it holds a merged line (queue_merged_line_res) for the pull request its call named, or reads a pull request of
-    this session's own (own_prs) MERGED (_read_says_merged). A call is a Bash run of the merge tool, a read of the pull request,
-    or a Bash read (`tail`, `cat` or `grep`) of the output file of a run of the merge tool that went to the
+    this session's own (own_prs) MERGED (_read_says_merged). A call is a shell run of the merge tool, a read of the pull request,
+    or a shell read (`tail`, `cat` or `grep`) of the output file of a run of the merge tool that went to the
     background: its start result says `Output is being written to: <file>`, whether the call typed run_in_background or the app
     moved it there when a message arrived (BACKGROUND_OUTPUT_RE). A
     result that is an error still counts: the merge tool can print the line and then fail an after-merge step. A sidechain's
@@ -888,8 +897,8 @@ def _merge_firsts(history):
         for b in tool_uses(rec):
             inp, id_ = b.get("input") or {}, b.get("id")
             cmd = inp.get("command")
-            if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
-                found = _pr_calls(cmd)
+            if b.get("name") in SHELL_TOOLS and isinstance(cmd, str) and cmd.strip():
+                found = _pr_calls(cmd, b.get("name"))
                 runs = [n for kind, n in found if kind == "merge"]
                 if runs:   # whether the output goes to a file is told by the start result's own text, not by the typed flag
                     background[id_] = runs
@@ -939,7 +948,7 @@ def turn_landed(records, history=None, start=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
     of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
     transcript, that began the turn. With no `history` or `start`, a merge shown in a result is not read."""
-    if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
+    if not any(b.get("name") in SHELL_TOOLS or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
     if guard is None:
@@ -952,12 +961,11 @@ def turn_landed(records, history=None, start=None):
             if b.get("id") in refused:
                 continue
             name = b.get("name")
-            if name == "Bash":
+            if name in SHELL_TOOLS:
                 cmd = (b.get("input") or {}).get("command") or ""
                 if not isinstance(cmd, str) or not cmd.strip():
                     continue
-                stripped = guard.strip_heredoc_bodies(cmd)
-                for segment in guard.split_segments(stripped):
+                for segment in _segments_of(cmd, name):
                     if _segment_lands_a_git_write(segment) or _segment_lands_a_gh_write(segment):
                         return True
             elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
@@ -4365,12 +4373,12 @@ def _call_tries(use, text):
     route its result text names; any other tool by its name, keyed by the target its input names."""
     name = use.get("name")
     given = use.get("input") if isinstance(use.get("input"), dict) else {}
-    if name == "Bash":
+    if name in SHELL_TOOLS:
         command = given.get("command")
         tries = set()
         if isinstance(command, str):
             branch = ""
-            for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
+            for segment in _segments_of(command, name):
                 tries |= _segment_tries(segment, branch)
                 branch = _checked_out(segment) or branch
         return tries
@@ -5361,7 +5369,7 @@ def stalled_entries(records):
             continue
         for use in tool_uses(rec):
             inp = use.get("input")
-            if use.get("name") == "Bash" and isinstance(inp, dict) and BUILD_CALL_RE.search(str(inp.get("command", ""))):
+            if use.get("name") in SHELL_TOOLS and isinstance(inp, dict) and BUILD_CALL_RE.search(str(inp.get("command", ""))):
                 runs.add(use.get("id"))
         for result in tool_results(rec):
             if result.get("tool_use_id") in runs:

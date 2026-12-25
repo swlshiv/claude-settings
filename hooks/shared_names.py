@@ -22,10 +22,20 @@ MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 # The line before it, which names the pull request ({n}) and its head's first nine characters ({sha}). merge/merge_queue.py
 # prints it, and hooks/stall_watch.py reads it in any tool result.
 MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
+# The line of a `merge N --confirm` that pushed a claim commit and merged nothing: PR {n}, its branch, and the claim's full sha.
+# merge/merge_confirm.py prints it. hooks/ci_wake.py starts the watch of that sha from it, hooks/stall_watch.py reads it as not
+# merged, and bin/verdict keeps it by its prefix. MERGE_CLAIM_PUSHED_READ finds it at a line start: group 1 the PR, group 2 the sha.
+MERGE_CLAIM_PUSHED_PREFIX = "merge: the claim of #"
+MERGE_CLAIM_PUSHED_LINE = (MERGE_CLAIM_PUSHED_PREFIX + "{n} is pushed to {branch} at {sha}. Nothing was merged. "
+                           "Run --confirm again when the new head is green.")
+MERGE_CLAIM_PUSHED_READ = "^" + re.escape(MERGE_CLAIM_PUSHED_PREFIX) + r"(\d+) is pushed to \S+ at ([0-9a-f]{40})\. Nothing was merged\."
 
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
+
+# The tools that run a shell command line. A rule that reads a command reads it from each of them.
+SHELL_TOOLS = ("Bash", "PowerShell")
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
@@ -65,6 +75,28 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "fire_trigger", "send_later", "watch_url", "unwatch_url", "subscribe_pr_activity",
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
+
+# THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
+# The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is
+# the order lint/_transcript.py send_remedy prints.
+CLOUD_SEND_TOOL = "mcp__claude-code-remote__send_message"
+DESKTOP_SEND_TOOL = "mcp__ccd_session_mgmt__send_message"
+# The sends that name a session by id. The app forwards a SendMessage as the desktop send.
+APP_SENDS = (CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL)
+SESSION_SENDS = dict({tool: ("session_id", "message") for tool in APP_SENDS}, SendMessage=("to", "message"))
+
+
+def session_send(tool: str, tool_input: Any) -> Optional[tuple[Any, Any]]:
+    """(target, text) of a session send (SESSION_SENDS), each as the call holds it, else None."""
+    fields = SESSION_SENDS.get(tool)
+    if fields is None or not isinstance(tool_input, dict):
+        return None
+    return tool_input.get(fields[0]), tool_input.get(fields[1])
+
+
+# The claude-artifacts verbs that publish a page. skills/waiting-page/session_lists.py adds edit_version, which the
+# guard's page check does not judge.
+PAGE_PUBLISH_VERBS = ("publish_files", "publish_version")
 
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
@@ -255,6 +287,10 @@ CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
 # The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
 # through the desktop start tool, so each check that reads a start call after it runs reads this name too.
 START_LANE_TOOL = "mcp__start-lane__start_lane"
+# The desktop app's own start, and the start table: every tool name that starts a session. create_session is judged before
+# the call; the others are read after it (hooks/start_check.py start_call_names, hooks/start_session_audit.py).
+DESKTOP_START_TOOL = "mcp__ccd_session__start_session"
+SESSION_STARTS = (DESKTOP_START_TOOL, START_LANE_TOOL, CREATE_SESSION_TOOL)
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
@@ -393,6 +429,7 @@ def step_lease_name(slug: str) -> str:
 
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
 DATA_TOOL = "ArtifactData"
+READ_VERBS = ("get", "list", "query")  # the ArtifactData actions that only read
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
 COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py

@@ -3406,6 +3406,12 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_true=["code", "shoot"], want_false=["guard", "checks_guard"])
         self.assertEqual(got.get("windows_guard"), "false", f"the narrowed diff starts the Windows guard shards: {got}")
         self.assertSuitesAll(got)
+        # The reader beside the scope script alone: its own row adds the guard flags and the run stays narrow, since only a changed
+        # workflow makes a changed reader turn every flag on.
+        both = [SCOPE_REL, "lint/workflow_steps.py"]
+        got = run(both, event="merge_group", existing=both, script=successor_tree("narrow_pick_none", "print('')\n"))
+        on = ["code", "guard", "checks_guard", "shoot", "shell_macos"]  # shoot and shell_macos: the reader's rows in the later tables
+        self.assertFlags(got, want_true=on, want_false=[n for n in ALL + DERIVED_FLAGS if n not in on])
 
     def test_every_other_workflow_change_keeps_every_flag(self):
         real = real_workflow()

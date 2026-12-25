@@ -7,7 +7,7 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, fnmatch, glob, json, os, re, sys, unittest
+import ast, fnmatch, glob, io, json, os, re, sys, tokenize, unittest
 from unittest import mock
 from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
@@ -317,6 +317,106 @@ class JudgedToolMatcher(unittest.TestCase):
         self.assertEqual(compared_with_tool(""), set())
 
 
+# A SHELL CALL READS THE SAME IN BASH AND POWERSHELL. The names of the shell tools have one home, shared_names.SHELL_TOOLS.
+# A comparison with "Bash" alone skips every PowerShell call, and a second literal pair drifts from the home.
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+SHELL_SCAN_FOLDERS = ("hooks", "lint", "merge", "janitor", "skills")
+SHELL_NAMES_HOME = "hooks/shared_names.py"
+BASH_ONLY = re.compile(r"#\s*bash-only:\s*\S")   # the marker of a site that is Bash alone on purpose, with its reason
+
+
+def shell_name_faults(source):
+    """[(line, what)] for each shell-tool name read in `source` that skips PowerShell or copies the home's list:
+    - a comparison with "Bash" alone (==, !=, or in / not in a collection that holds it alone), unless a `# bash-only:
+      <reason>` comment stands on one of the comparison's lines;
+    - a literal tuple, list or set holding "Bash" and "PowerShell", unless it stands in an `except` handler and equals the
+      pair: the fallback of a file that must load with no file of ours.
+    ast reads code and tokenize reads comments, so text inside a string is neither."""
+    marked = {token.start[0] for token in tokenize.generate_tokens(io.StringIO(source).readline)
+              if token.type == tokenize.COMMENT and BASH_ONLY.match(token.string)}
+    tree = ast.parse(source)
+    fallbacks = {id(node) for handler in ast.walk(tree) if isinstance(handler, ast.ExceptHandler)
+                 for node in ast.walk(handler)
+                 if isinstance(node, (ast.Tuple, ast.List, ast.Set)) and sorted(literal_names(node)) == ["Bash", "PowerShell"]}
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            sides = [node.left] + node.comparators
+            alone = any(
+                literal_names(side) == ["Bash"] and (isinstance(op, (ast.Eq, ast.NotEq))
+                                                     or (isinstance(op, (ast.In, ast.NotIn)) and not isinstance(side, ast.Constant)))
+                for op, left, right in zip(node.ops, sides, sides[1:]) for side in (left, right))
+            if alone and not marked.intersection(range(node.lineno, node.end_lineno + 1)):
+                faults.append((node.lineno, "compares a tool name with Bash alone"))
+        elif isinstance(node, (ast.Tuple, ast.List, ast.Set)) and id(node) not in fallbacks:
+            if {"Bash", "PowerShell"} <= {e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}:
+                faults.append((node.lineno, "copies the pair of shell tool names"))
+    return sorted(faults)
+
+
+def shell_scan_files():
+    """The product .py files of SHELL_SCAN_FOLDERS, as repo paths with `/`. Test files and the home are left out."""
+    found = []
+    for folder in SHELL_SCAN_FOLDERS:
+        for path in glob.glob(os.path.join(REPO, folder, "**", "*.py"), recursive=True):
+            name = os.path.relpath(path, REPO).replace(os.sep, "/")
+            base = os.path.basename(path)
+            if (name != SHELL_NAMES_HOME and base != "conftest.py" and not base.startswith("test_")
+                    and not base.endswith("_test.py") and not {"guard.d", "node_modules"} & set(name.split("/"))):
+                found.append(name)
+    return sorted(found)
+
+
+class ShellToolNames(unittest.TestCase):
+    def test_no_product_file_skips_powershell_or_copies_the_pair(self):
+        # Mistake it stops: eight sites compared a tool name with "Bash" alone, so a push, a merge, a failed
+        # `gh pr merge`, a memory write and a route row were each unread when PowerShell ran them.
+        files = shell_scan_files()
+        self.assertIn("lint/report_guard.py", files, "scope: the scan does not reach lint/report_guard.py")
+        self.assertIn("skills/project-ops/scripts/count_handoffs.py", files, "scope: the scan does not reach skills/")
+        found = []
+        for name in files:
+            with open(os.path.join(REPO, name), encoding="utf-8") as f:
+                found += ["%s:%d %s" % (name, line, what) for line, what in shell_name_faults(f.read())]
+        if found:
+            self.fail("use shared_names.SHELL_TOOLS, or mark a Bash-only site `# bash-only: <reason>`:\n" + "\n".join(found))
+
+    def test_the_shell_tool_names_live_in_shared_names(self):
+        self.assertEqual(sorted(getattr(shared_names_module(), "SHELL_TOOLS", ())), ["Bash", "PowerShell"],
+                         "shared_names.SHELL_TOOLS does not hold the two shell tools")
+
+    def test_shell_scan_reads_code_and_not_strings_or_comments(self):
+        sample = "\n".join([
+            'a = name == "Bash"',                                       # 1
+            'b = "Bash" != payload.get("tool_name")',                   # 2
+            'c = name in ("Bash",)',                                    # 3
+            'PAIR = ("Bash", "PowerShell")',                            # 4
+            'MORE = ["Read", "PowerShell", "Bash"]',                    # 5
+            'd = name == "Bash"  # bash-only: only Bash sends it',      # 6, marked
+            'e = name == "Bash"  # bash-only:',                         # 7, no reason
+            'f = (name == "Bash", "# bash-only: in a string")',         # 8
+            'TEXT = "# tool == \'Bash\' /* // (\'Bash\', \'PowerShell\')"',
+            'NOTE = """',
+            'if tool == "Bash": pass',
+            '"""',
+            'WORDS = "don\'t"',
+            'OPEN, g = "/*", tool == "Bash"',                           # 14
+            'URL, h = "http://x", tool == "Bash"',                      # 15
+            '# if tool == "Bash": pass',
+            'i = "Bash" in frontmatter_tools',                          # a membership in a value, not a tool-name test
+            'j = tool == "PowerShell"',                                 # the shell kind
+            'record("Bash", "noted")',
+            'try:',
+            '    from shared_names import SHELL_TOOLS',
+            'except ImportError:',
+            '    SHELL_TOOLS = ("Bash", "PowerShell")',
+        ])
+        self.assertEqual([line for line, _ in shell_name_faults(sample)], [1, 2, 3, 4, 5, 7, 8, 14, 15])
+
+    def test_shell_scan_of_empty_source_finds_nothing(self):
+        self.assertEqual(shell_name_faults(""), [])
+
+
 class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_model_floor_tools(self):
         # start_session is not listed: its model floor is checked after the call (StartSessionNotPreToolUse).
@@ -485,9 +585,10 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
         for index, entry in enumerate(entries):
             matcher = entry.get("matcher")
-            with self.subTest(entry=index):
-                self.assertFalse(pre_tool_covers(matcher, START_SESSION),
-                                 "PreToolUse entry %d matcher %r covers %s" % (index, matcher, START_SESSION))
+            for tool in (START_SESSION, "mcp__start-lane__start_lane"):
+                with self.subTest(entry=index, tool=tool):
+                    self.assertFalse(pre_tool_covers(matcher, tool),
+                                     "PreToolUse entry %d matcher %r covers %s" % (index, matcher, tool))
 
     def test_matcher_forms_are_read_each_way(self):
         # A control for the scan above: each form it reads covers or misses the tool as it should, so the scan is not vacuous.
@@ -1644,12 +1745,18 @@ def mcp_names_in_source(source):
 
 
 def guard_code_mcp_names():
-    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, and each one the send table and the publish list
+    build, mapped to the files that name it."""
     found = {}
     for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
         with open(path, encoding="utf-8") as f:
             for name in mcp_names_in_source(f.read()):
                 found.setdefault(name, set()).add(os.path.basename(path))
+    for owner, names in (("shared_names.py", shared_names_module().SESSION_SENDS),
+                         ("guard_pages.py", hooks_module("guard_pages").PAGE_TOOLS)):
+        for name in names:
+            if MCP_NAME.fullmatch(name):  # the built-in SendMessage is no MCP name
+                found.setdefault(name, set()).add(owner)
     return found
 
 
@@ -1664,19 +1771,27 @@ class GuardCodeNamesListed(unittest.TestCase):
     matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
 
     def test_every_mcp_name_in_guard_code_is_listed(self):
-        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of the send table.
         matchers = guard_matchers()
         self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
         found = guard_code_mcp_names()
         files = set().union(*found.values())
         self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
-        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        self.assertIn("shared_names.py", files, "the scan reads no MCP name from the shared send table")
         # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
         names = set(found) - {START_SESSION}
         for name in unlisted_mcp_names(names, matchers[0]):
             with self.subTest(name=name):
                 self.fail("the guard matcher does not list %s, which %s names"
                           % (name, ", ".join(sorted(found[name]))))
+
+    def test_the_scan_reads_the_send_names_from_the_shared_table(self):
+        # A send name that moves into hooks/shared_names.py must stay in the scan, or the matcher check goes blind to it.
+        found = guard_code_mcp_names()
+        for name in ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message"):
+            with self.subTest(name=name):
+                self.assertIn("shared_names.py", found.get(name, set()),
+                              "the scan does not read %s from the shared send table" % name)
 
     def test_guard_matcher_lists_the_six_browser_tools_by_exact_name(self):
         # Rule agent-browser-file-open judges the URL-opening calls of the built-in browser and of the cloud session's

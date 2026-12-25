@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file, also a guard-set member (the install lists name it)
 except ImportError:  # install-hooks-whole: the install lists land the helper with the guard; a failed landing or an older install can lack it, and the guard still judges
@@ -162,6 +163,11 @@ def rev_input(revs, excluded=()):
     revision count grows with the repo takes this input and `--stdin`, never the list as arguments."""
     return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
 
+
+# The markers in a git directory of an operation git stopped in the middle: the refs, and the state folders of a
+# rebase (`rebase-apply` also holds a stopped `am`). Read by hooks/guard_shared_tree.py and janitor/sweep.py.
+CONFLICT_STATE_REFS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
+REBASE_STATE_DIRS = ("rebase-merge", "rebase-apply")
 
 FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
 FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
@@ -403,6 +409,18 @@ def _first_line(path: str) -> str:
         return handle.readline(4096).strip()
 
 
+def checkout_git_dir(top: str):
+    """The git directory the `.git` entry of checkout top TOP names, with no git start: the folder itself, or what a
+    `gitdir: <path>` file points at. None for another file; OSError or UnicodeDecodeError when it cannot be read."""
+    dot = os.path.join(top, ".git")
+    if os.path.isdir(dot):
+        return dot
+    first = _first_line(dot)
+    if not first.startswith("gitdir: "):
+        return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
+    return os.path.join(top, first[len("gitdir: "):].strip())
+
+
 def _section_header(line: str):
     """Split a config header line into (lowercased section name, the text after its `]`), or None when the header is
     malformed (no closing `]`, or no section name, as in `[ ]` and `[`). A `]` inside a quoted subsection does not close it."""
@@ -513,15 +531,8 @@ def _common_dir_from_files(where: str):
             if parent == folder:
                 return None  # no checkout above: a bare repository or no repository, git tells which
             folder = parent
-        dot = os.path.join(folder, ".git")
-        if os.path.isdir(dot):
-            git_dir = dot
-        else:
-            first = _first_line(dot)
-            if not first.startswith("gitdir: "):
-                return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
-            git_dir = os.path.join(folder, first[len("gitdir: "):].strip())
-        if not os.path.isdir(git_dir) or not _head_ok(git_dir):
+        git_dir = checkout_git_dir(folder)
+        if git_dir is None or not os.path.isdir(git_dir) or not _head_ok(git_dir):
             return None  # a linked worktree's admin folder with no valid HEAD: git refuses it
         common = git_dir
         try:
@@ -661,6 +672,68 @@ def _head_branch(git_dir: str, common: str):
     except FileNotFoundError:
         pass  # packed or unborn: no loose file to be a symref
     return "refs/heads/" + name
+
+
+def _ref_from_files(common: str, ref: str):
+    """The full object id of REF, from its loose file or else packed-refs, or None when neither gives one."""
+    try:
+        text = _first_line(os.path.join(common, *ref.split("/")))
+    except FileNotFoundError:
+        text = ""
+        try:
+            with open(os.path.join(common, "packed-refs"), encoding="utf-8") as handle:
+                for line in handle:
+                    sha, _space, name = line.strip().partition(" ")
+                    if name == ref:
+                        text = sha
+                        break
+        except FileNotFoundError:
+            pass
+    return text if _is_hex_id(text) else None
+
+
+def tips_from_files(top: str, ref: str):
+    """(the commit of TOP's branch, the commit of REF), read from files alone, or None: a detached or unborn HEAD, no
+    REF, or a layout or file that only git can read. No git is spawned."""
+    try:
+        common = _common_dir_from_files(top)
+        keys = None if common is None else _config_keys(os.path.join(common, "config"))
+        if keys is None or "refstorage" in keys:
+            return None
+        branch = _head_branch(checkout_git_dir(top), common)
+        if branch is None or branch is _HEAD_UNREAD:
+            return None
+        tips = _ref_from_files(common, branch), _ref_from_files(common, ref)
+        return None if None in tips else tips
+    except Exception:
+        return None  # an unread file is no answer, never a wrong one
+
+
+def loose_descends(top: str, tip: str, base: str) -> bool:
+    """True when BASE is TIP or an ancestor of it, as the loose commit files show: the commits made in this clone since
+    BASE. False means "not shown", never "not an ancestor": a packed commit is not read, so the walk ends where the loose
+    files do (git's gc keeps them few). No git is spawned."""
+    try:
+        common = _common_dir_from_files(top)
+        waiting, seen = [tip], set()
+        while waiting:
+            sha = waiting.pop()
+            if sha == base:
+                return True
+            if sha in seen:
+                continue
+            seen.add(sha)
+            try:
+                with open(os.path.join(common, "objects", sha[:2], sha[2:]), "rb") as handle:
+                    body = zlib.decompress(handle.read(1 << 16))
+            except FileNotFoundError:
+                continue
+            header = body.partition(b"\0")[2].partition(b"\n\n")[0]
+            waiting.extend(line[len(b"parent "):].decode("ascii") for line in header.split(b"\n")
+                           if line.startswith(b"parent "))
+    except Exception:
+        pass  # unread: not shown
+    return False
 
 
 def _linked_root(admin: str):

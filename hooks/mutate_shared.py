@@ -80,9 +80,9 @@ def anchor_files(folder: str):
     proc_env.py, the one home of the exec-environment session-tag read, then reread_check.py,
     the one home of the handoff-unread and compaction-audit checks the guard calls, then own_session.py, the one home of
     the own get_session read that guard_merge.py and lint/report_guard.py both import, then shared_names.py, the one home
-    of the brief marker rows the guard reads."""
+    of the brief marker rows the guard reads, then start_session_audit.py, the PostToolUse start checks the guard suite runs."""
     shared = [os.path.join(folder, name) for name in ("git_reads.py", "proc_env.py", "reread_check.py", "own_session.py",
-                                                      "shared_names.py")]
+                                                      "shared_names.py", "start_session_audit.py")]
     return guard_files(folder) + [path for path in shared if os.path.exists(path)]
 
 
@@ -926,7 +926,7 @@ def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, clas
     return (classify or classify_run)(code, output, timed_out), time.time() - started
 
 
-_LIVE_GROUPS = set()  # process group ids of the children running now, so a signal can kill them
+_LIVE_GROUPS = set()  # the Popen of each child running now, each its group's leader, so a signal can kill it
 _LIVE_LOCK = threading.RLock()  # re-entrant: a signal handler runs on the main thread, which may hold it
 _STOP = threading.Event()  # set by `request_stop`: no child starts after it
 CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and counts it in a note
@@ -960,7 +960,7 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
                 raise RuntimeError("the replay was stopped")
             proc = _nowindow.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT if stderr is None else stderr,
                                    stdin=subprocess.DEVNULL, env=env, **extra)
-            _LIVE_GROUPS.add(proc.pid)
+            _LIVE_GROUPS.add(proc)
         try:
             if timeout is not None:
                 proc.wait(timeout=timeout)
@@ -974,7 +974,7 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
             proc.wait()
         finally:
             with _LIVE_LOCK:
-                _LIVE_GROUPS.discard(proc.pid)
+                _LIVE_GROUPS.discard(proc)
         if timed_out:
             _kill_group(proc.pid, proc)  # a process the stop's tree walk missed may still hold the group
         log.seek(0)
@@ -982,15 +982,21 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
     return proc.returncode, output, timed_out
 
 
-def _kill_group(pid: int, proc=None) -> None:
+def _kill_group(pid: int, proc) -> None:
+    """Kill the child `proc` and what it started."""
+    if os.name == "posix":
+        _kill_group_posix(pid, proc)
+    else:
+        import _nowindow
+        _nowindow.kill_tree_now(proc)  # the one home of the Windows tree kill and its ended-child check
+
+
+def _kill_group_posix(pid: int, proc) -> None:
+    """A process group outlives its leader, so it is killed after the child ended too."""
     try:
-        if os.name == "posix":
-            os.killpg(pid, signal.SIGKILL)
-        elif proc is not None:
-            proc.kill()
+        os.killpg(pid, signal.SIGKILL)
     except OSError:
-        if proc is not None:
-            proc.kill()
+        proc.kill()
 
 
 def request_stop() -> None:
@@ -998,8 +1004,8 @@ def request_stop() -> None:
     `finally` blocks of a replay can remove its checkouts."""
     with _LIVE_LOCK:
         _STOP.set()
-        for pid in list(_LIVE_GROUPS):
-            _kill_group(pid)
+        for proc in list(_LIVE_GROUPS):
+            _kill_group(proc.pid, proc)
 
 
 def clear_stop() -> None:

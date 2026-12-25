@@ -2100,12 +2100,13 @@ class StaleAgentLockTests(unittest.TestCase):
     def test_running_agent_lock_keeps(self):
         decision = self.decide("running")
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"))
+        self.assertEqual(decision["reason"], "locked: " + self.reasons["running"])
 
     def test_unreadable_lock_start_keeps(self):
         decision = self.decide("garbled")
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"))
+        self.assertTrue(decision["reason"].startswith("locked: " + self.reasons["garbled"]), decision["reason"])
+        self.assertIn(sweep.NO_LOCK, decision["reason"], "the line does not say which read failed")
 
     def test_other_lock_reason_keeps(self):
         self.assertEqual(self.decide("other")["action"], "keep")
@@ -2190,6 +2191,10 @@ class StaleAgentLockTests(unittest.TestCase):
         sys.modules["git_reads"]._process_start_ms = lambda pid: sys.modules["git_reads"].PROCESS_START_UNREADABLE
         try:
             self.assertIsNone(sweep.stale_agent_lock_verdict(self.reasons["dead"]))
+            decision = self.decide("dead")
+            self.assertEqual(decision["action"], "keep")
+            self.assertTrue(decision["reason"].startswith("locked: " + self.reasons["dead"]), decision["reason"])
+            self.assertIn(sweep.NO_PROCESSES, decision["reason"], "the line does not say which read failed")
         finally:
             sys.modules["git_reads"]._process_start_ms = real
 
@@ -12856,24 +12861,420 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertEqual(len(lines), 1, "one report line for %s: %r" % (os.path.basename(path), lines))
         self.assertTrue(lines[0].endswith(" " + reason), "the reason is not %r: %s" % (reason, lines[0]))
 
-    def conflicted(self, name):
-        """A pushed agent tree left in the middle of a merge that conflicts: its index holds an unmerged path."""
+    # ---- a stopped merge, and other stopped work
+
+    TOKEN_LINE = "key = " + "ghp_" + "Ab3" * 12 + "\n"  # assembled, so this file holds no token shape
+
+    def change(self, where, files):
+        """One commit in WHERE that writes each of FILES, or removes it when its text is None. Only those
+        paths are staged: `add -A` in the primary checkout would commit the agent trees as gitlinks."""
+        for name, text in files.items():
+            if text is None:
+                self.vcs(where, "rm", "-q", "--", name)
+            else:
+                write(os.path.join(where, name), text)
+                self.vcs(where, "add", "--", name)
+        self.vcs(where, "commit", "-q", "-m", " ".join(files))
+
+    def vcs(self, where, *args):
+        done = run_vcs(where, *IDENT, *args)
+        require(done.returncode == 0, "git %r in %r failed: %s" % (args, where, done.stderr.strip()))
+        return done.stdout.strip()
+
+    def on_main(self, files):
+        """FILES committed to main and pushed, before the agent tree is made."""
+        self.change(self.repo, files)
+        self.vcs(self.repo, "push", "-q", "origin", "main")
+
+    def conflicted(self, name, theirs=None, ours=None, pushed=False, args=(), clean=False,
+                   unrelated=False, first=None):
+        """A pushed agent tree left with an open merge of branch `rival-<name>`. THEIRS and OURS are the files each
+        side commits (`change`); by default both add `<name>.txt`, which conflicts. PUSHED puts the rival branch on
+        origin. CLEAN: the merge ARGS stop it before its commit with no conflict; else it must conflict. UNRELATED:
+        the rival branch shares no history with the tree. FIRST: the files of one more branch, `first-<name>`, merged
+        ahead of the rival in the same merge, so it has two merge heads."""
         tree = self.agent(name)
-        require(run_vcs(self.repo, "checkout", "-q", "-b", "rival-" + name).returncode == 0, "no rival branch")
-        self.commit(self.repo, name + ".txt", "rival\n")
-        require(run_vcs(self.repo, "checkout", "-q", "main").returncode == 0, "checkout of main failed")
-        merged = run_vcs(tree, *IDENT, "merge", "-q", "rival-" + name)
-        require(merged.returncode != 0 and run_vcs(tree, "ls-files", "-u").stdout.strip(),
-                "the merge left no unmerged path")
+        heads = ["rival-" + name]
+        if first:
+            self.vcs(self.repo, "checkout", "-q", "-b", "first-" + name)
+            self.change(self.repo, first)
+            if pushed:
+                self.vcs(self.repo, "push", "-q", "origin", "first-" + name)
+            self.vcs(self.repo, "checkout", "-q", "main")
+            heads.insert(0, "first-" + name)
+        if ours:
+            self.change(tree, ours)
+            self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+        self.vcs(self.repo, "checkout", "-q", "--orphan" if unrelated else "-b", "rival-" + name)
+        self.change(self.repo, theirs or {name + ".txt": "rival\n"})
+        if pushed:
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+        self.vcs(self.repo, "checkout", "-q", "main")
+        if unrelated:
+            args += ("--allow-unrelated-histories",)
+        merged = run_vcs(tree, *IDENT, "merge", "-q", *args, *heads)
+        require((merged.returncode == 0) == clean and bool(run_vcs(tree, "ls-files", "-u").stdout.strip()) != clean
+                and run_vcs(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0,
+                "%s: no open merge of the wanted kind: %s" % (name, merged.stderr.strip()))
         return tree
 
-    def test_an_unmerged_path_keeps_the_tree_as_dirty(self):
-        tree = self.conflicted("conflict")
-        for flags in ((), ("--confirm",)):
-            with self.subTest(flags=flags):
-                out = self.run_sweep(5, flags=flags)
+    def disk_files(self, tree):
+        """{path: bytes, line ends made one kind} for every file in TREE that the index lists or git does not ignore."""
+        found = {}
+        listed = self.vcs(tree, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        for name in sorted({item for item in listed.split("\0") if item}):
+            with contextlib.suppress(FileNotFoundError):
+                with open(os.path.join(tree, name), "rb") as handle:
+                    found[name] = handle.read().replace(b"\r\n", b"\n")
+        return found
+
+    def archive_parents(self, name):
+        """The parent shas of origin's archive/<name>, [] when origin has no such ref."""
+        got = run_vcs(self.bare(self.repo), "rev-list", "--parents", "-n", "1", "refs/heads/archive/" + name)
+        return got.stdout.split()[1:] if got.returncode == 0 else []
+
+    def test_an_unmerged_path_is_archived_with_its_merge_parent_then_removed(self):
+        """A content conflict in f.txt and a modify/delete conflict in g.txt. The merged commit is on origin,
+        below the tip of its branch there. In two more trees a.txt and b.txt conflict and the user then removed
+        b.txt, with `git rm` and by a plain delete. In the last the two histories are unrelated."""
+        self.on_main({"g.txt": "base\n", "a.txt": "base\n", "b.txt": "base\n"})
+        tree = self.conflicted("conflict", ours={"f.txt": "ours\n", "g.txt": "ours g\n"},
+                               theirs={"f.txt": "theirs\n", "g.txt": None, "from-rival.txt": "clean\n"}, pushed=True)
+        head, merged = self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
+        self.vcs(self.repo, "checkout", "-q", "rival-conflict")
+        self.change(self.repo, {"later.txt": "later\n"})
+        self.vcs(self.repo, "push", "-q", "origin", "rival-conflict")
+        self.vcs(self.repo, "checkout", "-q", "main")
+        write(os.path.join(tree, "untracked.txt"), "new, not added\n")
+        # how git lists an unmerged path against HEAD: plain M for the content conflict, and nothing for the
+        # modify/delete one, whose file on disk equals HEAD's
+        listed = self.vcs(tree, "diff", "HEAD", "--name-status", "--no-renames")
+        self.assertEqual(sorted(listed.splitlines()), ["A\tfrom-rival.txt", "M\tf.txt"])
+        disk, stages = self.disk_files(tree), self.vcs(tree, "ls-files", "-u")
+        require(b"<<<<<<<" in disk["f.txt"], "f.txt holds no conflict markers")
+
+        both = dict(ours={"a.txt": "ours a\n", "b.txt": "ours b\n"},
+                    theirs={"a.txt": "theirs a\n", "b.txt": "theirs b\n"}, pushed=True)
+        more = {"rmed": self.conflicted("rmed", **both), "deleted": self.conflicted("deleted", **both),
+                "unrelated": self.conflicted("unrelated", ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"},
+                                             pushed=True, unrelated=True)}
+        self.vcs(more["rmed"], "rm", "-q", "-f", "--", "b.txt")
+        os.remove(os.path.join(more["deleted"], "b.txt"))
+        before = {name: (self.disk_files(at), self.vcs(at, "ls-files", "-u")) for name, at in more.items()}
+
+        out = self.run_sweep(5)
+        self.assertRemoved(tree, out)
+        ref = "refs/heads/archive/wt-conflict"
+        for name, content in disk.items():
+            got = subprocess.run([VCS, "-C", self.bare(self.repo), "show", "%s:%s" % (ref, name)], capture_output=True)
+            self.assertEqual(got.stdout.replace(b"\r\n", b"\n"), content, "the archive's %s is not the disk file" % name)
+        parents = self.archive_parents("wt-conflict")
+        self.assertEqual(parents[:1], [head], "the archive does not sit on the tree's HEAD")
+        self.assertIn(merged, parents, "the merged commit is not a parent of the archive commit")
+
+        message = self.vcs(self.bare(self.repo), "log", "-1", "--format=%B", ref)
+        self.assertIn("stopped merge", message.lower())
+        self.assertIn(head, message)
+        self.assertIn(merged, message)
+        self.assert_restores("conflict", disk, stages)
+        for name, (files, unmerged) in before.items():
+            with self.subTest(tree=name):
+                self.assertRemoved(more[name], out)
+                # a path the user removed has no stage left to ask for: the merge may give it its stages again
+                self.assert_restores(name, files, unmerged, extra_stages=name == "rmed")
+
+    def assert_restores(self, name, disk, stages, extra_stages=False):
+        """The restore commands in the message of origin's archive/wt-NAME, run as printed, give back the files DISK
+        and the unmerged entries STAGES. EXTRA_STAGES: the result may hold more unmerged entries than STAGES."""
+        message = self.vcs(self.bare(self.repo), "log", "-1", "--format=%B", "refs/heads/archive/wt-" + name)
+        commands = [shlex.split(line) for line in re.findall(r"`(git [^`]+)`", message)]
+        self.assertTrue(commands, "the message gives no restore command in backticks: " + message)
+        again = os.path.join(self.base, "again-" + name)
+        self.vcs(self.repo, "fetch", "-q", "origin")
+        where = self.repo
+        for words in commands:
+            words = [word.replace("<dir>", again).replace("<archive>", "origin/archive/wt-" + name)
+                     for word in words[1:]]
+            done = run_vcs(where, *IDENT, *words)
+            # the merge stops on its conflicts, which exits 1
+            allowed = (0, 1) if "merge" in words else (0,)
+            self.assertIn(done.returncode, allowed, "restore command %r failed: %s" % (words, done.stderr))
+            self.assertTrue(os.path.isdir(again), "the first restore command made no folder at <dir>")
+            where = again
+        self.assertEqual(self.disk_files(again), disk, "the restore words do not give back the files")
+        got = self.vcs(again, "ls-files", "-u")
+        if extra_stages:
+            self.assertLessEqual(set(stages.splitlines()), set(got.splitlines()),
+                                 "the restore words do not give back the stages")
+        else:
+            self.assertEqual(got, stages, "the restore words do not give back the stages")
+
+    def test_a_staged_uncommitted_merge_keeps_its_merge_parent(self):
+        """Nothing conflicts and nothing is committed. `-s ours` leaves the files and the index equal to HEAD,
+        so only MERGE_HEAD says the merge is there."""
+        stop = ("--no-commit", "--no-ff")
+        rows = (("staged", stop, True), ("ours", stop + ("-s", "ours"), True),
+                ("stagedlocal", stop, False), ("ourslocal", stop + ("-s", "ours"), False))
+        made = {}
+        for name, args, pushed in rows:
+            tree = self.conflicted(name, theirs={name + "-in.txt": "in\n"}, pushed=pushed, args=args, clean=True)
+            made[name] = tree, self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
+        octopus = self.conflicted("octopus", theirs={"octopus-in.txt": "in\n"}, first={"octopus-first.txt": "1\n"},
+                                  pushed=True, args=stop, clean=True)
+        heads = [self.vcs(self.repo, "rev-parse", side + "-octopus") for side in ("first", "rival")]
+        octopus_head, octopus_disk = self.head(octopus), self.disk_files(octopus)
+        out = self.run_sweep(5)
+        with self.subTest(tree="octopus"):
+            self.assertRemoved(octopus, out)
+            parents = self.archive_parents("wt-octopus")
+            self.assertEqual(parents[:1], [octopus_head], "the archive does not sit on the tree's HEAD")
+            self.assertEqual(parents[-2:], heads, "not every merge head is a parent of the archive commit")
+            self.assert_restores("octopus", octopus_disk, "")
+        for name, _args, pushed in rows:
+            tree, head, merged = made[name]
+            with self.subTest(tree=name):
+                if pushed:
+                    self.assertRemoved(tree, out)
+                    parents = self.archive_parents("wt-" + name)
+                    self.assertEqual(parents[:1], [head], "the archive does not sit on the tree's HEAD")
+                    self.assertIn(merged, parents, "the merged commit is not a parent of the archive commit")
+                else:
+                    self.assertKept(tree, out)
+                    self.assertReason(tree, out, "dirty: origin does not hold the merge head")
+
+    def test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree(self):
+        ctl = self.agent("ctl")  # removed in the same run, so a run that did nothing cannot pass
+        lines = "".join("line %d\n" % n for n in range(12))
+        self.on_main({"moved.txt": lines, "key.pem": "base\n"})
+        sides = dict(ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"}, pushed=True)
+        kept = {}
+
+        kept["unpushed"] = self.conflicted("unpushed"), "dirty: origin does not hold the merge head"
+
+        # content of its own: a rival commit with the files, parent and second of another tree's is that same commit
+        gone = self.conflicted("gone", **{**sides, "theirs": {"f.txt": "theirs, then gone\n"}})
+        self.vcs(self.bare(self.repo), "update-ref", "-d", "refs/heads/rival-gone")
+        kept["gone"] = gone, "dirty: origin does not hold the merge head"
+
+        renamed = self.conflicted("renamed", ours={"moved.txt": None, "moved2.txt": "ours\n" + lines},
+                                  theirs={"moved.txt": "theirs\n" + lines}, pushed=True)
+        kept["renamed"] = renamed, "dirty: a conflict stage of moved2.txt is in neither parent"
+
+        pem = self.conflicted("pem", ours={"key.pem": "ours\n"}, theirs={"key.pem": "theirs\n"}, pushed=True)
+        kept["pem"] = pem, "dirty: secret-named file key.pem"
+
+        disk = self.conflicted("disk", **sides)
+        write(os.path.join(disk, "f.txt"), self.TOKEN_LINE)
+        kept["disk"] = disk, "dirty: a github-token shape in file f.txt"
+
+        staged = self.conflicted("staged", **sides)
+        write(os.path.join(staged, "s.txt"), self.TOKEN_LINE)
+        self.vcs(staged, "add", "--", "s.txt")
+        write(os.path.join(staged, "s.txt"), "clean on disk\n")
+        kept["staged"] = staged, "dirty: a github-token shape in file s.txt"
+
+        lone = self.conflicted("lone", **sides)  # unmerged paths, and no open merge to give them back
+        os.remove(os.path.join(self.vcs(lone, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
+        kept["lone"] = lone, "dirty: the index holds an unmerged path"
+
+        sub = self.conflicted("sub", **sides)
+        shas = (self.head(ctl), self.head(sub), self.head(self.repo))
+        entries = "".join("160000 %s %d\tsub\n" % (sha, stage) for stage, sha in enumerate(shas, 1))
+        fed = subprocess.run([VCS, "-C", sub, "update-index", "--index-info"], capture_output=True,
+                             input=entries.encode("ascii"))
+        require(fed.returncode == 0 and " 2\tsub" in self.vcs(sub, "ls-files", "-u"), "no submodule stages")
+        os.makedirs(os.path.join(sub, "sub"))
+        kept["sub"] = sub, "dirty: a submodule or a nested repository holds work the archive cannot copy"
+
+        octopus = self.conflicted("octopus", first={"octopus-first.txt": "1\n"}, **sides)
+        kept["octopus"] = octopus, "dirty: the index holds an unmerged path"
+
+        out = self.run_sweep(5)
+        self.assertRemoved(ctl, out)
+        for name, (tree, reason) in kept.items():
+            with self.subTest(tree=name):
                 self.assertKept(tree, out)
-                self.assertReason(tree, out, "dirty: the index holds an unmerged path")
+                self.assertReason(tree, out, reason)
+                self.assertIsNone(self.archive_sha(self.repo, "wt-" + name), "a push reached the archive")
+
+    def test_a_stopped_merge_is_kept_when_origin_cannot_be_read(self):
+        """Only the first read of origin made once the dirty state is looked at fails, the merge check's own: every
+        other read answers, so no later check can keep the tree for it."""
+        tree = self.conflicted("noread", theirs={"noread.txt": "theirs\n"}, pushed=True)
+        judging, failed, real = [], [], sweep._archive_opt_out
+
+        def opt_out(*args):
+            judging.append(True)
+            return real(*args)
+
+        def fail(argv, cwd):
+            if not judging or failed or _git_command(argv) != "ls-remote":
+                return False
+            failed.append(True)
+            return True
+
+        with mock.patch.object(sweep, "_archive_opt_out", opt_out):
+            out = self.run_sweep(5, fail=fail, watch=_git_children)
+        self.assertTrue(judging, "scope: the dirty state was not judged")
+        self.assertKept(tree, out)
+        self.assertReason(tree, out, "dirty: origin's branches could not be read")
+
+    def stopped(self, name, operation, local=False):
+        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index. LOCAL: its
+        branch is pushed nowhere."""
+        target = name + "-s.txt"
+        self.on_main({target: "base\n"})
+        tree = self.agent(name, "local" if local else "pushed")
+
+        said = []
+
+        def stops(*args):
+            # Each of these stops, most with a failing exit. `rebase` also stats its commit range as a path in the
+            # tree, which is over the 260 characters that Windows takes unless git may use long paths.
+            run = run_vcs(tree, *IDENT, "-c", "core.longpaths=true", *args)
+            said.append("%s: exit %d, %s" % (" ".join(args), run.returncode, (run.stdout + run.stderr).strip()))
+
+        def commits(*texts):
+            for text in texts:
+                self.change(tree, {target: text})
+            if not local:
+                self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+
+        def rival(*texts):
+            self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
+            for text in texts or ("rival\n",):
+                self.change(self.repo, {target: text})
+            self.vcs(self.repo, "checkout", "-q", "main")
+
+        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone
+            commits("ours\n")
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+            marks = ("rebase-merge",)
+            args = ("rebase",)
+            if operation == "rebase-autostash":
+                write(os.path.join(tree, target), "only in the autostash\n")
+                marks, args = ("rebase-merge/autostash",), ("rebase", "--autostash")
+            stops(*args, "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
+        elif operation == "cherry-pick":
+            stops("cherry-pick", "HEAD")  # empty, so it stops with nothing changed
+            marks = ("CHERRY_PICK_HEAD",)
+        elif operation == "revert":
+            commits("one\n", "two\n")
+            stops("revert", "--no-edit", "HEAD~1")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
+            marks = ("REVERT_HEAD",)
+        elif operation == "series":  # two picks, the first one's conflict undone: only `sequencer` is left
+            commits("ours\n")
+            rival("one\n", "two\n")
+            stops("cherry-pick", "rival-" + name + "~1", "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
+            marks = ("sequencer",)
+        elif operation == "am":
+            commits("ours\n")
+            rival()
+            folder = os.path.join(self.base, name + "-patch")
+            self.vcs(self.repo, "format-patch", "-1", "rival-" + name, "-o", folder)
+            stops("am", os.path.join(folder, os.listdir(folder)[0]))
+            marks = ("rebase-apply/applying",)
+        elif operation == "bisect":
+            stops("bisect", "start")
+            marks = ("BISECT_LOG",)
+        elif operation == "bisect-detached":  # git checks out a commit between the two, so HEAD leaves the branch
+            commits("one\n", "two\n", "three\n")
+            stops("bisect", "start", "HEAD", "HEAD~2")
+            require(run_vcs(tree, "symbolic-ref", "-q", "HEAD").returncode != 0,
+                    "the bisect did not detach HEAD; git said: %s" % "; ".join(said))
+            marks = ("BISECT_LOG",)
+        elif operation == "merge":  # an open merge that changes no file and no index entry
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+            stops("merge", "--no-commit", "--no-ff", "-s", "ours", "rival-" + name)
+            marks = ("MERGE_HEAD",)
+        else:  # a merge's autostash
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+            write(os.path.join(tree, name + ".txt"), "only in the autostash\n")
+            stops("merge", "--autostash", "--no-commit", "--no-ff", "-s", "ours", "rival-" + name)
+            marks = ("MERGE_AUTOSTASH",)
+        admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
+        require(all(os.path.exists(os.path.join(admin, mark)) for mark in marks),
+                "%s left no %r; git said: %s" % (operation, marks, "; ".join(said)))
+        require(not self.vcs(tree, "status", "--porcelain"), "%s left the tree dirty" % operation)
+        return tree
+
+    def test_stopped_work_keeps_the_tree_dirty_or_clean(self):
+        ctl = self.agent("ctl")
+        rows = (("rebase", "a rebase is in progress"), ("rebase-autostash", "a rebase is in progress"),
+                ("cherry-pick", "a cherry-pick is in progress"), ("revert", "a revert is in progress"),
+                ("am", "an am is in progress"), ("bisect", "a bisect is in progress"),
+                ("merge-autostash", "a merge autostash is held"),
+                ("series", "a cherry-pick or revert series is in progress"))
+        kept = []
+        for operation, reason in rows:
+            for state in ("clean", "dirty"):
+                name = "%s-%s" % (operation, state)
+                tree = self.stopped(name, operation)
+                if state == "dirty":
+                    write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+                kept.append((name, tree, reason))
+        unreadable = {}  # MERGE_HEAD of each of these trees refuses its read, on any OS and as any user
+        for state in ("clean", "dirty"):
+            name = "unreadable-" + state
+            tree = self.stopped(name, "merge")
+            if state == "dirty":
+                write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+            unreadable[_norm_path(os.path.join(self.vcs(tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))] = name
+            kept.append((name, tree, "unreadable-subject: " + sweep.NO_STOPPED))
+        refused = set()
+
+        def refuse(file, *args, **kwargs):
+            if isinstance(file, str) and _norm_path(file) in unreadable:
+                refused.add(unreadable[_norm_path(file)])
+                raise PermissionError(13, "Permission denied", file)
+            return open(file, *args, **kwargs)
+
+        with mock.patch.object(sweep, "open", refuse, create=True):
+            out = self.run_sweep(5)
+        self.assertEqual(refused, set(unreadable.values()), "scope: a marker was never read")
+        self.assertRemoved(ctl, out)
+        for name, tree, reason in kept:
+            with self.subTest(tree=name):
+                self.assertKept(tree, out)
+                self.assertReason(tree, out, reason)
+
+    def test_a_merge_that_changes_after_the_archive_keeps_the_tree(self):
+        def resolve(tree):
+            self.vcs(tree, "add", "--", "f.txt")
+
+        def another_head(tree):
+            admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
+            write(os.path.join(admin, "MERGE_HEAD"), self.head(self.repo) + "\n")
+
+        changes = {}
+        for name, change in (("resolved", resolve), ("rehead", another_head)):
+            tree = self.conflicted(name, ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"}, pushed=True)
+            changes[_norm_path(tree)] = (tree, name, change)
+        real, archived = sweep.archive_dirty_tree, []
+
+        def archive_then_change(root, path, decision):
+            done = real(root, path, decision)
+            if done and _norm_path(path) in changes:
+                changes[_norm_path(path)][2](path)
+                archived.append(_norm_path(path))
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_change):
+            out = self.run_sweep(5)
+        for key, (tree, name, _change) in changes.items():
+            with self.subTest(change=name):
+                self.assertIn(key, archived, "the stopped merge was not archived. Report: "
+                              + self.lines_about(out, os.path.basename(tree)))
+                self.assertKept(tree, out)
+                self.assertIn("the tree changed after the archive", self.lines_about(out, os.path.basename(tree)))
 
     def test_a_failed_read_keeps_the_tree_and_is_named(self):
         """Each row fails one git read, for one tree. The tree stays, on the preview and on --confirm, and
@@ -12995,7 +13396,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
                 self.assertKept(conflict, out)
                 self.assertKept(blind, out)
-                self.assertReason(conflict, out, "dirty: the index holds an unmerged path")
+                self.assertReason(conflict, out, "dirty: origin does not hold the merge head")
                 self.assertReason(blind, out, "unreadable-subject: git status could not be read")
                 told = [line for line in out.splitlines() if "git fetch failed:" in line]
                 self.assertEqual(len(told), 1, "the failed fetch is told once for the repository: %r" % told)
@@ -13040,6 +13441,476 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 "this clone already holds the second remote's commit")
         out = self.run_sweep(5)
         self.assertRemoved(tree, out)
+
+
+class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
+    """A full `--confirm --archive-branches` run pushes a local branch with no worktree, which is the only
+    copy of its commits, to `archive/<branch>` on origin, reads the ref back, and only then deletes it (rule
+    `shared-trees-archive-then-delete`). Without the flag it stays `only-copy`. The idle clock is the modified
+    time of the branch's reflog file, 24 hours, read against `time.time` (run HOURS ahead, as
+    AgentWorktreeReapTests does). Each keep case holds a control branch that goes, in that run or in a later
+    one, so a run that did nothing cannot pass."""
+
+    setUp = AgentWorktreeReapTests.setUp
+    commit = AgentWorktreeReapTests.commit
+    run_sweep = AgentWorktreeReapTests.run_sweep
+    lines_about = AgentWorktreeReapTests.lines_about
+    _session = SameRunBranchCutTests._session
+    stopped = AgentWorktreeReapTests.stopped
+    agent = AgentWorktreeReapTests.agent
+    listed = AgentWorktreeReapTests.listed
+    vcs = AgentWorktreeReapTests.vcs
+    change = AgentWorktreeReapTests.change
+    on_main = AgentWorktreeReapTests.on_main
+
+    FLAG = "--archive-branches"
+    TOKEN = AgentWorktreeReapTests.TOKEN
+
+    # ---- fixtures
+
+    def git(self, *args):
+        done = run_vcs(self.repo, *args)
+        require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
+        return done.stdout.strip()
+
+    def free(self, branch, name=None, text="work\n", message=None):
+        """Local BRANCH, one commit of its own past main, checked out nowhere. Returns its tip."""
+        self.git("checkout", "-q", "-b", branch, "main")
+        self.commit(self.repo, name or branch.replace("/", "-") + ".txt", text, message)
+        tip = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        return tip
+
+    def reflog(self, branch):
+        return os.path.join(self.repo, ".git", "logs", "refs", "heads", *branch.split("/"))
+
+    def touched(self, branch, hours_from_now):
+        """Set the modified time of BRANCH's reflog file."""
+        require(os.path.isfile(self.reflog(branch)), "%s has no reflog file" % branch)
+        then = time.time() + hours_from_now * 3600
+        os.utime(self.reflog(branch), (then, then))
+
+    def commit_on(self, parent, message):
+        return self.git(*IDENT, "commit-tree", parent + "^{tree}", "-p", parent, "-m", message)
+
+    # ---- the run
+
+    def archiving(self, *extra, hours=25, flags=("--confirm",)):
+        """A run with the flag. A sweep that does not know the flag exits from its parser: that reads
+        as a run that did nothing, so the case fails on its own assert."""
+        try:
+            return self.run_sweep(hours, flags=(*flags, self.FLAG, *extra))
+        except SystemExit as stop:
+            return "the sweep exited %s before it judged anything" % stop.code
+
+    # ---- reads and verdicts
+
+    def local(self, branch):
+        got = run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch)
+        return got.stdout.strip() if got.returncode == 0 else None
+
+    def line(self, out, branch):
+        found = re.search(r"^  branch +(\S+) +%s +(.*)$" % re.escape(branch), out, re.M)
+        return found.groups() if found else ("(no line)", out[-600:])
+
+    def assertArchivedThenCut(self, branch, tip, out, name=None):
+        name = name or branch
+        self.assertEqual(self.archive_sha(self.repo, name), tip, "origin's archive/%s is not the old tip. "
+                         "Report: %s" % (name, self.line(out, branch)))
+        self.assertIsNone(self.local(branch), "%s was archived and not deleted. Report: %s"
+                          % (branch, self.line(out, branch)))
+        self.assertEqual(self.git("rev-parse", sweep.TOMBSTONE_REF_PREFIX + branch), tip, "wrong tombstone")
+        logged = [row["commit"] for row in _read_run_log(self.restore_log) if row["branch"] == branch]
+        self.assertEqual(logged, [tip], "the restore log does not name the old tip of %s once" % branch)
+
+    def assertKeptWhy(self, branch, tip, out, why, reason="only-copy: "):
+        tag, said = self.line(out, branch)
+        self.assertEqual(self.local(branch), tip, "%s was deleted or moved. Report: %s" % (branch, said))
+        self.assertEqual(tag, "KEEP", "%s: %s" % (branch, said))
+        self.assertTrue(said.startswith(reason), "%s: the reason does not start %r: %s" % (branch, reason, said))
+        self.assertIn(why, said, "%s: the reason does not name its cause" % branch)
+
+    def assertNothingPushed(self, branch, tip):
+        self.assertEqual(self.local(branch), tip, "%s was deleted or moved" % branch)
+        self.assertEqual(self.archive_refs(self.repo), [], "something was pushed")
+
+    # ---- archived, then cut
+
+    def test_an_idle_only_copy_branch_is_archived_then_cut(self):
+        tips = {branch: self.free(branch) for branch in ("lone", "topic/nested")}
+        out = self.archiving()
+        for branch, tip in tips.items():
+            self.assertArchivedThenCut(branch, tip, out)
+            self.assertIn("archive/" + branch, self.line(out, branch)[1], "the report does not name the archive")
+
+    def test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted(self):
+        tip = self.free("lone")
+        self.run_sweep(25)
+        self.assertNothingPushed("lone", tip)
+        self.assertEqual(self.line(self.run_sweep(25), "lone"), ("KEEP", "only-copy"))
+        for label, run in (("--fast", lambda: self.archiving("--fast")),
+                           ("--branches", lambda: self.archiving("--branches")),
+                           ("--tier1", lambda: self.archiving("--tier1")),
+                           ("a deadline", lambda: self.archiving("--session-end", "--deadline-seconds", "3600")),
+                           ("--session-end with no deadline", lambda: self.archiving("--session-end")),
+                           ("a deadline with no --session-end", lambda: self.archiving("--deadline-seconds", "3600")),
+                           ("a preview", lambda: self.archiving(flags=()))):
+            with self.subTest(run=label):
+                out = run()
+                self.assertNotIn("before it judged", out, "the run with the flag never ran")
+                self.assertNothingPushed("lone", tip)
+        self.assertArchivedThenCut("lone", tip, self.archiving())
+
+    def test_a_preview_with_the_flag_names_what_would_go(self):
+        goes = self.free("lone")
+        stays = self.free("secret", text="token = %s\n" % self.TOKEN)
+        out = self.archiving(flags=())
+        tag, said = self.line(out, "lone")
+        self.assertEqual(tag, "REAP", said)
+        self.assertIn("archive/lone", said, "the preview does not say where the branch would go")
+        self.assertKeptWhy("secret", stays, out, "shape")
+        self.assertNothingPushed("lone", goes)
+
+    # ---- which branches
+
+    def test_a_branch_idle_under_24_hours_by_its_reflog_file_is_kept(self):
+        """Commit dates say the opposite of the reflog files, so a clock read from a commit fails both."""
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}):
+            young = self.free("young")
+        old = self.free("old")
+        for branch, hours in (("young", 2), ("old", 0)):  # against a run 25 hours ahead: 23 and 25 idle
+            self.touched(branch, hours)
+        for flags in (("--confirm",), ("--confirm", "--attended")):
+            out = self.archiving(flags=flags)
+            self.assertKeptWhy("young", young, out, "idle")
+            if flags == ("--confirm",):
+                self.assertArchivedThenCut("old", old, out)
+        self.assertArchivedThenCut("young", young, self.archiving(hours=27))
+
+    def test_an_empty_reflog_counts_by_its_time_and_no_reflog_keeps(self):
+        empty, none = self.free("empty-log"), self.free("no-log")
+        with open(self.reflog("empty-log"), "w", encoding="utf-8"):
+            pass
+        os.remove(self.reflog("no-log"))
+        out = self.archiving()
+        self.assertArchivedThenCut("empty-log", empty, out)
+        self.assertKeptWhy("no-log", none, out, "reflog")
+
+    def test_names_origin_holds_and_live_upstreams_keep(self):
+        listed = self.free("listed")
+        self.git("push", "-q", "origin", "main:refs/heads/listed")
+        live = self.free("tracks-live")
+        self.git("push", "-q", "origin", "main:refs/heads/other-name")
+        self.git("branch", "-q", "--set-upstream-to=origin/other-name", "tracks-live")
+        on_main = self.free("tracks-main")
+        self.git("branch", "-q", "--set-upstream-to=origin/main", "tracks-main")
+        gone = self.free("tracks-gone")
+        self.git("push", "-q", "origin", "main:refs/heads/deleted-name")
+        self.git("branch", "-q", "--set-upstream-to=origin/deleted-name", "tracks-gone")
+        self.git("push", "-q", "origin", ":refs/heads/deleted-name")
+        out = self.archiving()
+        self.assertArchivedThenCut("tracks-main", on_main, out)
+        self.assertArchivedThenCut("tracks-gone", gone, out)
+        self.assertKeptWhy("listed", listed, out, "origin already has a branch")
+        self.assertKeptWhy("tracks-live", live, out, "upstream")
+
+    def test_names_that_never_go_and_checked_out_branches_keep(self):
+        control = self.free("control")
+        kept = {"master": "default-branch", "pin/x": "protected-prefix:", "backup/x": "protected-prefix:",
+                "held": "checked-out", "here": "checked-out"}
+        tips = {branch: self.free(branch) for branch in (*kept, "archive/x")}
+        self.git("worktree", "add", "-q", os.path.join(self.base, "held-tree"), "held")
+        self.git("checkout", "-q", "here")
+        # written after the branches: `commit` adds every file, and would take this one into the first of them
+        write(os.path.join(self.repo, ".claude", "janitor.json"), json.dumps({"protectedPrefixes": ["pin/"]}))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, reason in kept.items():
+            with self.subTest(branch=branch):
+                self.assertKeptWhy(branch, tips[branch], out, reason, reason="")
+        self.assertKeptWhy("archive/x", tips["archive/x"], out, "archive/")
+        self.assertEqual(self.archive_refs(self.repo), ["control"])
+
+    def test_the_resolved_default_branch_keeps_when_it_is_not_main(self):
+        self.git("push", "-q", "origin", "main:refs/heads/trunk")
+        self.git("fetch", "-q", "origin")
+        self.git("remote", "set-head", "origin", "trunk")
+        require(sweep.git_reads.resolve_default_base(self.repo) == "origin/trunk", "trunk is not the default")
+        trunk, control = self.free("trunk"), self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("trunk", trunk, out, "default")
+
+    def test_the_branch_of_a_tree_removed_in_this_run_stays_while_its_holder_session_is_live(self):
+        """The tree's verdict is stubbed to reap, as if it was read before the session started. Once that
+        run has removed the tree, a later run takes the branch, so only the session held it."""
+        held, control = self.free("held-live"), self.free("control")
+        tree = os.path.join(self.base, "tree-live")
+        self.git("worktree", "add", "-q", tree, "held-live")
+        self._session(tree, "live")
+        git_reads, reads = sys.modules["git_reads"], []
+        records = git_reads.session_records
+
+        def stale_reap(where, entry, *args, **kwargs):
+            reads.append(git_reads.worktree_live_session(entry["path"]))
+            return {"path": entry["path"], "action": "reap", "reason": "stub: verdict read before the session"}
+
+        # only this case's record: another case's record of a removed folder makes every read unknown
+        with mock.patch.object(git_reads, "session_records",
+                               lambda: [r for r in records() if r.get("cwd") == tree]), \
+                mock.patch.object(sweep, "decide_worktree", side_effect=stale_reap):
+            out = self.archiving()
+        self.assertEqual(reads, [True], "scope: the holder's session does not read live")
+        self.assertFalse(os.path.isdir(tree), "scope: the run did not remove the tree")
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local("held-live"), held, "the branch of a live holder's tree was cut")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "the live holder's branch was pushed")
+        with mock.patch.object(git_reads, "session_records", lambda: []):
+            out = self.archiving()
+        self.assertArchivedThenCut("held-live", held, out)
+
+    def test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag(self):
+        """The tree's HEAD is detached, so the worktree list names no branch. `-pushed` is on origin, the
+        redundant-branch path; `-local` is the only copy, the archive path."""
+        held = {}
+        for operation in ("rebase", "bisect-detached"):
+            for state in ("pushed", "local"):
+                name = "%s-%s" % (operation.split("-")[0], state)
+                self.stopped(name, operation, local=state == "local")
+                held["wt-" + name] = (self.local("wt-" + name), name.split("-")[0])
+        self.free("spare")
+        self.git("push", "-q", "origin", "spare:refs/heads/spare-copy")
+
+        out = self.run_sweep(25)
+        self.assertIsNone(self.local("spare"), "control: a redundant branch no tree holds stayed: %s"
+                          % self.line(out, "spare")[1])
+        for branch, (tip, _word) in held.items():
+            with self.subTest(branch=branch, run="without the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, (tip, word) in held.items():
+            with self.subTest(branch=branch, run="with the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+                self.assertTrue(said.startswith("only-copy: ") or word in said,
+                                "the reason names no cause: %s" % said)
+                self.assertNotIn(branch, self.archive_refs(self.repo), "a held branch was pushed")
+
+    def test_a_no_archive_file_at_the_root_of_the_tip_commit_keeps(self):
+        marked = self.free("marked", name=".no-archive", text="", message="keep this branch here")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("marked", marked, out, ".no-archive")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a marked branch was pushed")
+
+    def test_an_untracked_no_archive_file_in_the_primary_checkout_keeps_every_branch(self):
+        marker = os.path.join(self.repo, ".no-archive")
+        self.assertKeptUntil(".no-archive", lambda: write(marker, ""), lambda: os.remove(marker))
+
+    def test_a_commit_made_just_before_the_delete_keeps_the_branch(self):
+        """The seam is the restore log line, written after the first tip compare and before the delete. The
+        one git start between the last compare and `branch -D` stays open, as the plan's ruling accepts."""
+        tip, control = self.free("lone"), self.free("control")
+        later = self.commit_on(tip, "late")
+        real, fired = sweep.append_restore_log, []
+
+        def late_commit(path, repo, branch, commit):
+            real(path, repo, branch, commit)
+            if branch == "lone":
+                fired.append(branch)
+                self.git("update-ref", "refs/heads/lone", later)
+
+        with mock.patch.object(sweep, "append_restore_log", late_commit):
+            out = self.archiving()
+        self.assertEqual(fired, ["lone"], "scope: the restore log line of lone was not written once")
+        self.assertArchivedThenCut("control", control, out)
+        tag, said = self.line(out, "lone")
+        self.assertEqual(self.local("lone"), later, "the branch was deleted with a commit origin lacks: %s" % said)
+        self.assertEqual(tag, "KEEP", said)
+        self.assertNotIn("then deleted", said, "the report names a deletion that did not happen")
+
+    # ---- the secret checks
+
+    def test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole(self):
+        branch = "topic-" + self.TOKEN
+        named = self.free(branch, name="plain.txt", message="plain work")
+        value = "Tr0ub4" + "dor9x"
+        labelled = "topic-pass" + "word=" + value  # this shape matches the label alone
+        labelled_tip = self.free(labelled, name="label.txt", message="plain work")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local(branch), named, "the branch was deleted or moved")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a name with a token was pushed")
+        self.assertNotIn(branch, out, "the report prints the whole name")
+        self.assertEqual(self.local(labelled), labelled_tip, "the branch with a labelled value was deleted or moved")
+        self.assertNotIn(value, out, "the report prints the value after the label")
+
+    def test_a_token_in_a_commit_a_message_or_a_file_name_keeps(self):
+        tips = {"in-line": self.free("in-line", text="token = %s\n" % self.TOKEN),
+                "in-message": self.free("in-message", message="note " + self.TOKEN),
+                "in-name": self.free("in-name", name=self.TOKEN + ".txt", message="add a file")}
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, tip in tips.items():
+            with self.subTest(branch=branch):
+                self.assertKeptWhy(branch, tip, out, "shape")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a branch with a token was pushed")
+
+    # ---- the remote
+
+    def assertKeptUntil(self, why, break_it, mend_it):
+        tip = self.free("lone")
+        break_it()
+        out = self.archiving()
+        self.assertKeptWhy("lone", tip, out, why)
+        self.assertEqual(self.archive_refs(self.repo), [], "something was pushed")
+        mend_it()
+        self.assertArchivedThenCut("lone", tip, self.archiving())
+
+    def test_noarchive_keeps(self):
+        config = os.path.join(self.repo, ".claude", "janitor.json")
+        self.assertKeptUntil("noArchive", lambda: write(config, json.dumps({"noArchive": True})),
+                             lambda: os.remove(config))
+
+    def test_no_origin_keeps(self):
+        url = self.bare(self.repo)
+        self.assertKeptUntil("origin", lambda: self.git("remote", "remove", "origin"),
+                             lambda: self.git("remote", "add", "origin", url))
+
+    def test_an_unreadable_origin_keeps(self):
+        self.assertKeptUntil("could not be read",
+                             lambda: self.git("config", "remote.origin.url", os.path.join(self.base, "nowhere.git")),
+                             lambda: self.git("config", "remote.origin.url", self.bare(self.repo)))
+
+    def test_a_split_push_url_keeps(self):
+        other, url = self.push_elsewhere(self.repo)
+        self.assertKeptUntil("push URL", lambda: self.git("config", "remote.origin.pushurl", url),
+                             lambda: self.git("config", "--unset", "remote.origin.pushurl"))
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+
+    def test_a_refused_push_keeps(self):
+        hook = os.path.join(self.bare(self.repo), "hooks", "pre-receive")
+        self.assertKeptUntil("archive push failed", lambda: self.bare_hook(self.repo, "pre-receive", "lone", "exit 1"),
+                             lambda: os.remove(hook))
+
+    def test_a_read_back_that_differs_keeps(self):
+        tip, control = self.free("lone"), self.free("control")
+        self.bare_hook(self.repo, "post-receive", "lone", 'git update-ref "$name" "%s"' % self.git("rev-parse", "main"))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("lone", tip, out, "read-back")
+
+    def test_a_tip_that_moves_after_the_push_keeps(self):
+        tip, control = self.free("lone"), self.free("control")
+        later = self.commit_on(tip, "late")
+        self.bare_hook(self.repo, "post-receive", "lone", "unset $(git rev-parse --local-env-vars); "
+                       "git -C '%s' update-ref refs/heads/lone %s" % (self.repo, later))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.archive_sha(self.repo, "lone"), tip, "the scanned tip was not archived")
+        self.assertKeptWhy("lone", later, out, "not at the archived commit")
+
+    def test_a_push_with_no_answer_stops_the_later_pushes_in_that_repo(self):
+        tips = {branch: self.free(branch) for branch in ("one", "two", "three")}
+        calls = []
+        with mock.patch.object(sweep, "_push", lambda *args: calls.append(args)):  # returns None: no answer
+            out = self.archiving()
+        self.assertEqual(len(calls), 1, "the pushes after a push with no answer were not stopped")
+        for branch, tip in tips.items():
+            self.assertKeptWhy(branch, tip, out, "")
+        self.assertIn("git gave no answer", out)
+        out = self.archiving()
+        for branch, tip in tips.items():
+            self.assertArchivedThenCut(branch, tip, out)
+
+    # ---- archive names, two branches, two runs
+
+    def test_an_archive_name_is_suffixed_moved_forward_or_blocked(self):
+        taken, older_tip = self.free("taken"), self.free("older")
+        other = self.commit_on("main", "other work")
+        self.git("push", "-q", "origin", other + ":refs/heads/archive/taken")
+        self.git("push", "-q", "origin", older_tip + ":refs/heads/archive/older")
+        self.git("checkout", "-q", "older")
+        self.commit(self.repo, "older-later.txt")
+        newer = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        blocked = self.free("parent/child")
+        self.git("push", "-q", "origin", "main:refs/heads/archive/parent")
+        out = self.archiving()
+        self.assertArchivedThenCut("taken", taken, out, "taken-1")
+        self.assertEqual(self.archive_sha(self.repo, "taken"), other, "the taken ref moved")
+        self.assertArchivedThenCut("older", newer, out)
+        self.assertKeptWhy("parent/child", blocked, out, "archive push failed")
+        self.assertEqual(self.archive_refs(self.repo), ["older", "parent", "taken", "taken-1"])
+
+    def test_two_branches_on_one_commit_both_go_and_a_second_run_changes_nothing(self):
+        tip = self.free("first")
+        self.git("branch", "twin", "first")
+        out = self.archiving()
+        for branch in ("first", "twin"):
+            self.assertIsNone(self.local(branch), "%s stayed: %s" % (branch, self.line(out, branch)))
+            self.assertEqual(self.git("rev-parse", sweep.TOMBSTONE_REF_PREFIX + branch), tip)
+        refs = self.archive_refs(self.repo)
+        self.assertIn(tip, [self.archive_sha(self.repo, name) for name in refs], "no archive holds the tip")
+        out = self.archiving()
+        self.assertNotIn("ERROR", out)
+        self.assertEqual(self.archive_refs(self.repo), refs, "the second run pushed again")
+
+    def test_another_run_that_archived_or_cut_the_branch_first_is_no_error(self):
+        tips = {branch: self.free(branch) for branch in ("pushed-first", "gone-first")}
+        real = sweep._push_archive
+
+        def racing(path, branch, sha):
+            if branch == "pushed-first":
+                run_vcs(path, "push", "-q", "origin", "%s:refs/heads/archive/%s" % (sha, branch))
+            answer = real(path, branch, sha)
+            if branch == "gone-first":
+                run_vcs(path, "update-ref", "-d", "refs/heads/" + branch)
+            return answer
+
+        with mock.patch.object(sweep, "_push_archive", racing):
+            out = self.archiving()
+        self.assertArchivedThenCut("pushed-first", tips["pushed-first"], out)
+        self.assertEqual(self.archive_sha(self.repo, "gone-first"), tips["gone-first"], "not archived")
+        self.assertNotIn("ERROR", out, "a branch already gone was reported as an error")
+        self.assertEqual(self.archive_refs(self.repo), ["gone-first", "pushed-first"])
+
+    # ---- the cap
+
+    def test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest(self):
+        cap, rest = getattr(sweep, "ARCHIVE_BRANCH_CAP", 50), 2
+        names = ["b%03d" % i for i in range(cap + rest + 1)]
+        stream = "".join("commit refs/heads/%s\ncommitter c <c@example.invalid> 1700000000 +0000\n"
+                         "data %d\n%s\nfrom refs/heads/main^0\nM 100644 inline %s.txt\ndata %d\n%s\n"
+                         % (n, len(n), n, n, len(n), n) for n in names)
+        made = subprocess.run([VCS, "-C", self.repo, "fast-import", "--quiet"], input=stream.encode("ascii"),
+                              capture_output=True)
+        require(made.returncode == 0, "fast-import failed: %r" % made.stderr)
+        for at, name in enumerate(names):  # the last names are the youngest; all are over 24 hours in the run
+            os.makedirs(os.path.dirname(self.reflog(name)), exist_ok=True)
+            with open(self.reflog(name), "a", encoding="utf-8"):
+                pass
+            self.touched(name, at - len(names))
+        self.bare_hook(self.repo, "pre-receive", names[0], "exit 1")  # the longest idle one's push is refused
+        out = self.archiving()
+        self.assertKeptWhy(names[0], self.local(names[0]), out, "archive push failed")
+        self.assertEqual(self.archive_refs(self.repo), names[1:cap + 1],
+                         "not the %d longest idle after the refused one" % cap)
+        self.assertEqual([n for n in names if self.local(n)], [names[0], *names[cap + 1:]])
+        for name in names[cap + 1:]:
+            self.assertKeptWhy(name, self.local(name), out, "cap")
+        counted = [line for line in out.splitlines() if not line.startswith("  branch ")
+                   and re.search(r"\b%d\b" % rest, line) and re.search(r"\bcap\b", line)]
+        self.assertTrue(counted, "no report line outside the branch lines counts the %d the cap left" % rest)
 
 
 class MergedCountsAsSafeTests(unittest.TestCase):
@@ -13132,29 +14003,52 @@ class StrayFolderTests(unittest.TestCase):
 
     def test_fast_run_says_the_strays_were_not_scanned(self):
         give_remote(self.root)  # a fast run refuses a repository whose default branch is local only
-        lines = {}
-        for flags in ([], ["--fast"]):
+
+        def lines(flags):
             refused, results, _calls = _run_main(self.root, flags)
             self.assertIsNone(refused, REFUSED % refused)
             self.assertIsNone(results[0]["refused"])
             out = io.StringIO()
             sweep.print_sweep_report(results, False, out=out)
-            lines[len(flags)] = [ln.strip() for ln in out.getvalue().splitlines()
-                                 if "strays under .claude/worktrees" in ln or "could not read" in ln]
-        self.assertEqual(lines[0], ["strays under .claude/worktrees (kept): 2"], "the full sweep lost its count")
-        self.assertEqual(len(lines[1]), 1, "no single strays line in the fast report: %r" % lines[1])
-        self.assertRegex(lines[1][0], r"(?i)\(kept\): unknown", "a fast run scanned no stray, yet gave a count")
-        self.assertNotIn("unreadable", lines[1][0], "the folder was never read, so it was not unreadable")
+            text = [ln.strip() for ln in out.getvalue().splitlines()]
+            return ([ln for ln in text if "strays under .claude/worktrees" in ln or "could not read" in ln],
+                    [ln for ln in text if ln.startswith("leftover folders")])
+
+        self.assertEqual(lines([])[0], ["strays under .claude/worktrees (kept): 2"], "the full sweep lost its count")
+        for mode in ("fast", "branches"):
+            with self.subTest(mode=mode):
+                strays, leftovers = lines(["--" + mode])
+                unknown = "unknown (not scanned in %s mode)" % mode
+                self.assertEqual(strays, ["strays under .claude/worktrees (kept): " + unknown])
+                self.assertEqual(leftovers, ["leftover folders: " + unknown])
+        with self.subTest(control="a full sweep that looked and found none"):
+            shutil.rmtree(self.folder)
+            os.remove(self.file)
+            self.assertEqual(lines([]), (["strays under .claude/worktrees (kept): 0"],
+                                         ["leftover folders: 0, kept: 0"]))
 
     def test_fast_run_gives_no_stray_count_for_a_repository_it_refuses(self):
-        refused, results, _calls = _run_main(self.root, ["--fast"])  # no remote: the default branch is local only
-        self.assertIsNone(refused, REFUSED % refused)
-        self.assertEqual(results[0]["refused"], "no-remote-default-base", "scope: the repository was not refused")
-        out = io.StringIO()
-        sweep.print_sweep_report(results, False, out=out)
-        lines = [ln.strip() for ln in out.getvalue().splitlines() if "strays under .claude/worktrees" in ln]
-        self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
-        self.assertNotRegex(lines[0], r"\(kept\): 0", "a refused repository was never scanned, yet the count is 0")
+        """Neither count is 0 for a refused repository: the strays and the leftover folders were not scanned.
+        --fast refuses this repository for its local-only default branch, --branches for its opt-out."""
+        for mode, why, optout in (("fast", "no-remote-default-base", None),
+                                  ("branches", "opted-out", {"sweep": False})):
+            with self.subTest(mode=mode):
+                if optout:
+                    write(os.path.join(self.root, ".claude", "janitor.json"), json.dumps(optout))
+                refused, results, _calls = _run_main(self.root, ["--" + mode])
+                self.assertIsNone(refused, REFUSED % refused)
+                self.assertEqual(results[0]["refused"], why, "scope: the repository was not refused")
+                out = io.StringIO()
+                sweep.print_sweep_report(results, False, out=out)
+                text = [ln.strip() for ln in out.getvalue().splitlines()]
+                lines = [ln for ln in text if "strays under .claude/worktrees" in ln]
+                self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
+                self.assertNotRegex(lines[0], r"\(kept\): 0",
+                                    "a refused repository was never scanned, yet the count is 0")
+                leftovers = [ln for ln in text if ln.startswith("leftover folders")]
+                self.assertEqual(len(leftovers), 1, "no single leftover folders line: %r" % out.getvalue())
+                self.assertRegex(leftovers[0], r"^leftover folders: unknown\b",
+                                 "a refused repository was never scanned, yet its leftover folders are counted")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
@@ -14154,6 +15048,7 @@ class SweepFinishesTests(unittest.TestCase):
                 seen.append(decision)
                 if decision.get("unlock") and not relocked:
                     relocked.append(decision)
+                    decision["archive_ref"] = "origin/archive/wt-c"  # archived before the late lock
                     require(run_vcs(self.repo, "worktree", "unlock", path).returncode == 0,
                             "unlock of wt-c failed")
                     took = run_vcs(self.repo, "worktree", "lock", "--reason", live, path)
@@ -14173,6 +15068,10 @@ class SweepFinishesTests(unittest.TestCase):
         self.assertTrue(decision, "no decision for wt-c")
         self.assertFalse(decision[0]["action"] == "reap" and not decision[0].get("error"),
                          decision[0])
+        self.assertEqual(decision[0].get("archive_ref"), "origin/archive/wt-c")
+        self.assertTrue(decision[0]["reason"].startswith("locked: " + live), decision[0]["reason"])
+        self.assertIn("; the archive stays at origin/archive/wt-c", decision[0]["reason"],
+                      "the kept line does not name the archive")
 
     def test_no_branch_or_process_phase_starts_past_the_deadline(self):
         # One branch merged into main and checked out nowhere, so the branch loop has work to do.
@@ -15540,8 +16439,10 @@ class OwnAgentLockTests(unittest.TestCase):
             self.assertIs(sweep.fully_pushed(path), True, "the ahead commit is not pushed")
 
         root, path = self.own_lock_tree("ahead", os.getppid(), prepare=commit_ahead, check=subject)
-        decision = sweep.decide_worktree(root, self.entry_for(root, path))
+        entry = self.entry_for(root, path)
+        decision = sweep.decide_worktree(root, entry)
         self.assertEqual(decision["action"], "keep", "reaped an unmerged tree: %s" % decision["reason"])
+        self.assertEqual(decision["reason"], "locked: " + entry["locked_reason"])
 
     def test_own_lock_on_a_merged_dirty_tree_keeps_as_dirty(self):
         # Green today: the dirty read comes before the lock read.
@@ -15580,7 +16481,16 @@ class OwnAgentLockTests(unittest.TestCase):
         root, path = self.own_lock_tree("child", child.pid)
         decision = sweep.decide_worktree(root, self.entry_for(root, path))
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"), "kept for another reason: %s" % decision["reason"])
+        self.assertEqual(decision["reason"], "locked: " + self.entry_for(root, path)["locked_reason"],
+                         "kept for another reason, or a live holder gained words")
+        with self.subTest(arm="the parent has ended, as Windows shows it"):
+            ended = subprocess.Popen([sys.executable, "-c", ""])
+            ended.wait(timeout=60)
+            with mock.patch.object(sweep, "_parent_pid", {os.getpid(): ended.pid}.get):
+                decision = sweep.decide_worktree(root, self.entry_for(root, path))
+            self.assertEqual((decision["action"], decision["reason"]),
+                             ("keep", "locked: " + self.entry_for(root, path)["locked_reason"]),
+                             "an ended parent was reported as a failed read")
 
     def test_an_unreadable_ancestor_read_keeps_the_own_lock(self):
         # Red on the positive arm today (kept as "locked: ..."). The negative arm keeps today, but the
@@ -15595,6 +16505,22 @@ class OwnAgentLockTests(unittest.TestCase):
                 decision = sweep.decide_worktree(root, entry)
             self.assertTrue(read.called, "the ancestor read was never made")
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable ancestor: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_PARENT, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the merged read fails"):
+            with mock.patch.object(sweep, "_merged_read", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the merged read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable merge: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_MERGED, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the idle read fails"):
+            with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the idle read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable idle time: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_IDLE, decision["reason"], "the line does not say which read failed")
 
 
 # ------------------------------------------------ leftover temp folders (janitor/sweep.py)
@@ -16366,6 +17292,17 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
                 return True
         return False
 
+    @staticmethod
+    def filler(size):
+        """SIZE bytes of 1 KiB lines that hold no token shape."""
+        return ("x" * 1023 + "\n") * (size // 1024)
+
+    def held_cap(self):
+        """The scan cap for a path HEAD holds; an assert, not an AttributeError, when the module has none."""
+        cap = getattr(sweep, "ARCHIVE_SCAN_HELD_FILE_BYTES", None)
+        self.assertIsNotNone(cap, "sweep has no ARCHIVE_SCAN_HELD_FILE_BYTES: a path HEAD holds has no higher cap")
+        return cap
+
     def assertTwinRemoved(self, twin):
         self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
                          % twin)
@@ -16440,6 +17377,29 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
             self.sweep([repo])
             self.assertTwinRemoved(twin)
             self.expect_unsent(repo, sha, tree, "lane-edge", "edit five lines below the token")
+        # over the cap for a new file, in HEAD and on disk: a path HEAD holds is read under the higher cap
+        body = self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+        with self.subTest(edit="held file over the cap for a new file"):
+            repo, tree, twin = self.holding("big", {"f.txt": self.OLD_LINE + body})
+            write(os.path.join(tree, "f.txt"), self.OLD_LINE + body + "edited\n")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-big", "f.txt"), self.OLD_LINE + body + "edited\n",
+                             "a small edit to a large tracked file was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-big", "large tracked file, old token, small edit")
+        with self.subTest(edit="new token past the first MiB of a held file"):
+            repo, tree, twin = self.holding("deep", {"f.txt": self.OLD_LINE + body})
+            write(os.path.join(tree, "f.txt"),
+                  self.OLD_LINE + body[:len(body) * 3 // 4] + "other = " + self.NEW + "\n")
+            sha = self.blob_of(tree, "f.txt")
+            # asked with no index blob: the sweep's blob scan would find the token even if the disk read stopped short
+            self.assertEqual(sweep._content_scan(tree, "HEAD", ["f.txt"]), ("github-token", "f.txt"),
+                             "the disk read of a held file stopped before its new token")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-deep", "new token past the first MiB")
+            self.assertIn("a github-token shape in file f.txt", self.row(out, tree) or "",
+                          "the large file was not read through to its new token")
 
     def test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines(self):
         def crlf_over_lf(name, head, disk):
@@ -16480,6 +17440,15 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.assertTrue(self.reachable_in_archives(repo, sha),
                         "a staged edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
         self.expect_archived(tree, repo, "lane-stg", "old token, staged edit six lines below")
+        with self.subTest(blob="staged blob of a held path over the cap for a new file"):
+            body = self.OLD_LINE + self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+            repo, tree, twin = self.holding("stgbig", {"f.txt": body})
+            sha = self.stage_then_disk(tree, "f.txt", body + "staged\n", body)
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertTrue(self.reachable_in_archives(repo, sha),
+                            "a large staged edit to a tracked file was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-stgbig", "large tracked file, small staged edit")
 
     def test_a_changed_value_on_a_matched_line_keeps_the_tree(self):
         # the password shape matches the name and the separator only, not the value beside them
@@ -16543,7 +17512,7 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.expect_unsent(repo, sha, tree, "lane-rpl", "staged token blob hidden by git replace")
 
     def test_a_head_version_over_the_size_cap_keeps_the_tree(self):
-        big = self.OLD_LINE + "x" * sweep.ARCHIVE_SCAN_FILE_BYTES + "\n"
+        big = self.OLD_LINE + self.filler(self.held_cap()) + "end\n"
         repo, tree, twin = self.holding("cap", {"f.txt": big})
         write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
         sha = self.blob_of(tree, "f.txt")
@@ -16568,6 +17537,29 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                 self.sweep([repo])
                 self.assertTwinRemoved(twin)
                 self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+
+        # a match of more lines than a set of HEAD's runs holds: it is searched for in HEAD's whole text
+        # `zz` is no well-known cookie name: with `sid`, a second shape reads the value line alone and keeps the tree
+        head = "Coo" + "kie:\n" + "\n" * sweep.ARCHIVE_HELD_SET_LINES + "zz=%s\n"
+        below = "".join("line %d\n" % n for n in range(1, 7))
+        old, new = (head % value + below for value in ("Zq7" * 4, "Wm8" * 4))
+        self.require_shape(old, "cookie-header")
+        self.require_shape(new, "cookie-header")
+        with self.subTest(form="long match, unchanged"):
+            repo, tree, twin = self.holding("long", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), old + "edited\n")  # more than five lines under the match
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-long", "c.txt"), old + "edited\n",
+                             "a long match that HEAD holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-long", "unchanged long match")
+        with self.subTest(form="long match, changed value"):
+            repo, tree, twin = self.holding("longv", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), new)
+            sha = self.blob_of(tree, "c.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-longv", "changed value at the end of a long match")
 
     def test_old_matches_on_one_line_are_judged_once(self):
         line = ("token = " + self.OLD + " ") * 200 + "\n"
@@ -16859,12 +17851,66 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
         path = self.tree(repo, "relock")
         hide_edit(path, "assume-unchanged")
         # the state the agent-end reap leaves: it lifted the lock, then asks for the removal
-        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here"}
+        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here",
+                    "archive_ref": "origin/archive/lane-relock"}  # archived before this removal
         sweep.remove_worktree(repo, path, decision)
         self.assertTrue(os.path.isdir(path), "the tree with a hidden edit was removed")
         listed = run_vcs(repo, "worktree", "list", "--porcelain").stdout.splitlines()
         self.assertIn("locked held here", listed, "the lifted lock was not put back")
         self.assertIs(decision.get("relocked"), True)
+        self.assertEqual(decision.get("archive_ref"), "origin/archive/lane-relock")
+        self.assertIn("; the archive stays at origin/archive/lane-relock", decision["reason"],
+                      "the kept line does not name the archive")
+
+
+class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
+    """A tree whose unpushed commits are archived, and which is then not removed: the kept line still names
+    the archive."""
+
+    def unpushed(self, repo, name):
+        """An unlocked agent tree of REPO with one commit on no remote branch."""
+        tree = self.tree(repo, name, path=os.path.join(repo, ".claude", "worktrees", "agent-" + name))
+        write(os.path.join(tree, name + ".txt"), "unpushed\n")
+        require(run_vcs(tree, "add", name + ".txt").returncode == 0, "add failed in " + name)
+        made = run_vcs(tree, *IDENT, "commit", "-q", "-m", "lane work")
+        require(made.returncode == 0, "commit failed in %s: %s" % (name, made.stderr.strip()))
+        return tree
+
+    def test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive(self):
+        """One tree is dirty too, and the push of its dirty state fails. The other holds only build output
+        when judged, and gains a file before the removal."""
+        repo = self.repo("kept")
+        failed, changed = self.unpushed(repo, "failed"), self.unpushed(repo, "changed")
+        self.dirty(failed)
+        os.makedirs(os.path.join(changed, "DerivedData"))
+        write(os.path.join(changed, "DerivedData", "out.txt"), "build output\n")
+        real_push, real_archive, refused, wrote = sweep._push_archive, sweep.archive_dirty_tree, [], []
+
+        def push(path, branch, sha):
+            head = run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+            if _norm_path(path) == _norm_path(failed) and sha != head:  # the dirty state's own commit
+                refused.append(sha)
+                return None, "stub push failed"
+            return real_push(path, branch, sha)
+
+        def archive(root, path, decision):
+            if _norm_path(path) == _norm_path(changed):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+                wrote.append(decision.get("dirty_plan"))
+            return real_archive(root, path, decision)
+
+        with mock.patch.object(sweep, "_push_archive", push), mock.patch.object(sweep, "archive_dirty_tree", archive):
+            out = self.sweep([repo])
+        self.assertTrue(refused, "scope: the dirty state was never pushed: " + out)
+        self.assertEqual(wrote, ["none"], "scope: the second tree was not judged as build output only: " + out)
+        for tree, why in ((failed, "dirty: stub push failed"),
+                          (changed, "dirty: the tree changed after it was judged")):
+            name = os.path.basename(tree)[len("agent-"):]
+            with self.subTest(tree=name):
+                self.assertTrue(os.path.isdir(tree), "the tree was removed")
+                line = (self.row(out, tree) or "").rstrip()
+                self.assertIn(why, line, "scope: kept for another reason")
+                self.assertRegex(line, r"; the archive stays at \S*archive/lane-%s$" % name)
 
 
 @unittest.skipIf(
@@ -17574,6 +18620,60 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             line = self.row(out, staged) or ""
             self.assertIn("file big-staged.bin was not scanned", line,
                           "the kept row does not name the unscanned staged file: %r" % line)
+        body = self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+        # the higher cap goes by name: a new path with the very blob of a held path stays under the cap for a new file
+        for order, new in (("before", "a.bin"), ("after", "z.bin")):
+            with self.subTest(arm="new staged file with a held file's bytes, sorted %s it" % order):
+                repo = self.repo("c29-same-" + order, extra={"m.txt": body})
+                tree = self.tree(repo, "c29-same-" + order)
+                held = self.stage_then_disk(tree, "m.txt", body + "edited\n", "small\n")
+                added = self.stage_then_disk(tree, new, body + "edited\n", "small\n")
+                require(held == added, "the two staged files are not one blob")
+                twin = self.twin(repo, "c29-same-" + order)
+                out = self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_kept(tree, repo, "lane-c29-same-" + order, "new file sharing a held file's blob")
+                line = self.row(out, tree) or ""
+                self.assertIn("file %s was not scanned (over %d bytes" % (new, sweep.ARCHIVE_SCAN_FILE_BYTES),
+                              line, "the new path was not held to the cap for a new file: %r" % line)
+        with self.subTest(arm="held files over the total"):
+            repo = self.repo("c29-total", extra={"m.txt": "base\n", "n.txt": "base\n"})
+            tree = self.tree(repo, "c29-total")
+            write(os.path.join(tree, "m.txt"), body)
+            write(os.path.join(tree, "n.txt"), body)
+            twin = self.twin(repo, "c29-total")
+            # the total shrunk to hold one of the two files and not both
+            with mock.patch.object(sweep, "ARCHIVE_SCAN_TOTAL_BYTES", 3 * sweep.ARCHIVE_SCAN_FILE_BYTES):
+                out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-total", "held files over the total")
+            line = self.row(out, tree) or ""
+            self.assertIn("file n.txt was not scanned", line,
+                          "the total did not stop at the second held file: %r" % line)
+        with self.subTest(arm="held file over the higher cap"):
+            cap = self.held_cap()
+            repo = self.repo("c29-over", extra={"m.txt": "base\n"})
+            tree = self.tree(repo, "c29-over")
+            write(os.path.join(tree, "m.txt"), self.filler(cap + sweep.ARCHIVE_SCAN_FILE_BYTES))
+            twin = self.twin(repo, "c29-over")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-over", "held file over the higher cap")
+            line = self.row(out, tree) or ""
+            self.assertIn("file m.txt was not scanned (over %d bytes" % cap, line,
+                          "the kept row does not name the cap that applied: %r" % line)
+        with self.subTest(arm="held file with a HEAD listing that failed"):
+            repo = self.repo("c29-nolist", extra={"m.txt": "base\n"})
+            tree = self.tree(repo, "c29-nolist")
+            write(os.path.join(tree, "m.txt"), body)
+            twin = self.twin(repo, "c29-nolist")
+            with mock.patch.object(sweep, "_head_blobs", return_value={}):
+                out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-nolist", "held file with a HEAD listing that failed")
+            line = self.row(out, tree) or ""
+            self.assertIn("file m.txt was not scanned (over %d bytes" % sweep.ARCHIVE_SCAN_FILE_BYTES, line,
+                          "a failed HEAD listing raised the cap: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):

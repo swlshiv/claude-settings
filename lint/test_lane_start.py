@@ -296,10 +296,10 @@ class LaneStartHelper(unittest.TestCase):
                 self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
 
     def assert_title(self, title, words):
-        """A cloud start's title (decision session-title-status): the repo with `-c`, words of the lane, 40 at most."""
+        """A cloud start's title (decision session-title-status): the repo with `-c`, words of the lane, 35 at most (owner, 03:40 CST Dec 25, 2026)."""
         found = re.match(r"(?:(?:bz|W8) )?\[cs-c\]: (\S.*)$", title)
         self.assertIsNotNone(found, "the title is not the cloud form: %r" % title)
-        self.assertLessEqual(len(title), 40, "the title is over the cap: %r" % title)
+        self.assertLessEqual(len(title), 35, "the title is over the cap: %r" % title)
         self.assertFalse(found.group(1).startswith("Lane "), title)
         self.assertTrue(any(w.lower() in found.group(1).lower() for w in words), "the title names nothing of the lane: %r" % title)
 

@@ -128,7 +128,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        reads) passes. The reason names the run that is the proof. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
-                       the transcript. A call from an agent, a missing transcript and a failed read allow.
+                       the transcript. A lone `mail wait` does not count. A call from an agent, a missing transcript and a failed read allow.
                        A second reason denies a git checkout, switch or reset that moves HEAD or rewrites the tree of
                        a checkout where this session's own long background command still runs.
                        (fg-bash-while-bg)
@@ -426,7 +426,7 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
                        claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
-                       brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
+                       brief (a cloud or desktop `send_message`, or a `SendMessage`, whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
                        when the session transcript shows a `bin/item-search --prior-work` run of those words that read every
@@ -728,7 +728,7 @@ while True:
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
+            is_powershell, segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
@@ -1784,17 +1784,22 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         yield from nested_kill_texts(texts)
 
     for text in kill_texts():
-        previous = None   # a pipe never reaches across a substitution's edge
-        for segment in split_segments(text):
+        previous, piped = None, []   # a pipe never reaches across a substitution's edge
+        closers = []
+        parts = split_segments(text, closers)
+        for segment, closer in zip(parts, closers if len(closers) == len(parts) else [""] * len(parts)):
             if not segment.strip():
                 continue
             tokens = segment_tokens(segment)
             if tokens is None:
-                previous = None
+                previous, piped = None, []
                 continue
             call_tokens.append(tokens)
-            matched = kill_hit(tokens) or kill_fed_by_name(tokens) or kill_fed_by_pipe(tokens, previous)
+            powershell = is_powershell(segment)
+            matched = (kill_hit(tokens, powershell) or kill_fed_by_name(tokens)
+                       or kill_fed_by_pipe(tokens, previous, piped, powershell))
             previous = tokens
+            piped = piped + [tokens] if closer == "|" else []
             if matched:
                 refuse(tool, "deny", "machine-wide-kill", KILL_REASON, matched)
             # Every agent shares the main session's id, so only the main session may own by tag.
@@ -1846,7 +1851,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # The long foreground call is read first, so a foreground lane lint under background work gets this refusal and
     # its rerun then meets check-timeout's limit. Only a call that can run long reads the transcript.
     if not background and not agent:
-        matched = fg_long_hit(split_segments(stripped), timeout_ms)
+        # Heredoc bodies are read one by one here: a body that feeds data or a script interpreter is not a command.
+        matched = fg_long_hit(split_segments(strip_heredoc_bodies(raw, shells_only=True, per_body=True)), timeout_ms)
         if matched and background_work_running(transcript):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
     matched = check_timeout_hit(stripped, timeout_ms)
@@ -2318,7 +2324,7 @@ def judge(payload) -> None:
     # step 3 of the handoff prompt asks for: a spawn whose brief opens with `Audit:`. The spawn passes this rule
     # and is marked in AUDIT_SPAWN_PASSED. main() marks the flag sent when judge() returns, or when a later rule crashes
     # after the mark (main() fails open on a crash, so the spawn runs). A later refusal marks nothing. A sent flag holds
-    # every other call until the audit agent ends (guard_handoff.audit_hold_judge). A failed import allows.
+    # every write, send, merge and unknown call until the audit agent ends (guard_handoff.audit_hold_judge). A failed import allows.
     try:
         from reread_check import audit_pending, audit_spawn
     except Exception:

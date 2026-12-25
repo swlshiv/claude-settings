@@ -4,7 +4,8 @@ This guide is for the owner of a repository on this machine. It states what
 the sweep does to your repository, how you change that, and how you add a tier
 of your own.
 
-`janitor/sweep.py` reaps local branches that hold no unique work. It removes
+`janitor/sweep.py` reaps local branches that hold no unique work. When asked, it
+also archives and reaps a branch that holds the only copy of its work. It removes
 worktrees that no session still uses. It also signals an orphaned TCP listener
 left behind inside a repository it covers. It prunes stale worktree
 registrations. It deletes leftover folders. It runs against every repository on
@@ -12,7 +13,8 @@ this machine.
 
 ## What it never does
 
-The sweep never pushes. It reads each remote with `git ls-remote`. In each
+The sweep pushes only to `archive/` on a repository's own origin, and never
+forces a push over another commit. It reads each remote with `git ls-remote`. In each
 repository it judges, except with `--tier1` or past the run deadline, it first
 runs `git fetch --prune --no-tags`, in a preview too. The fetch moves
 remote-tracking refs only: no local branch, no tag, no working tree.
@@ -34,7 +36,8 @@ script such as `reap:worktrees` (decisions `the-janitor-is-one-machine-wide-swee
 and `uniform-over-variants`). It reads one file from your repository, and it
 reads that file as data.
 
-The sweep deletes no branch that holds the only copy of its work.
+The sweep deletes no branch that holds the only copy of its work before origin
+holds that work. See "Only-copy branches" below.
 
 ## How it decides
 
@@ -50,6 +53,19 @@ The sweep resolves your default branch in this order: `origin/HEAD`, then
 `origin/main`, `origin/master`, local `main`, local `master`. If none of the
 five answers, the sweep refuses your whole repository and reaps nothing in it.
 See decision `default-branch-read-order` (the default-branch read order).
+
+## Only-copy branches
+
+A branch with no worktree that holds the only copy stays, unless the run has
+`--archive-branches`. The daily job does not pass it. With it, a full run with no
+deadline pushes the branch to `archive/<branch>` on origin, reads the ref back,
+then deletes the local branch. A preview names what would go and pushes nothing.
+It takes at most 50 branches a repository a run, longest idle first. `noArchive`
+or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
+primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
+resets the idle clock, so a branch may stay up to 24 hours longer. The other
+keeps are in decision `a-branch-is-redundant-by-patch-not-by-ancestry`, "An
+only-copy branch with no worktree".
 
 ## How it picks repositories
 
@@ -101,7 +117,8 @@ stops no process. It runs no process tier.
 `--branches` reaps branches that hold no unique work. It previews without
 `--confirm`. It removes no worktree and prunes no registration, so every
 branch that a worktree checks out stays held. When git gives no worktree
-list, it refuses the repository.
+list, it refuses the repository. `--branches` and `--fast` report strays and
+leftover folders as `unknown (not scanned in <mode> mode)`.
 
 `--fast` removes a worktree whose HEAD is already in the default branch. It also
 removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
@@ -118,7 +135,8 @@ The sweep keeps a branch under a protected prefix. `backup/` is the default.
 
 The sweep keeps a branch that any worktree checks out.
 
-The sweep keeps `main`, `master` and the default branch itself.
+The sweep keeps `main` and `master`. The archive step also keeps the default
+branch under any name.
 
 The sweep keeps a worktree that holds uncommitted or untracked work.
 
@@ -128,7 +146,8 @@ the first such path.
 
 The sweep keeps a worktree that a live session stands in.
 
-The sweep keeps a worktree that holds a lock, and it names the holder. A stale
+The sweep keeps a worktree that holds a lock, and it names the holder, then any
+failed read of an agent lock. A stale
 Claude agent lock does not keep the worktree. The lock forms and the stale test
 are in decision `the-janitor-is-one-machine-wide-sweep` (the janitor is one
 machine-wide sweep), "A stale agent lock does not keep a worktree".
@@ -148,8 +167,10 @@ agent end pushes its own tree's commits, dirty or not, and keeps the tree. A sec
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
 commits". A repository with no remote keeps every worktree. A reason
-`unreadable-subject: <what>` names the read that failed. A tree whose index holds an unmerged
-path is kept as `dirty`. A failed fetch is one `git fetch failed:` line for the
+`unreadable-subject: <what>` names the read that failed. A stopped merge whose head origin holds,
+with each conflict side equal to a parent's file, is archived and removed like any dirty tree. Another
+unmerged path keeps the tree, and so does every other stopped operation or autostash (`stopped:`).
+The conditions and cost are in decision `when-a-worktree-may-be-removed`, "A dirty tree". A failed fetch is one `git fetch failed:` line for the
 repository, with git's error text or the sweep's own reason. No tree's reason
 names it. The sweep judges the other trees on the refs as they stand. A
 SessionEnd run that skipped the fetch inside its 10-minute window runs no
@@ -332,7 +353,7 @@ daily sweep stays clean too. The sweep above is the backstop, not the only clean
 | `ci-job-*.log` in the temp folder | `bin/ci-job` | start of a run with no `VERDICT_LOG` | over 1 day old |
 | `ci-job-lint-*` folder and `ci-job-pin-*` trees | `bin/ci-job` | exit | the run's own, always |
 | `merge-wt-*` tree of a finished run | `merge/merge.py` | exit | the run's own, always |
-| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead |
+| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead; with no lock, a folder of the tool's own shape unwritten for 1 day (decision `leftover-temp-reap`) |
 | `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | the pid in the name is dead |
 | test run folder `<pid>-<uuid>` (a `bin/red-run` copy left by a run that died without its exit too) | `lint/_test_temp.py` | job start (the next test run) | pid dead and over 1 hour old; pid alive and over 1 day old |
 | session scratch `<temp>/claude/...` (Windows) and `<tmp>/claude-<uid>/...` (POSIX) | `janitor/temp_sweep.py`, through `janitor/sweep.py` | each sweep, on every OS | transcript idle over 24 hours, and no live session |

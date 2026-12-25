@@ -15,7 +15,7 @@ from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, plain_cmd_flag, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
     wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
 )
 from guard_env import _substitutions
@@ -1631,6 +1631,45 @@ def wait_until_far(tokens, index) -> bool:
     return (when - local_time.clock()).total_seconds() >= WAIT_UNTIL_AHEAD
 
 
+# A PAUSE IS LOOPED ONLY INSIDE A LOOP: from `do` to `done`, and in the test of a `while` or `until`, up to its
+# `do`. A `for` header waits for its `do` the same way, since `for ((...)) do` holds `do` mid-segment. Where the
+# text cannot show which pause a loop runs (a function a loop may call; a `case` arm, whose `done)` pattern reads
+# like a closer; PowerShell, whose loops have no `done`), a loop word anywhere in the command counts.
+LOOP_HEAD = re.compile(r"(?:^|[($`)])(while|until|for|select)(?![\w-])")
+CASE_HEAD = re.compile(r"(?:^|[($`)])(case)(?![\w-])")
+LOOP_LEAD_WORDS = frozenset(("!", "time", "-p", "{", "(", "do", "then", "else", "elif", "if", "while", "until", "&",
+                             "coproc"))
+LOOP_CLOSER = re.compile(r"done\)*(?:[<>&].*)?$")
+AFTER_CLOSER = re.compile(r"\d*[<>]|&|\)|\}")
+FUNCTION_NAME = re.compile(r"[\w.:-]+\(\).*")
+
+
+def command_head(words, pattern) -> bool:
+    """True when a word `pattern` names stands where a command starts: first, after a keyword, `(` or `)`, or joined
+    to the `(`, `$(` or backtick that opens a substitution."""
+    for at, word in enumerate(words):
+        found = None if any(c.isspace() for c in word) else pattern.search(word)
+        if found and (found.start(1) or not at or words[at - 1] in LOOP_LEAD_WORDS or words[at - 1].endswith((")", "("))):
+            return True
+    return False
+
+
+def defines_function(words) -> bool:
+    """True for `name()`, `name ()` or `function name`."""
+    return words[0] == "function" or any(
+        FUNCTION_NAME.fullmatch(word) or at and word == "()" for at, word in enumerate(words))
+
+
+def loop_depth(words, depth: int, pending: bool):
+    """(depth, pending) after one segment: `do` opens a loop and `done` closes one; `pending` is a loop head that has
+    not met its `do`."""
+    if words[0] == "do":
+        depth, pending = depth + 1, False
+    elif LOOP_CLOSER.match(words[0]) and (len(words) == 1 or AFTER_CLOSER.match(words[1])):
+        depth, pending = (depth if pending else max(0, depth - 1)), False
+    return depth, pending or command_head(words, LOOP_HEAD)
+
+
 def waiter_verdict(segments, background: bool) -> str:
     """Return the matched text when a command waits by looping, else ''.
 
@@ -1641,9 +1680,15 @@ def waiter_verdict(segments, background: bool) -> str:
     and a `clock_loop`: a `+%s` read ordered against an epoch, or an ISO read ordered against an ISO time."""
     sleeps, loop, watcher, run_watch, followed = [], False, "", "", False
     token_rows = []
+    depth, pending, looped_pause, unscoped = 0, False, False, False
     for segment in segments:
         # Braces get their own token, so a compact `while(1){Start-Sleep 1}` reads like a spaced one.
-        tokens = segment_tokens(re.sub(r"([{}])", r" \1 ", segment))
+        spaced = re.sub(r"([{}])", r" \1 ", segment)
+        tokens = segment_tokens(spaced)
+        words = tokens or spaced.split()
+        if words:
+            depth, pending = loop_depth(words, depth, pending)
+            unscoped = unscoped or is_powershell(segment) or defines_function(words) or command_head(words, CASE_HEAD)
         if not tokens:
             continue
         token_rows.append(tokens)
@@ -1653,10 +1698,12 @@ def waiter_verdict(segments, background: bool) -> str:
             continue
         word = basename(tokens[index]).lower()
         followed = followed or bool(sleeps) and word not in WAITER_COMMANDS
+        paused = len(sleeps)
         # A PowerShell loop keeps its sleep in a `{ ... }` block inside the same segment.
         for at in sorted({index, *(i + 1 for i, t in enumerate(tokens[:-1]) if t == "{")}):
             if basename(tokens[at]).lower() in WAITER_COMMANDS:
                 sleeps.append((tokens[at], sleep_seconds(tokens, at)))
+        looped_pause = looped_pause or len(sleeps) > paused and (depth > 0 or pending)
         if word in WAITER_COMMANDS:
             pass
         elif word.lstrip("(") == "wait-until":
@@ -1669,6 +1716,8 @@ def waiter_verdict(segments, background: bool) -> str:
                 run_watch = run_watch or found
         elif waiter_hit(segment):
             return waiter_hit(segment)
+    if not unscoped:
+        loop = looped_pause
     if background and clock_loop(token_rows):
         # A `+%s` read ordered against an epoch, or an ISO read ordered against an ISO time, ends the loop at
         # that time, so only its pauses are judged.
@@ -1683,15 +1732,17 @@ def waiter_verdict(segments, background: bool) -> str:
 
 WAITER_REASON = (
     "a pause between polls turns waiting into a loop of turns that each print a word. "
-    "Remedy: to wait, then run a command, use `~/.claude/bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
+    "Remedy: in the main session, to wait for your own background command, end the turn: its completion notice "
+    "wakes the session. For a short pause use one `sleep 20`, or any one pause under 25 seconds, or wait-until with "
+    "a literal time under 25 seconds away, or with a `--timeout` under 25. To wait, then run a command, use "
+    "`~/.claude/bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
     "instant that has a zone, then run the command. To wait for CI, wait for the CI-wake notice that "
     "follows gh pr ready. To wait on one pid, use `~/.claude/bin/wait-pid PID [--timeout SECS]`. "
     "To wait for another condition, run the long command in the background and wait for its completion "
     "notice. In the background, one pause of any length followed by a command is allowed, and so is a "
     "loop whose test orders the date output against a literal time of the same kind: date +%s against an "
     "epoch with -gt or -ge, or an ISO date-time read against an ISO time with \\>. "
-    "A single pause under 25 seconds is allowed in the foreground, and so is wait-until for a time under 25 "
-    "seconds away. " + WAIT_UNTIL_FAR_REFUSED + " Avoid gh pr checks --watch in the "
+    + WAIT_UNTIL_FAR_REFUSED + " Avoid gh pr checks --watch in the "
     "foreground, which serves a cached status. For a server warm-up, use a "
     "readiness check such as `curl --retry 5 --retry-connrefused http://localhost:3000`."
 )
@@ -1776,7 +1827,7 @@ def _inner_scripts(tokens, at: int):
     word = basename(tokens[at])
     if word in PLAYWRIGHT_PS_SHELLS:
         return _pwsh_script(tokens)
-    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and tokens[at + 1].lower() in ("/c", "/k"):
+    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and plain_cmd_flag(tokens[at + 1:at + 2])[0] in ("/c", "/k"):
         return PowerShellScript(" ".join(tokens[at + 2:]))
     return ""
 
@@ -2300,16 +2351,25 @@ def fg_long_hit(segments, timeout_ms=None) -> str:
     return next((hit for hit in map(fg_long_segment, segments) if hit), "")
 
 
+# One lone `mail wait` call, with its plain options: no pipe, chain, redirect, substitution or second line. It is
+# the doorbell that wakes an idle session, and a session inside a call is not idle (decision fg-bash-while-bg).
+LONE_MAIL_WAIT = re.compile(r"(?:(?:\$HOME|~)?[\w./-]*bin/)?mail[ \t]+wait"
+                            r"(?:[ \t]+(?:--(?:interval|max-seconds)(?:[ \t]+|=)\d+|--also(?:[ \t]+|=)[\w./-]+))*")
+
+
 def background_work_running(transcript) -> bool:
     """True when the session's transcript shows a background command or agent with no terminal notice and no
-    TaskStop. False for no transcript, an unreadable one, or a failed import: the rule fails open."""
+    TaskStop, a lone `mail wait` aside. False for no transcript, an unreadable one, or a failed import: the rule
+    fails open."""
     if not isinstance(transcript, str) or not transcript:
         return False
     try:
         # Loaded by name, and only for a call that can run long. The darwin-arm scan of test_guard reads import
         # statements, and scan_jobs reads one file and never reaches the process-table arms of stall_watch.
-        jobs, _stop = importlib.import_module("stall_watch").scan_jobs(transcript)
-        return bool(jobs)
+        extra = {}
+        jobs, _stop = importlib.import_module("stall_watch").scan_jobs(transcript, extra=extra)
+        # An agent has no command, so it always counts.
+        return any(not LONE_MAIL_WAIT.fullmatch((extra["commands"].get(job) or "").strip()) for job in jobs)
     except Exception:
         return False
 

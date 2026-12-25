@@ -23,6 +23,9 @@ The contract the cases pin:
 - Report lines on stdout: `changes: N`, `skip-any: K of N`, `no-rule: <path>`, `shared: <path> <picked>/<all>`
   (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
   `missing-test: <path>: <suite>`, `checked-by: <path> <check>`, `gone: <count>`, `every-test: <path>`.
+- `--also <path>`, any number of times, picks each such path once and prints `also: <path> <picked>/<all> wide`,
+  `... narrow`, `also: <path> no rule` (no part names a test for it) or `also: <path> gone` (HEAD does not hold it). A
+  listed test that does not exist gives the `missing-test` line. It changes no other line.
 - A config path that a shared check reads, with no pick, is `checked-by`, not `no-rule`, when the checkout runs
   that check. A changed path that HEAD does not hold is counted in `gone`. A profile's lockfile, and the manifest
   beside a `package-lock.json`, that picks every test is `every-test`, not `shared`.
@@ -721,6 +724,61 @@ class SideBySide(ReportCase):
                     if alive(pid):
                         os.kill(pid, signal.SIGKILL)
                 check.wait()
+
+
+class AlsoPaths(ReportCase):
+    """`--also <path>`: a path picked like a changed one and judged like `shared`, in a line of its own."""
+
+    def test_also_judges_a_path_and_joins_no_other_count(self):
+        fixture = Fixture("also", {"src/hub.py": TESTS[:3], "src/my hub.py": TESTS, "src/half.py": TESTS[:2],
+                                   "src/one.py": [TESTS[0], "cover/test_e.py"], "src/bare.py": [],
+                                   "src/stale.py": ["t/test_gone.py"]})
+        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "src/bare.py", "src/stale.py", "cover/test_e.py"],
+                       "old files")
+        fixture.squash("src/one.py")  # the one change judged: no --also path is in it
+        fixture.publish()
+        select = [sys.executable, fixture.select, "{path}"]
+        profile = fixture.profile({"parts": {
+            "app": {"code": r"\.py$", "tests": r"^t/test_[^/]*\.py$", "select": select},
+            "cover": {"code": r"\.py$", "tests": r"^cover/", "select": select, "pick_only": True}}})
+        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py", "src/bare.py"]
+        plain = run(fixture.root, "--count", "1", "--profile-file", profile)
+        done = run(fixture.root, "--count", "1", "--profile-file", profile,
+                   *[word for path in asked for word in ("--also", path)])
+        self.assertEqual((plain.returncode, done.returncode), (0, 0), done.stdout + done.stderr)
+        with self.subTest(case="a listed test that is gone"):
+            stale = run(fixture.root, "--count", "1", "--profile-file", profile, "--also", "src/stale.py")
+            self.assertEqual((stale.returncode, lines(stale, "missing-test")), (1, ["src/stale.py: t/test_gone.py"]),
+                             "an --also path got no missing-test line:\n" + stale.stdout)
+        # A path that no part names a test for runs every test: it is not narrow.
+        self.assertEqual(lines(done, "also"), ["src/bare.py no rule", "src/half.py 2/4 narrow", "src/hub.py 3/4 wide",
+                                               "src/my hub.py 4/4 wide", "src/nope.py gone"], done.stdout)
+        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("also: ")],
+                         plain.stdout.splitlines(), "an --also path changed another line of the report")
+        self.assertIn("also", pick_check.LINE_KINDS, "the probe reads a kind outside LINE_KINDS as unknown")
+
+    def test_a_path_that_a_change_touched_is_selected_once(self):
+        fixture = Fixture("also-once", {"src/hub.py": TESTS[:3], "src/old.py": TESTS[:3]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/hub.py")
+        done = self.report(fixture, 1, "--profile-file", fixture.profile(),
+                           "--also", "src/hub.py", "--also", "src/old.py", "--also", "src/old.py")
+        self.assertEqual(fixture.asked(), ["src/hub.py", "src/old.py"], "each path is selected once")
+        self.assertEqual((lines(done, "also"), lines(done, "shared")),
+                         (["src/hub.py 3/4 wide", "src/old.py 3/4 wide"], ["src/hub.py 3/4"]), done.stdout)
+
+    def test_a_failed_select_of_an_also_path_gives_it_no_verdict(self):
+        fixture = Fixture("also-fails", {"src/old.py": 37, "src/one.py": [TESTS[0]]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/one.py")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile(), "--also", "src/old.py")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        failed = lines(done, "select-failed")
+        self.assertEqual(len(failed), 1, said)
+        self.assertRegex(failed[0], r"^src/old\.py .*\b37\b", said)
+        self.assertEqual(lines(done, "also"), [], "an unread path is neither wide, narrow nor gone")
 
 
 class WhichRoot(ReportCase):

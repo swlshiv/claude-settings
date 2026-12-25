@@ -8072,11 +8072,15 @@ class StrictSteps:
         read_by_hand(repo)
         return repo.git("push", "-q", "origin", "main") if origin else repo
 
-    def strict(self, repo, real=(), env=None, parent=None, **stubs):
+    def strict(self, repo, real=(), env=None, parent=None, pick_check=None, **stubs):
         """(exit code, stdout lines, {group: [(root, BASE_SHA)]}). `stubs`: a group name (`test_pick` is test-pick) to
         (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0.
-        `parent`: a fixture checkout that strict reads the skill files and the parent commit from."""
+        `parent`: a fixture checkout that strict reads the skill files and the parent commit from. `pick_check`: a script
+        that stands in for pick_check.py under the real test-pick probe."""
         probes = load_probes()
+        if pick_check:
+            real = (*real, "test-pick")
+            probes.pick_line_kinds()  # loads the real module before `parent` moves HERE
         calls = {}
         answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
         self.assertLessEqual(set(answers) | set(real), set(probes.GROUPS), "a case names a group that GROUPS lacks")
@@ -8096,7 +8100,8 @@ class StrictSteps:
         table = {name: stub(name) for name in probes.GROUPS if name not in real}
         out = io.StringIO()
         at = os.path.join(parent, "lint") if parent else probes.HERE
-        with mock.patch.dict(probes.GROUPS, table), mock.patch.object(probes, "HERE", at), mock.patch.dict(os.environ):
+        with mock.patch.dict(probes.GROUPS, table), mock.patch.object(probes, "HERE", at), mock.patch.dict(os.environ), \
+                mock.patch.object(probes, "PICK_CHECK", pick_check or probes.PICK_CHECK):
             for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH") + FACTS_LIVE_ENV:
                 os.environ.pop(key, None)
             os.environ.update(env or {})
@@ -8908,6 +8913,28 @@ def exception(row, grade, repo="swlshiv/degen", grant=EXCEPTION_GRANT, **more):
     return dict({"row": row, "grade": grade, "repo": repo, "reason": "the split is done", "grant": grant}, **more)
 
 
+# A stand-in for pick_check.py (StrictExceptions.pick_stub).
+PICK_STUB = """import json, sys
+args = sys.argv[1:]
+also = [args[at + 1] for at, word in enumerate(args) if word == "--also"]
+also += [word[len("--also="):] for word in args if word.startswith("--also=")]
+with open(%(log)r, "a", encoding="utf-8") as log:
+    log.write(json.dumps(also) + "\\n")
+answers, failed = %(answers)r, False
+print("changes: 20\\nskip-any: 5 of 20\\nwhole-tree: none known for this profile")
+for line in %(extra)r:
+    print(line)
+for path in also:
+    if answers[path] is None:
+        failed = True
+        print("select-failed: %%s exited 3: select\\nERROR 1 select run(s) failed" %% path)
+    else:
+        print("also: %%s %%s" %% (path, answers[path]))
+print("replayed: 0")
+sys.exit(1 if failed else 0)
+"""
+
+
 def shared_pick(*paths, skips="1 of 2"):
     """The test-pick stub of a `shared` finding: the printed form of probe_test_pick, its list cut at 3 paths."""
     shown = ", ".join("%s 4/4" % path for path in paths[:3])
@@ -9025,6 +9052,106 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             repo, parent = self.degen(exception("test-pick: shared", "gap", paths=named))
             self.still_missed(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared: partial")
 
+    def pick_stub(self, answers, *extra):
+        """(script, log) of a stand-in for pick_check.py. It logs its `--also` paths. For each one it prints
+        `also: <path> <answers[path]>`; an answer of None is a failed select. `extra`: more report lines."""
+        folder = tempfile.mkdtemp(prefix="pick-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        script, log = os.path.join(folder, "pick_check.py"), os.path.join(folder, "asked.log")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(PICK_STUB % {"log": log, "answers": answers, "extra": list(extra)})
+        return script, log
+
+    def picked(self, answers, *extra, paths=None, row=None):
+        """((code, lines), the `--also` paths of each pick_check start) of a child whose `shared` row names `paths`,
+        by default the paths of `answers`; `row` replaces that row, and False gives the list no row."""
+        if row is None:
+            row = exception("test-pick: shared", "partial", paths=list(paths or answers))
+        repo, parent = self.degen(*([row] if row else []))
+        script, log = self.pick_stub(answers, *extra)
+        result = self.judge(repo, parent, pick_check=script)
+        with open(log, encoding="utf-8") as handle:
+            return result, [json.loads(line) for line in handle]
+
+    def test_a_shared_row_no_recent_change_touches_is_in_use(self):
+        paths = ["server/api.py", "server/my db.py"]
+        (code, lines), asked = self.picked({paths[0]: "213/319 wide", paths[1]: "200/319 wide"})
+        self.assertEqual((code, len(lines)), (0, 2), "want the in-use line and the pass line, exit 0: %r" % lines)
+        self.assertTrue(lines[0].startswith("exceptions: in use - test-pick: shared: "), lines)
+        for word in ("server/api.py 213/319", "server/my db.py 200/319", "(no recent change)"):
+            self.assertIn(word, lines[0], lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+        self.assertEqual([sorted(one) for one in asked], [paths], "strict asked pick_check once, for the row's paths")
+
+    def test_a_child_with_no_shared_row_asks_for_no_path(self):
+        for case, row in (("no row", False),
+                          ("a row of another repo", exception("test-pick: shared", "partial", repo="swlshiv/home",
+                                                              paths=["server/api.py"]))):
+            with self.subTest(case=case):
+                (code, lines), asked = self.picked({"server/api.py": "213/319 wide"}, row=row)
+                self.assertEqual((code, len(lines), asked), (0, 1, [[]]), lines)
+
+    def test_a_listed_file_that_is_no_longer_wide_is_a_miss(self):
+        api, db = "server/api.py", "server/db.py"
+        for case, answer, words in (
+                ("narrow", "100/319 narrow", ("`server/db.py` picks 100 of 319 now", "take it out of the row")),
+                ("gone", "gone", (db, "take it out of the row"))):
+            with self.subTest(case=case):
+                result = self.picked({api: "213/319 wide", db: answer})[0]
+                self.still_missed(result, *words)
+                said = "\n".join(result[1])
+                self.assertNotIn("delete the row", said)
+                self.assertNotIn("`server/api.py` picks", said)
+        with self.subTest(case="narrow beside a wide file that a recent change touched"):
+            result = self.picked({api: "213/319 wide", db: "100/319 narrow"}, "shared: server/api.py 213/319")[0]
+            self.still_missed(result, "`server/db.py` picks 100 of 319 now", "take it out of the row")
+            self.assertTrue([line for line in result[1] if line.startswith("excepted: ") and api in line], result[1])
+        for case, answers in (("both narrow", {api: "90/319 narrow", db: "100/319 narrow"}),
+                              ("narrow and gone", {api: "90/319 narrow", db: "gone"})):
+            with self.subTest(case=case):
+                result = self.picked(answers)[0]
+                self.still_missed(result, "`test-pick: shared` passes in swlshiv/degen, so delete the row")
+
+    def test_a_listed_file_that_no_rule_names_a_test_for_is_not_narrow(self):
+        # The real pick_check.py, over a profile whose select names two of three tests for api.py and none for db.py.
+        # Not named select.py: beside the script, that name hides Python's own `select` from its `import subprocess`.
+        folder = tempfile.mkdtemp(prefix="norule-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        select, profile, script = (os.path.join(folder, name) for name in ("name_tests.py", "profile.json", "pick_check.py"))
+        api, db = "server/api.py", "server/db.py"
+        tests = ["tests/test_%s.py" % letter for letter in "abc"]
+        picks = {api: tests[:2], db: []}
+        for path, text in (
+                (select, "import sys\nfor line in %r.get(sys.argv[1], [%r]):\n    print(line)\n" % (picks, tests[2])),
+                (profile, json.dumps({"code": r"\.py$", "tests": r"^tests/", "select": [sys.executable, select, "{path}"]})),
+                (script, "import subprocess, sys\nsys.exit(subprocess.call([sys.executable, %r, '--profile-file', %r]"
+                         " + sys.argv[1:]))\n" % (load_probes().PICK_CHECK, profile))):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        for case, paths in (("beside a wide file", [api, db]), ("alone in the row", [db])):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("test-pick: shared", "partial", paths=paths),
+                                          files=[(rel, "x = 1\n") for rel in [api, db, *tests]])
+                repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")  # pick_check reads it
+                result = self.judge(repo, parent, pick_check=script)
+                said = "\n".join(result[1])
+                self.assertNotIn("delete the row", said)
+                self.assertNotIn("narrow", said)
+                self.assertNotIn("picks 0 of", said)
+                self.still_missed(result, "no rule names a test for `server/db.py`")
+
+    def test_a_listed_file_whose_select_fails_keeps_the_row(self):
+        answers = {"server/api.py": "90/319 narrow", "server/db.py": None}
+        for case, extra, want in (("the report is unread", (), 2),
+                                  ("beside a finding the report is read", ("no-rule: src/a.py",), 1)):
+            with self.subTest(case=case):
+                (code, lines), asked = self.picked(answers, *extra)
+                said = "\n".join(lines)
+                self.assertNotIn("delete the row", said)
+                self.assertEqual([sorted(one) for one in asked], [sorted(answers)], said)
+                self.assertEqual(code, want, said)
+                self.assertNotIn("exceptions: in use", said)
+
     def test_the_list_is_read_from_the_parent_never_the_child(self):
         stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
         row = exception("ci: queue-ready", "gap")
@@ -9067,6 +9194,8 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
             ("undated grant", {"rows": [undated]}, "grant"),
             ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("shared graded gap", {"rows": [exception("test-pick: shared", "gap", paths=["server/api.py"])]}, "partial"),
+            ("shared graded out", {"rows": [exception("test-pick: shared", "out", paths=["server/api.py"])]}, "partial"),
             ("paths on another row", {"rows": [exception("ci: queue-ready", "gap", paths=["server/api.py"])]}, "paths"),
             ("grant with no time", {"rows": [dict(good, grant='owner, 2026-12-24: "ok ill allow"')]}, "grant"),
             ("grant with no quoted words", {"rows": [dict(good, grant="owner, 2026-12-24 19:32 CST: ok ill allow")]}, "grant"),

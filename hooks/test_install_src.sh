@@ -7192,15 +7192,17 @@ win_seed() {
   if [ -n "$1" ] && [ -n "${3:-}" ]; then printf '%s' "${3:-}" > "$st/error"; fi
 }
 
-# win_install [ARG]: one install under the Windows stub, the stub dir first on PATH, no stdin. ARG, when given, is the
-# install.sh argument (such as --cloud); with none the install is local.
+# win_install [ARG [VAR=value ...]]: one install under the Windows stub, the stub dir first on PATH, no stdin. ARG, when
+# given, is the install.sh argument (such as --cloud); with none the install is local. Each VAR=value is set for the run.
 win_install() {
+  wi_arg=${1:-}
+  [ $# -eq 0 ] || shift
   if [ -n "$wr_envkey" ]; then
     wr_out=$(cd "$wr_co" && env -i PATH="$wr_bin:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
-      CLAUDE_SETTINGS_USER_ENV_KEY="$wr_envkey" bash ./install.sh ${1:+"$1"} 2>&1 </dev/null); wr_rc=$?
+      CLAUDE_SETTINGS_USER_ENV_KEY="$wr_envkey" "$@" bash ./install.sh ${wi_arg:+"$wi_arg"} 2>&1 </dev/null); wr_rc=$?
   else
     wr_out=$(cd "$wr_co" && env -i PATH="$wr_bin:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
-      bash ./install.sh ${1:+"$1"} 2>&1 </dev/null); wr_rc=$?
+      "$@" bash ./install.sh ${wi_arg:+"$wi_arg"} 2>&1 </dev/null); wr_rc=$?
   fi
 }
 
@@ -7257,19 +7259,23 @@ win_path_judge() {
 
 # win_cloud_path1: a --cloud run under a Windows uname makes no reg.exe call, so a cloud copy writes no user PATH. The
 # control is a local run under the same stub, which must query the Path, so an empty record can only mean no call.
+# The cloud run needs no network and no checkout of this machine: no search root exists, the dead proxy refuses the clone
+# from GitHub, and the curl stub serves the tarball. The curl stub has its own dir, since it and reg each write `calls`.
 win_cloud_path1() {
   name="a --cloud run under a Windows uname calls no reg.exe, so cloud writes no user PATH"
   win_fixture cloudpath1
   printf '#!/bin/sh\nexit 0\n' > "$wr_bin/pipx"; chmod +x "$wr_bin/pipx"
   cloud_calls=$wr_bin/calls; cloud_cfg=$wr_cfg
-  win_install --cloud
+  cloud_curl="$work/cloudpath1-curl"; make_curl_stub "$cloud_curl"
+  win_install --cloud PATH="$cloud_curl:$wr_bin:$PATH" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+    https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
   cloud_rc=$wr_rc; cloud_out=$wr_out
   cloud_n=$(cat "$cloud_calls" 2>/dev/null | win_count)
   win_fixture cloudpath1-local
   win_install
   local_q=$(awk -F'\t' '$2 == "query"' "$wr_bin/calls" 2>/dev/null | win_count)
   if [ "$cloud_rc" -ne 0 ]; then bad "$name" "install.sh --cloud exited $cloud_rc: $cloud_out"
-  elif [ ! -d "$cloud_cfg/hooks" ]; then bad "$name" "the cloud run landed no hooks folder under $cloud_cfg, so it proves nothing"
+  elif [ ! -d "$cloud_cfg/hooks" ]; then bad "$name" "the cloud run landed no hooks folder under $cloud_cfg, so it proves nothing: $cloud_out"
   elif [ "$local_q" -eq 0 ]; then bad "$name" "the local control under the same stub made no reg.exe query, so the record proves nothing"
   elif [ "$cloud_n" -ne 0 ]; then bad "$name" "the cloud run made $cloud_n reg.exe call(s), first: $(head -n 1 "$cloud_calls")"
   else ok "$name"; fi
