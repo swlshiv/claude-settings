@@ -1693,6 +1693,9 @@ add("background-end: py -3 -m http.server under run_in_background with no note i
 add("background-end: cmd /c npm run dev under run_in_background with no note is refused",
     "deny", "background-end", cwd=NOGIT, carries=("background-end", "until:"),
     command="cmd /c npm run dev", run_in_background=True)
+add("background-end win-form: cmd //c npm run dev under run_in_background with no note is refused",
+    "deny", "background-end", cwd=NOGIT, carries=("background-end", "until:"),
+    command="cmd //c npm run dev", run_in_background=True)
 # A backslash before ; hides the server in a cmd /c script when the cmd /c tail is read as bash text.
 add("background-end: a cmd /c with a backslash before ; hides npm run dev under run_in_background, denies",
     "deny", "background-end", cwd=NOGIT, carries=("background-end", "until:"),

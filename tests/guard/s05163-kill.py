@@ -527,6 +527,57 @@ sh("kill: one process id with Stop-Process", "Stop-Process -Id 123", "allow", to
    cwd=NOGIT)
 sh("kill: taskkill by image name, no other flag", "taskkill /IM node.exe", "deny",
    "machine-wide-kill", cwd=NOGIT)
+
+# A KILL BY NAME IN ITS WINDOWS FORMS (rule machine-wide-kill). Git Bash doubles a leading slash (`//IM`,
+# `cmd //c`), taskkill filters by image name with `/FI`, and PowerShell names a process by `-Name`,
+# `-ProcessName`, a pipe from `Get-Process` or its `.Id`. The aliases `kill`, `gps`, `ps` and `spps` are
+# PowerShell's only in PowerShell text. A kill by one pid stays allowed in each form.
+for _name, _command, _tool in (
+    ("Git Bash doubled slashes", "taskkill //IM node.exe //F", "Bash"),
+    ("taskkill.exe by image", "taskkill.exe /F /IM node.exe", "Bash"),
+    ("cmd //c runs taskkill by image", "cmd //c 'taskkill /IM node.exe /F'", "Bash"),
+    ("cmd //C in capitals runs taskkill by image", "cmd //C 'taskkill /IM node.exe /F'", "Bash"),
+    ("cmd //k runs taskkill by image", "cmd //k 'taskkill /IM node.exe /F'", "Bash"),
+    ("a bash call hands pwsh a kill by name", 'pwsh -c "kill -Name node"', "Bash"),
+    ("taskkill filters on the image name", 'taskkill /FI "IMAGENAME eq node.exe"', "PowerShell"),
+    ("Stop-Process -ProcessName", "Stop-Process -ProcessName node", "PowerShell"),
+    ("the spps alias", "spps -Name node", "PowerShell"),
+    ("the PowerShell kill alias", "kill -Name node", "PowerShell"),
+    ("Get-Process by name piped to Stop-Process", "Get-Process node | Stop-Process", "PowerShell"),
+    ("gps piped to kill", "gps node | kill", "PowerShell"),
+    ("the PowerShell ps alias piped to spps", "ps node | spps", "PowerShell"),
+    ("Stop-Process -Id of a process found by name", "Stop-Process -Id (Get-Process node).Id", "PowerShell"),
+    ("Where-Object on the name", "Get-Process | Where-Object Name -eq node | Stop-Process", "PowerShell"),
+    ("the ? alias with a script block",
+     'Get-Process | ? { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
+    ("the where alias with a script block",
+     'Get-Process | where { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
+):
+    sh("kill win-form: %s is refused" % _name, _command, "deny", "machine-wide-kill", tool=_tool, cwd=NOGIT)
+for _name, _command, _tool in (
+    ("taskkill //PID", "taskkill //PID 123", "Bash"),
+    ("taskkill /FI on a pid", 'taskkill /FI "PID eq 4711"', "PowerShell"),
+    ("cmd //c runs taskkill by pid", "cmd //c 'taskkill /PID 4711 /F'", "Bash"),
+    ("Get-Process by name alone", "Get-Process node", "PowerShell"),
+    ("Get-Process by name piped to a reader", "Get-Process node | Select-Object Id", "PowerShell"),
+    ("Where-Object on the name with no kill", "Get-Process | Where-Object Name -eq node", "PowerShell"),
+    ("Get-Process -Id piped to Stop-Process", "Get-Process -Id 4711 | Stop-Process", "PowerShell"),
+    ("Stop-Process -Id", "Stop-Process -Id 4711", "PowerShell"),
+    ("Stop-Process -Id of a process found by id",
+     "Stop-Process -Id (Get-Process -Id 4711).Id", "PowerShell"),
+    ("the PowerShell kill alias by id", "kill -Id 4711", "PowerShell"),
+    ("a listing by name, then a stop by id", "Get-Process node; Stop-Process -Id 4711", "PowerShell"),
+    ("the pipe form held in a PowerShell string",
+     'Write-Output "Get-Process node | Stop-Process"', "PowerShell"),
+    ("an echo of the text", 'echo "taskkill //IM x"', "Bash"),
+    ("a grep for the text", 'grep -rn "taskkill //IM" hooks/', "Bash"),
+    ("a commit message holding the text", VCS + ' commit -m "docs: taskkill //IM is refused"', "Bash"),
+    ("bash ps alone", "ps", "Bash"),
+    ("bash kill -n takes a signal number, not a name", "kill -n 9 $!", "Bash"),
+    ("bash gps is no PowerShell alias", "gps node | kill $!", "Bash"),
+    ("bash spps is no PowerShell alias", "spps -Name node", "Bash"),
+):
+    sh("kill win-form: %s is allowed" % _name, _command, "allow", tool=_tool, cwd=NOGIT)
 sh("kill: xargs unwraps to the real command it runs", "xargs pkill", "deny",
    "machine-wide-kill", cwd=NOGIT)
 
@@ -634,6 +685,7 @@ PLAYWRIGHT_SET_DENY = (
     ("playwright: cmd /c set sets it", "cmd /c set PLAYWRIGHT_BROWSERS_PATH=C:\\x", "Bash"),
     ("playwright: cmd /c with a quoted set sets it",
      'cmd /c "set PLAYWRIGHT_BROWSERS_PATH=C:\\x"', "Bash"),
+    ("playwright win-form: cmd //c set sets it", "cmd //c set PLAYWRIGHT_BROWSERS_PATH=C:\\x", "Bash"),
     ("playwright: sh -c assigns it ahead of a test run",
      "sh -c 'PLAYWRIGHT_BROWSERS_PATH=/x npx playwright test'", "Bash"),
     ("playwright: builtin export sets it", "builtin export PLAYWRIGHT_BROWSERS_PATH=/x", "Bash"),
@@ -1264,6 +1316,7 @@ PLAYWRIGHT_INSTALL_DENY = (
     ("playwright-install: npx -c runs the install in a shell string", "npx -c 'npx playwright install'",
      "Bash"),
     ("playwright-install: cmd /c runs the install", "cmd /c npx playwright install", "Bash"),
+    ("playwright-install win-form: cmd //c runs the install", "cmd //c npx playwright install", "Bash"),
     ("playwright-install: powershell -Command runs the install",
      'powershell -Command "npx playwright install"', "Bash"),
     ("playwright-install: pwsh -c runs the install", "pwsh -c 'npx playwright install'", "Bash"),
@@ -1570,6 +1623,10 @@ sh("detached: cmd /c start opens an untracked window, from PowerShell",
    "cmd /c start python server.py", "deny", "detached-launch", tool="PowerShell", cwd=NOGIT)
 sh("detached: cmd.exe /c start opens an untracked window, from Bash",
    "cmd.exe /c start notepad.exe", "deny", "detached-launch", cwd=NOGIT)
+sh("detached win-form: cmd //c start from Git Bash opens an untracked window",
+   "cmd //c start notepad.exe", "deny", "detached-launch", cwd=NOGIT)
+sh("detached win-form: cmd //c with no start subcommand is allowed",
+   "cmd //c echo hello", "allow", cwd=NOGIT)
 
 sh("detached: Start-Process -Wait blocks until the child exits",
    "Start-Process notepad.exe -Wait", "allow", tool="PowerShell", cwd=NOGIT)
