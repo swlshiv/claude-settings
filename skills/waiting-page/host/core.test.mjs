@@ -3187,6 +3187,24 @@ test("GET /repos lists only the org's marked repos, each with its address, name 
   assert.equal(w.installOf(call), w.readInstall, "GET /repos: the read App's token");
 });
 
+test("GET /repos sends the repo's own name for a mark's bad name, and null for a bad colour", async () => {
+  // [repo, the mark's name, the mark's brand, the name sent, the colour sent]
+  const rows = [
+    ["number-name", 7, "#111111", "number-name", "#111111"],
+    ["object-name", { a: "b" }, "#222222", "object-name", "#222222"],
+    ["null-name", null, "#333333", "null-name", "#333333"],
+    ["empty-name", "", "#444444", "empty-name", "#444444"],
+    ["blank-name", "   ", "#555555", "blank-name", "#555555"],
+    ["good-name", "Good name", "#666666", "Good name", "#666666"],
+    ["number-colour", "Number colour", 7, "Number colour", null],
+  ];
+  const w = listWorld([rows.map(([repo, name, brand]) => node(repo, metaFile(name, brand)))]);
+  const res = await run(w, reposReq());
+  assert.equal(res.status, 200, "GET /repos with bad mark fields: status");
+  const want = rows.map(([repo, , , name, colour]) => ({ addr: `repo/swlshiv-${repo}`, name, colour }));
+  assert.deepEqual(await listed(res), want.sort((a, b) => a.addr.localeCompare(b.addr)), "GET /repos: a mark's name or colour");
+});
+
 test("GET /repos with no read App gets 500 that names the READ_ settings, never a short list", async () => {
   const w = listWorld();
   const env = { ...w.env };
