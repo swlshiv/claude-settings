@@ -114,6 +114,25 @@ def require(condition, message):
         sys.exit("fixture setup failed: " + message)
 
 
+HIDING_BITS = (("assume-unchanged", "h"), ("skip-worktree", "S"))
+
+
+def set_bit(path, bit, rel="f.txt"):
+    """Set BIT (a HIDING_BITS name) on the tracked file REL of the tree at PATH. The require reads it back."""
+    made = run_vcs(path, "update-index", "--" + bit, "--", rel)
+    require(made.returncode == 0, "update-index --%s %s failed: %s" % (bit, rel, made.stderr.strip()))
+    listed = run_vcs(path, "ls-files", "-v", "--", rel).stdout
+    require(listed.startswith(dict(HIDING_BITS)[bit] + " "), "%s carries no %s bit: %r" % (rel, bit, listed))
+
+
+def hide_edit(path, bit, rel="f.txt"):
+    """Set BIT on REL, then edit it on disk. The require proves git's own status does not show the edit."""
+    set_bit(path, bit, rel)
+    write(os.path.join(path, rel), "edit hidden by %s\n" % bit)
+    seen = run_vcs(path, "--no-optional-locks", "status", "--porcelain", "--", rel).stdout.strip()
+    require(not seen, "git shows the %s edit of %s: %r" % (bit, rel, seen))
+
+
 def make_blind_git(folder):
     """A `git` stand-in that fails to answer everything. Drives the unreadable-subject arms:
     the same trick hooks/test_guard.py's make_blind_git uses, kept local because this file's
@@ -8644,6 +8663,21 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
         with self.subTest(case="workflow tree, idle 29 min"):
             self.assertKept(wf_recent)
 
+    def test_an_other_agent_tree_with_a_hidden_edit_is_kept(self):
+        ending = self.add("endhid")
+        control = self.control_tree("hidctl")
+        hidden = [(bit, self.add("hid-" + bit)) for bit, _flag in HIDING_BITS]
+        for bit, path in hidden:
+            hide_edit(path, bit)
+            _age_admin_files(path, 31 * 60)
+        self.age_control(control)
+        self.fire("endhid", ending)
+        with self.subTest(control="another agent's clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        for bit, path in hidden:
+            with self.subTest(bit=bit):
+                self.assertKept(path)
+
     @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
     def test_a_watcher_inside_an_ended_wf_tree_is_not_stopped_at_agent_end(self):
         """A CI-wake watcher (a child of the app) stands in the ending agent's own `wf_` tree and in an
@@ -13742,8 +13776,9 @@ def _listed(root, path):
 
 
 class FastSweepTests(unittest.TestCase):
-    """`--fast --confirm`, unattended, one run for the class. Five trees and the primary checkout:
-    `merged` (its branch is in main), `unmerged`, `dirty`, `locked`, `live`. Every keep case also
+    """`--fast --confirm`, unattended, one run for the class. Seven trees and the primary checkout:
+    `merged` (its branch is in main), `unmerged`, `dirty`, `locked`, `live`, and one per hiding bit with
+    an edit git does not show. Every keep case also
     needs `merged` removed in the same run, so a sweep that does nothing, or stops early, cannot
     pass one. The trees are 30 hours idle, so no idle rule decides anything."""
 
@@ -13759,7 +13794,12 @@ class FastSweepTests(unittest.TestCase):
         require(lock.returncode == 0, "locking failed: %s" % lock.stderr.strip())
         cls.live = _add_tree(cls.root, "live")
         write_session("fast-live-case", os.getpid(), this_process_start_ms(), cls.live)
-        require(len(sweep.parse_worktree_list(cls.root)) == 6, "the fixture needs 6 worktrees")
+        cls.hidden = []
+        for bit, _flag in HIDING_BITS:
+            path = _add_tree(cls.root, "hid-" + bit)
+            hide_edit(path, bit)
+            cls.hidden.append((bit, path))
+        require(len(sweep.parse_worktree_list(cls.root)) == 8, "the fixture needs 8 worktrees")
         cls.refused, cls.results, cls.calls = _run_main(cls.root, ["--fast", "--confirm"], 30)
 
     @classmethod
@@ -13801,6 +13841,12 @@ class FastSweepTests(unittest.TestCase):
 
     def test_keeps_a_merged_tree_a_live_session_stands_in(self):
         self.assertKept(self.live)
+
+    def test_keeps_a_merged_tree_with_a_hidden_edit(self):
+        for bit, path in self.hidden:
+            with self.subTest(bit=bit):
+                self.assertMergedRemoved()
+                self.assertTrue(os.path.isdir(path), "the tree with a %s edit was removed" % bit)
 
     def test_never_removes_the_primary_checkout(self):
         self.assertMergedRemoved()
@@ -15806,6 +15852,125 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
     "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
     "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
 )
+class HiddenEditSweepTests(_DirtyTreeFixture):
+    """A tracked file under assume-unchanged or skip-worktree, on disk and differing from its index entry,
+    keeps its tree, and the reason names it. A bit on an equal or absent file changes nothing."""
+
+    def expect_hidden_kept(self, out, path, repo, branch, why, rel="f.txt"):
+        self.expect_kept(path, repo, branch, why)
+        line = self.row(out, path) or ""
+        self.assertIn(rel, line, "%s: the kept row does not name %s: %r" % (why, rel, line))
+
+    def test_a_hidden_edit_keeps_a_clean_tree(self):
+        repo = self.repo("hid", extra={"z.txt": "base\n"})
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "hid-" + bit)
+            for rel in ("f.txt", "z.txt"):  # two hidden edits: the reason names the first
+                hide_edit(path, bit, rel)
+            kept.append((bit, path))
+        twin = self.twin(repo, "hid")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        for bit, path in kept:
+            with self.subTest(bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-hid-" + bit, "an edit under " + bit)
+
+    def test_a_bit_on_an_equal_or_absent_file_does_not_keep_a_tree(self):
+        repo = self.repo("bit")
+        trees = []
+        for bit, _flag in HIDING_BITS:
+            same = self.tree(repo, "bit-same-" + bit)
+            set_bit(same, bit)
+            gone = self.tree(repo, "bit-gone-" + bit)
+            set_bit(gone, bit)
+            os.remove(os.path.join(gone, "f.txt"))
+            trees += [("%s, file unchanged" % bit, same), ("%s, file absent" % bit, gone)]
+        self.sweep([repo])
+        for label, path in trees:
+            with self.subTest(control=label):
+                self.assertFalse(os.path.isdir(path), "%s: the tree was kept" % label)
+
+    def test_a_hidden_edit_beside_an_ordinary_dirty_one_keeps_the_tree(self):
+        repo = self.repo("mix")
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "mix-" + bit)
+            hide_edit(path, bit)
+            write(os.path.join(path, "new.txt"), "uncommitted\n")
+            kept.append((bit, path))
+        control = self.tree(repo, "mix-ctl")
+        self.dirty(control)
+        out = self.sweep([repo])
+        self.expect_archived(control, repo, "lane-mix-ctl", "control: an ordinary dirty tree")
+        for bit, path in kept:
+            with self.subTest(bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-mix-" + bit, "a dirty tree with a %s edit" % bit)
+
+    def sparse_tree(self, repo, name):
+        """A tree of REPO with a cone checkout of `in`, so `out/b.txt` is absent and under skip-worktree."""
+        path = self.tree(repo, name)
+        made = run_vcs(path, "sparse-checkout", "set", "in")
+        require(made.returncode == 0, "sparse-checkout failed: %s" % made.stderr.strip())
+        require(not os.path.exists(os.path.join(path, "out", "b.txt")), "out/b.txt is still on disk")
+        return path
+
+    def test_an_edit_outside_a_sparse_cone_keeps_the_tree(self):
+        repo = self.repo("cone", extra={"in/a.txt": "base\n", "out/b.txt": "base\n"})
+        edited = self.sparse_tree(repo, "cone-edit")
+        write(os.path.join(edited, "out", "b.txt"), "edit outside the cone\n")
+        # a plain `ls-files -v` on git 2.36 and later shows no bit for a file that is present
+        listed = run_vcs(edited, "-c", "sparse.expectFilesOutsideOfPatterns=true",
+                         "ls-files", "-v", "--", "out/b.txt").stdout
+        require(listed.startswith("S "), "the index holds no skip-worktree bit on out/b.txt: %r" % listed)
+        absent = self.sparse_tree(repo, "cone-absent")
+        out = self.sweep([repo])
+        with self.subTest(control="outside files absent"):
+            self.assertFalse(os.path.isdir(absent), "an ordinary sparse checkout was kept")
+        with self.subTest(arm="edited outside file"):
+            self.expect_hidden_kept(out, edited, repo, "lane-cone-edit", "an edit outside the cone", "out/b.txt")
+
+    def test_a_hidden_edit_written_after_the_judge_keeps_the_tree(self):
+        repo = self.repo("late-hid")
+        kept = {}
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "late-" + bit)
+            set_bit(path, bit)
+            kept[_norm_path(path)] = (bit, path)
+        written, real = [], sweep.remove_worktree
+
+        def write_then_remove(root, path, decision):
+            if _norm_path(path) in kept:
+                write(os.path.join(path, "f.txt"), "written after the judge\n")
+                written.append(path)
+            return real(root, path, decision)
+
+        with mock.patch.object(sweep, "remove_worktree", write_then_remove):
+            self.sweep([repo])
+        self.assertEqual(len(written), len(kept), "scope: the judge did not send each tree to removal")
+        for bit, path in kept.values():
+            with self.subTest(bit=bit):
+                self.expect_kept(path, repo, "lane-late-" + bit, "a %s edit after the judge" % bit)
+
+    def test_a_failed_hidden_bit_read_keeps_the_tree(self):
+        repo = self.repo("noread")
+        path = self.tree(repo, "noread")
+        twin = self.twin(repo, "noread")
+        failed = []
+
+        def fail(argv, cwd):
+            hit = "ls-files" in argv and "-v" in argv and _aimed_at(path, argv, cwd)
+            if hit:
+                failed.append(argv)
+            return hit
+
+        with _git_children([], fail):
+            self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(path, repo, "lane-noread", "`ls-files -v` failed")
+        self.assertTrue(failed, "scope: no `ls-files -v` read was made")
+
+
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
