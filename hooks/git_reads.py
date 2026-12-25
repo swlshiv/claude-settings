@@ -232,12 +232,17 @@ def _may_be_held(processes, roots, mtime: float) -> bool:
 
 def _clear_dead_ref_locks(where: str, said: str, tried: set) -> int:
     """Remove each dead ref lock that git's output `said` names in the clone of `where`, and say so on stderr. -> the count
-    removed. `tried` holds the paths this call has tried, a failed remove too, so none is tried twice. Any failed read keeps the lock."""
+    removed. `tried` holds the paths this call has tried, a failed remove too, so none is tried twice. Any failed read keeps the lock.
+    Only an ordinary clone is covered (a `.git` whose parent is a listed checkout): a submodule or a separate git folder
+    lists its git folder, not the working folder, so a git at work there would go unseen."""
     cleared = 0
     try:
         common = git_common_dir(where)
         checkouts = clone_checkouts(where)
-        if not common or checkouts is None:
+        if not common or checkouts is None or os.path.basename(common) != ".git":
+            return 0
+        parent = _path_identity(os.path.dirname(common))
+        if parent is None or parent not in map(_path_identity, checkouts):
             return 0
         processes = None
         for named in dict.fromkeys(_REF_LOCK_NAMED.findall(said)):
