@@ -23,7 +23,7 @@ Each is the drawn pick. None changes a ruling.
 5. **Each opening reads the list again, and nothing keeps it.** Gain: never an old list. Loss: "Loading your repos…" at each opening.
 6. **A failed read says so, says that this repo still works, and has Try again.** A 401 says "the key was refused", and the bar has Paste new key.
 7. **A repo that is not hosted keeps its questions, and every Send, Ask and Reply is gone.** The bar says "This repo takes no answers here yet."
-   The page knows it from its own mark in `/state` (`meta.page.hosted`), with no read of the list. The list does not name that repo.
+   The page knows it from `takesSends` in `/state`, with no read of the list. The list does not name that repo.
    - Loss: he can still pick, and the pick waits on the device.
 8. **One repo: the name still opens the list,** with its one row and "No other repo has a page yet." The count is not known before the read.
 9. **A choice is a page load at `/?addr=`,** and each row is a link. `hostConfig`, `hostDb` and `readStatus` take the address once, at load.
