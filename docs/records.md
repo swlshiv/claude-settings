@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3c291658403891155db5d7e01a33e675ceced93e
+Built from commit ec41b130db625e83cf14ddab10f2c1de20b2609e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -372,6 +372,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shared-resource-owner` | Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and mailaudit. | [`docs/decisions/shared-resource-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-resource-owner.md) |
 | `shared-savings-every-surface` | Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index. | [`docs/decisions/shared-savings-every-surface.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-savings-every-surface.md) |
 | `shared-savings-mandate` | The owner approved recording this mandate. | [`docs/decisions/shared-savings-mandate.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-savings-mandate.md) |
+| `shared-screen-check` | One shared iPhone screen check: bin/screen-check | [`docs/decisions/shared-screen-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-screen-check.md) |
 | `shoot-is-one-shared-command` | Owner, 2026-10-17: build one screenshot script in this repo. | [`docs/decisions/shoot-is-one-shared-command.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shoot-is-one-shared-command.md) |
 | `silent-undo-check-design` | `lint/check_silent_undo.py` is the one home. | [`docs/decisions/silent-undo-check-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/silent-undo-check-design.md) |
 | `sim-boot-is-verified` | The record hook of `sweep-shuts-down-idle-simulators` (ruling 1) checks each device that an MCP `launch` took from `Shutdown` to `Booted`, and each device that an overridden `simctl boot` took the same way. | [`docs/decisions/sim-boot-is-verified.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/sim-boot-is-verified.md) |

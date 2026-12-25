@@ -1,12 +1,13 @@
 # Concept: ios-sims
 
-Built from commit 3c291658403891155db5d7e01a33e675ceced93e
+Built from commit ec41b130db625e83cf14ddab10f2c1de20b2609e
 
 iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here when its subject is an iOS app's build, test, ship or install, or the iPhone Duo and the phone simulators: boot, lease, fold, sweep, and the crash-loop stop. CI runner choice, web screenshots, and who merges a child repo are on other pages. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
 - record: duo-fold-tool
+- record: shared-screen-check
 - record: ios-ship-is-one-shared-tool
 - record: ios-mac-install-first
 - record: sim-test-is-the-one-boot-path
@@ -29,7 +30,7 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 <!-- concept-rulings:begin -->
 Built from store commit 4f5f24adcb43a6683a6b529dd7d885e353a907c8
 
-Built from records commit 3c291658403891155db5d7e01a33e675ceced93e
+Built from records commit ec41b130db625e83cf14ddab10f2c1de20b2609e
 
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T21:59:00-06:00: `"Q5 A"` — store ios-27-2-duo, step sim-lease-gaps
@@ -44,6 +45,7 @@ Built from records commit 3c291658403891155db5d7e01a33e675ceced93e
 - record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
 - record, no date: A DerivedData folder whose workspace is gone is reaped after an hour, ruling text: `` The machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`) removes an Xcode DerivedData folder whose project no longer exists. `` — gone-workspace-derived-data, no step
 - unknown: record duo-fold-tool has no ruling section
+- unknown: record shared-screen-check has no ruling section
 - unknown: record sim-test-is-the-one-boot-path has no ruling section
 - unknown: record sim-lease-tool has no ruling section
 - unknown: record sim-test-stops-a-crash-loop has no ruling section
