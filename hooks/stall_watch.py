@@ -2563,6 +2563,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
     merged = []  # [merge call id, PR] for each merge of the session that names its PR: the PRs known merged
     closing = {}  # merge call id -> (PR, the waits it takes)
+    confirms = {}  # `merge N --confirm` call id -> its folder
     queued = {}  # PR -> the waits of merge calls that count as no merge, kept for a later merge of that PR
     owing = set()  # check-in ids a merge took: one that names a PR not yet merged is listed when that PR merges
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
@@ -2629,7 +2630,9 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
             for ev in events:
                 if unqueued is not None:
                     unqueued.see(ev, prs)
-                if ev[0] in ("green", "tried", "launched", "ended", "unowe", "markfolder"):  # read by the green, unqueued check alone
+                if ev[0] == "tried":
+                    confirms[ev[2]] = rec.get("cwd")
+                if ev[0] in ("green", "tried", "launched", "ended", "unowe", "markfolder"):  # no wait changes on these
                     continue
                 if ev[0] == "placed":
                     placed[ev[1]] = (ev[2], ev[3])
@@ -2670,7 +2673,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                             app_refusal(bare_refused, inp_text, ev[2])
                     res = rec.get("toolUseResult")
                     # An enqueue or a claim step merged nothing, and a call moved to the background shows no outcome.
-                    claim = CLAIM_STEP.search(ev[2]) if CLAIM_STEP and not ev[3] else None
+                    claim = CLAIM_STEP.search(ev[2]) if CLAIM_STEP and not ev[3] and ev[1] in confirms else None
                     unlanded = not ev[3] and (claim or (MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2])
                                               or (isinstance(res, dict) and res.get("backgroundTaskId")))
                     if ev[3]:  # an errored or refused ready call started no watch
@@ -2681,11 +2684,11 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                     if (ev[3] or unlanded) and ev[1] in closing:
                         number, waits = closing.pop(ev[1])
                         queued[number] = queued.get(number, []) + waits
-                        # A claim step pushed a new head. A cloud session has no watch, so the wait is open again, uncovered.
-                        if claim and cloud:
-                            replaced(wait or last)
-                            marks = []
-                            wait, last = [claim.group(1), set(), None, "ready", waits[-1][4], True, None], None
+                    # A claim step pushed a new head. A cloud session has no watch, so it opens an uncovered wait.
+                    if claim and cloud:
+                        replaced(wait or last)
+                        marks = []
+                        wait, last = [claim.group(1), set(), None, "ready", confirms[ev[1]], True, None], None
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
