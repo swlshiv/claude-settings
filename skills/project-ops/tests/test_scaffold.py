@@ -296,15 +296,23 @@ class Scaffold(TempDest):
         self.assertIn("starts triage before any lane", flat)
         self.assertIn("checks whether that repo has an active coordinator", flat)
         self.assertIn("It does not wait for a reply.", flat)
-        self.assertIn("tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`", flat)
-        self.assertIn("a live session tagged both `cs-repo:<other owner>/<other name>` and `cs-build:coordinator`", flat)
-        self.assertIn("filters the tags itself", flat)
+        self.assertIn("`~/.claude/bin/lease show coordinator --repo-dir <a checkout of that repo>`", flat)
         coordinator = re.search(r"- \*\*Coordinator\.\*\*.*?(?=\n- \*\*)", tiers, re.S).group(0)
-        self.assertIn("`cs-step:<step id>`", " ".join(coordinator.split()))
+        self.assertIn("A lane takes the lease `step-<step id>`", " ".join(coordinator.split()))
 
-    def test_brief_carries_repo_tag(self):
-        flat = " ".join(tree(SKILL)["templates/brief.md"].split())
-        self.assertIn("tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`", flat)
+    def test_no_template_names_a_session_tag(self):
+        templates = {name: text for name, text in tree(SKILL).items() if name.startswith("templates/")}
+        self.assertIn("templates/brief.md", templates, "scope: the walk missed the templates")
+        tagged = sorted(name for name, text in templates.items() if re.search(r"\bcs-", text))
+        self.assertEqual(tagged, [], "these templates name a session tag")
+        whom = r"(?:itself|themselves|yourself|(?:its|your|another|the|that|each|a) (?:own |new |other )?(?:session|lane)\b(?!['\u2019]))"
+        told = re.compile(r"\btag(?:s|ging)?\s+" + whom + r"|\b(?:sets?|adds?|puts?)\b[^.]{0,40}\btags?\s+(?:on|to)\s+" + whom, re.I)
+        for sentence, refused in (("It stops and tags itself archive-ready.", True), ("Set a tag on the new session.", True),
+                                  ("Tag the lane's line `[lane]`.", False), ("Push the git tag to origin.", False),
+                                  ("No session sets a tag.", False)):
+            self.assertEqual(bool(told.search(sentence)), refused, "the instruction pattern misjudges: " + sentence)
+        telling = sorted("%s: %s" % (name, s) for name, text in templates.items() for s in sentences(text) if told.search(s))
+        self.assertEqual(telling, [], "these template sentences tell a session to tag a session")
 
     def brief_sentences(self):
         """The lane brief as sentences. The scope comes first: a wrong file fails here, once."""

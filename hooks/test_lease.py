@@ -37,6 +37,7 @@ import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
 import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
+import own_session  # noqa: E402  the one reader of a lease record's send id
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -1474,6 +1475,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
         self.assertIn(ALPHA, run.stdout + run.stderr, "control: show did not name the holder of the planted record")
         self.assertIn("fix the guard", run.stdout + run.stderr, "show did not print the topic of the lease")
+        self.assertNotIn(", local ", run.stdout, "show named a local id for a record with no local line")
+        self.put_record("lease %s\nholder: %s\nlocal: %s" % (NAME, ALPHA, HOST_LOCAL_ID))
+        sent = own_session.record_send_id(lease.read(self.repo, "origin", NAME).fields)
+        self.assertEqual(sent, HOST_LOCAL_ID, "control: the planted record's send id is not its local line")
+        self.assertIn(", local " + sent, self.command("show", NAME).stdout, "show did not print the local id of the lease")
 
     def test_a_take_by_the_holder_with_a_different_topic_exits_1_and_names_both_topics(self):
         self.need()

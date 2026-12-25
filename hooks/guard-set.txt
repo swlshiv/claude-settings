@@ -32,6 +32,7 @@ override.py
 own_session.py
 precompact_handoff.py
 precompact_handoff_prompt.md
+privacy_stance.py
 proc_env.py
 question_form.py
 reply_judge.py

@@ -30,7 +30,6 @@ Left, still read as tags:
 - `target_roster_hit` and `_sessions_seen`: the `cs-repo` tags of list and get rows, and of the sender's own record.
 - `hooks/guard_load_brake.py`: `LANE_TAG` and the consultant tag.
 - `merge --idle-lanes` and `skills/roadmap/build.py`: parked by ruling `own-live-file-park-and-stop-line`.
-- Writers: `bin/lane-start` prints tags; `lane_start_tags` builds them.
 - Names: the tag constants in `hooks/shared_names.py`, and the tests that pin them.
 
 ## Picks that keep what main does

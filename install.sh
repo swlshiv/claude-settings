@@ -1811,6 +1811,8 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # compact, clear or fork stays for those sources alone, where no refresh runs beside it.
 # The refresh hook hands its stdin to install.sh, which reads the session source from it.
 # Locals get no refresh hook: the local install writes their settings.json in place, from the pin.
+# Its env makes Claude Code wait for the enabled plugins before the first turn, for at most 30 s of marketplace fetching.
+# A new container has no plugin on disk, and one installed behind the first turn never loads (decision cloud-mods-before-launch).
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
@@ -1832,7 +1834,8 @@ cloud_settings() {
              ([("compact","clear","fork") as $s | select(fires($s)) | $s] | join("|")) as $kept
              | if $kept == "" then empty else .matcher = $kept end
            else . end] + [{"matcher":"startup|resume","hooks":[{"type":"command","command":$cmd}]}])
-       | .permissions.allow = ((.permissions.allow // []) + ($extra[0].permissions.allow // []))' \
+       | .permissions.allow = ((.permissions.allow // []) + ($extra[0].permissions.allow // []))
+       | .env = ((.env // {}) + {"CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1", "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS": "30000"})' \
       "$SRC/settings.json" > "$cs_out"; then
       n=$(jq -s '[.[0].permissions.allow[]?] | length' "$ALLOW_FILE" 2>/dev/null)
       if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
