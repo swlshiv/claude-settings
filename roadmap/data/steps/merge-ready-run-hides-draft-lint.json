@@ -1,9 +1,9 @@
 {
  "id": "merge-ready-run-hides-draft-lint",
- "title": "The merge tool misses a draft lint pass that a ready run skipped",
+ "title": "The merge tool refuses a good head when run from a checkout with no checks.yml",
  "status": "todo",
  "repo": "shivinate7/claude-settings",
  "why": "A reviewed, green pull request cannot merge, and the refusal does not say why.",
- "note": "Seen 2026-12-24 17:47 CST on #5759 (head 1067b825e8, only clean merges of main over 7885090ff, whose lint failed on a missing PR body line). The draft run on the head ran \"Linux: lint checks\" green (run 51684576796). The ready run (51686865920) skipped that job (push-skip). `merge 5759 --confirm` then refused: \"the own run of 1067b825e is not green (None)\". The message is wrong too: nothing on the own run is red. Cause in merge/merge_confirm.py (failed_proof and not ran_job). Workaround used: re-run the lint job of the draft run.",
- "updatedAt": "2026-12-24T17:50:55-06:00"
+ "note": "Seen 2026-12-24 17:47 CST on #5759 (head 1067b825e8, clean merges of main over 7885090ff, whose lint failed). merge 5759 --confirm refused with \"the own run of 1067b825e is not green (None)\". Cause, measured 18:01: the tool ran from the record branch checkout, which has no .github/workflows/checks.yml, so check_names returns nothing and ran_job never finds the passed lint job (merge/merge.py ran_job, check_names). From a main checkout the names load (105). Gap: the tool gives no warning when it finds no names, and the refusal says (None). The lint job re-run on the draft run was not needed.",
+ "updatedAt": "2026-12-24T18:00:58-06:00"
 }
