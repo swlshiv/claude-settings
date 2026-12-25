@@ -8062,6 +8062,23 @@ def gu_call(repo, result=None, is_error=False, number=CI_PR, command=None):
     return [rec, tool_result(rec["message"]["content"][0]["id"], result, is_error=is_error)]
 
 
+def gu_prefixed(line):
+    """line as a result that reads it from a file holds it, each (label, text): the Read tool's line number, `grep -n`,
+    and grep over files without and with -n."""
+    path = "/tmp/tasks/bgu.output"
+    return (("Read tool", "     1\tmerge: reading the run.\n     2\t%s\n" % line), ("grep -n", "2:%s\n" % line),
+            ("grep of files", "%s:%s\n" % (path, line)), ("grep -n of files", "%s:2:%s\n" % (path, line)))
+
+
+def gu_job(repo, job, number=CI_PR):
+    """A background `merge <number> --confirm` run in repo, and its launch result. Its tool_use id is the one the notice
+    of job names."""
+    call_id = "toolu_" + job
+    rec = call(call_id, "merge %s --confirm" % number, background=True, desc="Merge the PR")
+    rec["cwd"] = repo
+    return [rec, started(call_id, job, win_path(job), False)]
+
+
 def gu_gh(per=None, fail=(), **pr):
     """(folder for path_first, call log) of a gh that answers every call with the REST object of one PR. It applies the
     call's own --jq filter with jq, so it answers whatever fields the check asks `gh api repos/<o>/<r>/pulls/<n>` for.
@@ -8173,7 +8190,9 @@ def GU05_queued_green_line_and_the_tool_ready_route_owe():
 @case
 def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
     """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close and a return to draft each end the debt, at
-    this Stop and after the next user turn. Control: the same session without it blocks"""
+    this Stop and after the next user turn. A merged line of the merge tool that names the PR ends it in any result that
+    is no error, whichever call printed it, also behind a line-number or path prefix. Controls: the same session without
+    it blocks, and so do a merged line in an error result, one a sentence quotes and another PR's"""
     repo = gu_repo()
     closers = (("enqueued", gu_call(repo, GU_ENQUEUED)),
                ("merged by the tool", gu_call(repo, MERGED_AS_LINE.format(n=CI_PR, commit="1234abc"))),
@@ -8183,6 +8202,17 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
     for label, closer in closers:
         problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo) + closer + [prompt("go on")])]
+    read_back = "cat /tmp/tasks/bgu06.output"
+    for form, template in (("tool", MERGED_AS_LINE), ("queue", MERGED_BY_QUEUE_LINE)):
+        line = template.format(n=CI_PR, commit="1234abc")
+        for label, text in (("no prefix", line + "\n"),) + gu_prefixed(line):
+            items = gu_owed(repo) + gu_call(repo, text, command=read_back) + [prompt("go on")]
+            problems += ["%s merged line read back, %s: %s" % (form, label, p) for p in gu_no_demand(items)]
+        kept = (("error result", line, True), ("quoted mid-text", "the tool prints %s" % line, False),
+                ("another PR's line", "2:" + template.format(n=CI_OTHER_PR, commit="1234abc"), False))
+        for label, text, is_error in kept:
+            items = gu_owed(repo) + gu_call(repo, text, is_error=is_error, command=read_back) + [prompt("go on")]
+            problems += ["control, %s merged line, %s: %s" % (form, label, p) for p in gu_demand(items)]
     return problems
 
 
@@ -8360,7 +8390,9 @@ def GU17_a_pr_the_queue_dropped_is_held():
 def GU18_the_enqueue_line_in_any_good_result_clears_for_good():
     """GU18. green-unqueued: the merge tool's `merge: #N enqueued at <sha>` line in any tool result that is no error ends
     N's debt, whichever call printed it: a loop, a variable, a subshell, `bash -c`, or a background job's output read back.
-    It stays ended after the next turn. Controls: the same line in an error result, and another PR's line, do not end it"""
+    It stays ended after the next turn. The line counts behind a line-number or path prefix too: the Read tool, `grep -n`
+    and grep over files. Controls: the same line in an error result, one a sentence quotes mid-text, and another PR's
+    line, do not end it"""
     repo = gu_repo()
     line = "merge: #%s enqueued at %s.\n%s" % (CI_PR, GU_HEAD[:9], GU_ENQUEUED)
     read_back = "cat /tmp/tasks/bgu18.output"
@@ -8371,6 +8403,12 @@ def GU18_the_enqueue_line_in_any_good_result_clears_for_good():
     for label, command in commands:
         items = gu_owed(repo) + gu_call(repo, line, command=command) + [prompt("go on")]
         problems += ["%s: %s" % (label, p) for p in gu_no_demand(items)]
+    for label, text in gu_prefixed(line.split("\n")[0]):
+        items = gu_owed(repo) + gu_call(repo, text, command=read_back) + [prompt("go on")]
+        problems += ["%s prefix: %s" % (label, p) for p in gu_no_demand(items)]
+    for said in ("the tool prints %s" % line, "It said: %s" % line):
+        items = gu_owed(repo) + gu_call(repo, said, command=read_back) + [prompt("go on")]
+        problems += ["control, quoted `%s`: %s" % (said[:14], p) for p in gu_demand(items)]
     error = gu_owed(repo) + gu_call(repo, line, is_error=True, command=read_back) + [prompt("go on")]
     problems += ["control, error result: " + p for p in gu_demand(error)]
     other = gu_call(repo, "merge: #%s enqueued at 1a2b3c4d5." % CI_OTHER_PR, command=read_back)
@@ -8432,6 +8470,73 @@ def GU20_the_tool_ready_route_is_judged_by_the_folder_it_ran_in():
     for label, cwd, command, owes in runs:
         check = gu_demand if owes else gu_no_demand
         problems += ["%s: %s" % (label, p) for p in check(gu_tool_ready(cwd, command))]
+    return problems
+
+
+@case
+def GU21_a_background_merge_that_has_not_ended_asks_nothing():
+    """GU21. green-unqueued: a background `merge N --confirm` with no end notice asks nothing for N: not at a later user
+    turn, not after a verdict, not after a notice of another call, and not when N's green line arrives after the call
+    started. Controls: the same session with no call blocks, and a background call a hook refused changes nothing"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    job = gu_job(repo, "bgu21")
+    other = ready(CI_OTHER_PR)
+    other["cwd"] = repo
+    runs = (("next user turn", owed + job + [prompt("go on")]),
+            ("another PR's verdict", owed + job + [other, queued("CI red on 1a2b3c4: lint")]),
+            ("green line after the call", [owed[0]] + job + [owed[1]]),
+            ("green line of another head after the call", owed + job + [gu_green(sha="1a2b3c4")]),
+            ("another call's notice", owed + job + [notice("bgu21other")]),
+            ("another call's queued notice, then a turn",
+             owed + job + [attachment_notice("bgu21other", "failed"), prompt("go on")]))
+    problems = ["control: " + p for p in gu_demand(owed + [prompt("go on")])]
+    for label, items in runs:
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(items)]
+    refused = [job[0], tool_result(job[0]["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True)]
+    for label, items in (("same turn", owed + refused), ("green after it", [owed[0]] + refused + [owed[1]])):
+        problems += ["control, hook refused the call, %s: %s" % (label, p) for p in gu_demand(items)]
+    return problems
+
+
+@case
+def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
+    """GU22. green-unqueued: the completed notice of a background `merge N --confirm`, as a user message or a
+    queued_command attachment, ends the debt of that head with no output line read. A later green line on the same head
+    owes nothing, and one on another head owes again. A job that ended before the first green line leaves that line
+    owing nothing. A new `gh pr ready` starts afresh"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    job = gu_job(repo, "bgu22")
+    problems = []
+    for form, make in (("message", notice), ("queued", attachment_notice)):
+        done = job + [make("bgu22", "completed")]
+        for label, items, owes in (
+                ("next turn", owed + done + [prompt("go on")], False),
+                ("same head green again", owed + done + [gu_green()], False),
+                ("another head green", owed + done + [gu_green(sha="1a2b3c4")], True),
+                ("ended before the first green", [owed[0]] + done + [owed[1]], False),
+                ("ended before the first green, then another head",
+                 [owed[0]] + done + [owed[1], gu_green(sha="1a2b3c4")], True),
+                ("ready again", owed + done + gu_owed(repo), True)):
+            check = gu_demand if owes else gu_no_demand
+            problems += ["%s notice, %s: %s" % (form, label, p) for p in check(items)]
+    return problems
+
+
+@case
+def GU23_a_background_merge_that_did_not_complete_is_owed_again():
+    """GU23. green-unqueued: a failed, killed or stopped notice of the background `merge N --confirm` makes N owed and
+    asked for again in the same turn, as a user message or a queued_command attachment"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    job = gu_job(repo, "bgu23")
+    problems = []
+    for status in ("failed", "killed", "stopped"):
+        for form, make in (("message", notice), ("queued", attachment_notice)):
+            for label, items in (("after the green line", owed + job + [make("bgu23", status)]),
+                                 ("before the green line", [owed[0]] + job + [make("bgu23", status), owed[1]])):
+                problems += ["%s %s notice, %s: %s" % (status, form, label, p) for p in gu_demand(items)]
     return problems
 
 
