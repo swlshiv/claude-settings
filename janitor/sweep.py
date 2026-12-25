@@ -4328,37 +4328,6 @@ def _unpushed_leaks(path: str, head: str, remote_shas):
     return ("keep", "a %s shape in an unpushed commit" % kind) if kind else ("", "")
 
 
-def _other_remote_keep(path: str, head: str, remote_shas):
-    """A push to origin must not publish what another remote holds. None when clear; the words of a keep when a
-    commit of HEAD that no sha of REMOTE_SHAS (origin's heads) reaches is reachable from a remote-tracking ref
-    of a remote other than origin; False when a read failed. One `for-each-ref`, and two `rev-list` where the
-    repository has such a ref."""
-    listed = git_reads._git(path, "for-each-ref", "--format=%(refname)", "refs/remotes", capped=False)
-    if listed is None or listed.returncode != 0:
-        return False
-    others = [ref for ref in listed.stdout.splitlines() if not ref.startswith("refs/remotes/origin/")]
-    if not others:
-        return None
-    remote_shas = list(remote_shas)
-
-    def count(excluded):
-        try:
-            with tempfile.TemporaryFile() as revs:  # a file: the list can pass the argument limit
-                revs.write(git_reads.rev_input([head], excluded).encode("utf-8", "surrogateescape"))
-                revs.seek(0)
-                code, out, stopped = _nowindow.run_until_hang(
-                    ["git", "--no-replace-objects", "-C", path, "rev-list", "--count", "--ignore-missing",
-                     "--stdin"], stdin=revs, stderr=subprocess.DEVNULL)
-        except Exception:
-            return None
-        return out.strip() if code == 0 and not stopped else None
-
-    lacking, apart = count(remote_shas), count(remote_shas + others)
-    if lacking is None or apart is None:
-        return False
-    return None if lacking == apart else "another remote holds a commit of it that origin lacks"
-
-
 def _head_of(path: str) -> str:
     """The sha of HEAD in PATH, "" when the read failed. A read that stops on a hang."""
     head = git_reads._git(path, "rev-parse", "HEAD", capped=False)
@@ -4466,9 +4435,8 @@ def archive_own_tree(where: str, entry: dict):
 # Rule `shared-trees-archive-then-delete`: a local branch that is the only copy of its commits, checked out nowhere,
 # goes to `archive/<branch>` and is then deleted. Only `--archive-branches` turns it on, in a full run with no deadline.
 # `_free_branch_verdict` reads no commit; `_archive_free_branches` scans, pushes and cuts, longest idle first.
-# Cost per repository with a candidate: one `ls-remote`, and for each candidate one `remote get-url`, two
-# `config`, one `rev-parse`, one `ls-tree`, one `for-each-ref`, two `rev-list` where another remote has a ref,
-# and three `git log` runs; for each archived branch also the push and
+# Cost per repository with a candidate: one `ls-remote`, and for each candidate one `remote get-url`, one
+# `for-each-ref`, one `rev-parse`, one `ls-tree` and three `git log` runs; for each archived branch also the push and
 # read-back of `_push_archive` and the five starts of the cut. No file beyond the cut's tombstone and restore log line.
 
 ARCHIVE_BRANCH_CAP = 50  # time-pinned-ok: a count of branches archived in one repository in one run, set by no outside system
@@ -4512,13 +4480,11 @@ def _free_branch_verdict(root: str, base: str, branch: str, origin_heads):
         return keep("origin's branches could not be read")
     if "refs/heads/" + branch in heads:
         return keep("origin already has a branch %s" % branch)
-    # The config, not `%(upstream)`: git leaves that empty for a remote with no tracking ref here.
-    upstream = [git_reads._git(root, "config", "--get", "branch.%s.%s" % (branch, key)) for key in ("remote", "merge")]
-    if any(read is None or read.returncode not in (0, 1) for read in upstream):  # 1: the key is unset
+    upstream = git_reads._git(root, "for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)",
+                              "refs/heads/" + branch)
+    if upstream is None or upstream.returncode != 0:
         return keep("its upstream could not be read")
-    remote, ref = (read.stdout.strip() for read in upstream)
-    if remote not in ("", ".", "origin"):  # "." is this repository
-        return keep("its upstream is on the remote %s, not origin" % remote)
+    remote, _, ref = upstream.stdout.strip().partition("\t")
     if remote == "origin" and ref != "refs/heads/" + default and ref in heads:
         return keep("its upstream branch %s is on origin" % ref)
     return {"name": branch, "action": "reap", "reason": "archive: archive/%s first, then deleted" % branch,
@@ -4563,10 +4529,6 @@ def _archive_free_branches(root: str, candidates, confirm: bool, origin_heads, r
             continue
         if marked.stdout.strip():
             keep("its tip commit holds %s" % NO_ARCHIVE_MARKER)
-            continue
-        other = _other_remote_keep(root, sha, origin_heads().values())
-        if other is not None:
-            keep(other or "the other remotes' refs could not be read")
             continue
         code, why = _name_leak(branch)
         if not code:
