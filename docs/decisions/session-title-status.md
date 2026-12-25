@@ -66,7 +66,7 @@ Roles. The role words are `coo` (coordinator), `triage` and `consultant`. A sess
 
 Repo names. The short names have one home, in `hooks/title_status.py`: claude-settings `cs`, degen `dg`, banchi `bc`, home `ha`, mailaudit `ma`. An unnamed repo takes the first letter of each of its first two words, split on `-`, `_`, `.` or `,`. A one-word name takes its first two letters. (Pick.) A derived name that equals a table value takes a number, such as `ma2`. (Pick.) A test over `docs/children.txt` (`lint/children.py`) goes red when two registered repos with no short name clash. It asks for rows such as `de1` and `de2`.
 
-The hook does not work out the repo from folders. In a cloud session whose start folder is a parent of two clones, that fails. The printed line carries the short-name rows and the rule. The session fills in `<repo>` for the repo its work is in. It keeps the repo the title has, unless the work moved.
+The hook does not work out the repo from folders. In a cloud session whose start folder is a parent of two clones, that fails. The full printed line carries the short-name rows and the rule. The short line does not. The full line tells the session to fill in `<repo>` for the repo its work is in, and to keep the repo the title has unless the work moved.
 
 ## When a title changes
 
@@ -87,7 +87,7 @@ No rules file carries the codes. A printed line does:
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
 
-Under a title that already has the form, a line gives the form and the codes only. Otherwise it gives the full rules (`rules` in `hooks/title_status.py`).
+Under a title that already has the form, the typed-message, next-step box and Stop lines give the form and the codes only. The `rev`, `mq` and `fin` lines pass no old title, so they always give the full rules (`rules` in `hooks/title_status.py`).
 
 `park` and `W8` have no signal. The session sets them from the list that each printed line carries.
 
