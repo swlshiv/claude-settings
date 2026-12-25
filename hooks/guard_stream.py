@@ -1088,6 +1088,23 @@ def _suite_command(tokens, index: int, folder_of, exported: bool) -> str:
     return ""
 
 
+def _runner_script(segment: str) -> str:
+    """The script a shell's `-c` runs behind a THROUGH_RUNNERS word in one segment, else ''. The env words before the
+    runner and the shell lead it as an export, so they still narrow the run. A `-c` with no runner is judged by
+    `judge_shell` itself (`nested_shell_texts`)."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    inner, at = _unwrap_runner(tokens, index)
+    if inner is tokens or at >= len(inner):
+        return ""
+    script = inline_script(inner[at:])
+    lead = [shlex.quote(token) for token in tokens[:index] + inner[:at] if ENV_WORD.match(token)]
+    return type(script)("export %s && %s" % (" ".join(lead), script)) if script and lead else script
+
+
 def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
     """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY or LONG member it
     runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder."""
@@ -1103,6 +1120,9 @@ def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
     exported = False
     for at, segment in enumerate(segments):
         hit = _full_lint_stage(segment, exported) or _suite_stage(segment, lambda at=at: folder_at(at), exported)
+        script = "" if hit else _runner_script(segment)
+        if script:
+            hit = agent_full_lint_hit(script, folder_at(at) or cwd)
         if hit:
             return hit
         exported = exported or _exports_narrowing(segment, ends[at] if at < len(ends) else "")
@@ -1118,7 +1138,8 @@ AGENT_FULL_LINT_REASON = (
     "a full local check runs every ready check, a whole CI job or the whole mutation test, and takes minutes "
     "(decision lanes-run-no-full-ci-job). " + MERGE_QUEUE_PROOF + " "
     "Remedy: run `~/.claude/bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
-    "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
+    "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own. "
+    "For one check of a CI job, run `ci-job <job> --step \"<step>\"`."
 )
 
 

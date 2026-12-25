@@ -19,6 +19,9 @@ MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running
 # The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge_queue.py builds QUEUED_LINE from it).
 # hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
 MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
+# The line before it, which names the pull request ({n}) and its head's first nine characters ({sha}). merge/merge_queue.py
+# prints it, and hooks/stall_watch.py reads it in any tool result.
+MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
 
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.

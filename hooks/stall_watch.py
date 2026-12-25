@@ -99,9 +99,11 @@ Stop: stall_watch.py --stop
   running agent, one tail read per quiet agent. Any error prints nothing and exits 0. No posix check. With stop_hook_active
   true only the green, unqueued check speaks.
   Green, unqueued check (rule green-unqueued): a PR this session marked ready, whose watcher line reads green and names
-  `merge N --confirm` (Unqueued), blocks the Stop until the session makes that call. It asks only where the merge grant
+  `merge N --confirm` (Unqueued), blocks the Stop until the session makes that call, at most twice for a PR in one
+  turn. It asks only where the merge grant
   and the repo's merge.standingGrant allow a merge (merge_granted), and not under the owner's `override green-unqueued 2h`.
-  Cost: with something owed, one git read of each owed PR's folder and at most one gh read; with nothing owed, neither.
+  Cost: with something owed, one git read of a PR's folder and one gh read for each owed PR, newest first, up to the
+  first askable one; with nothing owed, neither.
   CI-wait check: the same Stop run reads the transcript once more, one record at a time. The newest
   ready call (`gh pr ready <N>` in Bash or PowerShell, outside quotes, heredoc bodies and `#` comments, not
   --undo; or MCP update_pull_request with draft false) opens a wait. An --undo, or draft true, closes the wait on its PR. A ready call whose tool_result is a PreToolUse hook refusal (an error that starts `PreToolUse:<tool> hook error`) opens no wait; a ready call that ran and then exited non-zero still does. A `gh` global flag before `pr`
@@ -281,8 +283,8 @@ try:
 except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
     MERGE_ENQUEUED_LINE = None
 try:
-    from shared_names import (GH_DEFAULT_LOGIN, GREEN_UNQUEUED_RULE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE,  # the green, unqueued check's names
-                              NEXT_STEP_SUFFIX, OWN_OUTSIDE_ORG, SETTINGS_ORG)
+    from shared_names import (GH_DEFAULT_LOGIN, GREEN_UNQUEUED_RULE, MERGE_ENQUEUED_AT_LINE, MERGED_AS_LINE,  # the green, unqueued check's names
+                              MERGED_BY_QUEUE_LINE, NEXT_STEP_SUFFIX, OWN_OUTSIDE_ORG, SETTINGS_ORG)
 except ImportError:  # without them no green line reads as owing a merge, so that check says nothing
     NEXT_STEP_SUFFIX = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
@@ -1219,7 +1221,10 @@ def stopped_ids(content):
     return [m.group(1)] if m else []
 
 # "finished" is the word actions/ci-done-comment/comment.sh puts in its red line; test CI94 runs that script, so the pattern follows it.
-CI_VERDICT = re.compile(r"^CI (?:finished )?(green|red|cancelled|unknown|none) on ([^\s:]+)", re.M)
+# A watcher line starts its line, bare or after the prefix a wake shows a PostToolUse hook's text behind. Nothing else
+# may stand before it: a sentence that quotes the line mid-text is no verdict.
+WAKE_PREFIX = r'^(?:Stop hook blocking error from command "PostToolUse:[^"\n]*": )?'
+CI_VERDICT = re.compile(WAKE_PREFIX + r"CI (?:finished )?(green|red|cancelled|unknown|none) on ([^\s:]+)", re.M)
 VERDICT_SHA = re.compile(r"[0-9a-f]{7,40}")  # a verdict that names a commit; `?` and a PR number name none
 CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_CHECKIN_TOOLS)
            + (b"CI ", b"close", b'"is_error":true', b'"is_error": true')
@@ -1229,11 +1234,17 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 # The watcher's green line for a ready PR, with the next step it names: (sha, PR number).
 NEXT_STEP_LINE = None if NEXT_STEP_SUFFIX is None else re.compile(
-    r"^CI (?:finished )?green on ([0-9a-f]{7,40}):[^\n]*" + re.escape(NEXT_STEP_SUFFIX).replace("%s", r"([0-9]+)") + r"[ \t\r]*$", re.M)
+    WAKE_PREFIX + r"CI (?:finished )?green on ([0-9a-f]{7,40}):[^\n]*" +re.escape(NEXT_STEP_SUFFIX).replace("%s", r"([0-9]+)") + r"[ \t\r]*$", re.M)
 # The start of each line the merge tool prints for a PR that is merged, its number optional.
 MERGED_LINE = None if NEXT_STEP_SUFFIX is None else re.compile("|".join(
     re.escape(line.split("{commit}")[0]).replace(re.escape("#{n} "), r"(?:#[0-9]+ )?")
     for line in (MERGED_AS_LINE, MERGED_BY_QUEUE_LINE)))
+# The merge tool's line that names the pull request it enqueued: (PR number).
+ENQUEUED_AT_LINE = None if NEXT_STEP_SUFFIX is None else re.compile(
+    "^" + re.escape(MERGE_ENQUEUED_AT_LINE).replace(re.escape("{n}"), "([0-9]+)").replace(re.escape("{sha}"), "[0-9a-f]+"), re.M)
+# The opening of the green, unqueued block, up to the PR number. The scan counts the rule's own blocks by it.
+UNQUEUED_HEAD = None if NEXT_STEP_SUFFIX is None else "Green, unqueued check (rule %s): PR " % GREEN_UNQUEUED_RULE
+UNQUEUED_BLOCKS = 2  # the most blocks of the rule for one PR in one turn
 CI_SEGMENT = re.compile(r"[;&|\n]+")
 CI_SEPARATOR = re.compile("(%s)" % CI_SEGMENT.pattern)  # the same split, the operators kept
 # Which calls hooks/ci_wake.py is started for; a call that settings.json rejects has no watch. The two patterns are the
@@ -1620,6 +1631,17 @@ def branch_ready(command, cwd, index, words, args, powershell=False):
     return None if moved == "" else (ref, named, cwd if moved is None else moved)
 
 
+def ready_folder(command, cwd, index, powershell=False):
+    """moved_to's answer for the `merge N --ready` in the command's segment number index, with its -C (--repo-dir) folder
+    applied: None for the record's cwd, else the folder, '' when it cannot be told."""
+    moved = moved_to(command, cwd, index, powershell)
+    words = shell_calls(command, keep_quoted=True, powershell=powershell)[index]
+    if not any(w.startswith(("-C", "--repo-dir")) for w in words):
+        return moved
+    target, base = flag_value(words, ("-C", "--repo-dir")), cwd if moved is None else moved
+    return (_cd_target([target], base) or "") if target and base else ""
+
+
 def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
@@ -1932,17 +1954,42 @@ class OpenedPRs:
 class Unqueued:
     """The PRs this session marked ready that read green and are not in the merge queue (rule green-unqueued). owed is
     {PR number: {'sha', 'repo' or None, 'folder' or None, 'quiet'}}, oldest green first. A PR leaves it for good on the
-    merge tool's enqueued or merged line, a gh or MCP merge, close or return to draft, a push to it, or a red or unknown
-    verdict on that head. A `merge N --confirm` with any other outcome, or none yet, makes it quiet until the next user
-    turn or the next CI verdict. A call that a hook refused changes nothing."""
+    merge tool's `merge: #N enqueued at <sha>` line in any tool result that is no error, the enqueued or merged line of a
+    `merge N --confirm`, a gh or MCP merge, close or return to draft, a push to it, or a red or unknown verdict on that
+    head. A `merge N --confirm` with any other outcome, or none yet, makes it quiet until the next user turn or the next
+    CI verdict. A call that a hook refused changes nothing. blocks counts this rule's own block feedback for each PR
+    since the turn began or the last CI verdict: at UNQUEUED_BLOCKS the PR is asked for no more."""
 
     def __init__(self):
         self.owed = {}
         self.ready = {}  # PR number, or '' for a ready call that names none -> [call id, repo or None, folder or None]
         self.queued = set()  # PRs the merge tool enqueued or merged: a green line owes nothing until a new ready call
         self.calls = {}  # call id -> (what the call was, what it changed), until its result is read
+        self.blocks = {}  # PR number -> [hook_blocking_error attachments, feedback messages] of this rule's blocks
+
+    def blocked(self, rec):
+        """Count rec when it is the record of a Stop block of this rule. A blocked Stop leaves an attachment and a meta
+        user message, so the two kinds are counted apart and the larger count is the number of blocks."""
+        if UNQUEUED_HEAD is None:
+            return
+        att = rec.get("attachment")
+        if rec.get("type") == "attachment" and isinstance(att, dict):
+            if att.get("type") != "hook_blocking_error" or att.get("hookEvent") != "Stop":
+                return
+            kind, error = 0, att.get("blockingError")
+            text = error.get("blockingError") if isinstance(error, dict) else None
+        elif rec.get("type") == "user" and rec.get("isMeta") is True:
+            kind, text = 1, rec.get("message", {}).get("content")
+            if not (isinstance(text, str) and text.startswith("Stop hook feedback:")):
+                return
+        else:
+            return
+        if isinstance(text, str):
+            for number in set(re.findall(re.escape(UNQUEUED_HEAD) + "([0-9]+) ", text)):
+                self.blocks.setdefault(number, [0, 0])[kind] += 1
 
     def turn(self):
+        self.blocks = {}
         for entry in self.owed.values():
             entry["quiet"] = False
 
@@ -1971,6 +2018,10 @@ class Unqueued:
             self.marked_ready(ev[1], ev[2], ev[3], ev[4])
         elif kind == "track" and ev[2] == "markready":
             self.marked_ready(ev[3], ev[1], None, ev[4])
+        elif kind == "markfolder":  # the folder a `merge N --ready` ran in (ready_folder)
+            for entry in self.ready.values():
+                if entry[0] == ev[1] and ev[2] is not None:
+                    entry[2] = ev[2] or None
         elif kind == "track" and ev[2] == "push" and not ev[3]:
             self.calls[ev[1]] = ("push", None)
         elif kind == "at" and ev[2]:  # ready_place: the repo the URL names, and the folder a cd leaves
@@ -2001,6 +2052,10 @@ class Unqueued:
                     del self.owed[number]
         elif kind == "result":
             self.answered(ev[1], ev[2], ev[3], ev[4], prs)
+            if not ev[3] and ENQUEUED_AT_LINE is not None:  # whichever call printed the line
+                for number in ENQUEUED_AT_LINE.findall(ev[2]):
+                    self.owed.pop(number, None)
+                    self.queued.add(number)
 
     def answered(self, call_id, text, is_error, refused, prs):
         how, data = self.calls.pop(call_id, (None, None))
@@ -2048,60 +2103,41 @@ def merge_granted(repo, folder):
     return slug
 
 
-def unqueued_pr(owed, session, now):
-    """The number of the PR to ask `merge N --confirm` for, or None. At most one gh read, and none with nothing owed. The
-    newest green PR is read; when the read shows it merged, closed, a draft or stacked, the one before it is named."""
-    waiting = [(number, entry) for number, entry in reversed(list(owed.items())) if not entry["quiet"]]
+def unqueued_pr(queue, session, now):
+    """The number of the PR to ask `merge N --confirm` for, or None. The owed PRs are read newest first, one gh read each,
+    until one is askable: open, no draft, and based on the default branch. A PR whose read fails is skipped. With the
+    newest askable that is one read, and with nothing to ask for it is none."""
+    waiting = [(number, entry) for number, entry in reversed(list(queue.owed.items()))
+               if not entry["quiet"] and max(queue.blocks.get(number, (0,))) < UNQUEUED_BLOCKS]
     if not waiting:
         return None
     import datetime
     import override  # the owner's hold: `override green-unqueued 2h`
     if override.timed_live(session, datetime.datetime.fromtimestamp(now, datetime.timezone.utc), GREEN_UNQUEUED_RULE):
         return None
-    granted = []
     for number, entry in waiting:
         try:
             slug = merge_granted(entry["repo"], entry["folder"])
-        except Exception:  # an unread repo or switch demands nothing
-            slug = None
-        if slug:
-            granted.append((number, slug))
-    if not granted:
-        return None
-    number, slug = granted[0]
-    try:
-        words = pr_read(slug, number)
-    except Exception:  # a failed read blocks nothing
-        return None
-    fields = dict(word.split("=", 1) for word in words if "=" in word)
-    if words[:1] == ["open"] and fields.get("draft") != "true" and fields.get("base") == fields.get("default"):
-        return number
-    return granted[1][0] if len(granted) > 1 else None
+            words = pr_read(slug, number) if slug else []
+        except Exception:  # an unread repo, switch or PR asks nothing for this PR
+            continue
+        fields = dict(word.split("=", 1) for word in words if "=" in word)
+        if words[:1] == ["open"] and fields.get("draft") != "true" and fields.get("base") == fields.get("default"):
+            return number
+    return None
 
 
-def unqueued_reason(call, owed, now):
+def unqueued_reason(call, queue, now):
     """The block of the green, unqueued check, or None."""
     try:
-        number = unqueued_pr(owed, call.get("session_id"), now)
+        number = unqueued_pr(queue, call.get("session_id"), now)
     except Exception:  # guard-hooks-fail-closed: a failed check does not block
         return None
     if number is None:
         return None
-    return ("Green, unqueued check (rule %s): PR %s is ready and green, and it is not in the merge queue. Run "
-            "`merge %s --confirm` now. If review is still owed, finish it first. Run no check of your own before it. "
-            "(decision lanes-run-no-full-ci-job)" % (GREEN_UNQUEUED_RULE, number, number))
-
-
-def emit_stop(out, unqueued, session):
-    """Print the Stop output. unqueued is the green, unqueued block's reason, or None: a block of that rule is logged."""
-    # Imported here: the --hook path runs on every tool call and needs none of report_guard.
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
-    try:
-        import report_guard  # the one home of the Stop output and its correction line
-    except Exception:  # no lint folder beside this hook, or a broken report_guard: the block still prints, without the correction tail
-        print(json.dumps(out))
-    else:
-        report_guard.emit_stop(out, refused=(unqueued,) if unqueued else (), session=session)
+    return ("%s%s is ready and green, and this session has not queued it. Run `merge %s --confirm` now. If review is "
+            "still owed, finish it first. Run no check of your own before it. Only the owner holds it, by typing "
+            "`override %s 2h`. (decision lanes-run-no-full-ci-job)" % (UNQUEUED_HEAD, number, number, GREEN_UNQUEUED_RULE))
 
 
 APP_PREFIX = "mcp__ccd_pr__"  # the desktop app's PR watcher tools
@@ -2135,7 +2171,7 @@ def ci_events(rec):
     ('at', call id, ready_place's answer, branch_ready's answer) for each `gh pr ready` that is not an --undo,
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
-    N), ('green', PR, sha) for the watcher's green line that names the next step (NEXT_STEP_LINE), after that line's
+    N), ('markfolder', call id, ready_folder's answer) for each such call, ('green', PR, sha) for the watcher's green line that names the next step (NEXT_STEP_LINE), after that line's
     'verdict', ('tried', PR, call id) for a `merge N --confirm`, ('unowe', PR, call id) for a call that merges, closes or
     returns to draft a PR by gh or MCP, ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
     (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), ('result', call id, text, is_error, refused) for every
@@ -2247,6 +2283,8 @@ def ci_events(rec):
                 elif merge_word(words[0]):
                     if "--ready" in words and not lookup_prefix(shell_words[:start]) and pr_ref(words[1:]).isdigit():
                         events.append(("track", b.get("id"), "markready", pr_ref(words[1:]), rec.get("cwd")))
+                        events.append(("markfolder", b.get("id"),
+                                       ready_folder(inp["command"], rec.get("cwd"), index, powershell)))
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
@@ -2518,6 +2556,8 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                     pending = []
                     if unqueued is not None:
                         unqueued.turn()
+                if unqueued is not None:
+                    unqueued.blocked(rec)
                 events = ci_events(rec) if ci else []
                 desktop = desktop or rec.get("entrypoint") == "claude-desktop"
             except Exception:  # a bad or half-written line is skipped
@@ -2525,7 +2565,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
             for ev in events:
                 if unqueued is not None:
                     unqueued.see(ev, prs)
-                if ev[0] in ("green", "tried", "unowe"):  # read by the green, unqueued check alone
+                if ev[0] in ("green", "tried", "unowe", "markfolder"):  # read by the green, unqueued check alone
                     continue
                 if ev[0] == "placed":
                     placed[ev[1]] = (ev[2], ev[3])
@@ -3010,15 +3050,35 @@ def stop():
     global SESSION_CWD
     SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
     queue = Unqueued()
+    out = {}
     if active:  # the run after a block: only the green, unqueued check speaks again, so one nag does not end the turn
         try:
             scan_ci_wait(call["transcript_path"], is_cloud(), unqueued=queue)
-            reason = unqueued_reason(call, queue.owed, float(os.environ.get("STALL_WATCH_NOW") or time.time()))
         except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
             return 0
-        if reason:
-            emit_stop({"decision": "block", "reason": reason}, reason, call.get("session_id"))
-        return 0
+    else:
+        out = other_checks(call, queue)
+    try:
+        unqueued = unqueued_reason(call, queue, float(os.environ.get("STALL_WATCH_NOW") or time.time()))
+    except Exception:  # guard-hooks-fail-closed: a failed check does not block
+        unqueued = None
+    if unqueued:
+        out["decision"] = "block"
+        out["reason"] = (out["reason"] + " " + unqueued) if "reason" in out else unqueued
+    if out:
+        # Imported here: the --hook path runs on every tool call and needs none of report_guard.
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
+        try:
+            import report_guard  # the one home of the Stop output and its correction line
+        except Exception:  # no lint folder beside this hook, or a broken report_guard: the block still prints, without the correction tail
+            print(json.dumps(out))
+        else:
+            report_guard.emit_stop(out, refused=(unqueued,) if unqueued else (), session=call.get("session_id"))
+    return 0
+
+
+def other_checks(call, queue):
+    """The Stop output of every check but the green, unqueued one. It fills queue from the transcript in the same pass."""
     out = {}
     jobs = None  # scan_jobs's answer: one read serves the cancel line (the open agents) and the job rows
     try:
@@ -3153,10 +3213,6 @@ def stop():
             out["systemMessage"] = "\n".join([head] + rows)
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         pass
-    unqueued = unqueued_reason(call, queue.owed, float(os.environ.get("STALL_WATCH_NOW") or time.time()))
-    if unqueued:
-        out["decision"] = "block"
-        out["reason"] = (out["reason"] + " " + unqueued) if "reason" in out else unqueued
     try:
         if is_cloud() and not call.get("agent_id") and os.environ.get("MAILBOX_REPO"):
             import mail  # only this check needs it, and the --hook path runs on every tool call
@@ -3165,9 +3221,7 @@ def stop():
                 out["reason"] = (out["reason"] + " " + MAIL_WAIT_REMEDY) if "reason" in out else MAIL_WAIT_REMEDY
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         pass
-    if out:
-        emit_stop(out, unqueued, call.get("session_id"))
-    return 0
+    return out
 
 
 def main(argv):
