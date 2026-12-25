@@ -5988,6 +5988,21 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
                                      + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
 
 
+@case
+def CI201_check_in_the_draft_set_before_ready_is_named_by_the_merge():
+    """CI201. a draft PR this session opened on feat-own, its CronCreate check-in (RET_A, unfired) set after the create,
+    then a ready call. The ready wait holds no check-in of its own, so Stop blocks on CI_PR. A merge of CI_PR then names
+    RET_A in its cancel line: the draft's check-in still fires after the merge, so the line names the id and CronCreate,
+    says delete, and blocks nothing. Control: the same records without the merge block on CI_PR, with path_first so no
+    PR state is read from the network"""
+    recs, call_id = cron_set(RET_A)
+    base = opened("gh", head=OWN_HEAD, check_in=False) + recs + [ready()]
+    problems = cancel_line(base + [gh_merge()], CI_PR, ids=[RET_A], tool="CronCreate",
+                           not_named=[call_id], says=["delete"])
+    control_problems, out = ci_run(base, path_first=gh_open_path())
+    return problems + ["control: " + p for p in control_problems + block_problems(out, CI_PR)]
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
