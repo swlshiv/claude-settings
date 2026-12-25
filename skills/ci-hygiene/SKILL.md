@@ -337,7 +337,7 @@ lint is owed.
     | Line | Means | Fix |
     | --- | --- | --- |
     | `no-rule: <path>` | `select` printed no tracked test for the path, so a change to it counts as running every test | See the causes below |
-    | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
+    | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. Look first at a test helper file that many tests import. Let `select` follow the names that a test uses from it, or move its light helpers to a file that imports no product code. Then split the base classes that build more than their tests use. A strict compliance run counts each `shared` line as a miss, and a split is the fix (decision `strict-run`). A file every test reads stays: record it |
     | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
     | `whole-tree: <suite>` | the suite runs on every change, a records-only one aside | Move each check that reads named files to a suite those files pick. Record the rest |
     | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
@@ -502,17 +502,20 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
    PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no. Three jobs are
    no finding: `ci-done`; the marker job `queue-deferred`, when its `if:` is the one in `snippets.md`; and the
-   edited-tests job, which has a workflow file of its own and runs on drafts only.
+   edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
+   test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one.
    A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
-   In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`). <!-- hand:ci-required-checks -->
+   In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`).
+   A public repo whose workflow is ready for a queue (item 4), and whose `main` has no `merge_queue` rule, is a no: every
+   repo's `main` gets a queue by that ruling. A private repo waits (debt `private-repo-queue-clash`). <!-- hand:ci-required-checks -->
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
    `on: pull_request: types:` line. Every repo with the rollup also names `merge_group` under `on:`, and its
    rollup runs there, so its queue can be switched on (the `ci` probe's `queue-ready` item). The
    edited-tests workflow (`snippets.md`, "Child's edited-tests job") serves drafts only, so it must leave out
-   `ready_for_review`. <!-- hand:ci-pr-types -->
+   `ready_for_review`. The `cancel-on-close` workflow starts on `closed` and `converted_to_draft` only, and `claude-md-cites` adds `edited`. <!-- hand:ci-pr-types -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a running
    default-branch run? Read the block. Compare it with `snippets.md`, section 4. Does a close or a return to draft
@@ -524,14 +527,16 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
    action is a finding, unless the repo has a known exemption with the owner's grant (decision `compliance-defined`).
    No exemption covers `all-jobs-passed`: the owner did not approve a SHA pin for it (decision `all-jobs-passed-pins-stable`). Run
-   `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
+   `grep -n "uses:" .github/workflows/*.y*ml` and read each line. Run `git grep -nE 'claude-settings/[0-9a-f]{40}' -- .github`
+   too: a claude-settings file fetched at a fixed commit goes stale in the same way. Read it from the folder that a
+   `uses: ...@stable` step downloads. A job that holds signing secrets may keep its pin, with the reason beside it. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
-   `grep -n -A3 "actions/checkout" .github/workflows/*.yml`. <!-- hand:ci-checkout-creds -->
+   `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds -->
 10. Is the top-level `permissions:` read-only, with `contents: read` or narrower? Read the lines above
     `jobs:` in each workflow. <!-- hand:ci-token-scope -->
 11. Is there no `pull_request_target` that checks out the PR head? Run
-    `grep -n "pull_request_target" .github/workflows/*.yml`. For each hit, read its `ref:`. <!-- hand:ci-pr-target -->
+    `grep -n "pull_request_target" .github/workflows/*.y*ml`. For each hit, read its `ref:`. <!-- hand:ci-pr-target -->
 12. Does every job-level `if:` hold only the draft guard (the `pull_request.draft` test, or `pr_full != 'false'`),
     the guard of `ci-done`, the records-only
     condition (alone, as `(draft guard) && it`, or in the guard of `ci-done`), the push-off guard of a
@@ -540,22 +545,23 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     the scope flag and event guard of a job that `scope-skips` names? `snippets.md` gives the form of the draft guard,
     `draft_proven` and `push-skip`. Step 19 and the `ci-done-comment` template give the rest. A guard that holds
     `!cancelled()` under a `push-skip` job also holds `needs.scope.result != 'skipped'`, or it runs on a skipped push.
-    Run `grep -n "^    if:" .github/workflows/*.yml`.
+    Run `grep -n "^    if:" .github/workflows/*.y*ml`.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
     no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->
 13. If sessions wait on this repo's CI, is the last job `ci-done`, with `needs:` every other job and a
     call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a -->
-14. Does no `run:` pipe a check into `tail` or `head` without `set -o pipefail`? Run
-    `grep -nE "\| *(tail|head)" .github/workflows/*.yml`. Read each hit. A version print that decides
-    no verdict is not a finding. <!-- hand:ci-pipe-exit -->
+14. Can each check step turn its job red? Run `grep -nE "\| *(tail|head)" .github/workflows/*.y*ml`. A `run:` that pipes a
+    check into `tail` or `head` without `set -o pipefail` is a no. Run `grep -nE -e "continue-on-error" -e "\|\| *true" .github/workflows/*.y*ml`.
+    A check step with either one is a no, unless a comment or a record says that it is advisory. Read each hit. A version
+    print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit -->
 15. Does an audit step run in CI, with a pinned version? Run
-    `grep -n "zizmor" .github/workflows/*.yml`, then read each zizmor step to the next `- ` step line. A
+    `grep -n "zizmor" .github/workflows/*.y*ml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
     is a yes. A `version:` in another step is not the zizmor pin. A step
     that runs the shared action (`actions/zizmor@stable`, `$/actions/zizmor`, or a SHA that item 8 lets stand) is also a yes: its
     `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
-    `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
+    `grep -n -B4 "fetch-depth: 0" .github/workflows/*.y*ml`. A checkout with no reader named is a no
     (step 21). <!-- hand:ci-fetch-depth -->
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
     recorded? A `missing-test` or `pick-miss` line is a finding. Any other non-zero exit is
