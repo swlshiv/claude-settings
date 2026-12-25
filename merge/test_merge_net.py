@@ -294,8 +294,11 @@ class MethodSafeRetry(unittest.TestCase):
     def test_a_lost_or_rate_limited_merge_is_resent_once_when_base_and_head_hold(self):
         for label, reply in (("rate limit", R429), ("502", self.ERR)):
             with self.subTest(reply=label):
+                self.pauses = []
                 puts, got = self.merge_lost_reply([{}], put_replies=[(1, reply), (0, "{}")])
                 self.assertEqual((puts, got), (2, ("m1", "")))
+                if reply == R429:
+                    self.assertEqual(self.pauses, [60], "the merge call's rate limit wait is not the 60 s wait")
 
     def test_a_pr_that_changes_in_the_wait_stops_the_merge_before_the_resend(self):
         changes = (("base changed", {"base": {"ref": "integ"}}), ("head moved", {"head": {"sha": "b" * 40, "ref": "feat"}}),
@@ -313,6 +316,7 @@ class MethodSafeRetry(unittest.TestCase):
                     self.assertNotIn("no merge call was sent", str(got).lower(), "one merge call was sent, and the stop says none was")
                     if wait != "rate":
                         continue
+                    self.assertEqual(self.pauses, [60], "the merge call's rate limit wait is not the 60 s wait")
                     if words == "is closed":
                         self.assertIsInstance(got, merge.NetStop, "the closed pull request's stop returns as a refusal, which reverts the claim")
                         self.assertNotIn("Run again", str(got), "the stop tells the reader of a closed pull request to run again")
