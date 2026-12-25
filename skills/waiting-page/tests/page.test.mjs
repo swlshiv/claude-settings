@@ -19932,6 +19932,14 @@ for (const viewport of SIZES_REPO) {
     assert.deepEqual(["Old comment", "Old half typed", "New comment", "New half typed"].filter((w) => !stored.includes(w)), [], "these typed words are gone from storage after the bare visit");
   });
 
+  test("repo storage: a bare link whose remembered address the server no longer allows opens the default address" + at, async (t) => {
+    const titles = (page) => page.locator("#list").textContent();
+    const beta = await openRepo(t, repoStore(), { viewport, storage: { "waiting.repo": BETA_ADDR } }); if (!beta) return;
+    assert.ok((await titles(beta)).includes("Question of beta"), "setup: a bare link does not open the remembered address the server allows");
+    const page = await open(t, { host: repoStore(), viewport, keepStorage: true, storage: { "waiting.key": HOST_KEY, "waiting.repo": "repo/acme-gone" } }); if (!page) return;
+    assert.ok(await holds(page, () => document.getElementById("list").textContent.includes("Question of claude-settings")), "the bare link does not open the server's default address");
+  });
+
   const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
   // A comment with no pick: the question waits on triage, as one line that opens to its Add to your question box.
   const waiting = mk("waiting", 29);
@@ -20085,16 +20093,9 @@ for (const viewport of SIZES_REPO) {
     "[id^='fb-']": "filters what is shown",
     "#b-answered": "opens and closes the Sent section",
   };
-  // Each control found is kept as [id, class, label, matches], `matches` being the given selectors it answers to when it is seen.
-  // It is read at rest, after each row is opened (every control with aria-expanded="false" is pressed once), and after an option is picked.
-  const offeredIn = async (page, selectors) => {
-    const found = new Map(), pressed = [];
-    const look = async () => (await page.evaluate(([areas, selectors]) => [...document.querySelectorAll(areas)].flatMap((a) => [...a.querySelectorAll("button, input, textarea, select")])
-      .filter((e) => e.checkVisibility() && !e.disabled)
-      .map((e) => [e.id, e.className, (e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60), selectors.filter((s) => e.matches(s))]), [AREAS, selectors]))
-      .forEach((c) => found.set(JSON.stringify(c), c));
-    await page.locator("#rstrip .rs-btn").first().waitFor();
-    await look();
+  // Presses every control with aria-expanded="false" once, and runs `look` after each.
+  const openEvery = async (page, look) => {
+    const pressed = [];
     for (let i = 0; i < 40; i++) {
       const key = await page.evaluate(([areas, done]) => {
         const name = (e) => e.id || e.getAttribute("data-ask") || e.textContent;
@@ -20109,8 +20110,22 @@ for (const viewport of SIZES_REPO) {
       await waitFrames(page);
       await look();
     }
-    await choose(page, DECISION, "b");
+  };
+  // Each control found is kept as [id, class, label, matches], `matches` being the given selectors it answers to when it is seen.
+  // It is read at rest, after each row is opened (every control with aria-expanded="false" is pressed once), and after an option is picked.
+  const offeredIn = async (page, selectors, { pick = true } = {}) => {
+    const found = new Map();
+    const look = async () => (await page.evaluate(([areas, selectors]) => [...document.querySelectorAll(areas)].flatMap((a) => [...a.querySelectorAll("button, input, textarea, select")])
+      .filter((e) => e.checkVisibility() && !e.disabled)
+      .map((e) => [e.id, e.className, (e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60), selectors.filter((s) => e.matches(s))]), [AREAS, selectors]))
+      .forEach((c) => found.set(JSON.stringify(c), c));
+    await page.locator("#rstrip .rs-btn").first().waitFor();
     await look();
+    await openEvery(page, look);
+    if (pick) {
+      await choose(page, DECISION, "b");
+      await look();
+    }
     return [...found.values()];
   };
   const SEND_CONTROLS = {
@@ -20154,6 +20169,374 @@ for (const viewport of SIZES_REPO) {
     assert.equal(await page.locator("#add-" + waiting.id).inputValue(), TYPED.add, "the words in the add box are gone after false turned true");
     assert.equal(await page.locator("#askText").inputValue(), TYPED.ask, "the half typed ask is gone after false turned true");
     assert.deepEqual(await missing(page), [], "after false turned true these controls did not come back");
+  });
+
+  // The claude.ai page over full()'s rows. Its own page mark says hosted once the repo moved to the hosted page.
+  const onClaude = (t, mark = {}, { repo = "swlshiv/claude-settings", ...opts } = {}) => {
+    const view = full().views[HERE_ADDR], { hosted, ...page } = view.meta.page;
+    return open(t, { items: Object.values(view.items), answers: view.answers, meta: { ...page, repo, ...mark }, dbExtra: { asks: view.asks }, viewport, ...opts });
+  };
+  const MOVED = { hosted: true };
+  const MOVED_LINE = /This page has moved\. You can only read it\./;
+  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", ".donebtn"];
+  const seenWriters = async (page) => {
+    const found = [];
+    for (const sel of WRITERS) if (await page.locator(sel + " >> visible=true").count()) found.push(sel);
+    return found;
+  };
+  const writes = (page) => page.evaluate(() => window.__log.filter((l) => l[1] === "answers" || l[1] === "asks").map((l) => l[0] + " " + l[1] + "/" + l[2]));
+  const ctrlEnter = async (page) => { await page.keyboard.press("Control+Enter"); await waitFrames(page, 4); };
+  const picked = JSON.stringify({ [DECISION.id]: { choice: "b", note: "" } });
+
+  test("moved: the claude.ai page whose mark says hosted offers no Send, Ask, Undo, Change or Reply, and with no mark or hosted false it does" + at, async (t) => {
+    for (const mark of [{}, { hosted: false }]) {
+      const on = await onClaude(t, mark); if (!on) return;
+      assert.deepEqual(await missing(on), [], "setup: with the mark " + JSON.stringify(mark) + " the page draws no such control");
+    }
+    const page = await onClaude(t, MOVED); if (!page) return;
+    const offered = await offeredIn(page, WRITERS, { pick: false });
+    assert.deepEqual([...new Set([...offered.flatMap((c) => c[3]), ...await seenWriters(page)])].sort(), [], "the moved page still offers these controls");
+  });
+
+  test("moved: Ctrl+Enter on the claude.ai page writes nothing, and with no mark it sends" + at, async (t) => {
+    const storage = { "waiting.draft": picked };
+    const on = await onClaude(t, {}, { storage }); if (!on) return;
+    await ctrlEnter(on);
+    assert.deepEqual(await writes(on), ["set answers/" + DECISION.id], "setup: with no mark Ctrl+Enter does not send the stored pick");
+    const page = await onClaude(t, MOVED, { storage }); if (!page) return;
+    await ctrlEnter(page);
+    assert.deepEqual(await writes(page), [], "Ctrl+Enter on the moved page wrote to the old store");
+  });
+
+  test("moved: an option on the claude.ai page takes no press and no letter key, and with no mark it takes both" + at, async (t) => {
+    const pickedAfter = async (mark, act) => {
+      const page = await onClaude(t, mark); if (!page) return null;
+      await act(page);
+      return page.isChecked(`#o-${DECISION.id}-b`);
+    };
+    const press = (page) => page.locator(`label[for="o-${DECISION.id}-b"] .lab`).click({ force: true });
+    const letter = async (page) => { await card(page, DECISION).locator(".title").click(); await page.keyboard.press("b"); };
+    const on = await pickedAfter({}, press); if (on === null) return;
+    assert.deepEqual([on, await pickedAfter({}, letter)], [true, true], "setup: with no mark a press or the letter does not pick");
+    assert.equal(await pickedAfter(MOVED, press), false, "a press picked an option on the moved page");
+    assert.equal(await pickedAfter(MOVED, letter), false, "a letter key picked an option on the moved page");
+  });
+
+  test("moved: the bar says the page moved and links to this repo's mailbox on the hosted page, and with no mark it does not" + at, async (t) => {
+    const link = (page) => page.getByRole("link", { name: /^Open the new page/ });
+    // The origin's home is lint/layout.json, so this keeps the page's copy of it equal to its home.
+    const origin = JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", "..", "lint", "layout.json"), "utf8"))["hosted-origin"];
+    const on = await onClaude(t); if (!on) return;
+    assert.equal(await link(on).count(), 0, "a page that has not moved links to the new page");
+    for(const [repo, addr] of [["swlshiv/claude-settings", HERE_ADDR], ["swlshiv/alpha", ALPHA_ADDR]]) {
+      const page = await onClaude(t, MOVED, { repo }); if (!page) return;
+      assert.match(await page.locator("#barStatus").textContent(), MOVED_LINE, "the bar does not say the page moved");
+      assert.equal(await link(page).count(), 1, "the moved page shows no one link to the new page");
+      const to = new URL(await link(page).getAttribute("href"));
+      assert.deepEqual([to.origin, to.pathname, to.searchParams.get("addr")], [origin, "/", addr], "the link does not open the mailbox of " + repo);
+    }
+  });
+
+  test("moved: words typed and never sent show as Not sent on the claude.ai page" + at, async (t) => {
+    const words = { comment: "Comment typed before the move", add: "Added line typed before the move", ask: "Ask typed before the move", reply: "Reply typed before the move" };
+    const storage = { "waiting.draft": JSON.stringify({ [DECISION.id]: { note: words.comment } }), "waiting.add": JSON.stringify({ [waiting.id]: words.add }),
+      "waiting.askDraft": words.ask, "waiting.replyDraft.q1": words.reply };
+    const page = await onClaude(t, MOVED, { storage }); if (!page) return;
+    await page.locator("#wl-" + waiting.id).click();
+    await waitFrames(page);
+    const said = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+    assert.deepEqual(Object.values(words).filter((w) => !said.includes("Not sent: " + w)), [], "the moved page does not show these words as not sent");
+  });
+
+  test("not hosted: an option picked and never sent shows as Not sent with its name, on a moved page and on a repo that takes no sends" + at, async (t) => {
+    const line = "Not sent: Blue";
+    const textOf = async (page) => (await card(page, DECISION).innerText()).replace(/\s+/g, " ");
+    const on = await openRepo(t, full(), { viewport, storage: { ["waiting.draft." + HERE_ADDR]: picked } }); if (!on) return;
+    assert.ok(!(await textOf(on)).includes("Not sent:"), "a repo that takes sends calls a pick not sent");
+    const none = await openRepo(t, full(NO_SEND), { viewport, storage: { ["waiting.draft." + HERE_ADDR]: picked } }); if (!none) return;
+    assert.ok((await textOf(none)).includes(line), "a repo that takes no sends does not say the pick was not sent");
+    const moved = await onClaude(t, MOVED, { storage: { "waiting.draft": picked } }); if (!moved) return;
+    assert.ok((await textOf(moved)).includes(line), "the moved page does not say the pick was not sent");
+    // The progress bar's ready segment and its words, as the rail holds them.
+    const ready = (page) => page.evaluate(() => ({
+      segment: [...document.querySelectorAll("#rail .ov-prog .track i.r")].some((e) => parseFloat(e.style.width) > 0),
+      words: /[1-9]\d* ready to send/.test(document.getElementById("rail").textContent),
+    }));
+    assert.deepEqual(await ready(on), { segment: true, words: true }, "setup: a repo that takes sends shows no pick as ready to send");
+    assert.deepEqual(await ready(moved), { segment: false, words: false }, "the moved page's progress bar draws an unsent pick as ready to send");
+  });
+
+  test("moved: a mark that arrives while the claude.ai page is open freezes it with no reload" + at, async (t) => {
+    const page = await onClaude(t); if (!page) return;
+    await page.evaluate(() => { window.__sameLoad = true; });
+    await choose(page, DECISION, "b");
+    await send(page);
+    await page.locator(".undo >> visible=true").first().waitFor();
+    await page.evaluate(() => window.__putDoc("meta", "page", { writer: "triage", repo: "swlshiv/claude-settings", identity: { name: "claude-settings" }, hosted: true }));
+    await waitFrames(page, 4);
+    assert.deepEqual(await seenWriters(page), [], "after the mark arrived the page still offers these controls");
+    assert.match(await page.locator("#barStatus").textContent(), MOVED_LINE, "after the mark arrived the bar does not say the page moved");
+    assert.equal(await page.evaluate(() => window.__sameLoad), true, "the page reloaded");
+  });
+
+  // Until the mark is read the page cannot know whether it moved, so nothing goes to the old store.
+  for (const [state, down] of [["has failed", { failRead: ["meta"] }], ["has not come yet", { holdRead: ["meta"], timers: true }]]) {
+    test("moved: while the read of the mark " + state + ", Send writes nothing and keeps the words, and it sends once the read finds no mark" + at, async (t) => {
+      const note = "Kept until the mark is read", storage = { "waiting.draft": JSON.stringify({ [DECISION.id]: { choice: "b", note } }) };
+      const page = await onClaude(t, {}, { storage, ...down }); if (!page) return;
+      await ctrlEnter(page);
+      assert.deepEqual(await writes(page), [], "with the mark unread Send wrote to the old store");
+      if (down.timers) {
+        await page.clock.runFor(11000);
+        await card(page, DECISION).waitFor();
+        await page.keyboard.press("Control+Enter");
+        await page.clock.runFor(100);
+        assert.deepEqual(await writes(page), [], "after the page stopped waiting for the mark Send wrote to the old store");
+      }
+      assert.match(await page.locator("#barStatus").innerText(), /not sent|could not|couldn.t|cannot|can.t/i, "the page does not tell him that nothing was sent");
+      assert.equal(await page.inputValue("#n-" + DECISION.id), note, "the typed words are gone");
+      await page.evaluate(() => window.__recoverRead("meta"));
+      if (down.timers) await page.clock.runFor(100); else await waitFrames(page, 4);
+      await send(page);
+      assert.ok(await holds(page, (id) => !!window.__answers()[id], DECISION.id), "once the read found no mark Send does not send");
+    });
+  }
+
+  // The claude.ai page's mark arriving while the page is open.
+  const putMoved = (page) => page.evaluate(() => window.__putDoc("meta", "page", { writer: "triage", repo: "swlshiv/claude-settings", identity: { name: "claude-settings" }, hosted: true }));
+  const markArrives = async (page) => {
+    await putMoved(page);
+    await waitFrames(page, 4);
+  };
+  // An ask sent from the Ask box, or a reply sent from a New replies row, each with its Undo window open.
+  const ASK_SENDS = {
+    "an ask from the box": async (page) => {
+      await openSheetAny(page);
+      await page.fill("#askText", "Asked just before the move");
+      await page.locator("#askSend").click();
+      await page.locator("#askUndo").waitFor();
+    },
+    "a reply from a New replies row": async (page) => {
+      await page.locator("#rsb-a-q1").click();
+      await page.locator("#rsreply-a-q1").click();
+      await page.locator("#srt-a-q1").fill("Replied just before the move");
+      await page.locator("#srt-a-q1").press("Control+Enter");
+      await page.locator("#rsundo-a-q1").waitFor();
+    },
+  };
+  const deletes = async (page) => (await writes(page)).filter((w) => w.startsWith("delete "));
+
+  test("moved: an ask's or a reply's Undo goes when the mark arrives inside its window" + at, async (t) => {
+    for (const [what, sendIt] of Object.entries(ASK_SENDS)) {
+      const page = await onClaude(t); if (!page) return;
+      await sendIt(page);
+      const undos = async () => (await seenWriters(page)).filter((w) => /askUndo|rsundo/.test(w));
+      assert.ok((await undos()).length, "setup: before the mark arrives " + what + " offers no Undo");
+      const receipt = /repl(y|ies) shows? at the top of the page/;
+      if (what === "an ask from the box") assert.match(await page.locator("#bar").innerText(), receipt, "setup: the bar holds no receipt of the ask");
+      await markArrives(page);
+      assert.deepEqual(await undos(), [], "after the mark arrived the page still offers the Undo of " + what);
+      // Each text the bar draws that is neither the moved line nor its link.
+      const others = await page.locator("#bar").evaluate((bar) => {
+        const w = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT), out = [];
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent.trim() && n.parentElement.checkVisibility() && !n.parentElement.closest("#barStatus, #movedGo")) out.push(n.textContent.trim());
+        return out;
+      });
+      assert.deepEqual(others, [], "after the mark arrived the bar holds more than the moved line and its link, after " + what);
+    }
+  });
+
+  test("moved: undoAsk deletes nothing once the mark has arrived, and with no mark it deletes the ask" + at, async (t) => {
+    for (const arrives of [false, true]) {
+      const page = await onClaude(t); if (!page) return;
+      await ASK_SENDS["an ask from the box"](page);
+      if (arrives) await markArrives(page);
+      await page.evaluate(() => undoAsk());
+      if (!arrives) assert.equal((await deletes(page)).length, 1, "setup: with no mark undoAsk does not delete the ask");
+      else assert.deepEqual(await deletes(page), [], "undoAsk deleted from the old store after the mark arrived");
+    }
+  });
+
+  // A send asks whether it can tell Claude before it writes, for up to CAN_WAIT_MS. A call that never answers holds the write that long.
+  const HELD_SENDS = {
+    "an answer": async (page) => {
+      await choose(page, DECISION, "b");
+      await send(page);
+    },
+    "an ask": async (page) => {
+      await openSheetAny(page);
+      await page.fill("#askText", "Asked just before the move");
+      await page.locator("#askSend").click();
+    },
+    "words added to a waiting question": async (page) => {
+      await page.locator("#wl-" + waiting.id).click();
+      await page.fill("#add-" + waiting.id, "Added just before the move");
+      await page.locator("#add-send-" + waiting.id).click();
+    },
+  };
+  for (const [what, sendIt] of Object.entries(HELD_SENDS)) {
+    test("moved: " + what + " still waiting to be written when the mark arrives is not written, and with no mark it is" + at, async (t) => {
+      for (const arrives of [false, true]) {
+        const page = await onClaude(t, {}, { comments: { canHangs: true }, timers: true }); if (!page) return;
+        await sendIt(page);
+        assert.deepEqual(await writes(page), [], "setup: the write did not wait");
+        if (arrives) {
+          await putMoved(page);
+          await page.clock.runFor(100);
+        }
+        await page.clock.runFor(4000);
+        if (!arrives) assert.equal((await writes(page)).length, 1, "setup: with no mark the send is not written after the wait");
+        else assert.deepEqual(await writes(page), [], "the send was written to the old store after the mark arrived");
+      }
+    });
+  }
+
+  // A ruling the arbiter made, which the owner can overturn.
+  const RULING = mk("moved-ruling", 640, { status: "closed", arbiter: true, home: "D-901", pick: "a", why: "The arbiter ruled Red.", ruled: "2026-10-30T17:40:00Z" });
+  const withRuling = () => [...Object.values(full().views[HERE_ADDR].items), RULING];
+  const bodySays = async (page) => (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ");
+  test("moved: a stored Overturn or Park draft shows as Not sent and never as Ready, and with no mark it shows Ready" + at, async (t) => {
+    for (const [name, it, draft] of [["Overturn", RULING, { choice: "overturn" }], ["Park", DECISION, { act: "park" }]]) {
+      const opts = { storage: { "waiting.draft": JSON.stringify({ [it.id]: draft }) }, items: withRuling() };
+      const on = await onClaude(t, {}, opts); if (!on) return;
+      assert.match(await card(on, it).innerText(), new RegExp("Ready: " + name.toLowerCase()), "setup: with no mark the card does not say the " + name + " draft is ready");
+      const page = await onClaude(t, MOVED, opts); if (!page) return;
+      assert.ok((await card(page, it).innerText()).replace(/\s+/g, " ").includes("Not sent: " + name), "the moved page's card does not say " + name + " was not sent");
+      assert.deepEqual((await bodySays(page)).match(/Ready: [a-z]+/g) || [], [], "the moved page calls an unsent draft ready");
+    }
+  });
+
+  test("moved: an unsent press on a parked line shows as Not sent with its name, and with no mark it does not" + at, async (t) => {
+    for (const [act, name] of [["drop", "Drop"], ["unpark", "Unpark"]]) {
+      const opts = { storage: { "waiting.draft": JSON.stringify({ ["park." + PARK_A.id]: { act } }) } };
+      const line = async (page) => (await page.locator("#pk-line-" + PARK_A.id).innerText()).replace(/\s+/g, " ");
+      const on = await onClaude(t, {}, opts); if (!on) return;
+      assert.ok(!(await line(on)).includes("Not sent:"), "setup: with no mark the parked line calls a press not sent");
+      const page = await onClaude(t, MOVED, opts); if (!page) return;
+      assert.ok((await line(page)).includes("Not sent: " + name), "the moved page's parked line does not say " + name + " was not sent");
+      if (act !== "drop") continue;
+      const struck = (p) => p.locator("#pk-line-" + PARK_A.id + " .pk-txt").evaluate((e) => getComputedStyle(e).textDecorationLine.includes("line-through"));
+      assert.equal(await struck(on), true, "setup: with no mark a staged Drop does not strike the line");
+      assert.equal(await struck(page), false, "the moved page strikes through a parked line whose Drop was never sent");
+    }
+  });
+
+  // Opening a reply writes a read mark with no press, so it waits on the page's own mark too.
+  for (const [state, down] of [["has failed", { failRead: ["meta"] }], ["has not come yet", { holdRead: ["meta"], timers: true }]]) {
+    test("moved: while the read of the mark " + state + ", opening a reply writes no read mark and still shows it read" + at, async (t) => {
+      const openReply = async (page) => {
+        const row = page.locator("#rsb-a-q1");
+        await row.waitFor();
+        assert.equal(await row.locator(".newmark").getAttribute("aria-label"), "New reply", "setup: the reply is not new before it is opened");
+        await row.click();
+        if (down.timers) await page.clock.runFor(200); else await waitFrames(page, 4);
+        return row.locator(".newmark").getAttribute("aria-label");
+      };
+      const on = await onClaude(t); if (!on) return;
+      await on.locator("#rsb-a-q1").click();
+      await waitFrames(on, 4);
+      assert.deepEqual(await writes(on), ["update asks/q1"], "setup: with the mark read, opening a reply writes no read mark");
+      const page = await onClaude(t, {}, down); if (!page) return;
+      if (down.timers) await page.clock.runFor(11000);
+      const shown = await openReply(page);
+      assert.deepEqual(await writes(page), [], "with the mark unread, opening a reply wrote to the old store");
+      assert.equal(shown, "Read", "the opened reply does not show as read");
+      // A press on Mark read writes nothing here, so the line must not say it was marked.
+      const press = async (opts) => {
+        const p = await onClaude(t, {}, { items: [DECISION, AP_FILED], answers: answerOf(AP_FILED), receipts: { [AP_FILED.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } }, ...opts }); if (!p) return null;
+        if (opts.timers) await p.clock.runFor(11000);
+        const line = p.locator("#line-" + AP_FILED.n), button = p.locator("#idis-" + AP_FILED.id);
+        await line.waitFor({ state: "attached" });
+        const waits = !(await button.count()) || (await button.isDisabled()) || (await button.getAttribute("aria-disabled")) === "true";
+        if (!waits) await button.evaluate((b) => b.click());
+        if (opts.timers) await p.clock.runFor(200); else await waitFrames(p, 4);
+        return { waits, said: (await line.textContent()).replace(/\s+/g, " "), wrote: await p.evaluate(() => window.__log.filter((l) => l[1] === "items").length) };
+      };
+      const marked = await press({}); if (!marked) return;
+      assert.ok(marked.said.includes("Marked read.") && marked.wrote === 1, "setup: with the mark read, Mark read does not write and say so");
+      const unread = await press(down); if (!unread) return;
+      assert.equal(unread.wrote, 0, "with the mark unread, Mark read wrote to the old store");
+      assert.doesNotMatch(unread.said, /Marked read\./, "with the mark unread, the line says Marked read though nothing was written");
+      assert.ok(unread.waits || /not marked read|not saved/i.test(unread.said), "with the mark unread, the press does not say it was not saved: " + unread.said);
+    });
+  }
+
+  // Lines that say what a reply or a press will do. None can happen on a moved page.
+  const PROMISES = [/Your turn/, /A reply brings each one back/, /It reads this at its next wake/, /to act on now/, /Waiting for triage to reply/,
+    /Waiting for [^.]* to read it/, /Each stands unless you overturn it/, /Each waits for Send/, /It leaves once you close it/];
+  test("moved: no line says what a reply or a press will do, and with no mark each such line shows" + at, async (t) => {
+    const opts = { items: withRuling(), dbExtra: { asks: { ...full().views[HERE_ADDR].asks, q3: askSent("q3") } } };
+    const promised = async (mark) => {
+      const page = await onClaude(t, mark, opts); if (!page) return null;
+      await page.locator("#rstrip .rs-btn").first().waitFor();
+      const heard = new Set();
+      const look = async () => {
+        const words = await page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll("[aria-label], [title]")]
+          .filter((e) => e.checkVisibility()).map((e) => (e.getAttribute("aria-label") || "") + " " + (e.getAttribute("title") || ""))].join(" ").replace(/\s+/g, " "));
+        PROMISES.filter((re) => re.test(words)).forEach((re) => heard.add(String(re)));
+      };
+      await look();
+      await openEvery(page, look);
+      return [...heard].sort();
+    };
+    const on = await promised({}); if (!on) return;
+    assert.deepEqual(on, PROMISES.map(String).sort(), "setup: with no mark the page does not say all of these");
+    assert.deepEqual(await promised(MOVED), [], "the moved page still says these");
+  });
+
+  test("moved: an option does not light up on hover or tap, and with no mark it does" + at, async (t) => {
+    const lit = async (mark, how) => {
+      const page = await onClaude(t, mark, { hasTouch: how === "tap" }); if (!page) return null;
+      const opt = page.locator(`label[for="o-${DECISION.id}-b"]`);
+      const look = () => opt.evaluate((e) => {
+        const o = e.closest(".opt");
+        o.getAnimations({ subtree: true }).forEach((a) => a.finish());
+        const s = getComputedStyle(o);
+        return [s.borderTopColor, s.backgroundColor, s.boxShadow, s.transform].join(" | ");
+      });
+      await opt.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      const rest = await look();
+      await (how === "tap" ? opt.locator(".lab").tap({ force: true }) : opt.hover({ force: true }));
+      await waitFrames(page);
+      return (await look()) !== rest;
+    };
+    for (const how of ["hover", "tap"]) {
+      const on = await lit({}, how); if (on === null) return;
+      assert.equal(on, true, "setup: with no mark an option does not light up on " + how);
+      assert.equal(await lit(MOVED, how), false, "an option on the moved page lights up on " + how);
+    }
+  });
+
+  // A page that takes no send prints no stray value, for each kind of card and row, at rest and with each row opened.
+  test("moved: no text on a moved page or on a repo that takes no sends reads null or undefined" + at, async (t) => {
+    const pair = [mk("null-g1", 641, { group: "nullpair" }), mk("null-g2", 642, { group: "nullpair" })];
+    const groups = { nullpair: { title: "Answer these two together", why: "They go together." } };
+    const store = full(NO_SEND), view = store.views[HERE_ADDR];
+    for (const it of [RULING, ...pair]) view.items[it.id] = it;
+    view.groups = groups;
+    const pages = {
+      "the moved page": await onClaude(t, MOVED, { items: [...withRuling(), ...pair], groups }),
+      "a repo that takes no sends": await openRepo(t, store, { viewport }),
+    };
+    const KINDS = { question: "#item-" + DECISION.id, ruling: "#item-" + RULING.id + ".rcard", "parked line": "#pk-line-" + PARK_A.id, ask: "#asks .askc", "sent card": "#item-" + answered.id, group: ".bundle #item-null-g1" };
+    const found = [];
+    for (const [where, page] of Object.entries(pages)) {
+      if (!page) return;
+      await page.locator("#rstrip .rs-btn").first().waitFor();
+      for (const [kind, sel] of Object.entries(KINDS)) assert.ok(await page.locator(sel).count(), "setup: " + where + " draws no " + kind);
+      const look = async () => found.push(...await page.evaluate((where) => {
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), bad = [];
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          const s = n.textContent.trim();
+          if ((s === "null" || s === "undefined") && !n.parentElement.closest("script, style, template")) bad.push(where + ": " + s + " in ." + n.parentElement.className);
+        }
+        return bad;
+      }, where));
+      await look();
+      await openEvery(page, look);
+    }
+    assert.deepEqual([...new Set(found)], [], "these texts read as a stray value");
   });
 
   // Words he typed before the repo stopped taking sends, seeded where the page keeps them.

@@ -1,6 +1,6 @@
 # Plan: one-step page setup for every repo
 
-Status: steps 1 to 5 built. Deployed: only the test page, a program older than steps 2 and 5. Step 8 is PR 5852. Steps 6, 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
+Status: steps 1 to 5 built. Deployed: only the test page, at commit cfa6f660 (11:23 CST Dec 25, 2026), which holds step 2's Worker code. The page itself is served from `stable`, not from that deploy. Step 8 is PR 5852. Step 6 is part done (its first paste). Steps 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
 
@@ -35,7 +35,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Done.
 4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`). Done: a hosted repo prints no "behind" line, no "freshness unknown" line and no republish ask.
 5. **Page** (`page.html`, `tests/page.test.mjs`). Built: docs/design/page-repo-list.html. Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
-6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret.
+6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret. Part 1, done at 11:23 CST Dec 25, 2026: his one combined command deployed commit cfa6f660 and set the three `READ_` secrets. Part 2, not done: the second deploy and the switch (switch plan, His acts).
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.
 8. **Cloud mail.** The line is built; the mailbox access of a new repo's cloud session is unproven (step 9). Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
 9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, a cloud session there gets write access to `swlshiv/session-mailbox`, and no deploy, key or act by him was needed.
@@ -49,7 +49,7 @@ In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in
 - owner, 2026-12-24 19:44 CST: one key, pasted once per device, opens every repo's page (ruling `own-one-page-key-all-repos`, card 1386), and the page may hold the shared read-only App's key (ruling `own-page-holds-shared-read-key`, card 1387).
 - Open: one grant for step 10, the roll-out to all repos, future ones included, in place of one per repo. Recommend yes.
 - Open: q_max, on the `compassdc` account, outside the org. Whether the shared App reaches it is unread. Its page needs a read App there and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
-- Still his: the deploy grant; his typed reword of the Relayed Grant entry (Q3) before slice 3; the grant for each repo's roll-out; the open questions above; the cloud access act, if step 9 shows it is needed. No deploy and no roll-out is granted. His one command is step 6 (the App key converted and put in as a secret).
+- Still his: the deploy grant; his typed reword of the Relayed Grant entry (Q3) before slice 3; the grant for each repo's roll-out; the open questions above; the cloud access act, if step 9 shows it is needed. No second deploy and no roll-out is granted. His one command, step 6's first part, ran at 11:23 CST Dec 25, 2026 (the App key converted and put in as a secret).
 
 ## Risks
 
