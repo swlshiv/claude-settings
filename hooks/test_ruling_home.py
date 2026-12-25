@@ -55,8 +55,8 @@ def write_tool_use(target_path):
     return {"type": "tool_use", "name": "Write", "input": {"file_path": target_path, "content": "x"}}
 
 
-def bash_tool_use(command):
-    return {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+def bash_tool_use(command, tool="Bash"):
+    return {"type": "tool_use", "name": tool, "input": {"command": command}}
 
 
 def _new_session_at(base, name):
@@ -264,23 +264,26 @@ def case_idle_turn_never_parses_the_whole_transcript():
 # file, blocks that file and only that file.
 
 def case_bash_names_specific_file():
-    session_dir, memory_dir = new_session("case_bash_specific")
-    named_path = os.path.join(memory_dir, "named.md")
-    other_path = os.path.join(memory_dir, "other.md")
-    write(named_path, "# Note\n\nNo home line.\n")
-    write(other_path, "# Note\n\nNo home line either.\n")
-    os.utime(named_path, (FRESH_MTIME, FRESH_MTIME))
-    os.utime(other_path, (FRESH_MTIME, FRESH_MTIME))
-    records = [
-        human_record("update the named note", T0),
-        assistant_record(tool_use=bash_tool_use("cat %s" % named_path)),
-    ]
-    path = write_transcript(session_dir, records)
-    hook = {"transcript_path": path, "cwd": ROOT}
-    reason = rh.run(hook)
-    check("bash_specific: blocks", bool(reason), reason)
-    check("bash_specific: names the file the command named", "named.md" in reason, reason)
-    check("bash_specific: does not name the other file", "other.md" not in reason, reason)
+    # A PowerShell call that writes the memory folder counts as a Bash call does.
+    for tool, command in (("Bash", "cat %s"), ("PowerShell", "Set-Content -Path %s -Value x")):
+        label = "%s_specific" % tool.lower()
+        session_dir, memory_dir = new_session("case_" + label)
+        named_path = os.path.join(memory_dir, "named.md")
+        other_path = os.path.join(memory_dir, "other.md")
+        write(named_path, "# Note\n\nNo home line.\n")
+        write(other_path, "# Note\n\nNo home line either.\n")
+        os.utime(named_path, (FRESH_MTIME, FRESH_MTIME))
+        os.utime(other_path, (FRESH_MTIME, FRESH_MTIME))
+        records = [
+            human_record("update the named note", T0),
+            assistant_record(tool_use=bash_tool_use(command % named_path, tool)),
+        ]
+        path = write_transcript(session_dir, records)
+        hook = {"transcript_path": path, "cwd": ROOT}
+        reason = rh.run(hook) or ""
+        check("%s: blocks" % label, bool(reason), reason)
+        check("%s: names the file the command named" % label, "named.md" in reason, reason)
+        check("%s: does not name the other file" % label, "other.md" not in reason, reason)
 
 
 # ---------------------------------------------------------------------------

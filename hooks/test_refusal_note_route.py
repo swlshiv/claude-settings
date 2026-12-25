@@ -192,10 +192,19 @@ class RouteMatchLimitTests(unittest.TestCase):
     def row(self, pattern):
         return {"id": "r1", "act": "a", "route": "b", "surface": "local", "outcome": "works", "pattern": pattern}
 
-    def matches(self, pattern, command):
+    def matches(self, pattern, command, tool="Bash"):
         with mock.patch.object(route_match, "surface", return_value="local"):
-            rows = route_match.matching_rows([self.row(pattern)], "works", [("Bash", {"command": command})])
+            rows = route_match.matching_rows([self.row(pattern)], "works", [(tool, {"command": command})])
         return bool(rows)
+
+    def test_a_powershell_command_matches_a_row_as_a_bash_command_does(self):
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                self.assertTrue(self.matches("^git push", "git push origin HEAD", tool),
+                                "a row for git push did not match the %s command" % tool)
+        # A tool that runs no shell is matched by its name, never by a command field.
+        self.assertFalse(self.matches("^git push", "git push origin HEAD", "Monitor"),
+                         "a tool that is no shell was matched on its command")
 
     def test_pattern_of_500_chars_is_matched(self):
         self.assertTrue(self.matches("b" * 500, "b" * 500), "a pattern at MAX_PATTERN_CHARS (500) was skipped")

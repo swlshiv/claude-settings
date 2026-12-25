@@ -114,9 +114,10 @@ def failed_pr_create(tid="tu_pr"):
             done(tid, "HTTP 422 Validation Failed: head is invalid", error=True)]
 
 
-def failed_bash(command, tid="tu_b", error=True):
-    """A Bash call that exits 1. `error` False leaves the failure to the result text alone."""
-    return [use("Bash", {"command": command}, tid), done(tid, "Exit code 1\nfatal: failed", error=error)]
+def failed_bash(command, tid="tu_b", error=True, tool="Bash"):
+    """A shell call that exits 1, of the Bash tool unless `tool` names another. `error` False leaves the failure to the
+    result text alone."""
+    return [use(tool, {"command": command}, tid), done(tid, "Exit code 1\nfatal: failed", error=error)]
 
 
 def exit_bash(command, code, tid="tu_x"):
@@ -403,6 +404,8 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
         # The merge, push and push-files routes of the table. Each call lands, so each reply carries the good report.
         cases = (
             ([*failed_bash("gh pr merge 5", "tu_m")], "I cannot merge the PR: `gh pr merge` failed."),
+            ([*failed_bash("gh pr merge 5", "tu_w", tool="PowerShell")],
+             "I cannot merge the PR: `gh pr merge` failed in PowerShell."),
             ([*failed_bash("git push origin HEAD", "tu_p")], "I cannot push: `git push` failed."),
             ([use("mcp__github__push_files", {"branch": "b"}, "tu_f"), done("tu_f", "HTTP 403 Forbidden", error=True)],
              "I cannot push: `mcp__github__push_files` returned 403."),
