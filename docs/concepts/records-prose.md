@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit def8e87fbababd46e0b807fffe61f42876bf8b90
+Built from commit 84d3d2a8268e0086fe3fa098e3988344fafd5416
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -91,7 +91,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 <!-- concept-rulings:begin -->
 Built from store commit 0a465b0e791a5076380dbd0239fb51aa8219af65
 
-Built from records commit def8e87fbababd46e0b807fffe61f42876bf8b90
+Built from records commit 84d3d2a8268e0086fe3fa098e3988344fafd5416
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -151,7 +151,7 @@ Built from records commit def8e87fbababd46e0b807fffe61f42876bf8b90
 - record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
 - record, 2026-12-12: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
-- record, 2026-12-12: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
+- record, 2026-12-24: "One checker for screen text." — plain-prose-lint, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
 - record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
 - record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step
