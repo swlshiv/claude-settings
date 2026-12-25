@@ -47,6 +47,10 @@ rule name (question-judge, the past-ruling rule of hooks/question_form.py, or pa
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
 
+After a push, a session's write and a captured mail print what is left to pass on for the docs they touched (pass_on):
+`notify-step-lane`, `answer-undelivered` and `answer-needs-reply` as stale_pages.py --unread prints them, the step files
+read at the pushed commit. `unknown:` says what was not judged, `note:` that the commit holds no step file; the write stands.
+
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
@@ -56,6 +60,8 @@ An item write reads one transcript when it sets options. One that sets designs o
 --tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
 at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
 that is removed.
+What to pass on costs two git processes (ls-tree and cat-file of the step folder) after a push that touches an item,
+answer or receipt whose item's home could name a step, else none, and writes no file.
 A batch that writes a question or a reply also costs at most one model call (one `claude` process), once however often
 the push is retried, with its guard.log line. A refusal or a lift adds one. A question adds the search of the repo's
 ruling records, which starts git; a reply to an ask adds one ls-tree and one cat-file.
@@ -83,9 +89,10 @@ import mail  # noqa: E402  commit_tree: a commit from a temp index, no working t
 import override  # noqa: E402
 import page_check  # noqa: E402  the one home of the picture check
 import question_form  # noqa: E402  the item and parked-line rules
+import ruled_store  # noqa: E402  the one home of the step folder and its reads
 import shared_names  # noqa: E402  the head of the printed write line
 import splice  # noqa: E402  the one home of the page's designData span
-import stale_pages  # noqa: E402  parse_utc, the store's time read
+import stale_pages  # noqa: E402  parse_utc, the store's time read, and the judge of what to pass on
 import swlshiv_precompaction  # noqa: E402  find_transcript
 import view  # noqa: E402  the one home of the view's bytes
 
@@ -98,7 +105,9 @@ ASK_SESSION_FIELDS = ("owner", "read", "reply", "answered", "home", "filed")  # 
 PUSHES = 3
 PICTURE_FIELDS = {"designs", "options"}  # a write that names one may change what a picture shows
 FULL_ID = re.compile(r"[0-9a-f]{40}")
-PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
+PAGE_SENDER = mail.PAGE_SENDER  # only its mail is captured
+JUDGED_DOCS = (question_form.WAITING_ITEMS, ANSWERS, "receipts")  # one doc id names an item, its answer and its receipt
+PASSED_ON = ("notify-step-lane ", "answer-undelivered ", "answer-needs-reply ", "unknown:")
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
 RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
@@ -341,6 +350,14 @@ def write_store(top, branch, build):
     raise Refused("collision", "other writers landed first %d times" % PUSHES)
 
 
+def push_and_pass_on(top, branch, build, landed):
+    """write_store for a captured mail, then pass_on for what it pushed. `landed` is {commit: (docs, writes)}."""
+    new = write_store(top, branch, build)
+    if new in landed:
+        pass_on(top, new, *landed[new])
+    return new
+
+
 def write_lines(docs, writes, held):
     """One line per write of `writes`, for the Stop hooks; `docs` is the store after them, `held` the items before them,
     which a deleted item takes its n from."""
@@ -353,9 +370,31 @@ def write_lines(docs, writes, held):
         yield "%s n=%s" % (line, n) if str(n).isdigit() else line
 
 
-def batch_commit(top, branch, read_tip, writes, tip, lines):
+def pass_on(top, commit, docs, writes):
+    """Print what the pushed `commit` leaves to pass on, for the docs `writes` touched alone; `docs` is the store after
+    them. The write has landed, so a failure prints `unknown:` and never raises."""
+    try:
+        ids = {write["doc_id"] for write in writes if write["collection"] in JUDGED_DOCS}
+        items, answers, receipts = ([{"id": key, "data": docs[name][key]} for key in sorted(ids & set(docs[name]))]
+                                    for name in JUDGED_DOCS)
+        slugs = {name for row in items for name in stale_pages.home_step_names(row["data"].get("home"))
+                 if ruled_store.STEP_SLUG.match(name)}
+        files = ruled_store.step_files_at(top, commit, slugs) if slugs else {}
+        unknown = []
+        answered, notify, undelivered, unchecked = stale_pages.judge_answers(
+            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown)
+        for line in answered + notify + undelivered + unknown:
+            if line.startswith(PASSED_ON):
+                print(line)
+        if unchecked:
+            print("note: the store commit holds no step file, so no step lane was checked")
+    except Exception as err:  # a Refused from a git read, or a defect in the judge
+        print("unknown: what to pass on was not judged (%s: %s)" % (type(err).__name__, err))
+
+
+def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of):
     """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`. `lines` is
-    filled with the write lines of that commit."""
+    filled with the write lines of that commit, and `docs_of` takes {commit: the store after its writes}."""
     paths = sorted({doc_path(write) for write in writes})
     if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
         raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
@@ -366,6 +405,7 @@ def batch_commit(top, branch, read_tip, writes, tip, lines):
     docs = read_docs(top, tip)
     held = dict(docs[question_form.WAITING_ITEMS])
     new = commit(top, tip, docs, writes)
+    docs_of[new] = docs
     lines[:] = write_lines(docs, writes, held)
     return new
 
@@ -707,6 +747,8 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
     record = "withdraw" if kind == "undo" and body.get("act") == "withdraw" else kind
     trailer = line + ("\n%s%s %s" % (RECORD_LINE, record, target) if record in ("answer", "ask", "withdraw") else "")
 
+    landed = {}  # {commit: (the store after it, its writes)}
+
     def build(tip):
         said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--format=%B%x00", tip])
         if any(line in message.splitlines() for message in said.split("\0")):  # a whole line: ids prefix each other
@@ -714,13 +756,15 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
         docs = read_docs(top, tip)
         writes = captured_writes(docs, kind, target, body)
         if writes:
-            return commit(top, tip, docs, writes, trailer)
+            new = commit(top, tip, docs, writes, trailer)
+            landed[new] = docs, writes
+            return new
         # An empty commit, so an earlier mail's uncapture leaves what this later one says too.
         said_already = (record == "ask" or record == "answer" and docs[ANSWERS].get(target) == body
                         or record == "withdraw" and docs[body["coll"]].get(target) is None)
         return commit(top, tip, docs, [], "%s\n%s%s %s" % (line, HELD_LINE, record, target)) if said_already else None
 
-    return write_store(top, branch, build)
+    return push_and_pass_on(top, branch, build, landed)
 
 
 def withdraw_named(open_mail, coll, target, record):
@@ -748,6 +792,7 @@ def uncapture(branch, mid, addrs, open_mail):
         return None
     check_branch(top, branch)
     line, undone = MAIL_LINE + mid, UNDONE_LINE + mid
+    landed = {}
 
     def build(tip):
         said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--grep=" + undone,
@@ -785,9 +830,13 @@ def uncapture(branch, mid, addrs, open_mail):
             body = {"coll": coll, "prior": None if record == "ask" else parent, "of": newest_at(captured)[1]}
         docs = read_docs(top, tip)
         writes = undo_writes(docs, target, body)
-        return commit(top, tip, docs, writes, undone) if writes else None
+        if not writes:
+            return None
+        new = commit(top, tip, docs, writes, undone)
+        landed[new] = docs, writes
+        return new
 
-    return write_store(top, branch, build)
+    return push_and_pass_on(top, branch, build, landed)
 
 
 def main(argv):
@@ -808,10 +857,11 @@ def main(argv):
         check_lease(top)
         lines = []  # of the last commit built, which is the one pushed: a tip never comes back
         built = {}  # {tip: the batch's commit on it}, so the check before the review and the push build it once
+        docs_of = {}
 
         def build(tip):
             if tip not in built:
-                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines)
+                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of)
             return built[tip]
 
         judge_questions(top, args.branch, args.tip, writes, started, build)
@@ -824,6 +874,7 @@ def main(argv):
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return 1
     print("\n".join([*lines, "wrote %s on %s" % (new, args.branch)]))
+    pass_on(top, new, docs_of[new], writes)
     return 0
 
 
