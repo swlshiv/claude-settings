@@ -1,0 +1,1 @@
+- conflicted-test-file-unread: `_script_file_hit` (hooks/guard_frozen.py, on lane/guard-three-false-alarms) does not read a `test_*` script that a builder may not write, yet a builder may write one in a merge conflict. So a conflicted test script runs unread, and a frozen path it writes passes. Not seen. Fix: read it too. Seen: 2026-12-25 x1
