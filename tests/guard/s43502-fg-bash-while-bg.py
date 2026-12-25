@@ -181,7 +181,7 @@ def fg_allow(name, command, transcript, silent=False, **fields):
 # A foreground lane lint is refused by check-timeout at any limit, with or without background work, so the
 # foreground allow cases below leave it out.
 FG_LONG = (
-    ("verdict", "GUARD_FAMILY=stream verdict python3 hooks/test_guard.py"),
+    ("verdict", "verdict pytest -q"),
     ("pytest", "pytest hooks/test_stall_watch.py"),
     ("npm test", "npm test"),
     ("npm run build", "npm run build"),
