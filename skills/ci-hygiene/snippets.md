@@ -193,8 +193,9 @@ A new branch at the same commit does not help. It marks the same commit. Decisio
 `gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
 `all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run
 `merge <pr> --ready` (a repo with no merge tool: `gh pr ready`), or push anew instead. In a cloud
-session, mark it with MCP `update_pull_request` and `draft: false` (`gh` gets 403 there): after
-`merge <pr> --ready` says it stays a draft, or at once with no merge tool.
+session, `merge <pr> --ready` makes the mark itself; a cloud lane never marks by MCP, which the guard
+refuses. With no merge tool, a session that is not a lane marks by MCP `update_pull_request` and
+`draft: false` (`gh` gets 403 there).
 
 ## 6. Read every run after a merge
 
@@ -256,7 +257,7 @@ ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh
 
 ```sh
 ~/.claude/bin/merge <pr-number> --ready               # the CI-wake hook waits and wakes you
-# cloud session: when it says "stays a draft (", MCP update_pull_request with draft: false (gh gets 403 there)
+# cloud session: it marks by REST (unmeasured); when it says "stays a draft (", do what the reason says
 # a repo with no merge tool: gh pr ready <pr-number>
 gh run view <run-id> --json status,conclusion         # one read, after the notice
 ```

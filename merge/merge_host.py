@@ -1256,11 +1256,17 @@ class Host:
             return f"the head moved from {str(passed)[:9]} to {head[:9]}, which did not pass the ready checks. {answer}."
 
         try:
-            head = self.read_pr(n)["head"]
+            now = self.read_pr(n)
         except _m.Stop as e:
             return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
-        if head != passed:
-            return False, f"{moved(head, 'nothing was sent')} Run `merge {n} --ready` again on the new head."
+
+        def unchecked(head, answer):
+            return _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(head, answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
+
+        if now["head"] != passed:
+            if not now["draft"]:
+                raise unchecked(now["head"], "nothing was sent")
+            return False, f"{moved(now['head'], 'nothing was sent')} Run `merge {n} --ready` again on the new head."
         try:
             failed, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
             answer = f"GitHub answered: {out}"
@@ -1272,7 +1278,7 @@ class Host:
             raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand}") from None
         if back["head"] != passed:
             if not back["draft"]:
-                raise _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(back['head'], answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
+                raise unchecked(back["head"], answer)
             return False, f"{moved(back['head'], answer)} Run `merge {n} --ready` again on the new head."
         if not back["draft"]:
             return True, ""
