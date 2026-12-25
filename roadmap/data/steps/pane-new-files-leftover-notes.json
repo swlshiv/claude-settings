@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-24T23:17:35-06:00",
+ "id": "pane-new-files-leftover-notes",
+ "title": "The changes pane: one stale debt line, one unpinned link check and two wrong or missing rows",
+ "why": "A debt line says new files are not shown, which the change makes false once it merges.",
+ "source": "Review of PR 5830, 23:17 CST Dec 24.",
+ "note": "After PR 5830 merges: delete the plain-diff-untracked-files line in docs/debts/notes.md. No test pins the folder prefix check in mods/plain-diff/hooks/register.mjs. A cut diff of one new file makes the header say some files are not shown. A failed rev-parse drops a folder's files with no row."
+}
