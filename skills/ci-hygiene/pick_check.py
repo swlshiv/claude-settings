@@ -16,7 +16,7 @@ run that ran every test is judged the same. Only failures that the run's change 
 replays them and reads no history. `--profile-file` replays none and says so.
 It asks each planted defect of `.github/known-defects.json` too: `pick-miss` when the pick of the defect's file
 leaves out the suite of its `argv`, `stale-case` when its file or suite cannot be read. A select line `all: <reason>`
-with no other line beside it picks every test: it is no miss, and a `note` gives the reason.
+with no suite beside it picks every test: it is no miss, and a `note` gives the reason.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
 A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`. For zizmor and code-check, only
 when a step of the checkout's workflows runs the check on a change. A changed path that HEAD does not hold is no
@@ -54,7 +54,6 @@ BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 RED_RUNS = os.path.join("skills", "ci-hygiene", "red_runs")  # under --root: the stored red runs that checkout replays
-TEST_NAME = r"(^|/)test_[^/]*$|\.(test|spec)\.[^/.]+$"  # a test by its name, also outside a profile's `tests`
 KNOWN_DEFECTS = ".github/known-defects.json"  # under --root: the planted defects that `mutate_guard --known-defects` replays
 # The home of the records-only rule: the case arm that names the record folders, and the arm that names the records it
 # counts as unmapped. Both are read from this script's own checkout.
@@ -340,7 +339,7 @@ def cannot_tell(line):
 def path_tests(root, parts, path, is_test, answer, said=None):
     """(tests, select-failed lines, missing-test lines) for one changed path, `answer(command, path)` being `select`'s
     result. tests is None when the path runs every test: no part names a test for it, a select failed, or a select
-    answered only `all:` lines for a path that is no test. Such an answer adds (path, line) to `said`."""
+    answered `all:` with no suite beside it for a path that is no test. Such an answer adds (path, line) to `said`."""
     answers = {}  # parts that share one select command share its one run
     chosen, covered, failed, missing = set(), False, [], set()
     for part in parts:
@@ -366,7 +365,14 @@ def path_tests(root, parts, path, is_test, answer, said=None):
     if any(is_test(part, path) for part in parts):
         chosen.add(path)
         covered = True
-    every_test = {line for lines, _ in answers.values() if lines and all(map(cannot_tell, lines)) for line in lines}
+    every_test = set()
+    for command, (lines, _) in answers.items():
+        reasons = [line for line in lines or [] if cannot_tell(line)]
+        files = [mutate_shared.split_suite(line)[0] for line in lines or [] if not cannot_tell(line)]
+        # The list stands only beside a suite: a file that `tests` matches and the checkout holds.
+        if reasons and not any(re.search(part["tests"], file) and os.path.isfile(os.path.join(root, file))
+                               for file in files for part in parts if tuple(part["select"]) == command):
+            every_test.update(reasons)
     if said is not None:
         said.update((path, line) for line in every_test)
     every = every_test and not any(is_test(part, path) for part in parts)  # a test still picks itself
@@ -388,10 +394,9 @@ def planted_defects(root):
     return defects, None
 
 
-def catchers(argv, held, every, parts):
+def catchers(argv, held, every):
     """The tracked files that the words of a defect's `argv` name, the tests of the profile first: a path,
-    `path::case`, or a unittest name with dots. None at all when a word names a test that HEAD does not hold."""
-    tests = [TEST_NAME] + [part["tests"] for part in parts]
+    `path::case`, or a unittest name with dots."""
     found = set()
     for word in argv:
         name = mutate_shared.split_suite(word)[0]
@@ -399,17 +404,13 @@ def catchers(argv, held, every, parts):
         if name not in held:
             dotted = word.split(".")
             modules = ("/".join(dotted[:end]) + ".py" for end in range(len(dotted), 0, -1))
-            names = [name, *modules]
-            name = next((module for module in names[1:] if module in held), None)
-            if (not name and not word.startswith("-") and ("/" in word or "." in word)
-                    and any(re.search(pattern, item) for pattern in tests for item in names)):
-                return set()
+            name = next((module for module in modules if module in held), None)
         if name:
             found.add(name)
     return found & every or found
 
 
-def defect_plan(defects, held, every, parts):
+def defect_plan(defects, held, every):
     """([(id, file, catching suites)] to ask the picker about, one `stale-case` line per entry that cannot be read)."""
     asked, stale = [], []
     for number, defect in enumerate(defects, 1):
@@ -419,7 +420,7 @@ def defect_plan(defects, held, every, parts):
             stale.append("stale-case: %s: its file cannot be read: %s" % (label, path))
             continue
         words = argv if isinstance(argv, list) and all(isinstance(word, str) for word in argv) else []
-        suites = catchers(words, held, every, parts)
+        suites = catchers(words, held, every)
         if suites:
             asked.append((label, path, sorted(suites)))
         else:
@@ -608,7 +609,7 @@ def judge(args, selects):
     said = set()  # (path, `all:` line) of each path that the picker gave every test
     held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
     defects, no_defects = planted_defects(args.root)
-    asked, unread = defect_plan(defects, held, every, parts)
+    asked, unread = defect_plan(defects, held, every)
     # All asks start before the first answer is read, so they run side by side. `selects` runs each path once.
     for path in [path for change in history for path in change] + [path for _, path, _ in asked]:
         for part in parts:
