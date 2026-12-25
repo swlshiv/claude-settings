@@ -1,1 +1,0 @@
-- second-send-drops-undo: a second card Send within 8 seconds of the first drops the first card's Undo on the page. Seen: 2026-12-10 x1

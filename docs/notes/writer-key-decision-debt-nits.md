@@ -1,1 +1,0 @@
-- writer-key-decision-debt-nits: Reviewer nit N1: decision questions-go-to-owner gives the owner's stopgap ruling of 2026-12-11 16:18 CST by its time only, not its words. No record on main or on origin/roadmap holds those words (checked with the open-items list of the ruled-store reader, lint/ruled_store.py, and a git grep of origin/roadmap). Seen: 2026-12-17 x1
