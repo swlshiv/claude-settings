@@ -17250,6 +17250,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
       const u = new URL(url), text = designText(u.pathname.split("/contents/")[1], u.searchParams.get("ref"));
       return text === undefined ? new Response("{}", { status: 404 }) : new Response(text, { status: 200 });
     }
+    // The store repo's page mark, which POST /send reads first.
+    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
