@@ -982,7 +982,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
     part of extra, so its caller pays no timestamp search.
     tasks (True for clean_forward only) also counts a Monitor (toolUseResult taskId, timeoutMs and persistent) and an
-    open local workflow as jobs. Neither has an output path.
+    open local workflow as jobs. Neither has an output path. It also counts a resumed agent whose launch is no job
+    here, such as one that first ran in the foreground, from its latest resume and with no output path.
     flows (a set, filled in place) takes the ids of the open local workflows (toolUseResult taskType local_workflow,
     taskId), which are no jobs of this dict unless tasks is True."""
     workflows = set()
@@ -1098,6 +1099,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
                 except Exception:  # a record ci_events cannot read holds no check-in
                     pass
     sent = sorted(checkins.values(), key=lambda c: c[0] or 0)
+    if tasks:  # a resume runs in the background, whether or not the agent's launch did
+        for k in resumed:
+            jobs.setdefault(k, None)
+            agents.add(k)
     # A job is closed only by a notice or a TaskStop newer than its latest resume. An agent's age counts from that resume.
     open_ids = {k for k in jobs if k not in done or (k in resumed and done[k] < resumed[k][0])}
     if flows is not None:
