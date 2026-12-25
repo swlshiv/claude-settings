@@ -404,9 +404,11 @@ def workflow_command_tests(command: str) -> set:
     return found
 
 
-# `case WORD in` at command position. A pattern may follow on the same line.
+# `case WORD in` at command position. A pattern may follow on the same line. No two alternatives of the word can
+# take the same text, so a failed match never backtracks exponentially.
 WORKFLOW_CASE_OPEN = re.compile(
-    r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+(?:\$\{\{.*?\}\}|\$\([^()]*\)|"[^"]*"|'[^']*'|[^\s"'])+\s+in(?=\s|$)""")
+    r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+"""
+    r"""(?:\$\{\{(?:(?!\}\}).)*\}\}|\$\([^()]*\)|\$(?!\(|\{\{)|"[^"]*"|'[^']*'|[^\s"'$])+\s+in(?=\s|$)""")
 WORKFLOW_CASE_CLOSE = re.compile(r"^\s*esac(?![\w-])")
 
 
