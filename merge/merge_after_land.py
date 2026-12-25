@@ -16,6 +16,11 @@ def holder(root, branch):
             return path
     return None
 
+def standing_root(root, main):
+    """The folder to run git from after a cut: `root` while it stands, else the clone's main worktree `main` (read before the cut) when that
+    stands, else `root` again, so each later step reports what it cannot do."""
+    return main if main and not _m.os.path.isdir(root) and _m.os.path.isdir(main) else root
+
 def ff_main(root, base, commit):
     """Move the local base branch onto `commit`, a commit that origin holds."""
     c, out = _m.git(root, "fetch", "-q", "origin")
@@ -92,11 +97,12 @@ def remove_held_tree(root, branch, held, merged):
     _m.say(f"merge: worktree {held} removed.")
     return True
 
-def cut_branch(root, branch, merged):
+def cut_branch(root, branch, merged, holders=()):
     """Delete the head branch on origin, and here unless it has local-only commits (its tip must be an
     ancestor of `merged`, the head that merged). A worktree that holds the branch goes first when the
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
-    line why. Never fails the merge."""
+    line why. Never fails the merge. -> the folder to run from afterwards (`standing_root`): the cut may remove `root`, the worktree this run
+    acts in. Each of `holders` (the host and the lock) that runs its commands in `root` is moved there too."""
     c, out = _m.git(root, "push", "-q", "origin", "--delete", branch)
     # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
     # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
@@ -105,18 +111,27 @@ def cut_branch(root, branch, merged):
         rc, listed = _m.git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
         gone = rc == 0 and not listed.strip()
     _m.say(f"merge: origin/{branch}: " + ("deleted." if not c else "already deleted." if gone else "not deleted: " + (out.splitlines() or ["?"])[-1]))
-    cut_local(root, branch, merged)
+    new = cut_local(root, branch, merged)
+    if new != root:
+        for held_by in holders:
+            for attr in ("cwd", "root"):  # Host and GhLock run `gh` in cwd; GitLock runs git in root
+                if getattr(held_by, attr, None) == root:
+                    setattr(held_by, attr, new)
+    return new
 
 def cut_local(root, branch, merged):
     """The local half of a branch's cleanup, for the PR's branch: a worktree that holds it goes
     first when the janitor sweep's fast path judges it removable (`remove_held_tree`), else the branch stays (that
     function prints why). The branch is deleted only when its tip is an ancestor of `merged`; a tip outside it holds
-    local-only commits. No --force. A branch that is not here is a no-op."""
+    local-only commits. No --force. A branch that is not here is a no-op. -> the folder to run from afterwards (`standing_root`)."""
     if _m.git(root, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")[0]:
-        return
+        return root
     held = holder(root, branch)
-    if held and not remove_held_tree(root, branch, held, merged):
-        return
+    if held:
+        first = _m.git(root, "worktree", "list", "--porcelain")[1].partition("\n")[0]  # the main worktree is listed first
+        if not remove_held_tree(root, branch, held, merged):
+            return root
+        root = standing_root(root, first.removeprefix("worktree ").strip())
     inside = _m.ancestor(root, f"refs/heads/{branch}", merged)
     if inside is None:
         _m.say(f"merge: {branch} kept here: git could not tell whether its tip is in the merged head {merged[:9]} "
@@ -126,6 +141,7 @@ def cut_local(root, branch, merged):
     else:
         c, out = _m.git(root, "branch", "-D", branch)
         _m.say(f"merge: {branch} here: " + ("deleted." if not c else "not deleted: " + out))
+    return root
 
 def after_merge(root, cmds):
     """Run each command. True when every one passed. A failure never undoes the merge."""
@@ -185,7 +201,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan, the folder to run from: the branch cut may remove `root`). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
     _m.sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
     if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
@@ -216,13 +232,13 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     _m.give_back_pr_lease(root, n, info)  # before the branch cut, which may remove the worktree this run acts in
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
         with _m.timed_phase("branch-delete"):
-            cut_branch(root, branch, sha)
+            root = cut_branch(root, branch, sha, (host, lock))
     judge = _m.prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
     where_else = _m.where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
     if ok:
         _m.say_title_line("fin")
-    return code, judge, where_else
+    return code, judge, where_else, root
 
 JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
 
