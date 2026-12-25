@@ -13125,8 +13125,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.on_main({target: "base\n"})
         tree = self.agent(name)
 
+        said = []
+
         def stops(*args):
-            run_vcs(tree, *IDENT, *args)  # each of these stops, most with a failing exit
+            # Each of these stops, most with a failing exit. `rebase` also stats its commit range as a path in the
+            # tree, which is over the 260 characters that Windows takes unless git may use long paths.
+            run = run_vcs(tree, *IDENT, "-c", "core.longpaths=true", *args)
+            said.append("%s: exit %d, %s" % (" ".join(args), run.returncode, (run.stdout + run.stderr).strip()))
 
         def commits(*texts):
             for text in texts:
@@ -13139,13 +13144,18 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.change(self.repo, {target: text})
             self.vcs(self.repo, "checkout", "-q", "main")
 
-        if operation == "rebase":
-            stops("rebase", "-x", "exit 1", "HEAD~1")
+        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone
+            commits("ours\n")
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
             marks = ("rebase-merge",)
-        elif operation == "rebase-autostash":
-            write(os.path.join(tree, target), "only in the autostash\n")
-            stops("rebase", "--autostash", "-x", "exit 1", "HEAD~1")
-            marks = ("rebase-merge/autostash",)
+            args = ("rebase",)
+            if operation == "rebase-autostash":
+                write(os.path.join(tree, target), "only in the autostash\n")
+                marks, args = ("rebase-merge/autostash",), ("rebase", "--autostash")
+            stops(*args, "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
         elif operation == "cherry-pick":
             stops("cherry-pick", "HEAD")  # empty, so it stops with nothing changed
             marks = ("CHERRY_PICK_HEAD",)
@@ -13184,7 +13194,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             marks = ("MERGE_AUTOSTASH",)
         admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
         require(all(os.path.exists(os.path.join(admin, mark)) for mark in marks),
-                "%s left no %r" % (operation, marks))
+                "%s left no %r; git said: %s" % (operation, marks, "; ".join(said)))
         require(not self.vcs(tree, "status", "--porcelain"), "%s left the tree dirty" % operation)
         return tree
 
