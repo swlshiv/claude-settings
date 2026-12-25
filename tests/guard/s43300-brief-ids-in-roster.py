@@ -346,15 +346,22 @@ roster_send("brief-ids-in-roster: an empty roster, placeholders only, refuses a 
 roster_send("brief-ids-in-roster: an unreadable roadmap ref refuses a bare wrong id", "deny",
             GRANT_TASK + "Runner 10 is " + ROSTER_WRONG + ".", cwd=ROSTER_UNREADABLE, bad=ROSTER_WRONG)
 
-# ---- The other session sends (ruling own-translator-every-family). The desktop app's send is read as the cloud send: any
-# Grant, Lane brief or role-word line. The built-in SendMessage is read only when its first non-blank line, after an
-# optional Grant line, is the lane brief line.
+# ---- The other session sends (ruling own-translator-every-family). The built-in SendMessage, and the desktop send that the
+# app forwards it as, are read only when the first non-blank line, after an optional Grant line, is the lane brief line.
+# The cloud send is read for any Grant, Lane brief or role-word line.
 ROSTER_DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
 ROSTER_LANE_BRIEF = "Lane brief: icon-a. Topic: icons."
 roster_send("brief-ids-in-roster: a desktop Lane brief that names a bare wrong id is refused", "deny",
             ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG, tool=ROSTER_DESKTOP_SEND)
-roster_send("brief-ids-in-roster: a desktop Grant and Task message that names a bare local id is refused", "deny",
-            GRANT_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", bad=BRIEF_LOCAL_ID, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a desktop Grant and Task message with no lane brief line that names a bare local id is "
+            "allowed", "allow", GRANT_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", tool=ROSTER_DESKTOP_SEND)
+ROSTER_PEER_REPORT = "The merge failed on the watcher.\nBrief: the worker " + ROSTER_WRONG + " holds the log."
+roster_send("brief-ids-in-roster: a SendMessage peer report with a mid-message Brief line and an id is allowed", "allow",
+            ROSTER_PEER_REPORT, tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: the same peer report as the desktop send, which forwards a SendMessage, is allowed",
+            "allow", ROSTER_PEER_REPORT, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: the same peer report as the cloud send is refused: its mid-message Brief line is read",
+            "deny", ROSTER_PEER_REPORT, bad=ROSTER_WRONG)
 roster_send("brief-ids-in-roster: a SendMessage Lane brief after a Grant line that names a bare wrong id is refused", "deny",
             ROSTER_GRANT + "\n\n" + ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG,
             tool="SendMessage", target="lane-worker")

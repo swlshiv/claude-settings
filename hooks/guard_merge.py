@@ -4668,7 +4668,7 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     record tags: its live step leases on `cwd`'s origin (_brief_lease_hit), else this transcript's start call of it, by
     that call's Topic, or by its step when it names no topic (topic_hit). A target with neither, or whose start call
     names no step, is refused. The desktop app's send is judged by a live step lease alone (_brief_lease_hit): with no
-    lease, or one that cannot be read, it passes with one stderr line, and its Grant line is not judged. A create_session call that is a lane start (is_lane_create_session: a Lane brief line)
+    lease, or one that cannot be read, it passes with one stderr line. Its Grant line is judged before that read. A create_session call that is a lane start (is_lane_create_session: a Lane brief line)
     is refused unless that line is its first after the Grant line and names a step and a Topic, with no transcript read.
     Fails closed: any error in the reads
     is a refusal, because the guard-wide crash path fails open. Cost: one transcript read and one lease read per brief."""
@@ -4689,6 +4689,8 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         if tool not in APP_SENDS and any(_BRIEF_MARKER_LINE.match(line) for line in lines[1:]):  # a start's marker past its first line is read by no one
             return "lane start whose brief marker is not on the first line after the Grant line", BRIEF_PLACE_REASON
         return None
+    if grant is not None and not grant_line_holds_words(grant):
+        return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool == DESKTOP_SEND_TOOL:
         work, unread = _lease_work(tool_input.get("session_id"), cwd)
         if unread or not work:
@@ -4697,8 +4699,6 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             return None
         hit = _brief_lease_hit(_BRIEF_LINE.match(first), work)
         return (hit[0], BRIEF_DESKTOP_LEASE_TOPIC_REASON) if hit else None
-    if grant is not None and not grant_line_holds_words(grant):
-        return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
         found = _BRIEF_LINE.match(first)
         if found and found.group("topic") and re.match(r"[*_`]*(?:\.(?![A-Za-z0-9_-])|$)", first[found.end("topic"):]):
@@ -5249,9 +5249,10 @@ def _bare_ids_in(text: str) -> list[str]:
 
 def brief_roster_hit(tool: str, tool_input, cwd: str):
     """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that is a
-    lane start (is_lane_create_session; its prompt); a cloud or desktop send_message (APP_SENDS) with a line that starts
+    lane start (is_lane_create_session; its prompt); a cloud send_message with a line that starts
     LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word marker (ROLE_BRIEF_MARKERS), whatever session it goes to; and a
-    SendMessage whose first non-blank line after any Grant line is the lane brief line. An id inside backticks or double
+    desktop send_message or SendMessage whose first non-blank line after any Grant line is the lane brief line (the app
+    forwards a SendMessage as the desktop send, so the two are read alike). An id inside backticks or double
     quotes is data and passes. The cloud send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
     if not isinstance(tool_input, dict):
         return None
@@ -5260,7 +5261,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
         text = sent[1]
         if not isinstance(text, str):
             return None
-        opens = (any(_BRIEF_OPENER.match(ln) for ln in text.splitlines()) if tool in APP_SENDS
+        opens = (any(_BRIEF_OPENER.match(ln) for ln in text.splitlines()) if tool == CLOUD_SEND_TOOL
                  else lane_brief_first_line(tool_input, "message"))
         if not opens:
             return None
