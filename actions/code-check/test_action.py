@@ -852,6 +852,68 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy found problems", out, out)
 
 
+# A bare except (E722) is in ruff's default set and in neither F nor E9, so it shows which set ran.
+STYLE_PY = "def f():\n    try:\n        pass\n    except:\n        pass\n"
+UNDEFINED_PY = "print(nope)\n"
+
+
+class RuffRuleSet(unittest.TestCase):
+    """The shared set F, E9 runs only where no tracked ruff config names select or extend-select."""
+
+    def ran(self, files, rc_want):
+        rc, out = check({".code-check.json": config([]), **files})
+        self.assertEqual(rc, rc_want, out)
+        return out
+
+    def said(self, out):
+        """The runner's own lines, without ruff's output or the ::error copies of it."""
+        return "\n".join(row for row in out.splitlines() if row.startswith("code-check:"))
+
+    def shared_line(self, out):
+        self.assertTrue(one_line_with(self.said(out), "ruff", "F", "E9"), "no line says the shared set ran:\n" + out)
+
+    def own_line(self, out, name):
+        self.assertTrue(one_line_with(self.said(out), "ruff", name), "no line says %s chose the set:\n%s" % (name, out))
+        self.assertFalse(one_line_with(self.said(out), "E9"), "a line says the shared set ran:\n" + out)
+
+    def test_no_config_runs_the_shared_set_and_passes_a_style_matter(self):
+        self.shared_line(self.ran({"a.py": STYLE_PY}, 0))
+
+    def test_no_config_still_fails_an_undefined_name(self):
+        out = self.ran({"a.py": UNDEFINED_PY}, 1)
+        self.assertIn("F821", out)
+        self.shared_line(out)
+
+    def test_configs_that_name_no_set_run_the_shared_set(self):
+        for name, text in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n'), ("ruff.toml", "line-length = 120\n")):
+            with self.subTest(config=name):
+                self.shared_line(self.ran({name: text, "a.py": STYLE_PY}, 0))
+
+    def test_own_wider_select_is_kept(self):
+        out = self.ran({"ruff.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "ruff.toml")
+
+    def test_own_narrower_select_is_kept(self):
+        out = self.ran({"pyproject.toml": '[tool.ruff.lint]\nselect = ["E9"]\n', "a.py": UNDEFINED_PY}, 0)
+        self.own_line(out, "pyproject.toml")
+
+    def test_own_extend_select_alone_is_left_untouched(self):
+        out = self.ran({".ruff.toml": '[lint]\nextend-select = ["B"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, ".ruff.toml")
+
+    def test_nested_config_with_a_select_is_left_untouched(self):
+        out = self.ran({"sub/pyproject.toml": '[tool.ruff]\nselect = ["E", "F"]\n', "sub/b.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "sub/pyproject.toml")
+
+    def test_config_that_does_not_parse_fails_and_is_named(self):
+        # No Python sits under docs/, so ruff itself never reads this file.
+        out = self.ran({"docs/ruff.toml": "select = [\n", "a.py": GOOD_PY}, 1)
+        self.assertTrue(one_line_with(out, "docs/ruff.toml"), out)
+
+
 class CodeCheckCommandLineLength(unittest.TestCase):
     """Windows refuses a command line past 32,767 characters (hooks/limits.json, row windows-cmdline-chars), so ruff and shellcheck
     over every tracked file must start in more than one piece once the list is long. The launch is stubbed: each start records its
