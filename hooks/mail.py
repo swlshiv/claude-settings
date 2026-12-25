@@ -39,7 +39,7 @@ REF = "refs/heads/mail"
 # hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
-PAGE_SENDER = "page/"  # the `from` mark of the waiting page's Worker
+PAGE_SENDER = "page/"  # the `from` mark of the page's Worker
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")

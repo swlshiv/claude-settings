@@ -407,7 +407,7 @@ def pass_on(top, commit, docs, writes):
                 print(line)
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
-    except Exception as err:  # a Refused from a git read, or a bug in the judge
+    except Exception as err:  # a Refused from a git read, or a defect in the judge
         print("unknown: what to pass on was not judged (%s: %s)" % (type(err).__name__, err))
 
 
