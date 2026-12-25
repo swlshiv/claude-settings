@@ -440,6 +440,12 @@ class ReviewFixBase(tm.ReviewEnv):
                 self.assert_refused(rc, out, err)
                 self.assertIn(tm.REVIEW_OLD_HEAD[:9], err, "the refusal does not name the head the failed fix check read from:\n" + err)
                 self.assertIn("no Fix check line", err, "the refusal does not name the new round's log with no Fix check line:\n" + err)
+        with self.subTest("the newer round's log is already posted"):
+            host = self.record_host(tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_FAILED_THREE[:1])),
+                                    tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=tm.ROUNDS_PASSED_TWO)))
+            rc, out, err = self.review_with_base(tm.REVIEW_OLD_HEAD, host, flags=self.two_rounds("FAIL"), verdict="FAIL")
+            self.assert_refused(rc, out, err)
+            self.assertIn("post nothing more", err.lower(), "the refusal does not say that the posted newer round answers the failed one:\n" + err)
 
     def test_the_logs_that_keep_a_failed_fix_verifier_before_its_next_round_are_accepted(self):
         first = tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_PASS))
@@ -454,6 +460,10 @@ class ReviewFixBase(tm.ReviewEnv):
         with self.subTest("a passing fix check after the next round"):
             rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(first, failed, second), flags=self.two_rounds("FAIL"))
             self.assertEqual(rc, 0, "a PASS fix check after round 2 was refused:\n" + out + err)
+        with self.subTest("a log with no Round line sits between the round and the failed one"):
+            passed = tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=(), fix=(tm.fix_verifier_line(),)))
+            rc, out, err = self.review_with_base(self.MID_HEAD, self.record_host(first, passed, commits={tm.REVIEW_HEAD: []}), verdict="FAIL")
+            self.assertEqual(rc, 0, "a FAIL fix check with no newer round, after a log with no Round line, was refused:\n" + out + err)
 
     def assert_refused(self, rc, out, err):
         self.assertEqual(rc, 2, "the fix check was not refused:\n" + out + err)
