@@ -38,6 +38,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import check_glossary  # noqa: E402  the glossary the words group reads; a case patches it in this process
 import layout  # noqa: E402
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
+import _nowindow  # noqa: E402  the hang stop's one number (decision hang-stop)
 import rule_audit  # noqa: E402  the live anchors the supersede group reads; a case patches it in this process
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
@@ -2215,6 +2217,8 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
 
 
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
+# git's silence stop for a checkout fetch, as a workflow's top-level variables (decision hang-stop): 1 byte, the hang stop's number.
+HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n  GIT_HTTP_LOW_SPEED_TIME: "%d"\n' % _nowindow.HANG_SECONDS_DEFAULT
 # A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
 HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
 SNIPPETS = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "snippets.md")
@@ -2271,7 +2275,7 @@ class ChildCiSteps:
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
         text = self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
         # Compliant with the hang stop: the default shell, and a download step in each job with a `run:` step.
-        text = self.swap(text, "jobs:\n", HANG_DEFAULTS + "jobs:\n")
+        text = self.swap(text, "jobs:\n", HANG_GIT + HANG_DEFAULTS + "jobs:\n")
         for first in ('      - name: "Lint ', "      - name: Mac's step", "      - run: echo publish"):
             text = self.swap(text, first, HANG_DOWNLOAD + first)
         if shared:
@@ -3133,9 +3137,48 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         self.assertEqual((code, head(out)), (self.CODES[want][0], "ci: " + self.CODES[want][1]), out)
         return graded
 
+    @staticmethod
+    def indented(block):
+        """A top-level block as a job's key."""
+        return "".join("    %s\n" % line for line in block.splitlines())
+
+    def test_a_checkout_with_no_silence_stop_for_git_is_a_gap(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        limit, seconds = '  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n', '  GIT_HTTP_LOW_SPEED_TIME: "600"\n'
+        steps = HANG_DOWNLOAD + checkout + self.RUN
+        for case, text in (
+                ("no variable", self.wf(self.one(steps))),
+                ("a checkout job with no run step", self.wf(self.one(checkout), top="")),
+                ("a quoted ref", self.wf(self.one('      - uses: "actions/checkout@v4"  # the tree\n'), top="")),
+                ("the limit alone", self.wf(self.one(steps), top="env:\n" + limit + HANG_DEFAULTS)),
+                ("the time alone", self.wf(self.one(steps), top="env:\n" + seconds + HANG_DEFAULTS)),
+                ("a time of 0, which turns the stop off",
+                 self.wf(self.one(steps), top="env:\n" + limit + seconds.replace("600", "0") + HANG_DEFAULTS)),
+                ("the two lines only in a comment",
+                 self.wf(self.one(steps), top="".join("# %s\n" % line for line in HANG_GIT.splitlines()) + HANG_DEFAULTS)),
+                ("the stop on another job only",
+                 self.wf(self.one(more=self.indented(HANG_GIT), name="other"), self.one(steps)))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "gap", "probed", "extra.yml", 'GIT_HTTP_LOW_SPEED_LIMIT: "1"',
+                          'GIT_HTTP_LOW_SPEED_TIME: "%d"' % _nowindow.HANG_SECONDS_DEFAULT)
+
+    def test_a_silence_stop_that_cannot_be_read_is_unknown(self):
+        steps = HANG_DOWNLOAD + "      - uses: actions/checkout@v4\n" + self.RUN
+        for case, top in (
+                ("an expression", HANG_GIT.replace('"600"', "${{ vars.LOW_SPEED }}")),
+                ("a flow map", "env: {GIT_HTTP_LOW_SPEED_LIMIT: 1, GIT_HTTP_LOW_SPEED_TIME: 600}\n")):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(steps), top=top + HANG_DEFAULTS)), "unknown", "probed", "extra.yml")
+
     def test_a_hang_stopped_child_passes(self):
         step = "      - shell: %s\n        run: echo x\n"
         job_default = "    defaults:\n      run:\n        shell: %s\n" % hang_line()
+        checkout = "      - uses: actions/checkout@v4\n"
+        tree = checkout + HANG_DOWNLOAD + self.RUN
+        own = ("        env:\n          GIT_HTTP_LOW_SPEED_LIMIT: 1000  # a child's own numbers\n"
+               "          GIT_HTTP_LOW_SPEED_TIME: '20'\n")
+        pairs = ('env:\n  GIT_CONFIG_COUNT: "2"\n  GIT_CONFIG_KEY_0: http.lowSpeedLimit\n  GIT_CONFIG_VALUE_0: "1"\n'
+                 '  GIT_CONFIG_KEY_1: http.lowSpeedTime\n  GIT_CONFIG_VALUE_1: "600"\n')
         # The form a real child writes: the folder above RUNNER_WORKSPACE in its own name, then the file only if it is there.
         real = (hang_line().replace("p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+",
                                     "w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+")
@@ -3144,6 +3187,12 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("a real child's line", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % real)),
                 ("the workflow default", self.wf(self.one())),
                 ("the job default alone", self.wf(self.one(more=job_default), top="")),
+                ("a checkout under a top-level silence stop", self.wf(self.one(tree), top=HANG_GIT + HANG_DEFAULTS)),
+                ("a checkout under its job's silence stop", self.wf(self.one(tree, more=self.indented(HANG_GIT)))),
+                ("a checkout step's own silence stop", self.wf(self.one(checkout + own + HANG_DOWNLOAD + self.RUN))),
+                ("a checkout under git config pairs", self.wf(self.one(tree), top=pairs + HANG_DEFAULTS)),
+                ("checkout only in a comment and a run block", self.wf(self.one(
+                    HANG_DOWNLOAD + "      # - uses: actions/checkout@v4\n      - run: |\n          uses: actions/checkout@v4\n"))),
                 ("a job default with no shell keeps the workflow's",
                  self.wf(self.one(more="    defaults:\n      run:\n        working-directory: a\n"))),
                 ("a step shell that wraps bash", self.wf(self.one(HANG_DOWNLOAD + step % hang_line(shell="bash")), top="")),
@@ -3198,6 +3247,9 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
 
     def test_the_published_hang_stop_text_passes(self):
         defaults, download = self.published()
+        # The block gives git's silence stop above `defaults:`, so a child that copies it gets both.
+        self.assertIn(HANG_GIT, defaults.split("defaults:")[0], "the published block does not give git's silence stop above `defaults:`")
+        download += "      - uses: actions/checkout@v4\n"
         value = defaults.split("shell: ", 1)[1].rstrip("\n")
         double = '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
         for case, shell in (("as published", value), ("in YAML single quotes", "'%s'" % value.replace("'", "''")),
@@ -3321,7 +3373,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
     def test_a_workflow_or_job_with_no_run_step_needs_no_hang_shell(self):
         call = "  called:\n    uses: example/x/.github/workflows/y.yml@v1\n"
         uses = self.one("      - uses: actions/checkout@v4\n        with:\n          path: 'run: x'\n")
-        for case, text in (("only `uses:` steps", self.wf(uses, top="")),
+        for case, text in (("only `uses:` steps", self.wf(uses, top=HANG_GIT)),
                            ("a reusable-workflow call", self.wf(call, top=""))):
             with self.subTest(case=case):
                 self.hang(self.extra(text), "pass")
