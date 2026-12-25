@@ -3518,7 +3518,7 @@ def _tree_leaks(path: str, head: str, trees):
     archive push would send, read from the trees it pushes."""
     new_names, blobs = set(), set()
     for tree in trees:
-        listed = _git_ok(path, ["--no-replace-objects", "diff-tree", "-r", "--raw", "--no-abbrev", "-z",
+        listed = _git_ok(path, ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-abbrev",
                                 "--no-renames", head, tree])
         if listed is None:
             return "unreadable", NO_DIRTY
