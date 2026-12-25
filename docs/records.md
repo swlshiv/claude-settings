@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ee3a592c02b916db3f9836fac14a382ae0a49aa5
+Built from commit 24bfb91e6873bafdf9ae944786bade825446d13c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -931,7 +931,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `two-agent-merge-silent-undo` | A builder cannot edit tests and a test-author cannot edit product code. | [`docs/debts/two-agent-merge-silent-undo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/two-agent-merge-silent-undo.md) |
 | `two-worktrees-unexpanded-target` | A `cd` or `git -C` target the guard cannot expand, such as `"$(git rev-parse --show-toplevel)"`, `$REPO` or `"$(pwd)"`, names a folder that does not exist. | [`docs/debts/two-worktrees-unexpanded-target.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/two-worktrees-unexpanded-target.md) |
 | `unavailable-duo-matches-guard` | The simulator name match in `hooks/guard.py` also counts devices that are unavailable, such as a deleted phone that is still listed. | [`docs/debts/unavailable-duo-matches-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unavailable-duo-matches-guard.md) |
-| `unlock-delete-no-check` | After retry-net-method-safe, a 5xx on the lock-release DELETE stops the unlock with a network stop, and the lock stays until it expires. | [`docs/debts/unlock-delete-no-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unlock-delete-no-check.md) |
+| `unlock-delete-no-check` | After retry-net-method-safe, a 5xx on the unlock DELETE stops the unlock with a network stop, and the lock stays until it expires. | [`docs/debts/unlock-delete-no-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unlock-delete-no-check.md) |
 | `unnamed-ready-refuses-pushes` | After a ready call on a PR with no visible branch, the Stop hook blocks again on every unrelated push. | [`docs/debts/unnamed-ready-refuses-pushes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unnamed-ready-refuses-pushes.md) |
 | `unreadable-pid-verdict-inline` | Seven janitor sites each decide that a pid this user cannot read is no holder. | [`docs/debts/unreadable-pid-verdict-inline.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unreadable-pid-verdict-inline.md) |
 | `unstarted-conflict-unmeasured` | `lint/report_guard.py` passes an Unstarted wait that says "measured conflict in <file>" when the file name parses. | [`docs/debts/unstarted-conflict-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unstarted-conflict-unmeasured.md) |

@@ -1,6 +1,6 @@
 # Concept: owner-grants
 
-Built from commit ee3a592c02b916db3f9836fac14a382ae0a49aa5
+Built from commit 24bfb91e6873bafdf9ae944786bade825446d13c
 
 Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -87,9 +87,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 4c3b3a910d3cd34b315301860f050b39e9ecc809
+Built from store commit 5d0a0c76a8f29c38c678ff6a9e56a9921be484b6
 
-Built from records commit ee3a592c02b916db3f9836fac14a382ae0a49aa5
+Built from records commit 24bfb91e6873bafdf9ae944786bade825446d13c
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -217,7 +217,7 @@ Built from records commit ee3a592c02b916db3f9836fac14a382ae0a49aa5
 - record, 2026-11-01: "Repos." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Page filing." — owner-feedback-inbox, no step
 - record, no date: "Page answer clears a queued send." — owner-feedback-inbox, no step
-- record, 2026-12-05: "Repeats." — owner-feedback-inbox, no step
+- record, 2026-11-11: "Repeats." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
 - record, no date: "An answered question needs a reply." — owner-feedback-inbox, no step
 - record, no date: "The audit hold defers the block." — owner-feedback-inbox, no step
