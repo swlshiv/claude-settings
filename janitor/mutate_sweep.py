@@ -1975,13 +1975,14 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
 
     # What hooks/test_git_reads.py reads beyond the above: itself, every merge module and the alarm files.
     shutil.copy(os.path.join(REPO_ROOT, "hooks", "test_git_reads.py"), hooks_dir)
-    for name in sorted(os.listdir(os.path.join(REPO_ROOT, "merge"))):
+    merge_dir = os.path.dirname(os.path.join(REPO_ROOT, "merge/merge.py"))  # the form lint/test_check_landed_dirs.py accepts
+    for name in sorted(os.listdir(merge_dir)):
         if name.endswith(".py") and not name.startswith("test_"):
-            shutil.copy(os.path.join(REPO_ROOT, "merge", name), os.path.join(scaffold, "merge"))
+            shutil.copy(os.path.join(merge_dir, name), os.path.join(scaffold, "merge"))
     alarm = os.path.join(scaffold, "actions", "ci-alarm")  # merge/merge_host.py reads both on import
     os.makedirs(alarm, exist_ok=True)
-    for name in ("events.json", "clear_rule.py"):
-        shutil.copy(os.path.join(REPO_ROOT, "actions", "ci-alarm", name), alarm)
+    for rel in ("actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"):
+        shutil.copy(os.path.join(REPO_ROOT, rel), alarm)
 
     sweep_text = mutated_text if mutated_target == "sweep" else sources["sweep"]
     session_end_text = (
