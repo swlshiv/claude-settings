@@ -240,6 +240,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from xml.etree import ElementTree
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -277,7 +278,8 @@ SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|t
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 # The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
 WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
-GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
+# A source may say what "is generated from this file"; that is no claim about itself.
+GENERATED = re.compile(r"(?<!not )\bgenerated\b(?!\s+from\s+this\s+file)|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
 RANGE = NUM + r"( ?(-|to|or) ?" + NUM + r")?"
@@ -541,6 +543,11 @@ def probe_design(root):
     return finish("design", lines, worst, 0 if worst == "in shape" else 1)
 
 
+def unread_lines(unread):
+    """One `unknown` item line for each file a group needed and could not read."""
+    return ["  unreadable file: unknown - %s cannot be read" % rel for rel in unread]
+
+
 def cited(text, match):
     """True when the cap sits inside a pair of quotes, so the line quotes it."""
     start, end = match.start(), match.end()
@@ -554,12 +561,17 @@ def probe_lanecap(root):
     except (layout.LayoutError, KeyError) as err:
         raise CannotRun(str(err))
     where = [f for f in tracked(root) if f.endswith(".md") and (f.startswith(tuple(p + "/" for p in plans)) or re.search(r"(^|/)[^/]*brief", f, re.I))]
-    hits, owned = [], []
+    hits, owned, unread = [], [], []
     for rel in where:
-        for number, text in enumerate((read(root, rel) or "").splitlines(), 1):
+        body = read(root, rel)
+        if body is None:
+            unread.append(rel)
+        for number, text in enumerate((body or "").splitlines(), 1):
             if any(not cited(text, m) for m in LANE_CAP.finditer(text)):
                 (owned if OWNER_NAMED.search(text) else hits).append("%s:%d: %s" % (rel, number, text.strip()[:160]))
-    lines = ["  guessed cap? %s" % h for h in hits] + ["  owner-named, passes: %s" % h for h in owned]
+    lines = ["  guessed cap? %s" % h for h in hits] + ["  owner-named, passes: %s" % h for h in owned] + unread_lines(unread)
+    if unread and not hits:
+        return finish("lanecap", lines, "unknown - %d brief or plan file(s) cannot be read" % len(unread), 2)
     if hits:
         return finish("lanecap", lines, "out - %d cap(s) to read in %d brief or plan file(s)" % (len(hits), len(where)), 1)
     return finish("lanecap", lines, "in shape - %d brief or plan file(s) read" % len(where), 0)
@@ -938,24 +950,31 @@ def folded(lines):
 
 def probe_playwright(root):
     files = tracked(root)
-    hits, seen = [], False
+    hits, unread, seen = [], [], False
     for rel in files:
-        if PW_FILE.search(rel):
-            lines = list(enumerate(uncommented(read(root, rel) or ""), 1))
-        elif rel == "package.json" or rel.endswith("/package.json"):
+        manifest = rel == "package.json" or rel.endswith("/package.json")
+        if not (PW_FILE.search(rel) or manifest):
+            continue
+        body = read(root, rel)
+        if body is None:
+            unread.append(rel)
+            continue
+        if manifest:
             try:
-                scripts = json.loads(read(root, rel) or "{}").get("scripts") or {}
+                scripts = json.loads(body or "{}").get("scripts") or {}
             except (ValueError, AttributeError):
                 continue
             lines = [("script " + k, v) for k, v in scripts.items() if isinstance(v, str)]
         else:
-            continue
+            lines = list(enumerate(uncommented(body), 1))
         for where, text in lines:
             seen = seen or "playwright" in text
             if PW_APT.search(text):
                 hits.append("  apt install: %s:%s: %s" % (rel, where, text.strip()[:160]))
     if hits:
-        return finish("playwright", hits, "out - %d install(s) run apt; use actions/playwright-setup" % len(hits), 1)
+        return finish("playwright", hits + unread_lines(unread), "out - %d install(s) run apt; use actions/playwright-setup" % len(hits), 1)
+    if unread:
+        return finish("playwright", unread_lines(unread), "unknown - %d file(s) cannot be read" % len(unread), 2)
     return finish("playwright", [], "in shape - no apt step" if seen else "n/a - no Playwright install", 0)
 
 
@@ -978,9 +997,17 @@ SLOW_TESTS = "slow tests"  # the item's name
 UI_ASKED_EVENTS = ("workflow_dispatch", "schedule")  # a run by hand or at a set time, never one per change
 UI_SPARED_RUNNERS = ("ubuntu-", "windows-")  # a runner with no Xcode runs no command of the workflow-level `env:`
 LABEL_TEST = re.compile(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'[^']*'\s*\)")
+COMPILE_ACTIONS = {"build", "build-for-testing", "test", "archive", "analyze"}
+# `${{ env.NAME }}`, `${NAME}` or `$NAME` in a `run:` script.
+ENV_REF = re.compile(r"\$\{\{ *env\.(\w+) *\}\}|\$\{(\w+)\}|\$(\w+)")
 INFO_FLAGS = {"-version", "-showsdks", "-list", "-showBuildSettings", "-help"}  # xcodebuild prints and builds nothing
 TEST_ACTIONS = {"test", "test-without-building"}
 UI_BUNDLE = "bundle.ui-testing"
+XCSCHEME = re.compile(r"([^/]+\.xcodeproj)/xcshareddata/xcschemes/([^/]+)\.xcscheme$")
+# One pass over a project.pbxproj: a quoted string is kept, so a comment opener inside it opens no comment.
+PBX_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*', re.S)
+PBX_OBJECT = re.compile(r'\{((?:"(?:\\.|[^"\\])*"|[^{}"])*)\}')
+PBX_VALUE = r'(?<![\w.])%s\s*=\s*("(?:\\.|[^"\\])*"|[^;\s]+)\s*;'
 # A mark that opens or ends a command. Quote marks are read as nothing: a quoted `run:` value and a `bash -c "..."` argument hold
 # commands, so `;`, `|`, `&` and a backtick are marks inside quotes too. A parenthesis in quotes is text, as in a simulator name
 # (`iPad Pro (12.9-inch)`), unless it closes a `$(` opened in the same quote. A backtick pair is one `$(` and one `)`.
@@ -1069,18 +1096,13 @@ def shell_words(line, make=False):
     return words + ["".join(word)] * bool(word)
 
 
-def xcodebuild_runs(text, make=False):
-    """The arguments of each `xcodebuild` command in `text` (comments already cut), one list per command. A command
-    ends at a COMMAND_MARKS mark or the line end. A `$(` or a backtick opens an inner command and keeps the outer group
-    aside, restored at the close, so an action after a substitution in an argument stays in the run. A Make recipe
-    prefix (`@`, `-`, `+`) is no part of the name."""
-    runs = []
-
-    def end(group):  # `${NAME:-xcodebuild}` names xcodebuild; `make` reads each line as a Make recipe line
-        names = [PARAM_DEFAULT.sub(r"\1", w.lstrip(MAKE_RECIPE_PREFIXES)).rsplit("/", 1)[-1] for w in group]
-        if "xcodebuild" in names and not PRINTERS & set(names[:names.index("xcodebuild")]):
-            runs.append(group[names.index("xcodebuild") + 1:])
-
+def command_words(text, make=False):
+    """The words of each command in `text` (comments already cut), one list per command. A command ends at a
+    COMMAND_MARKS mark or the line end. A `$(` or a backtick opens an inner command and keeps the outer group aside,
+    restored at the close, so an argument after a substitution stays in its command. `make` reads each line as a Make
+    recipe line. A step name line is text."""
+    commands = []
+    end = commands.append
     for line in text.splitlines():
         group, outer = [], []  # `outer`: (opener, the group set aside at it), innermost last
         for word in [] if STEP_NAME.match(line) else shell_words(line, make):
@@ -1099,6 +1121,17 @@ def xcodebuild_runs(text, make=False):
         end(group)
         for _opener, held in reversed(outer):  # a substitution left open at the line end
             end(held)
+    return commands
+
+
+def xcodebuild_runs(text, make=False):
+    """The arguments of each `xcodebuild` command in `text` (command_words). A Make recipe prefix (`@`, `-`, `+`) is no
+    part of the name, and `${NAME:-xcodebuild}` names xcodebuild."""
+    runs = []
+    for group in command_words(text, make):
+        names = [PARAM_DEFAULT.sub(r"\1", w.lstrip(MAKE_RECIPE_PREFIXES)).rsplit("/", 1)[-1] for w in group]
+        if "xcodebuild" in names and not PRINTERS & set(names[:names.index("xcodebuild")]):
+            runs.append(group[names.index("xcodebuild") + 1:])
     return runs
 
 
@@ -1151,9 +1184,70 @@ def lacks_diagnostics(text, make=False):
     return False
 
 
-def compiles_app(text):
-    """True when a workflow compiles the app: a make target that does, or an `xcodebuild` that is no info-only call."""
-    return bool(MAKE_COMPILE.search(text)) or any(not INFO_FLAGS & set(run) for run in xcodebuild_runs(text))
+def make_or_swift(pattern, script):
+    """True when one command of `script` matches `pattern`. The words from a printer on are text."""
+    for words in command_words(script):
+        printer = next((i for i, w in enumerate(words) if w in PRINTERS), len(words))
+        if pattern.search(" ".join(words[:printer])):
+            return True
+    return False
+
+
+def tests_package(script):
+    """True when a `run:` script runs the package tests."""
+    return make_or_swift(PACKAGE_TESTS, script)
+
+
+def compiles_app(script):
+    """True when a `run:` script compiles the app: a make target that does, or an `xcodebuild` that is no info-only call
+    and does more than `test-without-building`."""
+    return make_or_swift(MAKE_COMPILE, script) or any(
+        not INFO_FLAGS & set(run) and ("test-without-building" not in run or COMPILE_ACTIONS & set(run))
+        for run in xcodebuild_runs(script))
+
+
+def env_values(text, indent):
+    """{name: value} of the one-line entries of the `env:` map whose key sits at `indent` spaces."""
+    from all_jobs_passed_rules import yaml_scalar
+    found = re.search(r"^(?: {%d}| {%d}- )env:[ \t]*\n((?: {%d,}\S.*(?:\n|$)|[ \t]*\n)*)"
+                      % (indent, max(indent - 2, 0), indent + 1), text, re.M)
+    body = found.group(1) if found else ""
+    return {name: yaml_scalar(value) for name, value in re.findall(r"^ *([A-Za-z_]\w*):[ \t]*(\S.*?)[ \t]*$", body, re.M)}
+
+
+def ready_scripts(text):
+    """(scripts, unread) of one uncommented workflow. `scripts`: each `run:` script that can start on a ready pull
+    request with no label, with each `env:` value put in place of its name. A job or step whose `if:` cannot be told
+    counts. `unread`: True when the `on:`, the jobs or a job's steps have a shape that is not read."""
+    events = ci_triggers(text)
+    names = ci_job_names(text)
+    if events is None:
+        return [], True
+    if "pull_request" not in events:
+        return [], False
+    if names is None:
+        return [], True
+    types = events["pull_request"]
+    kinds = [k for k in (CI_EVENT_TYPES[:3] if types is None else types) if k in CI_EVENT_TYPES]
+    flows = [(kind, CiWorkflow(text, (kind,), True)) for kind in kinds]
+    shared = env_values(text, 0)
+    scripts, unread = [], False
+    for job in names:
+        for kind, flow in flows:
+            if flow.runs(job, "pull_request", False) is False:
+                continue
+            steps = flow.steps(job)
+            unread = unread or (not steps and re.search(r"^    steps:", flow.block(job), re.M) is not None)
+            job_env = {**shared, **env_values(flow.block(job), 4)}
+            for step in steps:
+                if flow.step_runs(job, step, "pull_request", False) is False:
+                    continue
+                values = {**job_env, **env_values(step, 8)}
+                script = strip_heredoc_bodies(ci_script(step))
+                script = ENV_REF.sub(lambda m: values.get(m.group(1) or m.group(2) or m.group(3), m.group(0)), script)
+                if script and script not in scripts:
+                    scripts.append(script)
+    return scripts, unread
 
 
 def xcodegen_tests(text):
@@ -1192,19 +1286,51 @@ def xcodegen_tests(text):
     return targets, schemes
 
 
+def xcodeproj_tests(files, texts):
+    """[({target: type}, {scheme: [test target]})] of each tracked .xcodeproj, in xcodegen_tests' shape. `texts`:
+    {path: text} of each project.pbxproj and shared .xcscheme that could be read. A scheme that does not parse, or
+    that names a test plan, is left out, so a run that needs it stays unresolved."""
+    out = []
+    for pbx in (f for f in files if PBXPROJ.search(f)):
+        folder = pbx.rsplit("/", 1)[0]
+        targets, schemes = {}, {}
+        bare = PBX_COMMENT.sub(lambda m: m.group(1) or " ", texts.get(pbx, ""))
+        for block in PBX_OBJECT.findall(bare):
+            found = {key: re.search(PBX_VALUE % key, block) for key in ("isa", "name", "productType")}
+            if found["isa"] and found["isa"].group(1) == "PBXNativeTarget" and found["name"] and found["productType"]:
+                name, kind = (found[key].group(1).strip('"') for key in ("name", "productType"))
+                targets[name] = kind.replace("com.apple.product-type.", "")
+        for rel in files:
+            match = XCSCHEME.search(rel)
+            if not match or not rel.startswith(folder + "/") or rel not in texts:
+                continue
+            try:
+                tree = ElementTree.fromstring(texts[rel].encode("utf-8"))
+            except ElementTree.ParseError:
+                continue
+            action = tree.find("TestAction")
+            if action is None or action.find("TestPlans") is not None:
+                continue
+            schemes[match.group(2)] = [ref.get("BlueprintName") for ref in
+                                       action.findall("Testables/TestableReference/BuildableReference")]
+        out.append((targets, schemes))
+    return out
+
+
 def runs_ui_bundle(args, specs):
     """True when an `xcodebuild test` run may cover a UI-test bundle: it does, or it cannot be resolved (today's gap).
     `-only-testing:<target>` names what runs; with none, the scheme's test targets do (XcodeGen makes a scheme named for each
-    target). `specs`: the (targets, schemes) of each iOS project.yml."""
+    target). `specs`: the (targets, schemes) of each iOS project.yml, or with none, of each tracked .xcodeproj. A
+    third value False marks a .xcodeproj, where only a shared scheme file says what a scheme tests."""
     only = [a.split(":", 1)[1].split("/")[0] for a in args if a.startswith("-only-testing:")]
     scheme = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-scheme"), None)
     verdicts = []
-    for targets, schemes in specs:
+    for targets, schemes, *generated in specs:
         if only:
             names = only
         elif scheme in schemes:
             names = schemes[scheme]
-        elif scheme in targets and targets[scheme] != "application":
+        elif generated != [False] and scheme in targets and targets[scheme] != "application":
             names = [scheme]
         else:
             continue
@@ -1309,48 +1435,66 @@ def ci_exemption(root, files):
 def probe_ios(root):
     files = tracked(root)
     pbx = [f for f in files if PBXPROJ.search(f)]
-    specs = [f for f in files if XCODEGEN.search(f) and re.search(r"\biOS\b", read(root, f) or "")]
+    projects_yml = {f: read(root, f) for f in files if XCODEGEN.search(f)}
+    specs = [f for f, t in projects_yml.items() if t is not None and re.search(r"\biOS\b", t)]
+    lost_specs = [f for f, t in projects_yml.items() if t is None]
     if not pbx and not specs:
+        if lost_specs:  # an unread project.yml may be an iOS app's
+            return finish("ios", unread_lines(lost_specs), "unknown - a project.yml cannot be read", 2)
         return finish("ios", [], "n/a - no iOS app (no project.yml for iOS, no .xcodeproj)", 0)
     grades, lines = [], []
+    flows = [f for f in files if WORKFLOW.search(f)]
+    packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
+    scripts = [f for f in files if f == "Makefile" or f.endswith(".sh")]
+    raw = {f: read(root, f) for f in files if f in pbx or f in flows or f in packages or f in scripts
+           or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
+    # A scheme that cannot be read is not named here: a run that needs it stays a `slow tests` gap.
+    unread = lost_specs + [f for f, t in raw.items() if t is None and not XCSCHEME.search(f)]
 
-    def item(name, grade, why):
+    def item(name, grade, why, reads=(), absent=False):
+        """`reads`: the files that could change the line. `absent`: the gap says a thing was found nowhere."""
+        lost = [f for f in reads if f in unread]
+        if lost and (grade != "gap" or absent):
+            grade, why = "unknown", "%s cannot be read" % ", ".join(lost)
         grades.append(grade)
         lines.append("  %s: %s - %s" % (name, grade, why))
 
-    text = {f: "\n".join(uncommented(read(root, f) or "")) for f in files
-            if f in pbx or f in specs or WORKFLOW.search(f) or f.endswith("Package.swift") or f in ("tools/ios-ship.json", "Makefile")}
-    make = make_recipes(read(root, "Makefile") or "") if "Makefile" in files else None
-    if make is None:
+    text = {f: "\n".join(uncommented((projects_yml.get(f) if f in specs else raw.get(f)) or ""))
+            for f in [*specs, *raw]}
+    makefile = raw.get("Makefile")
+    make = make_recipes(expand_make_vars(makefile or "")) if "Makefile" in files else None
+    if "Makefile" in unread:
+        for name in ("make targets", "ship path"):
+            item(name, "unknown", "Makefile cannot be read")
+    elif make is None:
         item("make targets", "gap", "no Makefile with %s" % ", ".join(IOS_TARGETS))
         item("ship path", "gap", "no Makefile, so no phone or testflight target")
     else:
         missing = [t for t in IOS_TARGETS if t not in make]
         item("make targets", "gap" if missing else "pass", "Makefile lacks %s" % ", ".join(missing) if missing else "Makefile has %s" % ", ".join(IOS_TARGETS))
-        # A recipe may name the tool through a variable, as in `$(SHIP) install`.
+        # The recipes are expanded, so a variable reads as its value. Only an unset SHIP or IOS_SHIP may stand unread.
         wrapped = [t for t, job in (("phone", "install"), ("testflight", "testflight"))
-                   if t in make and not re.search(r"(\bios-ship|\$[({]\w+[)}])\s+%s\b" % job, make[t])]
+                   if t in make and not re.search(r"((?<![\w-])ios-ship|\$[({](IOS_)?SHIP[)}])\s+%s\b" % job, make[t])]
         item("ship path", "gap" if wrapped else "pass",
              "Makefile target does not call ios-ship: %s" % ", ".join(wrapped) if wrapped else "phone and testflight call ios-ship")
     item("project file", "partial" if pbx else "pass",
          "%s is tracked; use a project.yml and XcodeGen" % ", ".join(pbx) if pbx else "XcodeGen: %s" % ", ".join(specs))
-    packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
     item("kit package", "pass" if packages else "partial",
          "in-repo package: %s" % ", ".join(packages) if packages else "no tracked Package.swift; app logic lives in the app target")
     old = []
-    for f in pbx + specs:
+    for f in (f for f in pbx + specs if f not in unread):
         versions = sorted(set(SWIFT_VERSION.findall(text[f])))
         old += ["%s: SWIFT_VERSION %s" % (f, v) for v in versions if not v.startswith("6")]
         if not versions:
             old.append("%s: no SWIFT_VERSION, so Xcode builds in Swift 5 mode" % f)
     for f in packages:
-        tools = TOOLS_VERSION.search(read(root, f) or "")
+        tools = TOOLS_VERSION.search(raw[f] or "")
         if tools and not tools.group(1).startswith("6"):
             old.append("%s: swift-tools-version %s" % (f, tools.group(1)))
         if MODE_5.search(text[f]):
             old.append("%s: language mode 5" % f)
-    item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode")
-    flows = [f for f in files if WORKFLOW.search(f)]
+    item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode",
+         pbx + lost_specs + packages)
     # The pinned image, or a larger runner of it (macos-26-xlarge).
     floating = ["%s: %s" % (f, r) for f in flows for r in sorted(set(MACOS_IMAGE.findall(text[f])))
                 if r != IOS_RUNNER and not r.startswith(IOS_RUNNER + "-")]
@@ -1361,43 +1505,51 @@ def probe_ios(root):
     elif floating:
         item("ci runner", "gap", "; ".join(floating) + " (want %s)" % IOS_RUNNER)
     else:
-        item("ci runner", "pass" if pinned else "gap", IOS_RUNNER if pinned else "no workflow runs on macOS")
+        item("ci runner", "pass" if pinned else "gap", IOS_RUNNER if pinned else "no workflow runs on macOS", flows, absent=True)
     on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
-    package_wants = (("runs the package tests", PACKAGE_TESTS.search),) * bool(packages)
+    package_wants = (("runs the package tests", tests_package),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
+    ready, unshaped = [], []
+    for f in on_pr:
+        found, unsure = ready_scripts(text[f])
+        ready += found
+        unshaped += [f] * unsure
 
     def missing(wants):
         return ([] if on_pr else ["no pull_request workflow"]) + [
-            "no workflow " + what for what, test in wants if not any(test(text[f]) for f in on_pr)]
+            "no workflow " + what for what, test in wants if not any(test(script) for script in ready)]
 
     # A valid form waives the app compile only; the package tests and the pull_request workflow stay required.
     lacks = missing(package_wants + (() if exempt_sdk else compile_wants))
     app_compile_missing = bool(exempt_sdk) and not lacks and missing(compile_wants)
     if exempt_problem:
         item("ci checks", "gap", exempt_problem)
+    elif lacks and unshaped:
+        item("ci checks", "unknown", "%s has a shape that is not read, and %s" % (", ".join(unshaped), "; ".join(lacks)))
     elif lacks:
-        item("ci checks", "gap", "; ".join(lacks))
+        item("ci checks", "gap", "; ".join(lacks), flows, absent=True)
     elif app_compile_missing:
         item("ci checks", "pass", "exempt: %s (app compile waived)" % exempt_sdk)
     else:
         item("ci checks", "pass", "%s on each pull request" % ("package tests and an app compile" if packages else "an app compile"))
-    projects = [xcodegen_tests(text[f]) for f in specs]
+    projects = [xcodegen_tests(text[f]) for f in specs] or [
+        (targets, schemes, False) for targets, schemes in xcodeproj_tests(files, {f: t for f, t in raw.items() if t is not None})]
     slow = [(f, why) for f in flows for why in [slow_ui_tests(text[f], projects)] if why]
     for f, why in slow:  # a line per workflow
         item(SLOW_TESTS, "gap", "%s %s" % (f, why))
     if not slow:
-        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label")
+        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label", flows + lost_specs)
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
-    diag = [f for f in files if f == "Makefile" or f.endswith(".sh") or WORKFLOW.search(f)
-            if lacks_diagnostics("\n".join(uncommented(
-                expand_make_vars(read(root, f) or "") if f == "Makefile" else read(root, f) or "")), f == "Makefile")]
+    runners = [f for f in files if f in scripts or f in flows]
+    diag = [f for f in runners if lacks_diagnostics("\n".join(uncommented(
+        expand_make_vars(raw[f] or "") if f == "Makefile" else raw[f] or "")), f == "Makefile")]
     item("test diagnostics", "gap" if diag else "pass",
          "%s runs xcodebuild test without -collect-test-diagnostics never" % ", ".join(diag) if diag
-         else "every xcodebuild test run sets -collect-test-diagnostics never")
+         else "every xcodebuild test run sets -collect-test-diagnostics never", runners)
     ids, overrides = [], []
     if "tools/ios-ship.json" in text:
         try:
-            config = json.loads(read(root, "tools/ios-ship.json") or "{}")
+            config = json.loads(raw["tools/ios-ship.json"] or "{}")
         except ValueError:
             config = {}
         if isinstance(config, dict):
@@ -1405,13 +1557,14 @@ def probe_ios(root):
             overrides += ["tools/ios-ship.json overrides %s" % k for k in ACCOUNT_KEYS if k in config]
     # ios-ship passes the team to xcodebuild itself, so a team in the build files is a copy.
     ids += ["%s sets DEVELOPMENT_TEAM" % f for f in specs + pbx + flows + ["Makefile"] if f in text and DEV_TEAM.search(text[f])]
+    named = specs + lost_specs + pbx + flows + ["Makefile", "tools/ios-ship.json"]
     if ids or overrides:
         item("account ids", "gap" if ids else "partial",
-             "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json")
+             "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json", named)
     else:
-        item("account ids", "pass", "none in the repo")
-    worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
-    return finish("ios", lines, worst, 0 if worst == "in shape" else 1)
+        item("account ids", "pass", "none in the repo", named)
+    worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
+    return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
 
 EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
@@ -1476,7 +1629,7 @@ def probe_excel(root):
     for name in EXCEL_ACTIONS:
         if not os.path.isdir(os.path.join(ACTIONS_DIR, name)):
             item(name, "unknown", "the shared action actions/%s does not exist yet in claude-settings" % name)
-        elif re.search(r"\buses:\s*[^\s,}]*/actions/%s@" % re.escape(name), body):
+        elif re.search(r"\buses:\s*[\"']?%s/actions/%s@" % (re.escape(SETTINGS_REPO), re.escape(name)), body):
             item(name, "pass", "a workflow uses the shared %s action" % name)
         elif unreadable:
             item(name, "unknown", "%s cannot be read, so a use of %s may hide there" % (", ".join(unreadable), name))
