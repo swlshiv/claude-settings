@@ -35,7 +35,9 @@ Also asserts the pin note (STE_CHANGED_PIN_NOTE=1, set by ci-job on its ste-lint
 passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and ci-job's ste-lint step reads PASS
 with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
 Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
-each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
+each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure.
+Also asserts that a caller with no changed_paths gets the app screen files linted beside Markdown, by changed line, one
+linter process per kind of file, and that a linter crash or an unreadable screen file says unknown."""
 import atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 
 # A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
@@ -1859,6 +1861,8 @@ for scope in ("changed", "all"):
             rc, out = run(scope, fail, stubs={"linter": linter})
             check("linter %s, scope %s, fail=%s: the step exits non-zero with no PASS verdict" % (label, scope, fail),
                   "ste_lint stub ran" in out and rc != 0 and "ste-lint: PASS" not in out, out)
+            check("linter %s, scope %s, fail=%s: one ste-lint line says unknown" % (label, scope, fail),
+                  len(unknown_lines(out)) == 1, out)
 
 # A stale-cites read that cannot run, with the real helper and the real base, so fail=false is the only change.
 STALE_CITES = os.path.join(ROOT, "lint", "stale_cites.py")
@@ -1964,6 +1968,112 @@ check("shallow orphan base: the deepen does not join the histories, so the step 
       rc == 1 and len(unknown_lines(out)) == 1, out)
 check("shallow orphan base: git fetch --unshallow runs exactly once, not again after the second read fails",
       sum(c.startswith("fetch --unshallow") for c in calls) == 1, str(calls))
+
+# Screen files (lint/ui_suffixes.py) are in the changed scope of a caller that sets no changed_paths. Each case passes
+# action.yml's own default. The findings on untouched lines go to the step summary, so these runs keep it.
+def screen_run(change, base=BASE_FILES, fail="true", **over):
+    over.setdefault("CHANGED_PATHS_GLOB", changed_paths_default())
+    with scratch("screen") as d:
+        summary = os.path.join(d, "summary")
+        rc, out = run("changed", fail, base=base, change=change, GITHUB_STEP_SUMMARY=summary, **over)
+        text = ""
+        if os.path.exists(summary):
+            with open(summary, encoding="utf-8") as f:
+                text = f.read()
+        return rc, out, text
+
+
+def commit_files(files):
+    def change(work):
+        for name, content in files.items():
+            write(work, name, content)
+        git(work, "add", "-A"); git(work, "commit", "-qm", "files")
+    return change
+
+
+LONG = "In order to save, press it."
+SCREEN_LINE = {"App/A.swift": 'Text("%s")\n', "web/p.html": "<p>%s</p>\n"}
+for name, line in SCREEN_LINE.items():
+    clean = line % "Save the file."
+    rc, out, summary = screen_run(commit_files({name: clean + line % LONG}), base={**BASE_FILES, name: clean})
+    check("screen, added line in %s: the step fails and names the file and line" % name,
+          rc == 1 and "%s:2: STE011 " % name in out and "::error file=%s,line=2::STE011 " % name in out, out)
+    rc, out, summary = screen_run(commit_files({name: line % LONG + clean}), base={**BASE_FILES, name: line % LONG})
+    check("screen, untouched line in %s: the finding is in the summary as report only, and the step passes" % name,
+          rc == 0 and name in parts(out)["files"] and "#### Pre-existing, report only" in summary
+          and "| %s | 1 | STE011 |" % name in summary.split("#### Pre-existing, report only")[-1], out + summary)
+
+rc, out, _ = screen_run(commit_files({"App/A.swift": 'Text("Could not unlock the thread.")\n'}))
+check("screen, 'Could not unlock the thread.': the Swift file is read and passes",
+      rc == 0 and parts(out)["files"] == ["App/A.swift"] and "ste-lint: PASS, 0 error(s)" in out, out)
+
+# Markdown keeps its rules beside a screen file, and a Swift comment is not copy.
+rc, out, _ = screen_run(commit_files({"a.md": BASE_FILES["a.md"] + "\n" + BAD + "\n",
+                                      "App/A.swift": '// %s\nText("Save the file.")\n' % LONG}))
+check("screen and Markdown: the .md line fails its rule, the Swift comment is not read",
+      rc == 1 and "a.md:5: STE013 " in out and sorted(parts(out)["files"]) == ["App/A.swift", "a.md"]
+      and "STE011" not in out, out)
+
+# Not app screen files: a test file, docs/, a dot-folder, an excluded path. docs/ Markdown stays Markdown.
+NOT_SCREEN = {"AppTests/ATests.swift": 'Text("%s")\n' % LONG, "tests/p.html": "<p>%s</p>\n" % LONG,
+              "docs/p.html": "<p>%s</p>\n" % LONG, ".hidden/p.html": "<p>%s</p>\n" % LONG,
+              "gen/G.swift": 'Text("%s")\n' % LONG}
+rc, out, _ = screen_run(commit_files({**NOT_SCREEN, "App/A.swift": 'Text("Save the file.")\n',
+                                      "docs/n.md": "# N\n\nShort line.\n"}),
+                        base={**BASE_FILES, ".ste-lint-exclude": "gen/**\n"})
+check("screen scope: tests, docs/ pages, dot-folders and excluded paths are not read",
+      rc == 0 and sorted(parts(out)["files"]) == ["App/A.swift", "docs/n.md"] and "STE011" not in out, out)
+
+rc, out, _ = screen_run(commit_files({"web/P.svelte": "<p>%s</p>\n" % LONG}))
+check("screen, .svelte: one line says no reader covers it, and the step passes",
+      rc == 0 and len([l for l in out.splitlines()
+                       if "no reader" in l and "P.svelte" in l and not l.startswith("::")]) == 1, out)
+
+
+# A screen file the linter cannot read (not UTF-8) is unknown, never a pass, with fail=false too.
+def unreadable_screen(work):
+    os.makedirs(os.path.join(work, "App"))
+    with open(os.path.join(work, "App", "A.swift"), "wb") as f:
+        f.write(b'Text("\xff\xfe")\n')
+    git(work, "add", "-A"); git(work, "commit", "-qm", "bytes")
+
+
+for fail in ("true", "false"):
+    rc, out, _ = screen_run(unreadable_screen, fail=fail)
+    check("screen, unreadable file, fail=%s: the step exits non-zero and says unknown, with no PASS" % fail,
+          rc != 0 and bool(unknown_lines(out)) and "ste-lint: PASS" not in out, out)
+
+# Controls: a caller's changed_paths gets exactly what it asked for, and scope all keeps its paths input.
+BAD_SWIFT = commit_files({"App/A.swift": 'Text("%s")\n' % LONG, "b.md": "# B\n\nShort line.\n"})
+rc, out, _ = screen_run(BAD_SWIFT, CHANGED_PATHS_GLOB="*.md")
+check("control, changed_paths '*.md': only b.md is read, and the bad Swift line passes",
+      rc == 0 and parts(out)["files"] == ["b.md"] and "STE011" not in out, out)
+rc, out = run("all", change=BAD_SWIFT, CHANGED_PATHS_GLOB=changed_paths_default())
+check("control, scope all: only its paths input is read",
+      rc == 0 and sorted(parts(out)["files"]) == ["a.md", "b.md"] and "STE011" not in out, out)
+
+(s_rc, s_out), (c_rc, c_out) = run_pair(BAD_SWIFT)
+s, c = parts(s_out), parts(c_out)
+check("screen, bin/ste-changed: the command reads the Swift file and fails as the step does",
+      s_rc == c_rc == 1 and "App/A.swift" in c["files"] and c["files"] == s["files"]
+      and c["findings"] == s["findings"] and c["verdict"] == s["verdict"], c_out)
+
+# One linter process per kind of file, never one per file: six files of at most three kinds.
+SIX = ("one.md", "two.md", "App/A.swift", "App/B.swift", "web/p.html", "web/q.html")
+with scratch("calls") as d:
+    log = os.path.join(d, "calls")
+    action = stub_tree(d, real_stale=True)
+    write(d, "tree/lint/ste_lint.py", "import json, sys\nopen(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+          "sys.stdout.write(%r)\n" % (log, LINT_OK[0]))
+    work = make_repo(d, BASE_FILES, commit_files({n: "x\n" for n in SIX}))
+    rc, out = run_step(d, work, step_env(d, "changed", "true", CHANGED_PATHS_GLOB=changed_paths_default()), action)
+    calls = []
+    if os.path.exists(log):
+        with open(log) as f:
+            calls = [json.loads(l) for l in f]
+    passed = sorted(a for call in calls for a in call if a in SIX)
+    check("screen, linter processes: each of six files is linted once, in at most one process per kind",
+          rc == 0 and passed == sorted(SIX) and 1 <= len(calls) <= 3, "%s\n%s" % (calls, out))
 
 # Temp files: every path the step makes is gone when it exits, however it ends. Each case checks, in order, that the run
 # reached the exit it names (the green control: rc and a marker line), that the shim logged at least one path (a case
