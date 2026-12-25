@@ -1088,7 +1088,7 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
             self.repo_at(self.CHILD)
             lines = self.lag_lines()
             self.assertEqual(len(lines), 1, "no single child repo line from an installed copy: %r" % lines)
-            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (\S+) lag \.$", lines[0])
+            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (.+) lag \.$", lines[0])
             self.assertTrue(found, "an installed copy does not name the two items: %r" % lines[0])
             env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config)
             details = subprocess.run([sys.executable, native_path(shlex.split(found.group(1))[0]), "lag", "."], capture_output=True, text=True,

@@ -3226,10 +3226,15 @@ class ChildLag(unittest.TestCase):
                       workflow=LAG_STEPS + above + "      - run: true\n" + fetch)
         self.one_item("a block above that gives no reason", "ci.yml",
                       workflow=LAG_STEPS + "      # fetch the lint script\n" + fetch)
-        # The reason may sit above the first line of the step that holds the pin, as two real workflows write it.
-        shared = ("      # The checker and its one reader come from claude-settings at the pinned commit in the raw URL below.\n"
-                  "      - name: Shared resources\n        env:\n          CS: %s\n"
-                  "        run: |\n          curl -fsS -O \"$CS\"\n" % LAG_RAW)
+        # The reason may sit above the first line of the step that holds the pin.
+        step = ("      - name: Shared resources\n        env:\n          CS: %s\n"
+                "        run: |\n          curl -fsS -O \"$CS\"\n" % LAG_RAW)
+        shared = "      # The checker comes from claude-settings at a pinned commit, because its reader moves with it.\n" + step
+        # Two real workflows name the pin and no reason.
+        for case, words in (("a pin named with no reason", "come from claude-settings at a pinned commit; standard library only."),
+                            ("a pin named with what it is not", "come from claude-settings at the pinned commit in the raw URL "
+                                                               "below, which is no `uses:` call.")):
+            self.one_item(case, "ci.yml", workflow=LAG_STEPS + "      # The checker and its one reader %s\n" % words + step)
         head = ("      - name: Fetch ios-ship\n        env:\n          IOS_SHIP_SHA: %s\n        run: |\n"
                 "          curl -fsSL -o s \"https://raw.githubusercontent.com/swlshiv/claude-settings/$IOS_SHIP_SHA/bin/ios-ship\"\n"
                 % LAG_PIN)
