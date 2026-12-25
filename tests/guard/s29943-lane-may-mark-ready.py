@@ -152,15 +152,23 @@ lane_in("a lane records its role from its step's branch in banchi", LANE_IN_ROLE
 lane_in("a lane confirms its own pull request from its step's branch in banchi", LANE_IN_CONFIRM, "allow", "banchi")
 lane_in("a lane marks its own draft ready with no role flag from banchi", LANE_IN_READY, "allow", "banchi")
 lane_in("a lane confirms its own pull request in compassdc/q_max", LANE_IN_CONFIRM, "allow", "qmax", pr="qmax")
-# A record tagged for a claude-settings lane also passes the lane's ready-mark rule, which reads the pull request itself.
-lane_in("a tagged lane marks its own draft ready from its step's branch in banchi", LANE_READY_NOW, "allow", "banchi",
-        tags="lane-step", config=LT_EMPTY)
+# A record's tags change nothing: a lane whose record carries them passes by its branch, as an untagged one does, and the
+# lane's ready-mark rule reads the pull request itself.
+lane_in("a lane whose record carries tags marks its own draft ready with the lane role from banchi", LANE_READY_NOW, "allow",
+        "banchi", tags="lane-step", config=LT_EMPTY)
 lane_in("a cd from a claude-settings checkout into banchi marks that lane's draft ready",
         "cd '%s' && %s" % (LANE_BR_IN["banchi"], LANE_READY_NOW), "allow", "banchi", tags="lane-step", config=LT_EMPTY,
         cwd=LANE_BR_ON)
 lane_in("-C from a claude-settings checkout into banchi marks that lane's draft ready",
         "%s -C '%s' --role lane --step %s 12 --ready" % (MERGE_SHIM, LANE_BR_IN["banchi"], ARCHIVE_SLUG), "allow", "banchi",
         tags="lane-step", config=LT_EMPTY, cwd=LANE_BR_ON)
+# The lane rule judges the checkout the call acts in. A lane whose call runs in its claude-settings checkout and acts in
+# banchi makes no claude-settings ready mark, so the repo proof alone judges it, and that proof passes its own draft.
+for _way, _command in (
+        ("by -C", "%s -C '%s' 12 --ready" % (MERGE_SHIM, LANE_BR_IN["banchi"])),
+        ("after a cd", "cd '%s' && %s" % (LANE_BR_IN["banchi"], LANE_IN_READY))):
+    lane_in("a lane marks its own draft ready with no role flag %s from its claude-settings checkout into banchi" % _way,
+            _command, "allow", "banchi", cwd=LANE_BR_ON)
 for _in_word, _in_command in (("confirm", LANE_IN_CONFIRM), ("ready mark", LANE_IN_READY)):
     for _in_name in ("unlisted", "other-owner"):
         lane_in("a %s in the %s repo, which the list does not name, is refused" % (_in_word, _in_name), _in_command, "deny",
@@ -244,6 +252,7 @@ def sl_mcp_ready(name, expected, cwd, transcript=SL_TX, env_path=None):
 
 sl_mcp_ready("an untagged record on lane/<step> in claude-settings: an MCP ready mark is refused", "deny", SL_LANE_CS)
 sl_mcp_ready("an untagged record holding its own step lease in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_CS)
+sl_mcp_ready("a checkout on lane/<step> with no transcript at all: an MCP ready mark is refused", "deny", SL_LANE_CS, transcript=None)
 sl_mcp_ready("an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_BROKEN)
 sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
 sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
@@ -265,6 +274,16 @@ sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready who
 sh("merge-role-proof: an untagged record on lane/<its step> marks its own PR ready is allowed",
    LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Every segment of the call is judged, one that a wrapper hands on included: a ready mark that names no lane role is refused
+# from a lane's checkout in each of these forms. The role file's step proves the repo, so the lane rule is the one that refuses.
+for _form, _command in (
+    ("after a cd in the same call", "cd '" + LANE_BR_FORM + "' && " + SL_READY),
+    ("with --repo-dir", MERGE_SHIM + " --repo-dir '" + LANE_BR_FORM + "' 12 --ready"),
+    ("inside bash -c", "bash -c '" + SL_READY + "'"),
+):
+    sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready with no lane role %s is refused" % _form,
+       _command, "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+       env_path=lane_ready_path(LANE_READY_FORM), config=SL_ROLE_FILE)
 # A tag-only guard lets this through: the lane role file's step names the bare-slug branch the checkout is on, and the call names no step, so it is no ready mark of
 # its own pull request. Rule 3 reads the step from the role file, never from the branch name.
 sh("merge-role-proof: an untagged record whose role file step is the checkout's branch marks a PR ready with no --step is refused",
@@ -277,6 +296,20 @@ sh("merge-role-proof: a standing session holding its coordinator lease in claude
 sh("merge-role-proof: a lane/<step> in claude-settings with only the old batch lease marks a PR ready is refused",
    SL_READY, "deny", rule="merge-confirm-repo", cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+
+# A checkout the call only points at (a cd, or -C) is judged by the session's own proofs, the role file's step or a step
+# lease, and never by its `lane/` branch alone: a standing session marks ready from a lane's checkout. The call runs from
+# LANE_REPO, a checkout on main, which is no lane's.
+for _way, _template in (("after a cd", "cd '%s' && " + SL_READY), ("by -C", MERGE_SHIM + " -C '%s' 12 --ready")):
+    sh("merge-role-proof: a ready mark with no role flag %s into a claude-settings lane checkout is refused for another "
+       "step's pull request" % _way, _template % LANE_BR_FORM, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV,
+       transcript=SL_TX, env_path=lane_ready_path(LANE_READY_OTHER), config=SL_ROLE_FILE)
+    sh("merge-role-proof: a hat holder that holds the step lease too marks a PR ready %s into its lane checkout is refused"
+       % _way, _template % SL_STAND_STEP_CS, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=SL_TX,
+       env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+    sh("merge-role-proof: a hat holder's ready mark %s into a claude-settings lane checkout with no role file is allowed"
+       % _way, _template % SL_STAND_LANE_CS, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=SL_TX,
+       env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
 # The ready mark reads a heredoc body as the role flag does (s13406, "quoted heredoc"): data to a python reader, run by a shell.
 QH_READY_PY = 'python3 - <<\'E\'\ns = "run `' + SL_READY + '` by hand"\nE'

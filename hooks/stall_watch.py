@@ -7,7 +7,7 @@ Modes:
   in the payload (17 lowercase hex), it puts the agent marker ahead of the wrapper. A call from a
   worktree agent (in_agent_worktree) gets `export CLAUDE_AGENT_ID=<id>; <command>` only: no wrapper, no stall report.
 - --stop: At Stop, lists each open background job whose output file did not change for
-  the quiet age, and blocks a Stop while a CI wait has no check-in.
+  the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter.
 
 Planned pause (pause_seconds, one parse for --hook and --stop): the one `sleep` that has a command after it,
   anywhere in a background command, is a known silent wait, so the quiet time starts after it. The length is
@@ -2428,8 +2428,9 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
     that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
     read of its PR turns a draft wait into a read wait, which the watcher covers when it replaced that PR's own draft wait
     (kind 'coveredread') and does not cover otherwise (kind 'read'). A green, cancelled or none verdict closes it; an unknown verdict
-    leaves it open. A verdict that names a commit other than the head the transcript shows for the wait's PR (OpenedPRs.head_of)
-    is ignored. A ready call whose result is an error, a push that moves a PR marked ready, and a ready call after such a push while the first ready watch has given no
+    leaves it open. When the transcript shows a head for the wait's PR (OpenedPRs.head_of), a verdict that names another commit it
+    shows is ignored. One that names a commit it never shows counts as a newer head's; when the transcript names another PR too, only its
+    red or unknown counts. A ready call whose result is an error, a push that moves a PR marked ready, and a ready call after such a push while the first ready watch has given no
     verdict, leave the wait with no watch (wait[5]). A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
     or close that names no PR at all; it closes a wait whose ready call named no number (bare, a branch or
     a $var) when it names any PR or none. An undo (gh pr ready --undo, or MCP draft true) closes the wait on
@@ -2846,6 +2847,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
+MAIL_WAIT_REMEDY = ("This cloud session has no live mail waiter, so no new mail wakes it (decision session-messages). "
+                    "Run `~/.claude/bin/mail wait` with run_in_background true and timeout 7200000, then stop. If it ended "
+                    "with exit 2, or ended twice with exit 3, do not start it again: stop.")
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The busy
 # check's lsof read and each gh read stop only on a hang (decision hang-stop).
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
@@ -3153,6 +3157,14 @@ def stop():
     if unqueued:
         out["decision"] = "block"
         out["reason"] = (out["reason"] + " " + unqueued) if "reason" in out else unqueued
+    try:
+        if is_cloud() and not call.get("agent_id") and os.environ.get("MAILBOX_REPO"):
+            import mail  # only this check needs it, and the --hook path runs on every tool call
+            if mail.lacks_waiter(os.environ, call.get("session_id"), call.get("cwd"), time.time()):
+                out["decision"] = "block"
+                out["reason"] = (out["reason"] + " " + MAIL_WAIT_REMEDY) if "reason" in out else MAIL_WAIT_REMEDY
+    except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
+        pass
     if out:
         emit_stop(out, unqueued, call.get("session_id"))
     return 0

@@ -119,6 +119,64 @@ SUITE_FOR_TARGET = {
 # module that holds the primitive sweep.py calls and never re-implements (see the module docstring
 # above).
 MUTATIONS = [
+    # ---- a kept tree says what could not be read: each anchor is the reason phrase, one double-quoted literal in sweep.py ----
+    ('a conflicted index reads as unreadable',
+     'sweep',
+     '"the index holds an unmerged path"',
+     '""',
+     'test_an_unmerged_path_keeps_the_tree_as_dirty'),
+    ('failed read not named: git status',
+     'sweep',
+     '"git status could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the ignored read',
+     'sweep',
+     '"git status --ignored could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the idle read',
+     'sweep',
+     '"the idle time could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the pushed check',
+     'sweep',
+     '"the pushed check could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the merged check',
+     'sweep',
+     '"the merged check could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the tracking refs',
+     'sweep',
+     '"the remote-tracking refs could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the dirty files',
+     'sweep',
+     '"the dirty files could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the unpushed commits',
+     'sweep',
+     '"the unpushed commits could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('a failed fetch is not reported',
+     'sweep',
+     'git fetch failed:',
+     '',
+     'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
+    ('a failed fetch is added to the reason of a tree with a failed read',
+     'sweep',
+     '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
+     '        if _is_blind(decision["reason"]) and result.get("fetch_failed"):\n'
+     '            decision["reason"] += ": fetch failed"\n'
+     '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
+     'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
     ('agent end: a failed status read gives no reason',
      "sweep",
@@ -310,7 +368,7 @@ MUTATIONS = [
     ("refusal: no unreadable worktree subject keeps any more (all four reads)",
      "sweep",
      '    if dirty is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_STATUS)\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
      '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
@@ -341,15 +399,15 @@ MUTATIONS = [
      '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if pushed is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
+     '        return _blind(path, NO_PUSHED)',
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_STATUS)\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
      '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
      '    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.\n'
      '    kept_ignored = _ignored_keep(where, path)\n'
-     '    if kept_ignored and kept_ignored["reason"] != "unreadable-subject":\n'
+     '    if kept_ignored and not _is_blind(kept_ignored["reason"]):\n'
      '        return kept_ignored\n'
      '    # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh\n'
      '    # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).\n'
@@ -374,7 +432,7 @@ MUTATIONS = [
      '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
+     '        return _blind(path, NO_PUSHED)',
      "test_refusal_unreadable_subject_worktree",
      "posix"),
     # The opt-in that lets a removed record folder stand in no tree (StaleCwdRecordTests). Ignoring it leaves
@@ -1328,6 +1386,41 @@ MUTATIONS = [
      'kept = _strict_keep(where, path, float("inf") if attended else idle, batch, fast=True)',
      'kept = _strict_keep(where, path, idle, batch, fast=True)',
      "test_a_persons_run_removes_that_same_tree"),
+    ("fast push: the one push-state read is dropped",
+     "sweep",
+     'live = _live_remote_heads(root) if agents else None',
+     'live = None',
+     "test_fast_removes_an_idle_pushed_unmerged_agent_and_wf_tree"),
+    ("fast push: a failed read is treated as pushed",
+     "sweep",
+     'unpushed = None if live is None else _unpushed_among(root, [e["head"] for e in agents], live)',
+     'unpushed = set() if live is None else _unpushed_among(root, [e["head"] for e in agents], live) or set()',
+     "test_fast_keeps_and_says_unknown_when_ls_remote_fails"),
+    ("fast push: the agent-only scope widens to every linked tree",
+     "sweep",
+     'and e.get("locked_reason") is None and _is_agent_worktree(home, e["path"])]',
+     'and e.get("locked_reason") is None]',
+     "test_keeps_a_pushed_tree_whose_branch_is_not_in_main"),
+    ("fast push: the 4 hour floor is dropped",
+     "sweep",
+     'and (worktree_idle_seconds(e["path"]) or 0) >= AGENT_IDLE_SECONDS',
+     'and (worktree_idle_seconds(e["path"]) or 0) >= 0',
+     "test_fast_keeps_a_pushed_tree_idle_under_4h"),
+    ("fast push: HEAD is not compared with the commit the read proved",
+     "sweep",
+     'if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:',
+     'if False:',
+     "test_fast_keeps_a_tree_whose_head_moved_after_the_push_read"),
+    ("fast push: strays that were not scanned print as 0",
+     "sweep",
+     'result["strays_unscanned"] = True',
+     'result["strays_unscanned"] = False',
+     "test_fast_run_says_the_strays_were_not_scanned"),
+    ("fast: a fast run archives, so it pushes",
+     "sweep",
+     'archive_dirty = mode == "full" and',
+     'archive_dirty = mode in ("full", "fast") and',
+     "test_fast_keeps_a_locked_a_live_and_a_dirty_pushed_tree"),
     ("fast: a repository whose default branch is local only is swept",
      "sweep",
      '    if mode == "fast" and not base.startswith("origin/"):',
@@ -1335,7 +1428,7 @@ MUTATIONS = [
      "test_refuses_a_repository_whose_default_branch_is_local_only"),
     ("strict: an unreadable idle time reads as idle",
      "sweep",
-     '    if idle is None:\n        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n    if idle < STRICT',
+     '    if idle is None:\n        return _blind(path, NO_IDLE)\n    if idle < STRICT',
      '    if idle is None:\n        idle = 10 ** 9\n    if idle < STRICT',
      "test_strict_keeps_a_tree_whose_idle_time_cannot_be_read"),
     ("strict: the index mtime is ignored",
@@ -1609,7 +1702,7 @@ MUTATIONS = [
      "test_b_keeps_a_pushed_unmerged_tree_idle_under_4h"),
     ("agent rule: an unreadable idle time passes the 4 hour floor (idle_none_ok)",
      "sweep",
-     '    if kept["reason"] == "unreadable-subject":\n        return kept\n    if idle < AGENT_IDLE_SECONDS:',
+     '    if _is_blind(kept["reason"]):\n        return kept\n    if idle < AGENT_IDLE_SECONDS:',
      '    if idle is not None and idle < AGENT_IDLE_SECONDS:',
      "test_j_keeps_a_tree_whose_idle_time_cannot_be_read"),
     ("agent rule: an empty remote-tracking read no longer keeps (contains_empty_ok)",

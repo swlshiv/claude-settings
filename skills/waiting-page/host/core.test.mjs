@@ -45,6 +45,8 @@
    - GET /threads[?before=] and GET /chat are the chat view (CHAT_KEY_HASHES). The fake answers the history query
      (aliases `tip` and `page`, variable `from`), the recursive tree REST read and the blob query (aliases b0..bN of
      `object(oid:"<sha>")`), from `state.chat`.
+   - POST /chat/send takes only CHAT_SEND_KEY_HASHES and JSON {to, id, body, kind?, re?}. It reads
+     done/<to>/<id>.md on branch mail before its PUT, and its sender is chat/<label>.
 
    Run one file per call, from the repo root:
      node --test --test-reporter=./skills/waiting-page/tests/fail-line-reporter.mjs skills/waiting-page/host/core.test.mjs */
@@ -57,6 +59,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { route } from "./core.mjs";
+import { buildMessage } from "./message.mjs";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const KEY = "phone-key-7f3a";
@@ -205,6 +208,8 @@ function chatTree(chat) {
   return json({ sha: oidOf("tree"), tree, truncated: how === "truncated" }, 200);
 }
 
+const SEND_KEY = "sender-key-c04e";
+
 /* A fresh world per case: an injected clock, a recording fake of GitHub, and the env the core reads.
    `puts` queues the answer to each PUT in order: a status, or "throw" for a PUT whose fetch rejects after the file was
    written (the write committed, the reply was lost). A PUT past the queue is 201, or 422 when its path already holds a
@@ -344,6 +349,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   const env = {
     DEVICE_KEY_HASHES: HASHES,
     CHAT_KEY_HASHES: CHAT_HASHES,
+    CHAT_SEND_KEY_HASHES: `writer:${sha256(SEND_KEY)}`,
     ALLOWED_ADDRS: ADDR,
     MAILBOX_REPO: MAILBOX,
     APP_ID: "4242",
@@ -1369,8 +1375,8 @@ for (const route of READ_ROUTES) {
 /* ---------- GET /design: one mockup of one item, at the commit its entry names ---------- */
 
 /* A GET of /design as the page sends it; `item: null` or `design: null` leaves that parameter out. */
-function designReq({ item = "q-1", design = "m1", key = KEY, ifNoneMatch = null } = {}) {
-  const query = Object.entries({ addr: ADDR, item, design })
+function designReq({ item = "q-1", design = "m1", commit = null, key = KEY, ifNoneMatch = null } = {}) {
+  const query = Object.entries({ addr: ADDR, item, design, commit })
     .filter(([, v]) => v !== null)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join("&");
@@ -1548,6 +1554,57 @@ for (const [label, changed, file, commit] of [
     assert.notEqual(etagOf(second), etagOf(first), `ETag after the ${label} changed`);
   });
 }
+
+/* The page names the commit it draws, so a Worker whose view lags does not answer with another commit's file. */
+test("GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too", async () => {
+  const w = designWorld();
+  const first = await run(w, designReq({ commit: COMMIT }));
+  assert.equal(first.status, 200, "control, the entry's own commit: status");
+  w.calls.length = 0;
+  for (const ifNoneMatch of [null, etagOf(first)]) {
+    const res = await run(w, designReq({ commit: OTHER_COMMIT, ifNoneMatch }));
+    assert.equal(res.status, 404, `another commit, If-None-Match ${ifNoneMatch}: status`);
+    assert.deepEqual(fileCalls(w).map((c) => c.url), [], "another commit: a file was read");
+    const moved = await res.text();
+    const none = await (await run(w, designReq({ design: "m9", commit: OTHER_COMMIT }))).text();
+    assert.notEqual(moved, none, "a moved commit reads the same as a design the item does not have");
+  }
+});
+
+/* ---------- GET /frame: the one fixed page "Open full size" opens ---------- */
+
+const frameReq = (method = "GET") => req({ key: null, body: null, method, path: "/frame" });
+
+test("GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere, with no CORS header, cookie or upstream call", async () => {
+  const w = world();
+  const res = await run(w, frameReq());
+  assert.equal(res.status, 200, "GET /frame: status");
+  assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", "GET /frame: content-type");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff", "GET /frame: nosniff");
+  assert.equal(res.headers.get("access-control-allow-origin"), null, "GET /frame: a CORS header");
+  assert.equal(res.headers.get("set-cookie"), null, "GET /frame: a cookie");
+  const policy = Object.fromEntries((res.headers.get("content-security-policy") || "").split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([name, ...values]) => [name, values.sort().join(" ")]));
+  assert.deepEqual(policy, {
+    "default-src": "'none'",
+    "connect-src": "'none'",
+    "frame-src": "data:",
+    "script-src": "'unsafe-inline'",
+    "style-src": "'unsafe-inline' https://fonts.googleapis.com",
+    "font-src": "https://fonts.gstatic.com",
+    "img-src": "blob: data:",
+    "frame-ancestors": "'none'",
+    "form-action": "'none'",
+    "base-uri": "'none'",
+  }, "GET /frame: the policy");
+  const body = await res.text();
+  assert.ok(!body.includes(ADDR), "GET /frame: the page names an address");
+  assert.equal(body, await (await run(w, frameReq())).text(), "GET /frame: two loads differ");
+  assert.equal(subrequests(w), 0, "GET /frame: subrequest count");
+});
+
+test("POST /frame gets 405", async () => {
+  assert.equal((await run(world(), frameReq("POST"))).status, 405, "POST /frame: status");
+});
 
 /* ---------- GET /state: the view bytes, the mail list, one GraphQL call, and its failures ---------- */
 
@@ -2330,3 +2387,239 @@ test("host/chat.html holds no innerHTML, outerHTML, insertAdjacentHTML or on*= a
   assert.ok(existsSync(file), "host/chat.html is missing");
   assert.deepEqual(htmlSinks(readFileSync(file, "utf8")), [], "host/chat.html");
 });
+
+/* ---------- the chat view: POST /chat/send ---------- */
+
+const SESSION = "cloud/session_01AbC";
+const CHAT_SEND = { to: SESSION, id: "0a1b2c3d4e5f", body: "Which branch? — café ✓" };
+const chatSendReq = ({ key = SEND_KEY, body = CHAT_SEND, method = "POST" } = {}) =>
+  req({ key, method, body: method === "GET" ? null : body, path: "/chat/send" });
+const fileUrl = (folder, to = SESSION, id = CHAT_SEND.id) =>
+  `https://api.github.com/repos/${MAILBOX}/contents/${folder}/${to}/${id}.md`;
+/* The text the Worker must write for CHAT_SEND with these fields, from the builder message.test.mjs holds to Python. */
+const chatText = ({ to = SESSION, id = CHAT_SEND.id, kind = "request", re = null, body = CHAT_SEND.body } = {}) =>
+  buildMessage(id, "chat/writer", to, kind, re, 1, body);
+const UNCERTAIN = /may have gone through; send the same id again/;
+
+const SESSION_ADDRS = {
+  "a cloud session": SESSION,
+  "a PC repo address": "pc/host/owner-repo",
+  "a PC session address": "pc/host/owner-repo/0a1b2c3d",
+};
+for (const [what, to] of Object.entries(SESSION_ADDRS)) {
+  test(`POST /chat/send to ${what} writes one request from chat/<label> on branch mail`, async () => {
+    const w = world();
+    const res = await run(w, chatSendReq({ body: { ...CHAT_SEND, to } }));
+    assert.equal(res.status, 200, "chat send: status");
+    assert.deepEqual(await res.json(), { id: CHAT_SEND.id }, "chat send: reply");
+    assert.equal(puts(w).length, 1, "chat send: PUT count");
+    const { url, branch, text } = fileOf(puts(w)[0]);
+    assert.equal(url, fileUrl("mail", to), "chat send: PUT path");
+    assert.equal(branch, "mail", "chat send: PUT branch");
+    assert.equal(text, chatText({ to }), "chat send: message text");
+    assert.equal(JSON.parse(puts(w)[0].body).message, `page send ${CHAT_SEND.id}`, "chat send: commit message");
+    assert.equal(puts(w)[0].headers.get("authorization"), `Bearer ${w.tokens[0]}`, "chat send: PUT authorization");
+  });
+}
+
+test("POST /chat/send of a reply writes kind reply and the re id", async () => {
+  const w = world();
+  const res = await run(w, chatSendReq({ body: { ...CHAT_SEND, kind: "reply", re: "r-1" } }));
+  assert.equal(res.status, 200, "reply: status");
+  assert.equal(fileOf(puts(w)[0]).text, chatText({ kind: "reply", re: "r-1" }), "reply: message text");
+});
+
+test("POST /chat/send takes a body of exactly 64 KB", async () => {
+  const w = world();
+  const res = await run(w, chatSendReq({ body: { ...CHAT_SEND, body: "é".repeat(32 * 1024) } }));
+  assert.equal(res.status, 200, "64 KB body: status");
+  assert.equal(puts(w).length, 1, "64 KB body: PUT count");
+});
+
+/* [label, the key sent, what the env holds]. None may reach GitHub. */
+const SEND_REFUSED = [
+  ["no key", null, {}],
+  ["a wrong key", BAD_KEY, {}],
+  ["the page key", KEY, {}],
+  ["the chat read key", CHAT_KEY, {}],
+  ["the send key with CHAT_SEND_KEY_HASHES unset", SEND_KEY, { CHAT_SEND_KEY_HASHES: undefined }],
+  ["the chat read key with CHAT_SEND_KEY_HASHES unset", CHAT_KEY, { CHAT_SEND_KEY_HASHES: undefined }],
+  ["the page key with CHAT_SEND_KEY_HASHES unset", KEY, { CHAT_SEND_KEY_HASHES: undefined }],
+  ["an empty send key hash list", SEND_KEY, { CHAT_SEND_KEY_HASHES: "" }],
+];
+for (const [label, key, extra] of SEND_REFUSED) {
+  test(`POST /chat/send with ${label} gets 401 and makes no upstream call`, async () => {
+    const w = world();
+    const res = await run(w, chatSendReq({ key }), { ...w.env, ...extra });
+    assert.equal(res.status, 401, `${label}: status`);
+    assert.equal(w.calls.length, 0, `${label}: upstream call count`);
+  });
+}
+
+const SEND_KEY_REFUSED_ON = {
+  ...PAGE_KEY_ROUTES,
+  "GET /design": { method: "GET", body: null, path: `/design?addr=${ADDR}&item=q-1&design=m1` },
+  "GET /threads": { method: "GET", body: null, path: "/threads" },
+};
+for (const [label, request] of Object.entries(SEND_KEY_REFUSED_ON)) {
+  test(`the send key sends on /chat/send and gets 401 on ${label}, with no upstream call`, async () => {
+    const w = chatWorld();
+    assert.equal((await run(w, chatSendReq())).status, 200, "control, the send key on /chat/send: status");
+    const made = w.calls.length;
+    const res = await run(w, req({ key: SEND_KEY, ...request }));
+    assert.equal(res.status, 401, `${label}: status`);
+    assert.equal(w.calls.length, made, `${label}: upstream call count`);
+  });
+}
+
+/* [what, fields over CHAT_SEND, status, error]. An undefined field is left out of the JSON. */
+const SEND_BAD = [
+  ...[
+    ["a repo address, which is page mail", ADDR],
+    ["a chat address", "chat/writer"],
+    ["a page address", "page/phone"],
+    ["a done path", "done/cloud/x"],
+    ["cloud with no id", "cloud"],
+    ["a cloud address with an extra part", "cloud/a/b"],
+    ["a cloud address that climbs", "cloud/.."],
+    ["a PC address with no repo", "pc/host"],
+    ["a PC address with an extra part", "pc/host/owner-repo/abc/def"],
+    ["a PC address that climbs", "pc/host/../x"],
+    ["an empty address", ""],
+    ["a number as the address", 7],
+    ["no address", undefined],
+  ].map(([what, to]) => [what, { to }, 400, "address not allowed"]),
+  ...["answer", "ask", "read", "undo", "inform", ""].map((kind) => [`kind ${JSON.stringify(kind)}`, { kind }, 400, "bad kind"]),
+  ...[["a path as re", "a/b"], ["a climbing re", ".."], ["an empty re", ""], ["a number as re", 5]]
+    .map(([what, re]) => [what, { re }, 400, "bad re"]),
+  ...[["a path as the id", "a/b"], ["a climbing id", "../x"], ["an empty id", ""], ["no id", undefined]]
+    .map(([what, id]) => [what, { id }, 400, "bad id"]),
+  ...[["a blank body", " \n\t "], ["an empty body", ""], ["a number as the body", 5], ["no body", undefined]]
+    .map(([what, body]) => [what, { body }, 400, "bad body"]),
+];
+for (const [what, fields, status, error] of SEND_BAD) {
+  test(`POST /chat/send with ${what} gets ${status} "${error}" and makes no upstream call`, async () => {
+    const w = world();
+    const res = await run(w, chatSendReq({ body: { ...CHAT_SEND, ...fields } }));
+    assert.equal(res.status, status, `${what}: status`);
+    assert.equal((await res.json()).error, error, `${what}: error text`);
+    assert.equal(w.calls.length, 0, `${what}: upstream call count`);
+  });
+}
+
+test("POST /chat/send with a body over 64 KB of UTF-8 gets 413 and makes no upstream call", async () => {
+  const w = world();
+  const res = await run(w, chatSendReq({ body: { ...CHAT_SEND, body: `${"é".repeat(32 * 1024)}x` } }));
+  assert.equal(res.status, 413, "over 64 KB: status");
+  assert.ok((await res.json()).error, "over 64 KB: no error text");
+  assert.equal(w.calls.length, 0, "over 64 KB: upstream call count");
+});
+
+test("POST /chat/send with a request that is not JSON gets 400 \"bad body\" and makes no upstream call", async () => {
+  const w = world();
+  const request = new Request("https://worker.example/chat/send", { method: "POST", headers: { authorization: `Bearer ${SEND_KEY}` }, body: "{to:" });
+  const res = await run(w, request);
+  assert.equal(res.status, 400, "not JSON: status");
+  assert.equal((await res.json()).error, "bad body", "not JSON: error text");
+  assert.equal(w.calls.length, 0, "not JSON: upstream call count");
+});
+
+test("POST /chat/send with a send key label that is not path-safe gets 500 and writes nothing", async () => {
+  const w = world();
+  const res = await run(w, chatSendReq(), { ...w.env, CHAT_SEND_KEY_HASHES: `bad label:${sha256(SEND_KEY)}` });
+  assert.equal(res.status, 500, "unsafe label: status");
+  assert.ok((await res.json()).error, "unsafe label: no error text");
+  assert.equal(puts(w).length, 0, "unsafe label: PUT count");
+});
+
+test("GET, PUT and DELETE on /chat/send get 405 and make no upstream call", async () => {
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    const w = world();
+    const res = await run(w, chatSendReq({ method }));
+    assert.equal(res.status, 405, `${method} /chat/send: status`);
+    assert.equal(w.calls.length, 0, `${method} /chat/send: upstream call count`);
+  }
+});
+
+/* The done/ read before the PUT: `mail take` moves a message there, so a retry after a take must not write it again. */
+test("POST /chat/send reads done/ on branch mail before its PUT, and a 404 lets the PUT go", async () => {
+  const w = world();
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 200, "404 from done/: status");
+  const order = w.calls.filter((c) => c.url.includes("/contents/")).map((c) => [c.method, c.url]);
+  assert.deepEqual(order, [["GET", `${fileUrl("done")}?ref=mail`], ["PUT", fileUrl("mail")]], "404 from done/: file calls in order");
+});
+
+test("POST /chat/send of a message already taken answers already:true and writes nothing", async () => {
+  const w = world({ files: { [fileUrl("done")]: takenText(chatText()) } });
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 200, "taken: status");
+  assert.deepEqual(await res.json(), { id: CHAT_SEND.id, already: true }, "taken: reply");
+  assert.equal(puts(w).length, 0, "taken: PUT count");
+});
+
+const OTHER_DONE = {
+  "another message": takenText(chatText({ body: "something else" })),
+  "a longer body that starts with the sent one": takenText(chatText({ body: `${CHAT_SEND.body}\nand more` })),
+  "the sent text with no Taken-by line": chatText(),
+};
+for (const [what, stored] of Object.entries(OTHER_DONE)) {
+  test(`POST /chat/send whose done/ file holds ${what} gets 502 that the id is taken, and writes nothing`, async () => {
+    const w = world({ files: { [fileUrl("done")]: stored } });
+    const res = await run(w, chatSendReq());
+    assert.equal(res.status, 502, `${what}: status`);
+    const { error } = await res.json();
+    assert.match(String(error), /taken/, `${what}: error text`);
+    assert.doesNotMatch(String(error), UNCERTAIN, `${what}: a taken id reads as uncertain`);
+    assert.equal(puts(w).length, 0, `${what}: PUT count`);
+  });
+}
+
+for (const failure of [401, 403, 500, "throw"]) {
+  test(`POST /chat/send whose done/ read is ${failure} gets 502 "may have gone through" and writes nothing`, async () => {
+    const w = world({ gets: [failure] });
+    const res = await run(w, chatSendReq());
+    assert.equal(res.status, 502, `done/ read ${failure}: status`);
+    assert.match(String((await res.json()).error), UNCERTAIN, `done/ read ${failure}: error text`);
+    assert.equal(puts(w).length, 0, `done/ read ${failure}: PUT count`);
+  });
+}
+
+/* The PUT's replies, as POST /send takes them. */
+test("POST /chat/send whose PUT gets 422 for its own text answers already:true", async () => {
+  const w = world({ files: { [fileUrl("mail")]: chatText() } });
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 200, "422, same text: status");
+  assert.deepEqual(await res.json(), { id: CHAT_SEND.id, already: true }, "422, same text: reply");
+});
+
+test("POST /chat/send whose PUT gets 422 for another file gets 502 that the id is taken", async () => {
+  const w = world({ files: { [fileUrl("mail")]: chatText({ body: "something else" }) } });
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 502, "422, other text: status");
+  assert.match(String((await res.json()).error), /taken/, "422, other text: error text");
+});
+
+test("POST /chat/send whose first PUT gets 409 puts once more and answers 200", async () => {
+  const w = world({ puts: [409] });
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 200, "one 409: status");
+  assert.equal(puts(w).length, 2, "one 409: PUT count");
+});
+
+test("POST /chat/send whose two PUTs get 409 gets 503", async () => {
+  const w = world({ puts: [409, 409] });
+  const res = await run(w, chatSendReq());
+  assert.equal(res.status, 503, "two 409s: status");
+  assert.ok((await res.json()).error, "two 409s: no error text");
+  assert.equal(puts(w).length, 2, "two 409s: PUT count");
+});
+
+for (const failure of [502, 504, "throw"]) {
+  test(`POST /chat/send whose PUT is ${failure} gets 502 "may have gone through"`, async () => {
+    const w = world({ puts: [failure] });
+    const res = await run(w, chatSendReq());
+    assert.equal(res.status, 502, `PUT ${failure}: status`);
+    assert.match(String((await res.json()).error), UNCERTAIN, `PUT ${failure}: error text`);
+  });
+}

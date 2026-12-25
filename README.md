@@ -91,15 +91,20 @@ rm -f "$f"
 exit 0
 ```
 
-Also paste these two as environment variables in the same cloud environment menu. They are
-the `env` keys of `settings.json` (decision `agent-model-cap`), but a session can start
-without them. Measured in another session: the SessionStart refresh rewrites `settings.json`
-after Claude Code reads it.
+These two environment variables are optional. The cloud host ignores them in `settings.json`, so a
+session has them only from the cloud environment menu. Without them, each
+agent file still names its model, and the guard refuses an agent spawn that names none (measured in a cloud
+session with neither variable, Dec 24 2026; decision `agent-model-cap`). With them, such a spawn runs on
+Sonnet instead of being refused. A Workflow agent with no role and no model is untested without them.
 
 ```text
 CLAUDE_CODE_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
 ```
+
+`install.sh` adds two more `env` keys to the cloud `settings.json`, with no menu entry:
+`CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`. They make a new
+session load the mods before its first turn (decision `cloud-mods-before-launch`).
 
 The other four `settings.json` `env` keys need no menu entry. They are
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, `PLAYWRIGHT_SKIP_BROWSER_GC=1`,
@@ -108,8 +113,7 @@ The other four `settings.json` `env` keys need no menu entry. They are
 cloud session, Dec 23 2026: `settings.json` delivers `MAILBOX_REPO`, `PLAYWRIGHT_SKIP_BROWSER_GC`
 and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. The autocompact value 85 won over the cloud's own 92.
 The compaction came at 558,379 tokens, against 556,750 predicted. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
-is 1 with no menu entry. A start from an old snapshot is untested. Whether `settings.json`
-delivers the two `SUBAGENT_MODEL` keys is unknown, so keep their menu entries above.
+is 1 with no menu entry. A start from an old snapshot is untested.
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -310,7 +314,7 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
   installers back up the old file as `*.bak.<timestamp>` before writing. Fold anything you want
   into the repo's own `CLAUDE.md` or `settings.json`, then commit.
-* **A cloud session looks stale.** Anthropic snapshots the VM for about 7 days and reuses it.
+* **A cloud session looks stale.** Anthropic snapshots the VM for about two days and reuses it.
   The `SessionStart` hook the setup script installs re-fetches on every session, so this should
   self-heal. When it does not, check the environment's network access is not blocking the three
   hosts above.

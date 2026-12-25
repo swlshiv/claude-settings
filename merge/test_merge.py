@@ -208,6 +208,7 @@ class FakeHost:
         self.readies, self.ready_refuse = [], None  # readies: each n a draft confirm asked to mark ready; ready_refuse: the reason the host refuses
         self.batch_pulls, self.batch_pr_calls = {}, []  # batch_pulls: the pull requests add_pr holds, by number; batch_pr_calls: each branch batch_pr read
         self.posted = []  # (n, body) of each comment post_comment was asked to make: a lane-lint PASS
+        self.state_sets = []  # (n, state) of each set_pr_state call
         self.pulls, self.pull_list_reads = None, 0  # pulls: {number: REST row} of the other PRs a case scripts (None: the own PR only); pull_list_reads: each open_pulls call
         self.changed, self.files_error = [("README.md", "modified", 0)], None  # changed: the (path, status, additions) triples pr_files reports; files_error: raised by pr_files instead
         self.changed_files = None  # the changed_files count pr reports; None is the length of changed. The count check is the real Host's, so this fake does not check it
@@ -375,6 +376,11 @@ class FakeHost:
 
     def post_comment(self, n, body):  # the fake of Host.post_comment: a comment on pull request n, recorded for the case
         self.posted.append((n, body))
+
+    def set_pr_state(self, n, state, by=None, merged=False):  # the fake of Host.set_pr_state: each call recorded, and an add_pr entry takes the state
+        self.state_sets.append((n, state))
+        if n in self.batch_pulls:
+            self.batch_pulls[n]["state"] = state.upper()
 
     def draft_run_state(self, sha):  # the draft's touched-tests run at `sha` -> (state, lines), as Host.draft_run_state judges it
         """A case that scripts no rows (draft_rows None) reads a pass, so every other case keeps its lane. With `draft_rows`, the real judge
@@ -1184,6 +1190,7 @@ class Flow(Env):
                 if not rival_holds:
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
+                    self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
@@ -1459,6 +1466,8 @@ class ConfirmHead(Env):
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
+                    if i != 1:
+                        self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
@@ -9060,6 +9069,18 @@ class CloudSession(Env):
             result = run()
         return len(reads), len(starts), result
 
+    def count_named_lease_reads(self, run):
+        """count_lease_reads, with the name of each lease that lease.read read. -> (names, git starts, run's result)."""
+        import lease
+        names, real_read = [], lease.read
+
+        def read(repo, remote, name):
+            names.append(name)
+            return real_read(repo, remote, name)
+        with unittest.mock.patch.object(lease, "read", read):
+            _, starts, result = self.count_lease_reads(run)
+        return names, starts, result
+
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
         with open(self.role_file, "wb") as f:
@@ -10076,6 +10097,36 @@ def record_text(rounds=REVIEW_PASS, head=REVIEW_HEAD, kind=None, net="not owed",
 def fix_verifier_line(verdict="PASS", head=REVIEW_OLD_HEAD, role="reviewer", model=merge.REVIEW_FIX_GUARD_MODEL):
     """The one literal of the fix check line: the reviewed head the fix diff starts from, the role, the model and the verdict."""
     return f"Fix check: {head}, {role}, {model}, {verdict}"
+
+FIX_CHAIN_HEADS = ("4a" * 20, "4b" * 20)  # the Heads of the records before the newest one in fix_chain
+FIX_CHAIN_FROM = "1e" * 20  # the head each fix verifier line of fix_chain starts from: no record of a chain names it as its Head
+ROUNDS_FAILED_TWO = REVIEW_FAILED_THREE[:2]
+ROUNDS_PASSED_TWO = (REVIEW_FAILED_THREE[0], "Round 2: reviewer, sonnet, PASS")
+# Chains that end on a failed fix verifier and owe a new pull request (owner, page item 1334 b). One step is a record: its
+# round lines and its fix verifier verdict, or None.
+NEW_PR_CHAINS = {
+    "passed round 2 and a failed fix verifier in one record": ((ROUNDS_PASSED_TWO, "FAIL"),),
+    "passed round 2 in an earlier record": ((ROUNDS_PASSED_TWO, None), ((), "FAIL")),
+    "a fix verifier passed on a failed round 2": ((ROUNDS_FAILED_TWO, None), ((), "PASS"), ((), "FAIL")),
+}
+# Chains that end on a failed fix verifier and owe the round NEXT_ROUNDS names, or none
+NEXT_ROUND_CHAINS = {
+    "round 1 FAIL": ((REVIEW_FAILED_THREE[:1], "FAIL"),),
+    "round 1 PASS": ((REVIEW_PASS, "FAIL"),),
+    "rounds 1 and 2 FAIL": ((ROUNDS_FAILED_TWO, "FAIL"),),
+    "rounds 1 to 3 FAIL": ((REVIEW_FAILED_THREE, "FAIL"),),
+}
+NEXT_ROUNDS = dict(zip(NEXT_ROUND_CHAINS, (2, 2, 3, None)))
+
+def fix_chain(steps, head=REVIEW_HEAD):
+    """The record bodies of pull request 7, oldest first, one per step of a chain above. The newest record's Head is `head`."""
+    heads = (*FIX_CHAIN_HEADS[:len(steps) - 1], head)
+    return [record_text(head=h, rounds=rounds, fix=(fix_verifier_line(verdict, head=FIX_CHAIN_FROM),) if verdict else ())
+            for h, (rounds, verdict) in zip(heads, steps)]
+
+def round_values(steps):
+    """The --round values that post the rounds of a chain above again."""
+    return [f"{i}:reviewer:sonnet:{line.rsplit(' ', 1)[1]}" for i, line in enumerate(steps[0][0], 1)]
 
 def review_fn(test, name):
     """The merge.py name `name` (a function or a constant), or a failed case that says it is missing."""

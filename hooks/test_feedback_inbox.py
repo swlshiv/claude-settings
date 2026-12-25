@@ -235,8 +235,9 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 # settings.json env sets MAILBOX_REPO for every session; the hook under test would read the live mailbox and print a second
-# line. These cases check the Central line alone, so no child sees a store.
-for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
+# line. These cases check the Central line alone, so no child sees a store. A cloud or desktop session's own variables
+# would add a title line, so no child sees those either.
+for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
@@ -2790,6 +2791,40 @@ def case_page_claude_artifacts_db_write_proves_the_send():
                  [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", write, tool_id="w1"),
                   result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
     expect_silent("page send: a claude-artifacts db_write of items with n 98 proves the send", p)
+
+
+def files_write_sends_98(label, collection, text, **extra):
+    """The Stop result of a claude-artifacts db_write_files of one document `collection`/disk-cleanup after the owner's
+    message. The document sits in a file that holds `text` (None makes no file). `extra` goes into the file entry."""
+    path = os.path.join(new_cfg(), "disk-cleanup.json")
+    if text is not None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    write = {"slug": PAGE_URL, "files": [dict({"op": "set", "path": collection + "/disk-cleanup", "file_path": path}, **extra)]}
+    return page_run(new_cfg(), "page-ca-files-" + label, [(NEUTRAL, (PAGE_ITEM,))],
+                    [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write_files", write, tool_id="w1"),
+                     result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+
+
+def case_page_claude_artifacts_db_write_files_proves_the_send():
+    """A db_write_files of the waiting page's items whose file holds n 98 proves the send of item 98, as a db_write of
+    the same document does. The copy holds item 98, so only the send check can block."""
+    expect_silent("page send: a db_write_files whose file holds n 98 proves the send",
+                  files_write_sends_98("proves", "items", json.dumps({"n": 98})))
+
+
+def case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send():
+    """A file of another item, a file outside items, and a file that is gone or holds no JSON object prove nothing, and
+    an inline `data` sent beside the file is never read in its place."""
+    for label, collection, text, extra in (
+            ("another item", "items", json.dumps({"n": 97}), {}),
+            ("a file of answers", "answers", json.dumps({"n": 98}), {}),
+            ("a file that is gone", "items", None, {}),
+            ("a file that is not JSON", "items", "{ not json", {}),
+            ("a file that holds a list", "items", "[98]", {}),
+            ("inline data 98 beside a file of item 97", "items", json.dumps({"n": 97}), {"data": {"n": 98}})):
+        expect_send_missing("page send: a db_write_files of %s does not prove 98" % label,
+                            files_write_sends_98(label.replace(" ", "-"), collection, text, **extra), "fb-0958-7", "98")
 
 
 def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
@@ -7939,6 +7974,8 @@ CASES = (
     case_page_claude_artifacts_read_back_proves_the_filing,
     case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing,
     case_page_claude_artifacts_db_write_proves_the_send,
+    case_page_claude_artifacts_db_write_files_proves_the_send,
+    case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send,
     case_export_scan_counts_a_claude_artifacts_db_write_of_items,
     case_export_scan_counts_a_claude_artifacts_db_delete_of_items,
     case_export_scan_counts_a_claude_artifacts_db_write_batch_naming_items,

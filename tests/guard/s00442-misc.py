@@ -190,6 +190,10 @@ ARCHINC_IDENT = os.path.join(ROOT, "archinc-identical")        # the branch is i
 ARCHINC_DEFAULT = os.path.join(ROOT, "archinc-default")        # the branch is main, the default of both repos
 ARCHINC_ARCHIVE = os.path.join(ROOT, "archinc-archive")        # the branch is archive/..., ahead in both repos
 ARCHINC_404ALL = os.path.join(ROOT, "archinc-404-all")         # the branch is in neither repo: a 404 in each
+ARCHINC_GONE_MERGED = os.path.join(ROOT, "archinc-gone-merged")  # the branch is in neither repo, and its pull request in q_max was merged
+ARCHINC_BEHIND_BOTH = os.path.join(ROOT, "archinc-behind-both")  # the branch is contained in main in both repos
+ARCHNT_DRAFT = os.path.join(ROOT, "archnt-draft")  # an open draft on ARCH_COPY_BRANCH whose head is already in main
+ARCHNT_MAINHEAD = os.path.join(ROOT, "archnt-mainhead")  # an open pull request whose head is named main
 ARCHINC_COMPARE500 = os.path.join(ROOT, "archinc-compare-500") # the compare of the branch in q_max is a server error
 ARCHINC_NETWORK = os.path.join(ROOT, "archinc-network")        # the compare of the branch in q_max is a refused connection
 ARCHINC_PULLS500 = os.path.join(ROOT, "archinc-pulls-500")     # the pull request list of the branch in q_max is a server error
@@ -221,6 +225,7 @@ REPLACING_HEAD = "%040d" % 24     # the head of the merged pull request that rep
 NEW_TIP = "%040d" % 99            # the branch tip after a new commit, past the head of its merged pull request
 ARCH_SLOW_A = "claude/slow-behind-a"                           # the first slow branch: behind main in q_max
 ARCH_SLOW_B = "claude/slow-behind-b"                           # the second slow branch: behind main in q_max
+ARCHINC_TWO = os.path.join(ROOT, "archinc-two")  # q_max holds one branch behind main, another ahead on no pull request
 ARCH_COPY_BRANCH = "claude/x"                                  # a lane's branch in o/r, ahead of main, on no pull request
 ARCH_COPY_REF = "archive/" + ARCH_COPY_BRANCH                  # the copy the guard lists under the branch's archive/ name
 ARCH_COPY_TIP = "%040d" % 31                                   # that branch's tip: each copy's compare is keyed by this sha
@@ -1366,44 +1371,50 @@ def build_fixtures():
     # mutant can flip (GHMAIN and GHNONE both expect "logged" either way), so it is the one fixture
     # whose instant reply could race that mutant's shrunk timeout. See make_fake_gh's docstring.
     make_fake_gh(GHDEV, "dev", delay=1)
-    # lane-closes-after-records. `need` pins the repo the guard reads: from the lane's cs-repo tag, as `repos/o/r/...`.
-    # A call that names another repo, or `{owner}/{repo}`, answers as a broken tool.
+    # lane-closes-after-records. `repos` pins the repo the guard reads: the one the lane's start call names, as
+    # `repos/o/r/...`. A call that names another repo, or `{owner}/{repo}`, answers as a broken tool.
     slug_head = {"number": 13, "head": "d" * 40, "ref": ARCHIVE_HEAD}
-    make_fake_gh(ARCHOPEN, "main", need=["o/r"], others=[slug_head])
-    make_fake_gh(ARCHCLOSED, "main", need=["o/r"], others=[dict(slug_head, state="closed")])
-    make_fake_gh(ARCHMERGED, "main", need=["o/r"], others=[dict(slug_head, state="closed", merged=True)])
+    done = {"main...claude/done-x1": "behind"}  # ARCH_DONE_BRANCH: a record with no known step names it
+
+    def arch_gh(folder, others, compares=None, tips=None, **kw):
+        """One repo, o/r: its pull requests and containment reads. Its own read answers the default branch, main."""
+        make_fake_gh(folder, "main", repos={"o/r": {"others": others, "compares": compares or {}, "tips": tips or {}}}, **kw)
+
+    arch_gh(ARCHOPEN, [slug_head], done)
+    arch_gh(ARCHCLOSED, [dict(slug_head, state="closed")], done)
+    # The branch's tip is that merged pull request's head, so the pull request covers the branch.
+    arch_gh(ARCHMERGED, others=[dict(slug_head, state="closed", merged=True)], tips={ARCHIVE_HEAD: slug_head["head"]})
     # The same lane's pull request on the `lane/<slug>` head form (decision session-tiers names both forms).
-    make_fake_gh(ARCHOPEN_LANE, "main", need=["o/r"], others=[dict(slug_head, ref="lane/" + ARCHIVE_SLUG)])
+    arch_gh(ARCHOPEN_LANE, others=[dict(slug_head, ref="lane/" + ARCHIVE_SLUG)])
     # The agent record's step has the open pull request, and the main record's step has none (see the agent cases).
-    make_fake_gh(ARCHOPEN_AGENT, "main", need=["o/r"], others=[dict(slug_head, ref=ARCH_AGENT_SLUG)])
+    arch_gh(ARCHOPEN_AGENT, others=[dict(slug_head, ref=ARCH_AGENT_SLUG)])
     # Page two of the open list (two rows a page): the slug's pull request is the third row, so only a read of
     # every page sees it. The two rows before it name other lanes.
-    make_fake_gh(ARCHPAGE, "main", need=["o/r"], page_cap=2, others=[
+    arch_gh(ARCHPAGE, page_cap=2, others=[
         {"number": 13, "head": "1" * 40, "ref": "claude/other-lane-x1"},
         {"number": 14, "head": "2" * 40, "ref": "claude/other-lane-x2"},
         dict(slug_head, number=15, head="3" * 40)])
     # Open pull requests on a near-miss head, one per fake. Each holds a lane's id or slug as a substring only: an
     # exact read of the open list allows an archive of the lane named in the case beside it.
-    make_fake_gh(ARCHNEAR_C10, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="c10")])
-    make_fake_gh(ARCHNEAR_C10X, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="claude/c10-x1")])
-    make_fake_gh(ARCHNEAR_CI, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="claude/fix-ci-retry-x1")])
+    arch_gh(ARCHNEAR_C10, others=[dict(slug_head, number=13, ref="c10")])
+    arch_gh(ARCHNEAR_C10X, others=[dict(slug_head, number=13, ref="claude/c10-x1")])
+    arch_gh(ARCHNEAR_CI, others=[dict(slug_head, number=13, ref="claude/fix-ci-retry-x1")])
     # The containment read is keyed "main...<head sha>" (the base's name, then the head's sha, as the compare API takes them).
     draft_pair = "main..." + slug_head["head"]
     draft_rows = [dict(slug_head, draft=True)]
-    make_fake_gh(ARCHDRAFT_BEHIND, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "behind"})
-    make_fake_gh(ARCHDRAFT_IDENT, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "identical"})
-    make_fake_gh(ARCHDRAFT_AHEAD, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "ahead"})
-    make_fake_gh(ARCHDRAFT_DIVERGED, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "diverged"})
+    arch_gh(ARCHDRAFT_BEHIND, others=draft_rows, compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_IDENT, others=draft_rows, compares={draft_pair: "identical"})
+    arch_gh(ARCHDRAFT_AHEAD, others=draft_rows, compares={draft_pair: "ahead"})
+    arch_gh(ARCHDRAFT_DIVERGED, others=draft_rows, compares={draft_pair: "diverged"})
     # A ready pull request, not a draft: its head behind main does not release it, so the refusal stands.
-    make_fake_gh(ARCHREADY_BEHIND, "main", need=["o/r"], others=[dict(slug_head)], compares={draft_pair: "behind"})
-    make_fake_gh(ARCHDRAFT_READFAIL, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "server"})
+    arch_gh(ARCHREADY_BEHIND, others=[dict(slug_head)], compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_READFAIL, others=draft_rows, compares={draft_pair: "server"})
     # A draft based on integration/b1, whose head is behind both main and integration/b1. The rule refuses it, because
     # its base is not the repo's default branch. A guard that compares against the base's name would release it here.
-    make_fake_gh(ARCHDRAFT_INTEG, "main", need=["o/r"], others=[dict(slug_head, draft=True, base="integration/b1")],
+    arch_gh(ARCHDRAFT_INTEG, others=[dict(slug_head, draft=True, base="integration/b1")],
                  compares={draft_pair: "behind", "integration/b1..." + slug_head["head"]: "behind"})
     # An open draft on the `lane/<slug>` head form, its head behind main: released as the bare-slug draft is.
-    make_fake_gh(ARCHDRAFT_LANE_BEHIND, "main", need=["o/r"],
-                 others=[dict(slug_head, draft=True, ref="lane/" + ARCHIVE_SLUG)], compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_LANE_BEHIND, others=[dict(slug_head, draft=True, ref="lane/" + ARCHIVE_SLUG)], compares={draft_pair: "behind"})
     # The branch read: each fake names both repos of the incident (`repos`), so no call may name another.
     make_fake_gh(ARCHINC_NOPR, "main", repos=arch_pair())
     make_fake_gh(ARCHINC_OTHERPR, "main", repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH_OTHER, 21)]}))
@@ -1444,13 +1455,24 @@ def build_fixtures():
                                                                             ARCH_COPY_REF + "-2": "ahead"})})
     make_fake_gh(ARCHCOPY_LOOKALIKE, "main", repos={"o/r": arch_copies({ARCH_COPY_REF + "y": "identical"})})
     make_fake_gh(ARCHCOPY_SUFFIX_R2, "main", repos={"o/r": arch_copies({ARCH_COPY_REF + "-r2": "identical"})})
+    make_fake_gh(ARCHINC_TWO, "main", repos=arch_pair(
+        settings={"compares": {"main..." + ARCH_BRANCH: "missing", "main..." + ARCH_BRANCH_OTHER: "missing"}},
+        qmax={"compares": {"main..." + ARCH_BRANCH: "ahead", "main..." + ARCH_BRANCH_OTHER: "behind"}}))
     make_fake_gh(ARCHINC_OPEN, "main", repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH, 24)]}))
     make_fake_gh(ARCHINC_BEHIND, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHINC_BEHIND_BOTH, "main", repos=arch_pair(settings={"compares": {"main..." + ARCH_BRANCH: "behind"}},
+                                                               qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHNT_DRAFT, "main", repos={"o/r": {
+        "others": [dict(arch_row(ARCH_COPY_BRANCH, 31), draft=True)],
+        "compares": {"main..." + ARCH_COPY_BRANCH: "behind", "main...%040d" % 31: "behind"}}})
+    make_fake_gh(ARCHNT_MAINHEAD, "main", repos={"o/r": {"others": [arch_row("main", 32)]}})
     make_fake_gh(ARCHINC_IDENT, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "identical"}}))
     # The default branch is judged by no compare: an unlisted pair is diverged (ahead), so a guard that judged it would refuse.
     make_fake_gh(ARCHINC_DEFAULT, "main", repos=arch_pair(qmax={"compares": {}}, settings={"compares": {}}))
     make_fake_gh(ARCHINC_ARCHIVE, "main", repos=arch_pair(qmax={"compares": {"main...archive/claude/x": "ahead"}}))
     make_fake_gh(ARCHINC_404ALL, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "missing"}}))
+    make_fake_gh(ARCHINC_GONE_MERGED, "main", repos=arch_pair(qmax={
+        "compares": {"main..." + ARCH_BRANCH: "missing"}, "others": [arch_row(ARCH_BRANCH, 22, state="closed", merged=True)]}))
     make_fake_gh(ARCHINC_COMPARE500, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "server"}}))
     make_fake_gh(ARCHINC_NETWORK, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "network"}}))
     make_fake_gh(ARCHINC_PULLS500, "main", repos=arch_pair(qmax={"pulls_error": ["all", "server"]}))

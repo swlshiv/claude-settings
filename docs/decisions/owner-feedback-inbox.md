@@ -28,6 +28,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   one key `<url>|<doc_id>|<at>` per saved note, and a repeat read saves nothing. Cost: one process
   start per `ArtifactData` call (unmeasured). Files are written only when a read of `answers` returns a new note:
   the inbox and the key file. A failed save tells the session to jot the note by hand.
+  A page answer that arrives as mail is saved by `bin/mail take --store-branch`, through the same function
+  (`save_page_notes`): the same skips and block, in the inbox of the session that runs the take. Its key holds the
+  mail's address in place of the url. A failed save, or no session id, is named on stderr.
+  Cite: `bin/mail` `save_note` and `capture`; `hooks/local_time.py` `save_page_notes`; `skills/waiting-page/test_store_write.py`
+  `NoteToInbox` and `NoteWithNoSessionId`.
   A prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records,
   the trace a `!` command leaves) is not saved: it holds no word of the owner's own (owner, pick 983 a,
   saved 19:16 CST Nov 18). The pick covers bash-input turns only. A paste-only prompt is saved. A tag
@@ -146,8 +151,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `not-a-grant` when the message holds a grant word that is no grant. `standing` (a session-only process):
   the handoff's process-only section, re-read after compaction. Promote it to a ruling to keep it.
   `repo` (feedback about another repo): home `repo:<owner>/<name>`. The session sends the owner's
-  message, with its items, to that repo's triage session (tags `cs-build:triage` and
-  `cs-repo:<owner>/<name>`). The page writer writes the page: triage, while it holds `lease/triage` (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; decision `lease`). In a run with one lane, the lane wears
+  message, with its items, to that repo's triage session (`lease show triage` in a
+  checkout of that repo names it). The page writer writes the page: triage, while it holds `lease/triage` (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; decision `lease`). In a run with one lane, the lane wears
   triage's hat (owner, 2026-11-10 14:32 CST, G9, triage always writes the page; 14:33 CST, G10, roles are hats). Feedback about the
   session's own repo keeps the ruling and task homes.
   The page writer rewrites each waiting-page comment wake in claude-settings into the shared template, and never answers it in a thread (owner, 2026-11-10 09:13 CST: every page feedback goes into the shared template mechanically; ruling c164: rewrite the item, never a thread reply). The wake's inbox block needs a `task` item with home `step:<slug>` (a step whose file on the record branch names the template) or a `note` item with home `not-page-form`; the Stop guard's page-form rule (`page-form-to-template`) checks it.

@@ -426,7 +426,7 @@ def review_questions(top, pairs, started, preflight):
     if got.context:
         print(got.context, file=sys.stderr)
     if got.rule and not override_lifts(session, got.rule):
-        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.QUESTION_CITE, override.offer(got.rule)))
+        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.cite_of(got.rule), override.offer(got.rule)))
 
 
 def override_lifts(session, rule):

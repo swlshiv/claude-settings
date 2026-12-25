@@ -53,6 +53,10 @@ Two step fields serve the guard, not the page:
 - `grants`: a list of step grants, written by triage only. Each is `{"words": "<the owner's exact
   words>", "at": "<ISO-8601 with offset>", "role": null | "<role>", "by": "triage"}`. A null `role`
   covers every Opus spawn of the lane, else one role from `OPUS_ROLES` in `hooks/override.py`.
+- `relayed_yes`: a list of the owner's relayed yeses, written by triage only. Each is `{"words": "<the owner's
+  whole typed message>", "by": "triage"}`. A relayed override or held model counts only while the step and its `pr`
+  are open (decision `owner-override`, ruling `own-relayed-yes-lasts-until-step-closes`). Triage sets the step's
+  `pr` (a number, with `repo` as `owner/name`) as soon as a PR opens: a step with no `pr` ends only by status.
 
 The guard reads them from the lane's local `origin/roadmap`, so a lane fetches it after triage writes a
 grant (decision `agent-model-cap`).
@@ -180,14 +184,15 @@ build.py also exits 1 on a stalled step. A `doing` or `active` step with no live
 stalled until it has a disposition (the same test as the in-progress upkeep row, so the two never
 disagree). It prints `stalled step: <id> (resume, pause or done)`, or `stalled step: <id> (done: landed in
 #N)` when a `Step:` trailer is on main or a `landedPulls` row proves it, writes the page, then exits 1. A landed feel-fix with no valid
-device trial is not stalled; the device row lists it. A step is live by `cs-step:<id>` on
+device trial is not stalled; the device row lists it. A step is live by its live step lease `step-<id>`, by `cs-step:<id>` on
 a live session of this repo, or an open pull whose branch is the id or `lane/<id>`. A session whose status
 bucket is completed or failed has ended and holds no step; an idle or review ready one still does. The tag value is
 read stripped, as idle_lanes reads it. A `cs-topic:` tag never keeps a step live. The page's stalled block lists the ids.
+Nothing writes session tags now. The tag read is parked (ruling `own-live-file-park-and-stop-line`), here and below.
 
 An open waiting-page item whose `lane` is a non-empty text and has no live work is stalled too. It
 prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and exits 1. The lane is live
-by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `arbiter`. A closed item is
+by the same lease, `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `arbiter`. A closed item is
 never stalled, and a `null` lane names no lane.
 
 With no usable live read the lines read `stalled step: unknown (<why>)` and `stalled step: items
@@ -251,7 +256,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   so no step gets two. Its `Why yours:` line names the device trial and says a feel on a real device is the
   owner's to judge;
 - steps marked `doing` or `active` with no live lane or open PR, except a landed feel-fix with no valid
-  device trial, which the row above lists. A step is live when a session that is
+  device trial, which the row above lists. A step is live when its step lease `step-<step id>` holds, a session that is
   not archived has the tag `cs-step:<step id>`, or an open pull request's branch equals the step
   id or `lane/<step id>`. Both match the id exactly. A `cs-topic:` or `cs-build:` tag never keeps a step live.
   The session also needs the tag `cs-repo:<owner>/<repo>` for this
@@ -358,7 +363,8 @@ After each build the roadmap build script prints the upkeep list for the triage 
   No merge prints this report: the automatic list is parked (decision `session-tiers`). The report runs by hand, with `merge --idle-lanes --live FILE`.
 
   An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
-  `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
+  `no cs-step tag`: the list reads a lane's steps from its tags only, so it cannot tell which step the lane holds. The archive guard
+  does not refuse it for that: it judges the lane by its work. A step id that is off the record branch with no
   `Step:` trailer on main. When the lane also carries another repo's `cs-repo:` tag, that reason ends `; also tagged <those tags>`.
   `step <ids> still doing under this lane`: each step whose `lane` is the session, with status doing or active, not landed on main.
   The last clears when the step's status is set to todo or done. A lane that waits (a step not done, an

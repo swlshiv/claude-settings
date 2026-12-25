@@ -12,7 +12,7 @@ Owner, 2026-12-19 19:24 CST, picking "Run the pages job: I build a shared action
 
 Owner, 2026-10-31 14:12 CDT, repeated 2026-11-01 20:51 CST: asked to stop the double CI run.
 
-Owner, 2026-12-04 09:26 CST: "yes" to the relayed-yes grant read as a page-only commit. Owner, 2026-12-04 14:11 CST, 100a, "approved": the lane draft PR grant and rule `git-integration-branch-merge` carry the same page-only meaning. The relayed-yes grant in `.claude/CLAUDE.md` holds the widened sentence. The tool now writes no page commit, so that sentence covers no commit. Whether the grants drop it is page item 1298, open with the owner.
+Owner, 2026-12-24 11:54 CST, page item 1298, on dropping the page-commit words from the grants "Relayed yes" and "Lane draft PR" and from rule `git-integration-branch-merge`: "approved, this is not something that you even need to ask my permission for". The tool writes no page commit, so the words covered none.
 
 The picks inside those rulings are not the owner's words:
 

@@ -397,7 +397,7 @@ class WaitingPage(Tree):
 
     def test_the_real_repo_prints_its_current_page(self):
         code, out = run([os.path.join(LINT, "layout.py"), "waiting-page", REPO], REPO)
-        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo"))
+        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/9bia4YZRso3r194PnvMmmh"))
 
     def set_page(self, value):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": value}))
@@ -2015,6 +2015,23 @@ class RepoKindAndCaution(Tree):
         self.assertIn("secret", text)
         self.assertIn("leaves the machine", text)
 
+    def test_every_level_carries_the_one_privacy_stance_line(self):
+        """Decision public-paths-no-scrub: each level prints the stance, from its one home, and no slot is left unread."""
+        line = self.layout.privacy_stance()
+        for word in ("tokens", "keys", "passwords", "certificates", "private repo names", "paths", "lessons"):
+            self.assertIn(word, line)
+        for keys in ({"caution": "public"}, {"caution": "private-solo"}, {}):
+            with self.subTest(keys=keys):
+                acts = self.caution_for(**keys)["acts"]
+                self.assertEqual(acts.count(line), 1, acts)
+                self.assertNotIn("{", " ".join(acts))
+
+    def test_no_level_tells_a_session_to_keep_all_personal_data_out(self):
+        """The incident of Dec 24, 2026: the public level said to keep "personal data" out and named only two exceptions."""
+        for keys in ({"caution": "public"}, {}):
+            for act in self.caution_for(**keys)["acts"]:
+                self.assertNotRegex(act.lower(), r"keep [^.]*personal data")
+
     def test_the_layout_repo_names_its_own_caution(self):
         found = self.layout.caution(REPO)
         self.assertIn(found["level"], ("public", "private-solo"))
@@ -2035,7 +2052,9 @@ class CautionCap(Tree):
         self.loads = 0
 
     def acts(self):
-        return self.layout_data["cautions"]["private-solo"]["acts"]
+        """The private-solo acts as they print: the stance slot reads as the stance line."""
+        return [self.layout_data["privacy-stance"] if act == "{privacy-stance}" else act
+                for act in self.layout_data["cautions"]["private-solo"]["acts"]]
 
     def describe(self, facts):
         """The text `layout.py caution` prints for this tree's repo, with the private-solo level holding `facts`."""

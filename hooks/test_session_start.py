@@ -32,9 +32,11 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import children  # noqa: E402  the one reader of the child list and of the repos a lane merges in (lint/children.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
@@ -162,6 +164,14 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             self.skipTest("this account cannot create a symlink: %s" % error)
         return link
 
+    def python_shim(self):
+        """A folder whose `python3` logs one line per start and runs the real interpreter. Returns the folder and the log path."""
+        folder = os.path.join(self.root, "shim")
+        log = os.path.join(self.root, "python-starts.log")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+        return folder, log
+
     def add_agent_worktrees(self, count, name="agent-s%03d"):
         for _ in range(count):
             self.made += 1
@@ -243,7 +253,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             env["CLAUDE_CODE_REMOTE"] = remote
         if remote_session_id is not None:
             env["CLAUDE_CODE_REMOTE_SESSION_ID"] = remote_session_id
-        return sh_argv(path_dir, HOOK), env, payload, where
+        return sh_argv(path_dir, getattr(self, "hook", HOOK)), env, payload, where
 
     def run_hook(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
                  remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
@@ -670,12 +680,13 @@ class SessionStartAgentCompactTests(SessionStartAgentWorktreeNoticeTests):
 
 
 class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
-    """A cloud session in the lane merge repo that is not on a `lane/` branch gets one line on how it becomes a lane that merges its own work
+    """A cloud session in a repo a lane merges in (lint/children.py merge_repos) that is not on a `lane/` branch gets one line on how it becomes a lane that merges its own work
     (owner, 22:48 CST Dec 23, 2026, relayed: "Have part of the cloud sessions purview be mechanizing this"). A session the owner opens starts on another branch."""
 
     # The 51-worktree case builds 51 worktrees; this class does not repeat it.
     test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
     MARK = "how to merge from here:"
+    MAIL = "swlshiv/session-mailbox"  # the name that marks the mail line
 
     def origin_at(self, name):
         """A local bare origin whose path ends in `name`, so no case reaches GitHub."""
@@ -688,6 +699,236 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(**run)
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         return [line for line in lines if line.startswith(self.MARK)]
+
+    # Made-up repos: one of the owner's org, one of another owner. Sorted by name, as the list is.
+    CHILD = "swlshiv/made-up-child"
+    STRANGER = "someone/made-up-child"
+
+    def listed_clone(self):
+        """A claude-settings clone holding this checkout's hooks/ and lint/ and a made-up child list. The config's CLAUDE.md points
+        at it and the run's hook is its copy, so the clone beside the hook and the pointer clone are the same. Returns the list's path."""
+        self.point_at(folders=("hooks", "lint"))
+        clone = os.path.join(self.root, "pointer")
+        self.hook = os.path.join(clone, "hooks", "session_start.sh")
+        path = os.path.join(clone, "docs", "children.txt")
+        rows = sorted((self.CHILD, self.STRANGER) + children.OWN_OUTSIDE_ORG)
+        self.put(path, "".join("%s 2026-01-02\n" % name for name in rows))
+        return path
+
+    def move_origin(self, name):
+        if vcs(self.primary, "remote").stdout.split():
+            vcs(self.primary, "remote", "remove", "origin")
+        if not os.path.isdir(os.path.join(self.root, *name.split("/"))):
+            self.origin_at(name)
+        else:
+            vcs(self.primary, "remote", "add", "origin", os.path.join(self.root, *name.split("/")).replace("\\", "/"))
+
+    def test_the_route_prints_once_in_each_listed_repo_of_the_owner(self):
+        listed = sorted(children.merge_repos(self.listed_clone()) - {children.SELF.casefold()})
+        self.assertIn(self.CHILD, listed, "scope: the made-up child is not a merge repo of the fixture list")
+        self.assertNotIn(self.STRANGER, listed, "scope: another owner's repo is a merge repo of the fixture list")
+        for name in listed + ["SwlShiv/Made-Up-Child"]:
+            with self.subTest(origin=name):
+                self.move_origin(name)
+                self.assertEqual(len(self.route_lines(remote="true")), 1, "no single route line in a listed repo of the owner")
+        with self.subTest("a hook with no list in its own tree"):
+            own = os.path.join(self.root, "hook-with-no-list")
+            tracked_tree.copy_tracked(own, "hooks", "lint")
+            self.assertFalse(os.path.exists(os.path.join(own, "docs", "children.txt")), "scope: the hook's own tree holds a list")
+            self.hook = os.path.join(own, "hooks", "session_start.sh")
+            self.move_origin(self.CHILD)
+            self.assertEqual((len(self.route_lines(remote="true")), len(self.mail_lines(remote="true"))), (1, 1),
+                             "the list of the clone the global rules file points at was not found")
+
+    def test_no_route_in_an_unlisted_repo_or_a_listed_one_of_another_owner(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route in the listed repo of the owner")
+        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
+            with self.subTest(cause):
+                self.move_origin(name)
+                self.assertEqual(self.route_lines(remote="true"), [], "a route in a repo that is %s" % cause)
+
+    def test_no_route_in_a_listed_repo_locally_or_on_a_lane_branch(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route in the listed repo of the owner")
+        with self.subTest("local"):
+            self.assertEqual(self.route_lines(), [])
+            self.assertEqual(self.route_lines(remote_session_id="cse_abc"), [])
+        with self.subTest("lane branch"):
+            vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
+            self.assertEqual(self.route_lines(remote="true"), [])
+
+    def test_a_list_that_cannot_be_read_leaves_another_repo_with_no_route(self):
+        path = self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route with a readable list")
+        for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
+            with self.subTest(cause):
+                break_it()
+                self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
+        with self.subTest("no python3 on PATH"):
+            if os.name == "nt":
+                self.skipTest("the PATH with no python3 is a folder of symlinks")
+            path = self.listed_clone()  # a readable list again, so only the missing python3 can stop a line
+            self.assertTrue(os.path.isfile(path), "scope: no list")
+            self.pinned_env = {"PATH": self.path_without_python()}
+            self.assertIsNone(shutil.which("python3", path=self.pinned_env["PATH"]), "scope: python3 is still on PATH")
+            self.assertEqual((self.route_lines(remote="true"), self.mail_lines(remote="true")), ([], []),
+                             "a line printed in another repo with no python3")  # run_hook asserts exit 0
+
+    def path_without_python(self):
+        """One folder linking every program on PATH but the pythons, to stand as the whole PATH."""
+        folder = os.path.join(self.root, "no-python")
+        os.makedirs(folder)
+        for source in os.environ["PATH"].split(os.pathsep):
+            for name in os.listdir(source) if os.path.isdir(source) else []:
+                link = os.path.join(folder, name)
+                if not name.startswith("python") and not os.path.lexists(link):
+                    os.symlink(os.path.join(source, name), link)
+        return folder
+
+    def route_cost(self, **run):
+        """The number of python starts of one hook run, its route lines and its mail lines."""
+        open(self.python_log, "w").close()
+        lines = self.run_hook(path_dir=self.python_folder, **run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return (len(log_lines(self.python_log)), [line for line in lines if line.startswith(self.MARK)],
+                [line for line in lines if self.MAIL in line])
+
+    def counted_clone(self, origin):
+        path = self.listed_clone()
+        self.move_origin(origin)
+        self.python_folder, self.python_log = self.python_shim()
+        self.run_hook()  # the first start may do one-time work
+        return path
+
+    def test_claude_settings_keeps_its_route_with_no_list_and_no_added_python_start(self):
+        os.remove(self.counted_clone("swlshiv/claude-settings.git"))
+        local_off, _, _ = self.route_cost()
+        off, found, mail_off = self.route_cost(remote="true")
+        self.assertEqual(len(found), 1, "claude-settings lost its route with no child list")
+        vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
+        local_on, _, _ = self.route_cost()
+        on, _, mail_on = self.route_cost(remote="true")
+        self.assertGreater(local_on, 0, "control: the shim counted no python start")
+        self.assertEqual((off, on), (local_off, local_on), "a claude-settings cloud start added a python start")
+        self.assertEqual((len(mail_off), len(mail_on)), (1, 1), "claude-settings has no mail line with no child list")
+        vcs(self.primary, "switch", "-q", "main")
+        for name, tail in (("swlshiv/claude-settings", "//"), ("swlshiv/claude-settings.git", "//")):
+            with self.subTest(origin=name + tail):
+                self.move_origin(name)
+                url = vcs(self.primary, "remote", "get-url", "origin").stdout.strip()
+                vcs(self.primary, "remote", "set-url", "origin", url + tail)
+                self.assertTrue(vcs(self.primary, "remote", "get-url", "origin").stdout.strip().endswith(name + tail),
+                                "scope: the origin lost its trailing slashes")
+                local, _, _ = self.route_cost()
+                cloud, found, _ = self.route_cost(remote="true")
+                self.assertEqual(len(found), 1, "no single route line for claude-settings with trailing slashes")
+                self.assertNotRegex(found[0], self.OWN_HEAD_ONLY, "claude-settings with trailing slashes got another repo's limit")
+                self.assertEqual(cloud, local, "claude-settings with trailing slashes added a python start")
+
+    def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
+        self.counted_clone("swlshiv/claude-settings.git")
+        self_local, _, _ = self.route_cost()  # claude-settings is a constant match, so its local count is the floor
+        for name, routes in ((self.CHILD, 1), ("swlshiv/made-up-unlisted", 0)):
+            with self.subTest(origin=name):
+                self.move_origin(name)
+                vcs(self.primary, "switch", "-q", "main")
+                local_off, _, _ = self.route_cost()
+                cloud_off, found, mail_off = self.route_cost(remote="true")
+                vcs(self.primary, "switch", "-q", "-C", "lane/some-step")
+                local_on, _, _ = self.route_cost()
+                cloud_on, _, mail_on = self.route_cost(remote="true")
+                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes,) * 3,
+                                 "scope: the counted starts print %d of each line" % routes)
+                self.assertGreater(local_on, 0, "control: the shim counted no python start")
+                self.assertLessEqual(cloud_off - local_off, 1, "a cloud start off a lane branch added more than one python start")
+                self.assertLessEqual(cloud_on - local_on, 1, "a cloud start on a lane branch added more than one python start")
+                self.assertEqual((local_off, local_on), (self_local, self_local), "a local start added a python start")
+
+    def test_the_route_opens_the_draft_with_a_typed_boolean_and_a_session_line(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        found = self.route_lines(remote="true")
+        self.assertEqual(len(found), 1, "scope: expected one route line, found %r" % found)
+        for text in ("`gh api`", "-F draft=true", "`Session: <url>`"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the route does not say %s" % text)
+        self.assertNotRegex(found[0], self.OWN_HEAD_ONLY, "claude-settings lanes may merge any pull request")
+
+    def test_outside_claude_settings_the_route_limits_the_merge_to_the_step_branch(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        found = self.route_lines(remote="true")
+        self.assertEqual(len(found), 1, "no single route line in a listed repo of the owner")
+        self.assertRegex(found[0], self.OWN_HEAD_ONLY, "the route does not limit the merge to the step branch's pull request")
+        for text in ("-F draft=true", "`Session: <url>`"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the route does not say %s" % text)
+
+    # "merges only the pull request whose head is its own step branch, from a checkout on that branch"
+    OWN_HEAD_ONLY = re.compile(r"only the (?:PR|pull request) whose head[^.]*step branch[^.]*checkout[^.]*branch")
+
+    def mail_lines(self, **run):
+        lines = self.run_hook(**run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return [line for line in lines if self.MAIL in line]
+
+    def test_the_mail_line_prints_once_in_each_merge_repo_on_any_branch(self):
+        repos = sorted(children.merge_repos(self.listed_clone()))
+        self.assertIn(self.CHILD, repos, "scope: the made-up child is not a merge repo of the fixture list")
+        for name in repos + ["SwlShiv/Claude-Settings"]:
+            self.move_origin(name)
+            for branch in ("main", "lane/some-step"):
+                with self.subTest(origin=name, branch=branch):
+                    vcs(self.primary, "switch", "-q", "-C", branch)
+                    found = self.mail_lines(remote="true")
+                    self.assertEqual(len(found), 1, "no single mail line in a merge repo")
+                    self.assertLessEqual(len(found[0]), 600, "the mail line is %d characters" % len(found[0]))
+
+    def test_the_mail_line_names_the_mailbox_the_wait_and_the_triage(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        found = self.mail_lines(remote="true")
+        self.assertEqual(len(found), 1, "scope: expected one mail line, found %r" % found)
+        for text in (self.MAIL, "add_repo", "~/.claude/bin/mail wait", "mail take <id>", "~/.claude/bin/lease show triage", "every turn"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the mail line does not say %s" % text)
+        with self.subTest("write access"):
+            self.assertRegex(found[0], r"\bwrite\b", "the mail line does not say the access is write access")
+        self.assertNotRegex(found[0], r"(?i)switch|another branch", "the mail line speaks of switching branches")
+        with self.subTest("parent first"):
+            parent, triage = found[0].find("parent"), found[0].find("lease show triage")
+            self.assertNotEqual(parent, -1, "the mail line does not send a question to the parent")
+            self.assertLess(parent, triage, "the mail line names the triage before the parent")
+        with self.subTest("free lease"):
+            self.assertTrue([part for part in re.split(r"\.\s", found[0]) if re.search(r"\bfree\b", part) and re.search(r"\bchat\b", part)],
+                            "the mail line does not say to ask in its own chat when the triage lease is free")
+
+    def test_no_mail_line_locally_or_outside_the_merge_repos(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line in the listed repo of the owner")
+        with self.subTest("local"):
+            self.assertEqual(self.mail_lines(), [])
+            self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
+        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
+            with self.subTest(cause):
+                self.move_origin(name)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in a repo that is %s" % cause)
+
+    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_claude_settings(self):
+        path = self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line with a readable list")
+        for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
+            break_it()
+            with self.subTest(cause, origin="listed"):
+                self.move_origin(self.CHILD)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line with a list that is %s" % cause)
+            with self.subTest(cause, origin="claude-settings"):
+                self.move_origin("swlshiv/claude-settings.git")
+                self.assertEqual(len(self.mail_lines(remote="true")), 1, "claude-settings lost its mail line")
 
     def test_a_cloud_session_off_a_lane_branch_gets_the_route_once(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -824,8 +1065,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path.
         self.assertIn("~/.claude/bin/merge --role", merge_role_sentence(hook_role_line()))
 
-    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag names
-    # the session for finding it, and is no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
+    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag is
+    # no proof. Red on the old role line, which names the batch-runner flag and the tag as proof.
     def test_the_session_role_line_names_the_hat_lease_take_command_word_for_word(self):
         self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
 
@@ -983,10 +1224,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(self.branch_before_lane_role(self.lane_role_sentence()),
                         "the lane role sentence does not name the branch `lane/<slug>` before merge --role lane --step")
 
-    def test_no_sentence_of_the_role_line_names_a_lane_tag(self):
-        for tag in ("cs-build:lane", "cs-step", "cs-repo"):
-            with self.subTest(tag):
-                self.assertNotIn(tag, hook_role_line(), "the tier line still names the tag %s, which proves nothing" % tag)
+    # ruling own-1163-tags-removed-everywhere (16:04 CST Dec 12, 2026): no session sets or reads a session tag
+    def test_the_role_line_tells_no_session_to_set_or_read_a_tag(self):
+        line = hook_role_line()
+        with self.subTest("tag token"):
+            self.assertNotRegex(line, r"\bcs-[\w<]", "the tier line still names a cs- session tag")
+        with self.subTest("tag tool"):
+            self.assertNotIn("set_session_tags", line, "the tier line still tells a session to set a tag")
 
     def test_the_role_line_says_that_no_tag_proves_a_role(self):
         told = [s for s in sentences(hook_role_line()) if "no tag proves a role" in s]
@@ -1318,11 +1562,8 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
     def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
         self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
         # Git starts come from git's own trace: on Windows the hook's python runs git.exe, which a PATH shim never sees.
-        folder = os.path.join(self.root, "shim")
+        folder, log = self.python_shim()
         git_log = os.path.join(self.root, GIT_TRACE_LOG)
-        log = os.path.join(self.root, "python-starts.log")
-        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
-        os.chmod(os.path.join(folder, "python3"), 0o755)
 
         def starts(source, session_id=SESSION):
             for path in (log, git_log):
@@ -4978,5 +5219,21 @@ class SessionStartSharedCapCountTests(unittest.TestCase):
         self.assertEqual([kind for kind, _ in share_steps(text)], ["start", "call"])
 
 
+class ShardWiring(unittest.TestCase):
+    """SESSION_START_SHARD=<i>/<n> is read by this file's entry point, so two Windows jobs each run half. The split itself is
+    testing/shards.py's; a bad value fails loudly and runs nothing."""
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SESSION_START_SHARD, so 2/1 runs the file and prints a "Ran " line. The child names no
+        # case, so the loader reads the variable.
+        if os.environ.get("SESSION_START_SHARD") == "2/1":  # the child of this case: a file that ignores the variable must not recurse
+            self.skipTest("this run is the child of this case")
+        env = {**os.environ, "SESSION_START_SHARD": "2/1"}
+        r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True, env=env)
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SESSION_START_SHARD=2/1 ran tests")
+        self.assertNotEqual(r.returncode, 0, "SESSION_START_SHARD=2/1 exited 0")
+        self.assertIn("SESSION_START_SHARD", r.stdout + r.stderr, "the shard error does not name SESSION_START_SHARD")
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(verbosity=2, testLoader=shard_loader("SESSION_START_SHARD"))

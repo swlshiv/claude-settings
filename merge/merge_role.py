@@ -189,3 +189,65 @@ def standing_refusal(h, n, info, head, main=None, claims=None):
                 return f"this pull request changes code, rule text or a guard path, and {why}."
             return "this pull request changes code, rule text or a guard path, and its head has no passing review record."
     return ""
+
+def pr_lease(root, n):
+    """-> (name, record or None, mine) of the lease that says who holds pull request `n` (decision lease). The record is None when the lease is free: absent,
+    given back, or an act's whose pids are dead. Raises lease.Unknown when it cannot be read. Cost: one ls-remote, three git starts for a lease that exists."""
+    import lease  # hooks/lease.py and hooks/own_session.py, on sys.path from the top of merge.py
+    import own_session
+    name = "pr-%s" % n
+    record = lease.read(root, LOCAL_LEASE_REMOTE, name)
+    if record is not None and not lease.live(record, name):
+        record = None
+    # A computer session is `holder:` by its bare uuid, or by its local_ id in `holder:` or `local:`. An empty id never matches an empty line.
+    own = {lease.holder_id(_m.os.environ), own_session.own_body_id()} - {None, ""}
+    return name, record, record is not None and bool(own & {record.fields.get("holder"), record.fields.get("local")})
+
+def pr_owner_refusal(root, n, info):
+    """-> why pull request `n` (`info`) may not be marked ready or merged: another session holds its lease, or that of a lane it carries, whatever this
+    session's role. None when each is free or this session's, which the run then keeps for give_back_pr_lease. A lease that cannot be read raises UnknownStop."""
+    import lease
+    import own_session
+    held, unread = [], []
+    for m in [n, *_m.members_of(info, n)]:
+        lift = f"ask the owner to lift it (`~/.claude/bin/lease lift pr-{m}`)."
+        try:
+            name, record, mine = pr_lease(root, m)
+        except lease.Unknown as e:
+            unread.append(f"#{m}: UNKNOWN: the lease lease/pr-{m} could not be read, so whether another session holds it is unknown. Run it again. "
+                          f"If it stays unread, {lift} {' '.join(str(e).split())}")
+            continue
+        if _m._lease_reads is not None:
+            _m._lease_reads[name] = record if mine else None
+        if record is None or mine:
+            continue
+        holder = record.fields.get("holder", "")
+        # A local_ id in `holder:` is an id a send names too, which record_send_id reads from a `local:` line only.
+        send = own_session.record_send_id(record.fields) or own_session.record_send_id({"local": holder})
+        reach = f"Send {send} a message to ask it" if send else f"Its record holds no id that a message can name, so ask the session with holder id {holder or 'unknown'}"
+        held.append(f"#{m}: another session holds lease/{name}. {reach} to merge it or to give the lease back. If that session is gone, {lift}")
+    said = " ".join(held + unread + ["Nothing was claimed or pushed."])
+    if unread:
+        raise _m.UnknownStop(f"{said} (decision lease, a pull request has one holder)")
+    return said if held else None
+
+def give_back_pr_lease(root, n, info):
+    """Give back each lease this session holds of merged pull request `n` (`info`) and of the lanes it carries. A run that made no holder check (a pull
+    request already merged) reads them here. A failure is one printed line and never a stop, because the merge has landed."""
+    if _m._lease_reads is None:
+        return
+    for m in [n, *_m.members_of(info, n)]:
+        try:
+            import lease
+            name = "pr-%s" % m
+            if name in _m._lease_reads:
+                record = _m._lease_reads[name]
+            else:
+                name, record, mine = pr_lease(root, m)
+                record = record if mine else None
+            if record is None or lease.release(root, LOCAL_LEASE_REMOTE, name, record.sha):
+                continue
+            why = "it changed during this run"
+        except Exception as e:
+            why = " ".join(str(e).split())  # git's push output spans lines
+        _m.say(f"merge: the merge landed. The lease lease/pr-{m} was not given back: {why}")

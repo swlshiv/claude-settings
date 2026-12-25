@@ -6,7 +6,7 @@
 - a run under `caffeinate` (the same review);
 - a slice of the file piped into a shell (`sed -n ... | bash`). On Dec 24, 2026 a test-author ran two cases of the simulator suite this way, before the rule refused the plain form (PR 5680 review).
 
-The simulator suite has no switch for one case, and decision `lanes-run-no-full-ci-job` allows no local run of it. So its new cases have no red run before the merge queue, and an agent looks for another way.
+The simulator suite has no switch for one case (read lint/test_sim_test.sh, which takes no argument), and decision `lanes-run-no-full-ci-job` allows no local run of it. So its new cases have no red run before the merge queue, and an agent looks for another way.
 
 **Where.** `_suite_stage` in `hooks/guard_stream.py`. The simulator suite is lint/test_sim_test.sh.
 

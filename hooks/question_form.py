@@ -82,7 +82,7 @@ def install_path(*parts):
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 import cut_list  # noqa: E402  the one home of a cut list's total line
-from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
+from own_session import _CREATED_ID as SESSION_ID, local_session_id  # noqa: E402  the one home of the cloud and local session id shapes
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, WIDENING_DEFINITION  # noqa: E402  the one home of the gh logins and the widening definition
 
 PASS = ("", "")
@@ -2719,7 +2719,8 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
     `owner` or the writer's own `session_id`; else None. `repo` is required whether or not the page's repo is
     known; with it unknown only the compare is skipped. An update is judged only when it carries `repo`, and one
     that carries `checked_with` without `repo` is refused; a str_replace (item_hit judges its field) and a closed
-    item pass. `session_id` is the writer's session record id (session_<x>), None for a local session."""
+    item pass. `session_id` is the writer's cloud record id (session_<x>), None for a local session, whose own
+    `local_<uuid>` is read from the env here."""
     if op not in ("set", "update") or not _open_decision(data, ("decision", "task")):
         return None
     if op == "update" and "repo" not in data:
@@ -2741,7 +2742,9 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return ("`repo` %s is not this page's repo, and `checked_with` is missing or not a session id. Ask that "
                 "repo's triage, coordinator or owner's-computer session whether the owner has ruled, then write its "
                 "session id in `checked_with`." % repo)
-    if checked in str(data.get("owner") or "") or (session_id and checked == session_id):
+    named = checked.lower()  # a uuid in capitals is the same session
+    writer = [own.lower() for own in (session_id, local_session_id(os.environ)) if own]
+    if named in str(data.get("owner") or "").lower() or named in writer:
         return ("`checked_with` is the session that files this item. Write the session id of the %s session that "
                 "checked, not the one that files the item." % repo)
     return None

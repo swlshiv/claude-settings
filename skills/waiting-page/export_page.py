@@ -5,7 +5,7 @@ Four modes: export (--from-session or --fetched, --out), rebuild (--rebuild, --b
 
 Export, the writer's step at each wake and before each republish:
 
-    python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR [--page FETCHED.html]
+    python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR --page FETCHED.html
         [--account LABEL] [--allow-empty COLLECTION] [--no-commit]
 
 The docs are those of the newest `db_list` chain of each collection in this session's transcript (session_lists.py), so
@@ -15,7 +15,10 @@ only an agent listed, --account is not the label of the listed page's link (a li
 first list is older than a write to the page by this session or an agent of it, or than an agent's list of the page, or it
 is older than the last commit on the copy folder and that commit did not use this set. The commit names its set in a
 `Page-set:` line.
-With no --account it prints the label of the listed page's link.
+With no --account it prints the label of the listed page's link. With no --page it is `refused`: the docs alone would
+leave the copy's `page/page.html` old. It is `refused` too unless FILE's sha256 is that of `index.html` in the newest
+successful `read_file` of the listed page in this session's own transcript, one that gives a sha256, and no publish of
+the page by this session or an agent of it came after that read.
 
 The folder form, `--fetched DIR` in place of `--from-session`, is refused when this session's transcript can be read.
 With none (the cloud is unread) it runs and prints that the copy is unproven. --all, --check and --merge keep it.
@@ -98,6 +101,14 @@ The same item checks. A miss prints its `held item` line, exit 4. Else `checks p
 exit 3, which includes `checks unknown: time budget spent, <k> item(s) not checked`; a held item (4) wins over it. The writer
 holds the republish on any exit but 0: a check that cannot read its input fails, never passes.
 
+Check, after a batch write, writes nothing:
+
+    python3 ~/.claude/skills/waiting-page/export_page.py --check --fetched DIR --batches BATCH_DIR
+
+A card is a `set` entry of `items` in BATCH_DIR/batch-*.json. Each card the fetched `items` folder lacks prints
+`lacks <doc_id> n=<n>`, exit 4. Else `batch on page`, exit 0. Unknown, exit 2: no batch folder, no card in it, a batch
+file that is not a list of entries, or a fetch with no `items` marker.
+
 Rebuild, the recovery path. It reads only the repo copy, never the live page:
 
     python3 ~/.claude/skills/waiting-page/export_page.py --rebuild WAITING_DIR --batches OUT_DIR [--collections NAME ...]
@@ -162,13 +173,14 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. A --from-session export reads the transcript once from its end and each agent
-transcript once, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+calls, one of them a fetch from origin. A --from-session export reads the transcript twice from its end and each agent
+transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -981,6 +993,35 @@ def check_only(fetched, page):
     return 0
 
 
+def check_batch(fetched, batches):
+    """--check --batches: each card of the batch files that the fetched items folder lacks; writes nothing. The exit code."""
+    if not os.path.isdir(batches):
+        raise Stop("unknown - the batch folder %s is missing" % batches, UNKNOWN)
+    cards = {}
+    for name in sorted(os.listdir(batches)):
+        if not (name.startswith("batch-") and name.endswith(".json")):
+            continue
+        entries = load_json(os.path.join(batches, name), name)
+        if not (isinstance(entries, list) and all(isinstance(e, dict) for e in entries)):
+            raise Stop("unknown - %s is not a list of entries" % name, UNKNOWN)
+        for entry in entries:
+            if entry.get("op") == "set" and entry.get("collection") == ITEMS:
+                doc_id, data = entry.get("doc_id"), entry.get("data")
+                if not (isinstance(doc_id, str) and isinstance(data, dict)):
+                    raise Stop("unknown - %s holds a card with no doc_id or data" % name, UNKNOWN)
+                cards[doc_id] = data.get("n", "?")
+    if not cards:
+        raise Stop("unknown - %s holds no card in a batch-*.json file" % batches, UNKNOWN)
+    on_page = fetched_docs(fetched, (ITEMS,))[ITEMS]
+    lacking = [doc_id for doc_id in cards if doc_id not in on_page]
+    for doc_id in lacking:
+        print("lacks %s n=%s" % (doc_id, cards[doc_id]))
+    if lacking:
+        return HELD
+    print("batch on page")
+    return 0
+
+
 def entry_bytes(entry):
     """The bytes `entry` takes inside a batch file, which is `canonical` of a list: two-space indent on each line."""
     text = json.dumps(entry, sort_keys=True, indent=2)
@@ -1208,13 +1249,17 @@ def session_transcript():
         return ""
 
 
-def session_set(out):
+def session_set(out, page):
     """(session_lists.ListSet, commit note) for a --from-session export into `out`, whose checkout passed the record
-    branch check. Stop when the session's lists are no whole, current set of the registered page."""
+    branch check. Stop when the session's lists are no whole, current set of the registered page, or when the file
+    `page` is not that page as the session last read it."""
     top, where = place_in_checkout(out)
     try:
         import session_lists
         found = session_lists.read_set(top, COLLECTIONS)
+        if hashlib.sha256(read_page(page)[0]).hexdigest() != session_lists.page_read(found.page):
+            raise Stop("refused - --page is not the file of this session's newest read of the page: %s"
+                       % session_lists.READ_AGAIN, REFUSED)
     except ImportError as err:
         raise Stop("unknown - the session's lists cannot be read (%s): run the script from a full checkout of "
                    "claude-settings or an installed ~/.claude" % err, UNKNOWN)
@@ -1404,13 +1449,14 @@ def main(argv):
     ap.add_argument("--from-session", action="store_true",
                     help="with --out: export the newest db_list chain of each collection in this session's transcript")
     ap.add_argument("--out", help="the waiting-data folder to copy into")
-    ap.add_argument("--page", help="the fetched page.html, for its designData block")
+    ap.add_argument("--page", help="the fetched page.html, copied with its designData block; --from-session needs it")
     ap.add_argument("--allow-empty", action="append", default=[], metavar="COLLECTION",
                     help="a collection that really emptied: lifts the unknown stop; deletes no waiting doc")
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
     ap.add_argument("--worktree", help="with --all: the record branch worktree each artifact's export path is under")
     ap.add_argument("--no-commit", action="store_true", help="with --all or an export: write the copy and make no commit")
-    ap.add_argument("--check", action="store_true", help="with --fetched and --page: run the picture checks only, write nothing")
+    ap.add_argument("--check", action="store_true", help="with --fetched: --page runs the picture checks, --batches names the batch cards "
+                                                        "the fetch lacks; writes nothing")
     ap.add_argument("--account", help="with --all: export only the entries of this account label; with --all or an export: "
                                       "record this account's open sightings, which a delete needs")
     ap.add_argument("--rebuild", help="the waiting-data folder to read batches from")
@@ -1431,14 +1477,14 @@ def main(argv):
     all_mode = bool(args.all or args.worktree)
     merge_mode = bool(args.merge or args.live)
     export_mode = bool(args.from_session or args.out or args.page or (args.fetched and not all_mode and not merge_mode))
-    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode))
+    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode and not args.check))
     if args.live_page and not args.merge:
         ap.error("--live-page goes with --merge")
     if merge_mode and not (args.merge and args.live and args.batches):
         ap.error("--merge needs --live DIR and --batches DIR: --merge DIR --live DIR --batches DIR")
     if [all_mode, export_mode, rebuild_mode, merge_mode].count(True) != 1 or (all_mode and not (args.all and args.fetched and args.worktree)) \
             or (export_mode and not ((args.fetched or args.from_session) and args.out) and not args.check) or (rebuild_mode and not (args.rebuild and args.batches)):
-        ap.error("use --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
+        ap.error("use --from-session --out DIR --page FILE, or --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
     if args.from_session and (args.fetched or args.check or not export_mode):
         ap.error("--from-session goes with --out DIR, never with --fetched or another mode")
     if args.account is not None and (args.check or not (all_mode or export_mode)):
@@ -1446,10 +1492,10 @@ def main(argv):
     if args.no_commit and (args.check or not (all_mode or export_mode)):
         ap.error("--no-commit goes with --all or an export")
     if args.check:  # after the --account usage error, so a misused --account fails as it does without --check
-        if all_mode or rebuild_mode or args.out or not (args.fetched and args.page):
-            ap.error("--check takes --fetched DIR --page FILE and nothing else")
+        if all_mode or rebuild_mode or merge_mode or args.out or not args.fetched or bool(args.page) == bool(args.batches):
+            ap.error("--check takes --fetched DIR and one of --page FILE or --batches DIR, and nothing else")
         try:
-            return check_only(args.fetched, args.page)
+            return check_batch(args.fetched, args.batches) if args.batches else check_only(args.fetched, args.page)
         except Stop as stop:
             print(str(stop))
             return stop.code
@@ -1467,11 +1513,14 @@ def main(argv):
             if not args.from_session and session_transcript():
                 raise Stop("refused - this session's transcript can be read, so no folder made by hand is exported: list "
                            "the six collections with db_list, then run with --from-session in place of --fetched", REFUSED)
+            if args.from_session and not args.page:  # without it the docs are copied and the page's own code in git goes stale
+                raise Stop("refused - no page file: --from-session needs --page FILE, a fresh read of the live page, or "
+                           "the copy keeps old page code", REFUSED)
             if args.from_session or in_checkout(args.out):
                 check_record_branch(args.out, first=True)  # before any write
             docs, note = None, None
             if args.from_session:
-                found, note = session_set(args.out)
+                found, note = session_set(args.out, args.page)
                 docs = found.docs
                 if args.account is not None and any(found.accounts) and args.account not in found.accounts:
                     raise Stop("refused - --account %s is not the label of the listed page's link (%s)"
