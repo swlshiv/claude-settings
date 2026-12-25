@@ -1951,6 +1951,7 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
+    ("lint/layout.py", "_marked"): "reads the page mark, waiting/meta/page.json, which is no step or ruling; stays",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
 }
