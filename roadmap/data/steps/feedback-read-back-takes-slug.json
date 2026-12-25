@@ -1,0 +1,9 @@
+{
+ "id": "feedback-read-back-takes-slug",
+ "title": "The feedback check accepts a page read that names a slug",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "why": "A cloud page writer is blocked at every turn end by a ruling it has already filed.",
+ "note": "False alarm 2026-12-24 18:11 CST: hooks/feedback_guard.py _reads_items and _proves require a url key in the tool input. The cloud claude-artifacts db_get, db_list, db_query and db_write take slug, so a real read-back or write never counts, and the Stop check blocks on a page ruling that is filed. The page writer re-labelled the inbox item as a task to clear it.",
+ "updatedAt": "2026-12-24T18:12:52-06:00"
+}
