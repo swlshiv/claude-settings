@@ -183,9 +183,9 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         for label, (rc, text) in (("first", first), ("cached", second)):
             with self.subTest(label):
                 self.assertEqual(rc, 0, text)
-                self.assertEqual(self.unrun_in(text), unrun, "the %s PASS does not name what did not run:\n%s" % (label, text))
+                self.assertEqual(self.unrun_in(text), unrun[::-1], "the %s PASS does not name what did not run, the fix line first:\n%s" % (label, text))
                 self.assertIn(warning, text, "the %s PASS does not show the warning" % label)
-                self.assertGreater(text.find(unrun[0]), text.find("PASS: lint of"), "the unrun lines are not under the PASS:\n" + text)
+                self.assertGreater(text.find(unrun[1]), text.find("PASS: lint of"), "the unrun lines are not under the PASS:\n" + text)
 
     def test_more_than_twelve_unrun_lines_print_twelve_and_the_count_of_the_rest(self):
         """A line that names the fix, add "<job>" to merge.lintJobs, prints first and takes no place of the twelve."""
