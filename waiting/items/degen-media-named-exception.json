@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-25T07:15:30Z",
+  "alone": true,
+  "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+  "context": "Goal: every repo passes the strict check, so that degen's test runs can go on again\nProblem (rule): your exception for wide test picks was read back to you as server/api.py and server/db.py only, and server/media.py needs one too\nBased on (read): two refuters say a split only moves media.py's problem into a new file that still runs 204 to 217 of 319 test files\nBased on (measured): a change to media.py runs 218 of the 319 test files today\nDeparts from: main names api.py and db.py only \u2014 media.py becomes a third named file\nWaiting on: degen's strict check; the compliance session adds the row or leaves it\nSource: degen docs/decisions/shared-server-files.md on main at b7f77fd1b8. Both refuters and the CI speed session would say yes.",
+  "home": "test-map-design",
+  "kind": "decision",
+  "n": 1395,
+  "options": [
+    {
+      "gain": "Degen passes this check without a split that gains nothing.",
+      "how": "media.py joins degen's row in the exception list.",
+      "id": "yes-third-file",
+      "key": "a",
+      "label": "Yes, name media.py too",
+      "lose": "Each change to media.py keeps running 218 of the 319 test files.",
+      "widens": true
+    },
+    {
+      "gain": "The exception stays at the two files you named.",
+      "how": "media.py stays a miss until someone splits it.",
+      "id": "no-keep-two",
+      "key": "b",
+      "label": "No, only the two",
+      "lose": "Degen keeps failing the strict check after each change to media.py, so its test runs stay off."
+    }
+  ],
+  "port": false,
+  "rank": 20,
+  "rankAt": "2026-12-25T07:15:30Z",
+  "rankWhy": "Degen's test runs stay off until the strict check passes.",
+  "recommended": "b",
+  "ref": "degen decision shared-server-files, the named exception list",
+  "repo": "swlshiv/degen",
+  "short": "media.py exception",
+  "shown": [
+    {
+      "id": "yes-third-file",
+      "key": "a",
+      "label": "Yes, name media.py too"
+    },
+    {
+      "id": "no-keep-two",
+      "key": "b",
+      "label": "No, only the two"
+    }
+  ],
+  "status": "open",
+  "title": "May degen's server/media.py be the third file with a named exception?",
+  "why": "A choice that loosens a shared check is never the one recommended, although both refuters would say yes."
+}
