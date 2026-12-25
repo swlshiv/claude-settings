@@ -265,13 +265,14 @@ MT_MUT_ONE = _mt_case("mt-mut-one-side", [(MT_MUT_GUARD, "x = 2\n")], [(MT_MUT_G
 _mt_refuse("builder-refuse: a merge that keeps one side of a mutation test is refused", MT_MUT_ONE, "mutation",
            (MT_CARRY["mutation"],))
 
-# Non-Python test file: the check reads no .mjs, so it cannot prove a case survives. The safe default refuses it.
+# Owner R31, 2026-11-11 11:02 CST: a builder plus a well-defined check that leaves no loophole. A JS or TS test file
+# whose conflict only added on both sides, kept whole, loses nothing. The keep-both js rows are at the end of this section.
 MT_MJS_RESOLVED = MT_MJS_BASE + "test('lane', () => {});\ntest('main', () => {});\n"
 MT_MJS_REPO = _mt_case("mt-unread-mjs", [(MT_MJS, MT_MJS_BASE + "test('lane', () => {});\n")],
                        [(MT_MJS, MT_MJS_BASE + "test('main', () => {});\n")], [MT_MJS],
                        resolve=[(MT_MJS, MT_MJS_RESOLVED)], stage=True, files={**BASE_FILES, MT_MJS: MT_MJS_BASE})
-_mt_refuse("builder-refuse: a merge that conflicts in a non-Python test file is refused, since no check reads it",
-           MT_MJS_REPO, "unread", (MT_CARRY["unread"],))
+_mt_allow("builder-refuse: keep-both js, a builder's merge of an .mjs test file that keeps both added one-line tests",
+          MT_MJS_REPO)
 
 # Scanner, loss cases: a case the ast scan counts is lost when the resolution drops it. A nested class's test,
 # an async test, a decorated test, and a test moved into a string are each one case.
@@ -485,5 +486,165 @@ MT_LANE_RM_STMT = _mt_case("mt-lane-removes-statement", [(TEST_A, MT_BASE + MT_L
                            resolve=[(TEST_A, MT_BASE + MT_LANE + MT_MAIN)], stage=True, files=MT_RM_STMT_FILES)
 _mt_refuse("builder-refuse: control, the lane's removal of a top-level statement that main kept is refused as lost",
            MT_LANE_RM_STMT, "lost", (MT_CARRY["lost"],))
+
+
+# ---- keep-both js: a builder's merge of a JS or TS test file (.ts .tsx .mts .js .jsx .mjs .cjs). A result passes only
+# when (1) every conflict's base part is empty in git's diff3 text, (2) each side is whole blocks that start at column 0
+# and end on a closed top-level line, and (3) the result equals git's text with each conflict replaced by both sides
+# whole, in either order, with only blank lines between the two differing. Anything else stays unread.
+JS_SPEC = "tests/widget.spec.ts"
+
+
+def _js_test(name, lines=("expect(1).toBe(1);",)):
+    """One whole top-level test. Every block ends `});`, the line git's default output folds out of the conflict."""
+    return "test('%s', async () => {\n%s});\n" % (name, "".join("  %s\n" % line for line in lines))
+
+
+JS_BASE = "import { test, expect } from '@playwright/test';\n\n" + _js_test("base")
+JS_LANE = _js_test("lane", ("const lane = 1;", "expect(lane).toBe(1);"))
+JS_MAIN = _js_test("main", ("const main = 2;", "expect(main).toBe(2);"))
+
+
+def _js_case(slug, result, lane=None, main=None, base=JS_BASE, rel=JS_SPEC, commit=False):
+    """A merge in which lane and main each changed `rel`, whole texts, from `base`; `result` is the builder's
+    resolution, staged, or committed with `commit`. By default each side appends one test."""
+    lane = base + JS_LANE if lane is None else lane
+    main = base + JS_MAIN if main is None else main
+    return _mt_case("mt-js-" + slug, [(rel, lane)], [(rel, main)], [rel], resolve=[(rel, result)],
+                    stage=not commit, commit=commit, files={**BASE_FILES, rel: base})
+
+
+def _js_allow(label, repo):
+    sh("builder-refuse: keep-both js, " + label + ", is allowed at commit", COMMIT, "allow", cwd=repo,
+       agent_id="bld1", agent_type="builder")
+
+
+def _js_deny(label, repo, carries=()):
+    sh("builder-refuse: keep-both js, " + label + ", is refused as unread", COMMIT, "deny", rule=BDIFF, cwd=repo,
+       agent_id="bld1", agent_type="builder", carries=(MT_CARRY["unread"],) + carries, lacks=_mt_lacks("unread"))
+
+
+# Must pass. The lane-first .spec.ts shape at commit, push and stop, then a committed merge.
+_mt_allow("builder-refuse: keep-both js, a .spec.ts merge that keeps both added tests, the lane's first",
+          _js_case("spec", JS_BASE + JS_LANE + JS_MAIN))
+_js_allow("a committed .spec.ts merge that keeps both added tests",
+          _js_case("committed", JS_BASE + JS_LANE + JS_MAIN, commit=True))
+_js_allow("a .unit.ts merge that keeps both added tests, main's first",
+          _js_case("unit-order", JS_BASE + JS_MAIN + JS_LANE, rel="tests/widget.unit.ts"))
+for _js_ext in ("tsx", "mts", "js", "jsx", "cjs"):
+    _js_allow("a .test.%s merge that keeps both added tests" % _js_ext,
+              _js_case("ext-" + _js_ext, JS_BASE + JS_LANE + JS_MAIN, rel="tests/widget.test." + _js_ext))
+_js_allow("a test file whose path holds a space",
+          _js_case("space", JS_BASE + JS_LANE + JS_MAIN, rel="tests/widget page.spec.ts"))
+_js_allow("a blank line added between the two sides", _js_case("blank-added", JS_BASE + JS_LANE + "\n\n" + JS_MAIN))
+_js_allow("a blank line between the two sides dropped",
+          _js_case("blank-dropped", JS_BASE + JS_LANE + JS_MAIN, lane=JS_BASE + "\n" + JS_LANE,
+                   main=JS_BASE + "\n" + JS_MAIN))
+_js_allow("a result with CRLF line ends", _js_case("crlf", (JS_BASE + JS_LANE + JS_MAIN).replace("\n", "\r\n")))
+_js_allow("an empty base file, each side adding one test",
+          _js_case("empty", JS_LANE + JS_MAIN, base=""))
+JS_FULL_LANE = "".join(_js_test("lane %02d" % n) for n in range(30))
+JS_FULL_MAIN = "".join(_js_test("main %02d" % n) for n in range(30))
+_js_allow("thirty added tests on each side",
+          _js_case("full", JS_BASE + JS_FULL_LANE + JS_FULL_MAIN, lane=JS_BASE + JS_FULL_LANE,
+                   main=JS_BASE + JS_FULL_MAIN))
+# Real added blocks hold more than test calls: const, function, async function and a for loop.
+JS_REAL_LANE = ("\nconst LANE_SIZES = [\n  320,\n  1280,\n];\n\nfunction laneLabel(size) {\n  return `lane ${size}`;\n}\n"
+                "\nfor (const size of LANE_SIZES) {\n  test(laneLabel(size), async () => {\n    expect(size).toBeTruthy();\n"
+                "  });\n}\n")
+JS_REAL_MAIN = ("\nasync function mainOpen(page) {\n  await page.goto('/');\n}\n"
+                "\nfor (const path of ['/a', '/b']) {\n  test(`main ${path}`, async ({ page }) => {\n"
+                "    await mainOpen(page);\n  });\n}\n")
+_js_allow("sides that add const, function and for (...) { test(...) } blocks",
+          _js_case("real-blocks", JS_BASE + JS_REAL_LANE + JS_REAL_MAIN, lane=JS_BASE + JS_REAL_LANE,
+                   main=JS_BASE + JS_REAL_MAIN))
+# Scanner: comment openers in strings, a lone quote in a comment, and a whole template literal with lines at column 0.
+JS_SCAN_LANE = ("// lane's case: don't {\n" + _js_test("lane // /* # {", ("const a = '/*';", "const b = \"// {\";",
+                "const c = '#';")) + "const laneHtml = `\n<p>Don't {</p>\n/* not a comment\n`;\n")
+JS_SCAN_MAIN = "/* main's block ( comment\n*/\n" + _js_test("main", ("const d = '*/ }';", "const e = /[{(]/;"))
+_js_allow("sides that hold comment openers in strings, a lone quote and a whole template literal",
+          _js_case("scanner", JS_BASE + JS_SCAN_LANE + JS_SCAN_MAIN, lane=JS_BASE + JS_SCAN_LANE,
+                   main=JS_BASE + JS_SCAN_MAIN))
+# Two conflicts in one file, each resolved in its own order.
+JS_TWO_BASE = "import a from 'a';\n\n" + _js_test("base one") + "\n" + _js_test("base two")
+JS_TWO_LANE = "import a from 'a';\nimport lane from 'lane';\n\n" + _js_test("base one") + "\n" + _js_test("base two") + JS_LANE
+JS_TWO_MAIN = "import a from 'a';\nimport main from 'main';\n\n" + _js_test("base one") + "\n" + _js_test("base two") + JS_MAIN
+_js_allow("two conflicts, one kept lane first and one main first",
+          _js_case("two", "import a from 'a';\nimport lane from 'lane';\nimport main from 'main';\n\n"
+                   + _js_test("base one") + "\n" + _js_test("base two") + JS_MAIN + JS_LANE,
+                   base=JS_TWO_BASE, lane=JS_TWO_LANE, main=JS_TWO_MAIN))
+
+# Must stay refused.
+_js_deny("a result that drops main's added test, whose reason names the way that passes",
+         _js_case("drop", JS_BASE + JS_LANE), carries=("keep both", "one after the other"))
+_js_deny("both added tests kept with one assert line changed",
+         _js_case("assert", JS_BASE + JS_LANE + JS_MAIN.replace("toBe(2)", "toBe(main)")))
+_js_deny("both added tests kept with one assert line removed",
+         _js_case("assert-gone", JS_BASE + JS_LANE + JS_MAIN.replace("  expect(main).toBe(2);\n", "")))
+_js_deny("an added .skip on one kept test",
+         _js_case("skip", JS_BASE + JS_LANE + JS_MAIN.replace("test('main'", "test.skip('main'")))
+_js_deny("a third test that no parent has", _js_case("third", JS_BASE + JS_LANE + JS_MAIN + _js_test("third")))
+_js_deny("one test wrapped in a block comment", _js_case("comment", JS_BASE + "/*\n" + JS_LANE + "*/\n" + JS_MAIN))
+_js_deny("one test wrapped in a template literal",
+         _js_case("template", JS_BASE + "const off = `\n" + JS_LANE + "`;\n" + JS_MAIN))
+_js_deny("one test nested in the other by a missing closing line",
+         _js_case("nested", JS_BASE + JS_LANE[:-len("});\n")] + JS_MAIN + "});\n"))
+_js_deny("a second change in a part git merged clean",
+         _js_case("outside", (JS_BASE + JS_LANE + JS_MAIN).replace("expect(1).toBe(1);", "expect(1).toBeTruthy();")))
+JS_TPL_LANE = JS_BASE + _js_test("lane", ("const s = `a", "", "b`;"))
+_js_deny("a blank line removed from inside one side's own template literal",
+         _js_case("blank-inside", JS_TPL_LANE.replace("`a\n  \n", "`a\n") + JS_MAIN, lane=JS_TPL_LANE))
+# The base part is not empty: both sides edited one test.
+JS_EDIT_LANE = JS_BASE.replace("toBe(1)", "toBe(5)")
+JS_EDIT_MAIN = JS_BASE.replace("toBe(1)", "toBe(6)")
+_js_deny("both sides edited one test and the lane's version is kept",
+         _js_case("edit-one", JS_EDIT_LANE, lane=JS_EDIT_LANE, main=JS_EDIT_MAIN))
+_js_deny("both sides edited one test and both versions are kept",
+         _js_case("edit-both", JS_BASE.replace("  expect(1).toBe(1);\n", "  expect(1).toBe(5);\n  expect(1).toBe(6);\n"),
+                  lane=JS_EDIT_LANE, main=JS_EDIT_MAIN))
+# Sides that are no whole blocks. Each result below is git's text with both sides whole, so only check 2 refuses it.
+
+
+def _js_inside(line, base=JS_BASE, after="  expect(1).toBe(1);\n"):
+    """`base` with `line` put after the line `after`."""
+    return base.replace(after, after + line)
+
+
+_js_deny("sides that add indented lines inside one test body",
+         _js_case("body", _js_inside("  expect(2).toBe(2);\n  expect(3).toBe(3);\n"),
+                  lane=_js_inside("  expect(2).toBe(2);\n"), main=_js_inside("  expect(3).toBe(3);\n")))
+_js_deny("sides that add column-0 lines inside one test body",
+         _js_case("body-col0", _js_inside("expect(2).toBe(2);\nexpect(3).toBe(3);\n"),
+                  lane=_js_inside("expect(2).toBe(2);\n"), main=_js_inside("expect(3).toBe(3);\n")))
+JS_HTML = "const HTML = `\n<ul>\n</ul>\n`;\n\n" + _js_test("base")
+_js_deny("sides that cut a column-0 template literal in two",
+         _js_case("cut-literal", _js_inside("<li>lane</li>\n<li>main</li>\n", JS_HTML, "<ul>\n"), base=JS_HTML,
+                  lane=_js_inside("<li>lane</li>\n", JS_HTML, "<ul>\n"),
+                  main=_js_inside("<li>main</li>\n", JS_HTML, "<ul>\n")))
+JS_HEAD = "const x = 1;\nconst y = 2;\nconst z = 3;\n\n"
+JS_WRAP = _js_test("base") + "\nconst end1 = 1;\nconst end2 = 2;\n"
+
+
+def _js_wrap(who):
+    return JS_HEAD + "test.describe('%s', () => {\n" % who + JS_WRAP + "}); // %s\n" % who
+
+
+_js_deny("sides that each open a describe block and close it in a second conflict",
+         _js_case("wrap", JS_HEAD + "test.describe('lane', () => {\ntest.describe('main', () => {\n" + JS_WRAP
+                  + "}); // lane\n}); // main\n", base=JS_HEAD + JS_WRAP, lane=_js_wrap("lane"), main=_js_wrap("main")))
+# No reading, so no pass.
+_js_deny("a result that still holds git's conflict markers",
+         _js_case("markers", JS_BASE + "<<<<<<< HEAD\n" + JS_LANE + "=======\n" + JS_MAIN + ">>>>>>> main\n"))
+JS_LATIN = b"// caf\xe9\n" + JS_BASE.encode()
+_js_deny("a file that is not UTF-8",
+         _js_case("latin", JS_LATIN + JS_LANE.encode() + JS_MAIN.encode(), base=JS_LATIN,
+                  lane=JS_LATIN + JS_LANE.encode(), main=JS_LATIN + JS_MAIN.encode()))
+JS_SWIFT = "tests/WidgetTests.swift"
+_js_deny("a .swift test file, which no reading covers",
+         _js_case("swift", "// base\nfunc testLane() {}\nfunc testMain() {}\n", base="// base\n",
+                  lane="// base\nfunc testLane() {}\n", main="// base\nfunc testMain() {}\n", rel=JS_SWIFT))
+_js_deny("a .sh test file, which no reading covers",
+         _js_case("shell", "# base\ntest_lane() { :; }\ntest_main() { :; }\n", base="# base\n",
+                  lane="# base\ntest_lane() { :; }\n", main="# base\ntest_main() { :; }\n", rel="tests/widget.test.sh"))
 
 FAMILY = _MT_PRIOR_FAMILY

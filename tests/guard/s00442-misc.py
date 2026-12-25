@@ -538,8 +538,10 @@ def copy_guard_family(dest):
 
 
 def write(path, text):
+    """Write `text` to `path`, making its folder. `bytes` are written as they are, for a file that is not UTF-8."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "wb" if isinstance(text, bytes) else "w",
+              encoding=None if isinstance(text, bytes) else "utf-8") as handle:
         handle.write(text)
 
 

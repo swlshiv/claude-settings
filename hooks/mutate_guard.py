@@ -4191,6 +4191,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_kill.py": ["kill", "git-env"],
     "hooks/guard_env.py": ["env", "git-env"],
     "hooks/guard_frozen.py": ["frozen"],
+    # hooks/guard_builder_js_merge.py holds the keep-both reading of a JS or TS test file in a builder's merge.
+    "hooks/guard_builder_js_merge.py": ["builder-refuse"],
     "hooks/guard_gh_token_print.py": ["gh-token-print"],
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
