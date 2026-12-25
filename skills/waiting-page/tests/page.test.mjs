@@ -154,7 +154,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [] } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -186,6 +186,8 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
+  // init: a function that runs in the page before its script, such as a recorder of what each frame paints.
+  if (init) await page.addInitScript(init);
   // With timers, clock is where the fake clock starts, and it moves on. Alone, it is the one time the page reads.
   if (clock && !timers) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install(clock ? { time: new Date(clock) } : {});
@@ -1170,15 +1172,18 @@ for (const c of FAILS_AFTER_SEND) test("hosted page: reads that fail after a Sen
 
 // ---- a failed read on a phone
 
-// Today's "as of" grows nothing. One that names an earlier day may take one more line.
+// Today's "as of" grows nothing, save a sent card whose words cannot fit its row in this font: it may take one more line. One that names an earlier day may take one more line.
+// The page uses the machine's own font, so one fixture forces a wider one, in which some words cannot fit.
 const PHONE_READS = [
   { name: "the as of words of a failed read do not grow the list", clock: WAIT_NOW, failedAt: WAIT_NOW, says: /as\s+of\s+\d\d:/, lines: 0 },
+  { name: "the as of words of a failed read do not grow the list in a wider font", font: '"DejaVu Sans", Verdana', clock: WAIT_NOW, failedAt: WAIT_NOW, says: /as\s+of\s+\d\d:/, lines: 0 },
   { name: "the as of words of an earlier day add at most one line", clock: "2027-02-02T05:00:00Z", failedAt: "2027-02-02T06:30:00Z", says: /as\s+of\s+Feb\s+1,/, lines: 1 },
 ];
 for (const v of PHONE_READS) test("hosted page: at 390 px, " + v.name, async (t) => {
   const follow = mk("age-phone-follow", 622), ask = askSent("ask-phone-age");
   const store = waitStore({ items: [AGE_A, AGE_B, follow], taken: { [AGE_B.id]: sentAt(AGE_B), [follow.id]: followAt(follow, WAIT_SENT) }, mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)], asks: { [ask.id]: ask } });
   const page = await openWait(t, store, { timers: true, clock: v.clock, viewport: { width: 390, height: 844 } }); if (!page) return;
+  if (v.font) await page.addStyleTag({ content: `:root { --body: ${v.font} !important; }` });
   await openLine(page, follow);
   await openAskSheet(page);
   // A card that has just become a receipt off screen drops its old height on a timer, which this read runs.
@@ -1193,8 +1198,21 @@ for (const v of PHONE_READS) test("hosted page: at 390 px, " + v.name, async (t)
   assert.ok(await poll(page), "no poll after 30 s");
   assert.ok(await holds(page, (src) => new RegExp(src).test(document.getElementById("askList").textContent), v.says.source), "setup: the ask does not say as of the last good read");
   const after = await sizes();
-  const grew = Object.keys(before).filter((id) => !(after[id].h >= before[id].h && after[id].h <= before[id].h + v.lines * before[id].line)).map((id) => `${id} ${before[id].h} to ${after[id].h}`);
-  assert.deepEqual(grew, [], "the as of words changed a height by more than " + v.lines + " lines");
+  // The sent cards whose words are wider than the space their row gives them. Read from the words and the row, never from the words' own box, which a wrong layout can squeeze.
+  const cannotFit = await page.evaluate(() => [...document.querySelectorAll("article.card .receipt .line .read[data-age]")].filter((words) => {
+    const row = words.closest(".line"), cs = getComputedStyle(row);
+    const space = row.getBoundingClientRect().right - parseFloat(cs.paddingRight) - row.querySelector(":scope > .g").getBoundingClientRect().right - parseFloat(cs.columnGap);
+    const free = words.cloneNode(true);
+    free.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap; width: max-content; max-width: none";
+    row.appendChild(free);
+    const width = free.getBoundingClientRect().width;
+    free.remove();
+    return width > space;
+  }).map((words) => words.closest("article.card").id));
+  if (v.font) assert.ok(cannotFit.length, "setup: every sent card's words fit in the wider font, so the fixture does not show that state");
+  const extra = (id) => Math.max(v.lines, cannotFit.includes(id) ? 1 : 0);
+  const grew = Object.keys(before).filter((id) => !(after[id].h >= before[id].h && after[id].h <= before[id].h + extra(id) * before[id].line)).map((id) => `${id} ${before[id].h} to ${after[id].h}`);
+  assert.deepEqual(grew, [], "the as of words changed a height by more than its allowed lines");
 });
 
 test("times are 24-hour Chicago time with the zone named", async (t) => {
@@ -9504,6 +9522,62 @@ test("replies strip: a second reply on an item whose row was read brings the row
   assert.match(await row().innerText(), /Second reply\./, `No. ${STRIP_ITEM.n}'s row does not show the second reply's words`);
 });
 
+// Choice 5 (owner, 19:46 CST Dec 24): a row leaves once he replied or answered on its question after the reply came.
+// Each kind loads two questions: No. 1 acted on after its reply, No. 2 before it. The second is the control.
+const ACT_BEFORE = "2026-10-27T00:00:00Z", ACT_AFTER = "2026-10-29T00:00:00Z";
+const ACTED = [STRIP_ITEM, { ...STRIP_ITEM, id: "strip-item-b", n: 2 }];
+const actedEach = (make) => Object.assign({}, ...ACTED.map((it, i) => make(it, i ? ACT_BEFORE : ACT_AFTER)));
+for (const [kind, opts] of [
+  ["a saved answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: when })) }],
+  ["a comment with no pick, so the question waits on triage", { answers: actedEach((it, when) => answerOf(it, "none", { at: when, note: "Which shade?" })) }],
+  ["a later message on an older answer", { answers: actedEach((it, when) => answerOf(it, "a", { at: ANSWERED_AT, note: "More.", followup: true, messages: [{ text: "More.", at: when }] })) }],
+  ["a filed answer", { items: ACTED.map((it, i) => ({ ...it, lastAnswer: { choice: "a", note: "", at: i ? ACT_BEFORE : ACT_AFTER } })) }],
+  ["an ask about the item", { dbExtra: { asks: actedEach((it, when) => ({ ["about-" + it.n]: { id: "about-" + it.n, text: "And this?", about: it.n, at: when } })) } }],
+]) {
+  test(`replies strip: a row he has since answered is not drawn: ${kind}`, async (t) => {
+    const page = await open(t, { items: ACTED, ...opts }); if (!page) return;
+    await stripMust(page);
+    assert.equal(await stripRow(page, "No. 2").count(), 1, "the reply newer than what he did has no row");
+    assert.equal(await stripRow(page, "No. 1").count(), 0, "the reply he has since answered still has a row");
+  });
+}
+
+test("replies strip: an ask reply he has since replied to in its thread is not drawn", async (t) => {
+  const b = { ...STRIP_ASK, id: "ask-strip-b", reply: "The second thread's reply." };
+  const later = { id: "ask-strip-later", text: "And the other one?", re: STRIP_ASK.id, at: "2026-11-11T00:00:00Z" };
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK, [b.id]: b, [later.id]: later } } }); if (!page) return;
+  await stripMust(page);
+  assert.equal(await stripOf(page).locator("li").filter({ hasText: b.reply }).count(), 1, "the reply he has not replied to has no row");
+  assert.equal(await stripOf(page).locator("li").count(), 1, "the reply he has since replied to still has a row");
+});
+
+test("replies strip: an answer on the card takes the open row away, and a newer reply brings it back folded", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], clock: LOAD_AT }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  await headOf(row).click();
+  await choose(page, STRIP_ITEM, "a");
+  await send(page);
+  assert.ok(await srRowGone(row), "the row stays after he answered on the card");
+  await page.evaluate((it) => window.__putItem(it), { ...STRIP_ITEM, reply: SECOND_REPLY, replied: "2026-11-06T19:00:00Z" });
+  await stripMust(page);
+  assert.equal(await row.count(), 1, "a reply newer than his answer has no row");
+  assert.equal(await headOf(row).getAttribute("aria-expanded"), "false", "the row came back open");
+});
+
+test("replies strip: a row with unsent words stays after a later reply of his in the thread, and leaves once they are cleared", async (t) => {
+  const page = await srAsk(t); if (!page) return;
+  const row = await srRow(page, "Your ask");
+  await srType(row);
+  const later = { id: "ask-sr-later", text: "Sent from another device.", re: SR_ASK.id, at: "2026-11-11T00:00:00Z" };
+  await page.evaluate((a) => window.__putDoc("asks", a.id, a), later);
+  assert.ok(await holds(page, (words) => document.body.textContent.includes(words), later.text), "the later ask did not reach the page");
+  assert.equal(await row.count(), 1, "the row with unsent words left the strip");
+  await srBox(row).fill("");
+  await row.getByRole("button", { name: "Close", exact: true }).click();
+  assert.ok(await srRowGone(row), "the row he has since answered stays with no words left");
+});
+
 test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
   const page = await open(t, { items: [TASK, DECISION] }); if (!page) return;
   assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
@@ -9550,18 +9624,19 @@ const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] ===
 const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
 const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
 const srRowText = async (row) => flat((await row.innerText()) || "");
+// True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
+const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
 
 // Each kind of item row: the answers the store holds, and what Send reply leaves in the item's record.
 const SR_KINDS = [
   { kind: "a kept pick that is back", answers: SR_KEPT, receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Kept it.", SR_WORDS] },
-  { kind: "a question that waits on triage", answers: answerOf(SR_ITEM, "none", { at: "2026-10-29T00:00:00Z", note: "Which shade?" }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "none", at: "2026-10-29T00:00:00Z" }, texts: ["Which shade?", SR_WORDS] },
   { kind: "a question still his to answer", answers: {}, receipt: "Comment sent. Waiting on triage.", saved: { choice: "none", commentOnly: true, note: SR_WORDS }, texts: [] },
   { kind: "an answer in Sent with no note", answers: answerOf(SR_ITEM, "a"), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: [SR_WORDS] },
   { kind: "an answer in Sent with a note", answers: answerOf(SR_ITEM, "a", { note: "Only if cheap." }), receipt: "Message added. Waiting on triage.", inBar: true, saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Only if cheap.", SR_WORDS] },
 ];
 
 for (const k of SR_KINDS) {
-  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row keeps his words and who has them, and the bar's Undo puts the record back`, async (t) => {
+  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row leaves, and the bar's Undo puts the record back`, async (t) => {
     const page = await srOpen(t, { answers: k.answers }); if (!page) return;
     const row = await srItemRow(page);
     const before = await srAnswer(page);
@@ -9571,9 +9646,7 @@ for (const k of SR_KINDS) {
     assert.deepEqual(Object.fromEntries(Object.keys(k.saved).map((f) => [f, body[f]])), k.saved, `the saved record differs: ${JSON.stringify(body)}`);
     assert.deepEqual(srTexts(body), k.texts, "the saved messages differ");
     assert.equal(await sectionOf(page, SR_ITEM), "tier-wait", "the item is not in Waiting on triage after Send reply");
-    const said = await srRowText(row);
-    assert.ok(said.includes(SR_WORDS), `the row does not keep his words after Send reply: "${said}"`);
-    assert.match(said, /Waiting for cs triage/, "the row does not say who has his words");
+    assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
     assert.ok(flat(await page.locator("#sent").textContent()).includes(k.receipt), "the bar's receipt has other words");
     assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
     await srBarUndo(page).click();
@@ -9718,9 +9791,10 @@ test("strip reply: a reply that lands while he types a second comment keeps the 
   await srSendWords(row);
   assert.ok(await srSaved(page, SR_WORDS), "the first comment was not saved");
   assert.ok(await srIdle(page), "the first send did not finish");
-  await srType(row, SR_MORE);
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: "Checking.", replied: "2026-11-06T19:00:00Z" });
+  await srType(await srItemRow(page), SR_MORE);
   const next = "Yes, it names it.";
-  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:00:00Z" });
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:30:00Z" });
   assert.ok(await holds(page, (words) => document.querySelector(".rstrip").innerText.includes(words), next), "the new reply did not reach the strip");
   await need(srBox(row), "the new reply shut the row's box");
   assert.equal(await srBox(row).inputValue(), SR_MORE, "the typed words left the open box when the reply landed");
@@ -9909,6 +9983,8 @@ test("strip reply: an ask row's Send reply writes the Ask area's reply record, k
 
 test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   const page = await srAsk(t, { timers: true }); if (!page) return;
+  // The reply he sends must be later than the answer it replies to, whatever the real date is.
+  await page.clock.setSystemTime(new Date("2026-11-12T10:00:00Z"));
   await page.clock.runFor(100);
   const row = await srRow(page, "Your ask");
   await srSendWords(row);
@@ -9917,6 +9993,7 @@ test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
   await need(undo, "the row has no Undo send inside 8 s");
   await page.clock.runFor(9000);
   assert.equal(await undo.count(), 0, "Undo send still shows after 8 s");
+  assert.equal(await stripRow(page, "Your ask").count(), 0, "the row he replied to stays after the Undo count ended");
 });
 
 test("strip reply: words typed in an ask row's box are in the Ask area's reply box", async (t) => {
@@ -9980,8 +10057,8 @@ const SU_HEAD = "It leaves once you close it, unless a reply is not sent.";
 const SU_ROUTES = [
   { route: "add", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => { const box = page.locator(`#add-${SR_ITEM.id}`); if (!(await box.count())) await page.click(`#keptreply-${SR_ITEM.id}`); return box; }, load: (t, o) => srOpen(t, { answers: SR_KEPT, ...o }) },
   { route: "draft", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => page.locator(`#n-${SR_ITEM.id}`), load: (t, o) => srOpen(t, o) },
-  { route: "about", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
-  { route: "ask", words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
+  { route: "about", stays: true, words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
+  { route: "ask", stays: true, words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
 ];
 const suStrip = async (page) => ((await stripOf(page).count()) ? flat(await stripOf(page).innerText()) : "");
 // Waits up to 3 s for the row, so a redraw or a reload has drawn it, then asserts it by name.
@@ -10040,24 +10117,30 @@ for (const k of SU_ROUTES) {
     await suOpen(row);
     await srStart(row);
     assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the unsent words after a reload");
+    // The about and ask routes keep the row while their own ask can be undone. The others take it away at once.
     const sendWords = async () => {
       await srSend(row).click();
+      if (!k.stays) return assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
       assert.ok(await holds(page, (w) => !document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("Waiting for") && document.body.innerText.includes(w), SR_WORDS), "Send reply did not send the words");
     };
     await sendWords();
     const undo = k.undo(page, row);
     await need(undo, "no Undo send after Send reply");
     await undo.click();
-    await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
-    await need(srBox(row), "Undo did not open the row's box again");
-    await suClose(row);
+    if (k.stays) {
+      await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
+      await need(srBox(row), "Undo did not open the row's box again");
+      await suClose(row);
+    }
     row = await suMustRow(page, k.words, "after Undo and Close");
     await suMustSay(page, row, k.lead, "after Undo and Close");
     await suOpen(row);
-    await srStart(row);
+    // An Undo from the bar can bring the row back with its box already open.
+    if (!(await srBox(row).count())) await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "Undo did not put the words back in the row's box");
     await sendWords();
-    await suClose(row);
-    await suGone(page, k.words, "after its words were sent and Close");
+    if (k.stays) await suClose(row);
+    await suGone(page, k.words, "after its words were sent");
   });
 
   test(`strip unsent: ${k.route}: the row leaves once he clears the words`, async (t) => {
@@ -12222,6 +12305,105 @@ async function answerWithoutSend(t, { width, scheme }) {
   await page.waitForFunction(([id, h]) => document.getElementById(id).getBoundingClientRect().height < h - 100, [I, pre[I].h]);
   const dropped = await cardMap(page);
   assert.ok(Math.abs(dropped[B].top - scrolled[B].top) <= 1, `the card below moved when the held card dropped: ${scrolled[B].top} to ${dropped[B].top}`);
+}
+
+// The empty height under a card's last child, inside its padding and border: what a held height leaves blank.
+const blankUnder = (locator) => locator.evaluate((c) => {
+  const s = getComputedStyle(c);
+  return c.getBoundingClientRect().bottom - c.lastElementChild.getBoundingClientRect().bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth);
+});
+
+// An answered card at load takes its receipt's own height. A group member stays in its section until the whole
+// group is answered, so it is a receipt card in view. The hosted page takes the items and the answers in one read; on the claude.ai page the answers
+// may arrive after the items and the meta, so it paints the full card first and may shrink it once. Only the hosted page paints no other height.
+const recordAnsweredHeights = () => {
+  window.__painted = [];
+  const f = () => { const c = document.getElementById("item-done"); if (c) window.__painted.push(c.getBoundingClientRect().height); requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+};
+for (const late of [false, true]) for (const width of [390, 1100]) {
+  const which = late ? "claude.ai page with the answers read last" : "hosted page";
+  test(`at load, an answered card in view takes its receipt's own height${late ? "" : " and paints no other"}, ${which}, at ${width} wide`, async (t) => {
+    const items = [mk("done", 1, { context: LONG, group: "pair" }), mk("open", 2, { group: "pair" })];
+    const answers = { done: { item: "done", n: 1, at: "2026-10-29T14:00:00Z", choice: "a", note: "" } };
+    const opts = { viewport: { width, height: 1600 }, init: recordAnsweredHeights }; // tall, so the card below its open sibling is in view
+    const page = late ? await open(t, { ...opts, items, answers, meta: { writer: "triage" }, holdRead: ["answers"] })
+      : await openHost(t, hostStore({ view: viewOf({ items, answers }) }), opts);
+    if (!page) return;
+    if (late) { await frameWait(page, 4); await page.evaluate(() => window.__recoverRead("answers")); }
+    const done = card(page, items[0]);
+    await done.locator(":scope > .receipt").waitFor();
+    await frameWait(page, 4);
+    const got = await done.evaluate((c) => {
+      const b = c.getBoundingClientRect();
+      return { group: c.closest("section").id, top: b.top, h: b.height, painted: window.__painted };
+    });
+    got.blank = await blankUnder(done);
+    assert.equal(got.group, "group-pair", "fixture: the answered card left its group, so it is not a card that stays in its section");
+    assert.ok(got.top >= 0 && got.top < 1600, `fixture: the answered card is not in view at load, top ${got.top}`);
+    assert.ok(got.blank <= 1, `an answered card holds a blank area under its receipt at load: ${Math.round(got.blank)}px of a ${Math.round(got.h)}px card`);
+    if (late) return;
+    assert.ok(got.painted.length > 0, "fixture: no painted frame of the answered card was recorded");
+    const other = got.painted.filter((h) => Math.abs(h - got.h) > 1);
+    assert.equal(other.length, 0, `an answered card was painted at ${Math.round(other[0])}px before it took its ${Math.round(got.h)}px at load, so what is below it moved`);
+  });
+}
+
+// An answered card above the screen when the answers land: the card he reads stays put, though the answered card drops its full height and the
+// seen divider comes in above what he reads. The answered card has the highest number, so it is in the first group, above the cards he reads.
+// Scroll anchoring is off, as in Safari. 4px covers whole-pixel scroll rounding.
+for (const failed of [false, true]) for (const width of [390, 1100]) {
+  const which = failed ? "after a failed first answers read" : "with the answers read last";
+  test(`an answered card above the screen at load leaves the card he reads in place, ${which}, at ${width} wide`, async (t) => {
+    const items = [mk("done", 20, { context: LONG, group: "pair" }), mk("open", 21, { group: "pair" }), ...Array.from({ length: 8 }, (_, i) => mk("fill-" + i, 3 + i, { context: LONG }))];
+    const answers = { done: { item: "done", n: 20, at: "2026-10-29T14:00:00Z", choice: "a", note: "" } };
+    const [done, reading] = [items[0], items.find((x) => x.id === "fill-5")];
+    const page = await open(t, { viewport: { width, height: 800 }, items, answers, meta: { writer: "triage" }, [failed ? "failRead" : "holdRead"]: ["answers"] });
+    if (!page) return;
+    await noAnchor(page);
+    await settleAt(page, reading, "top", 100);
+    const before = await cardMap(page);
+    assert.ok(before["item-done"].bottom < 0, `fixture: the answered card is not above the screen, its bottom is ${before["item-done"].bottom}`);
+    // The error strip leaves on the good read. The room it takes above the list is the only move allowed, up.
+    const strip = failed ? await page.evaluate(() => {
+      const e = document.getElementById("unread"), list = document.getElementById("list");
+      if (!e.firstElementChild) return 0;
+      const shown = list.getBoundingClientRect().top;
+      e.style.display = "none";
+      const gone = list.getBoundingClientRect().top;
+      e.style.display = "";
+      return shown - gone;
+    }) : 0;
+    if (failed) assert.ok(strip > 0, "fixture: no error strip takes room above the list after the failed read");
+    await page.evaluate(() => window.__recoverRead("answers"));
+    await card(page, done).locator(":scope > .receipt").waitFor({ state: "attached" });
+    await frameWait(page, 6);
+    if (failed) assert.equal(await page.locator("#unread > *").count(), 0, "fixture: the error strip stayed after the good read");
+    const moved = (await cardMap(page))["item-fill-5"].top - before["item-fill-5"].top;
+    assert.ok(moved <= 4 && moved >= -strip - 4, `the card he reads moved ${Math.round(moved)}px when the answers landed${failed ? `, more than the ${Math.round(strip)}px the error strip took` : ""}`);
+    const blank = await blankUnder(card(page, done));
+    assert.ok(blank <= 1, `an answered card above the screen holds ${Math.round(blank)}px of blank area after the answers land`);
+  });
+}
+
+// An answer that asked back, then filed: until the receipts land the card asks again, then it turns into a receipt. That is still the load.
+for (const width of [390, 1100]) {
+  test(`at load, an answered card that asked back and was filed holds no blank area once the receipts land, at ${width} wide`, async (t) => {
+    const items = [mk("done", 1, { context: LONG, group: "pair", reply: "Red, not grey.", replied: "2026-10-29T15:00:00Z" }), mk("open", 2, { group: "pair" })];
+    const answers = { done: { item: "done", n: 1, at: "2026-10-29T14:00:00Z", choice: "none", note: "Which one is grey?" } };
+    const receipts = { done: { read: "2026-10-29T16:00:00Z", filed: "2026-10-29T16:00:00Z" } };
+    const page = await open(t, { viewport: { width, height: 1600 }, items, answers, receipts, holdReceipts: true, meta: { writer: "triage" } });
+    if (!page) return;
+    await noAnchor(page);
+    await frameWait(page, 4);
+    const done = card(page, items[0]);
+    assert.equal(await done.locator(":scope > .receipt").count(), 0, "fixture: the card is a receipt before the receipts land, so the filing does not change it");
+    await page.evaluate(() => window.__releaseReceipts());
+    await done.locator(":scope > .receipt").waitFor();
+    await frameWait(page, 4);
+    const blank = await blankUnder(done);
+    assert.ok(blank <= 1, `a filed card holds ${Math.round(blank)}px of blank area once the receipts land at load`);
+  });
 }
 
 for (const scheme of ["light", "dark"]) for (const width of [1280, 390]) {

@@ -146,6 +146,7 @@ SIM_BYPASS_REASON = (
 # not checked against it. Any other dash word is a flag with no value, so the word after it can be the action.
 # A wrong entry changes only the remedy text, never the verdict. A colon or `=` form
 # (`-only-testing:X`, `-scheme=X`) holds its value in the same word and is in no list.
+# The one list: hooks/compile_queue.py and hooks/compile-shims read xcodebuild arguments by it too.
 SIM_ROUTE_VALUE_FLAGS = frozenset({
     "-project", "-workspace", "-target", "-scheme", "-configuration", "-xcconfig", "-arch", "-sdk", "-toolchain",
     "-destination", "-destination-timeout", "-jobs", "-derivedDataPath", "-resultBundlePath", "-resultBundleVersion",

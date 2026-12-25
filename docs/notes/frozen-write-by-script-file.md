@@ -1,0 +1,1 @@
+- frozen-write-by-script-file: the `frozen-path` guard rule does not read a script file that a command runs, so `python3 x.py` can write an installed config path with no refusal (hooks/guard_frozen.py, `frozen_write_hit`). Found while the owner's override was made to open those paths. Seen: 2026-12-24 x1

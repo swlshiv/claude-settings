@@ -11,8 +11,7 @@ kept pick.
 ## The design
 
 An open row gains Reply. It opens the Ask area's reply box in place of the row's presses. After Send
-reply, his words stay in the row with who has them, until he closes the row. The answer to them comes
-back to the strip as a new reply.
+reply, the row leaves (choice 5). The answer to his words comes back to the strip as a new reply.
 
 ## Frame
 
@@ -61,9 +60,9 @@ A closed item has no row in the strip, so it has no Reply.
 4. **Undo for each item reply.** Send reply on an item runs `sendAll([it], it)`, so the bar's receipt gives
    Undo send for 8 seconds, in main's words ("Message added. Waiting on triage."). Departs from:
    `addToQuestion`, the card's own Send reply, which has no Undo. Pick: keep.
-5. **His sent words stay in the row (`f-item-sent`, `f-ask-sent`).** Under the reply, with "Waiting for cs
-   triage". The row leaves at Close, as today. A row with words still in its box stays (choice 7). Gain: he sees what he sent where he sent it. Loss: the row
-   is taller until he closes it. Pick: keep.
+5. **A sent reply takes its row away (owner, 19:46 CST Dec 24, 2026).** A reply or an answer on the
+   question after the reply came in clears the row. A row whose own ask can still be undone stays until the
+   count ends. The answer to him comes back as a new reply. A row with words still in its box stays (choice 7).
 6. **His words above the answer (`f-item-back`).** An item row shows the last thing he wrote, then the
    reply to it. Gain: "Yes." makes sense with no trip to the card. Loss: two or three lines more.
    Departs from: `replyRow`, which shows only the pick (`pickLine`) on an item. An ask row shows his words

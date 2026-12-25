@@ -1833,7 +1833,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, failed: new Set() };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, loading: false, all: [], lastSend: undefined, failed: new Set() };
 // What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
 const UNREAD_SAYS = {
   items: "Your questions are missing here.",
@@ -3324,18 +3324,32 @@ function releaseHeld(el) {
   if (mark) window.scrollBy(0, mark.getBoundingClientRect().top - was);
 }
 const heldWatch = new IntersectionObserver((entries) => entries.forEach((e) => { if (!e.isIntersecting) releaseHeld(e.target); }));
+// Runs a change that folds cards, then scrolls by what it moved the first card in view, the one he types in before any other. It works with the browser's
+// scroll anchoring on or off: the read after the change takes any scroll the browser made. A card that changes section is no witness, and neither is one that
+// `folds` and starts above the band: its top moves with the scroll, not with the layout. Cards before the witness do not move.
+function keepPlace(change, folds) {
+  const band0 = document.querySelector(".hdr").getBoundingClientRect().bottom, section = (c) => (c.closest("section") || {}).id;
+  const seen = [...document.querySelectorAll("article.card")].map((c) => ({ c, r: c.getBoundingClientRect(), s: section(c) })).filter((x) => x.r.bottom > band0);
+  const typed = seen.find((x) => x.r.top < innerHeight && x.c.contains(document.activeElement));
+  change();
+  const mark = (typed ? [typed, ...seen] : seen).find((x) => x.c.isConnected && section(x.c) === x.s && !(x.r.top < band0 && folds(x.c)));
+  const d = mark ? mark.c.getBoundingClientRect().top - mark.r.top : 0;
+  if (d) window.scrollBy(0, d);
+}
+// The first read of the answers or the receipts finishes the load, and may land after he has scrolled into the list. A card it turns into a receipt takes
+// the receipt's own height (feed.loading), so the scroll keeps his place. At the top of the page there is no place to keep.
+function paintRead(first, paint) {
+  feed.loading = first;
+  if (first && window.scrollY) keepPlace(paint, (c) => !!c.querySelector(":scope > .receipt")); else paint();
+  feed.loading = false;
+}
 // Cards the owner just sent. The render that turns them into receipts lets their holds go at once, and the scroll moves with the layout, so nothing in the reading band jumps.
 let sentNow = [];
 function releaseSent() {
   const ids = sentNow; sentNow = [];
   const held = ids.map((id) => cards[id] && cards[id].el).filter((el) => el && el.isConnected && el.style.minHeight);
   if (!held.length) return;
-  const band0 = document.querySelector(".hdr").getBoundingClientRect().bottom;
-  // A sent card that starts above the band is skipped: its top moves with the scroll, not with the layout. Cards before the anchor do not move.
-  const mark = [...document.querySelectorAll("article.card")].find((c) => { const r = c.getBoundingClientRect(); return r.bottom > band0 && !(held.includes(c) && r.top < band0); });
-  const before = mark ? mark.getBoundingClientRect().top : 0;
-  held.forEach((el) => { el.style.minHeight = ""; heldWatch.unobserve(el); });
-  if (mark) window.scrollBy(0, mark.getBoundingClientRect().top - before);
+  keepPlace(() => held.forEach((el) => { el.style.minHeight = ""; heldWatch.unobserve(el); }), (c) => held.includes(c));
 }
 // One home for holding the cards in view still across a render that moves cards (Send, Undo) or changes the rail above the list. It works with the browser's scroll anchoring on or off:
 // it measures one anchor before the render and scrolls by the anchor's viewport-top change after it, and the forced layout of that read has already taken any scroll the browser made.
@@ -3400,9 +3414,9 @@ function patch(old, nu) {
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
-  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves.
+  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves. At load it takes none (paintRead).
   if (!wasReceipt) heights[old.id] = old.getBoundingClientRect().height;
-  const minH = !isReceipt ? "" : wasReceipt ? old.style.minHeight : heights[old.id] ? heights[old.id] + "px" : "";
+  const minH = !isReceipt ? "" : wasReceipt ? old.style.minHeight : !feed.loading && heights[old.id] ? heights[old.id] + "px" : "";
   copyAttrs(old, nu);
   if (keeps.length) graft(old, keeps, nu); else old.replaceChildren(...nu.childNodes);
   old.style.minHeight = minH;
@@ -3864,8 +3878,8 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
   if (above) window.scrollBy(0, document.documentElement.scrollHeight - before);
 }));
 
-/* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
-// kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
+/* ---------- Replies strip: each reply he has not read or answered since, one row, above the tiers ---------- */
+// kept: rows opened this visit, each drawn until Close or until he answers its question. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
 // box: each row's reply box, by row key: { open, err, note }.
 const strip = { kept: {}, open: {}, box: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
@@ -3918,6 +3932,16 @@ function unsentWords(r) {
   const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
   return String(raw || "").trim();
 }
+// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+function actedAt(r) {
+  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
+  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+}
+// True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
+function rowReceipt(key) {
+  const s = askState, a = s.sent, where = "@" + key;
+  return (s.busy && s.busyAt === where) || (!!a && a.where === where && (a.busy || undoLeft(a) > 0));
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
@@ -3925,7 +3949,16 @@ function replyRows() {
   // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
   if (routeSure() && !askState.busy)
     all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
-  return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
+  const shown = all.filter((r) => {
+    if (unsentWords(r)) return true;
+    // A reply he has since answered leaves, read or not. One with no time cannot be compared, so it stays.
+    if (!r.at || actedAt(r) <= r.at) return r.unread || strip.kept[r.key];
+    if (strip.kept[r.key] && rowReceipt(r.key)) return true;
+    // A later reply brings the row back folded and new.
+    delete strip.open[r.key]; delete strip.kept[r.key]; delete strip.box[r.key];
+    return false;
+  });
+  return shown.sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3974,7 +4007,8 @@ function stripTarget(r) {
       box.err = ""; box.note = "";
       await sendAll([it], it, true);
       const a = document.activeElement;
-      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
+      // A sent reply takes its row away, so focus then goes to the strip, or to the tab above it.
+      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key) || (stripEl.isConnected ? stripEl : $("tabQ")); b.focus({ preventScroll: true }); }
     },
   };
 }
@@ -5485,7 +5519,8 @@ async function sendAsk(rk, row) {
     const marked = row ? row.key : rp ? "a-" + rk : "";
     if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
-    askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
+    // A strip row he answered stays only for its Undo, so the strip is drawn again when the count ends.
+    askTimer = setInterval(() => { const over = !s.sent || undoLeft(s.sent) <= 0; if (over) clearInterval(askTimer); renderAskForm(); if (over) renderStrip(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
@@ -6469,9 +6504,9 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
     if (state.hidItems === null) state.hidItems = new Set(all.filter(isRead).map((i) => i.id));
     feed.items = true; freezeSeen(); freezeSunk(); armMetaWait(); render();
   }, readFailed("items"));
-  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, readFailed("answers"));
+  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); const first = !feed.answers; feed.answers = true; paintRead(first, () => { freezeSeen(); freezeSunk(); render(); }); }, readFailed("answers"));
   db.collection("groups").onSnapshot((s) => { feed.failed.delete("groups"); state.groups = map(s); render(); }, readFailed("groups"));
-  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, readFailed("receipts"));
+  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); const first = !feed.receipts; feed.receipts = true; paintRead(first, () => { freezeSunk(); render(); }); }, readFailed("receipts"));
   db.collection("meta").doc("page").onSnapshot((s) => { feed.failed.delete("meta"); const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); readFailed("meta")(); });
   db.collection("asks").onSnapshot((s) => { askState.map = map(s); askState.bad = false; renderAsks(); }, () => { askState.bad = true; renderAsks(); });
 })();
