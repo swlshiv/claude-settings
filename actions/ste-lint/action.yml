@@ -1,7 +1,7 @@
 name: STE lint
 description: >
-  Run lint/ste_lint.py against changed markdown (scope changed, default) or the whole
-  tree (scope all). Scope changed fails only on the added or changed lines of the diff only;
+  Run lint/ste_lint.py against changed Markdown and app screen files (scope changed, default)
+  or the whole tree (scope all). Scope changed fails only on the added or changed lines of the diff only;
   findings on untouched lines of a changed file are reported but never fail the build.
   The caller needs actions/checkout with fetch-depth 0 so the changed-files diff can
   reach the base branch.
@@ -29,10 +29,10 @@ inputs:
   changed_paths:
     description: >
       Pathspec passed to `git diff --name-only` when scope is 'changed', selecting which
-      changed files count. Same style as 'paths'. The default keeps today's Markdown-only
-      behavior for every existing caller.
+      changed files count. Same style as 'paths'. Empty, the default: the changed Markdown and
+      app screen files (lint/ui_suffixes.py screen_files).
     required: false
-    default: "*.md"
+    default: ""
   tree-cites:
     description: >
       'true' also runs lint/stale_cites.py --tree, in both scopes: a path or line anchor that a
@@ -51,7 +51,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Lint markdown
+    - name: Lint markdown and screen text
       shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
       env:
         EVENT_NAME: ${{ github.event_name }}

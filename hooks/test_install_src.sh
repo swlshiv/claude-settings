@@ -1078,9 +1078,9 @@ case4() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/c4err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/c4err")
   rc=$?
-  errsize=$(wc -c < /tmp/c4err | tr -d '[:space:]'); rm -f /tmp/c4err
+  errsize=$(wc -c < "$work/c4err" | tr -d '[:space:]'); rm -f "$work/c4err"
   lines=$(printf '%s\n' "$out" | grep -c 'differ from this checkout')
 
   if [ $rc -ne 0 ]; then
@@ -1104,9 +1104,9 @@ case5() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$other" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/c5err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/c5err")
   rc=$?
-  errsize=$(wc -c < /tmp/c5err | tr -d '[:space:]'); rm -f /tmp/c5err
+  errsize=$(wc -c < "$work/c5err" | tr -d '[:space:]'); rm -f "$work/c5err"
   lines=$(printf '%s\n' "$out" | grep -c 'differ from this checkout')
 
   if [ $rc -ne 0 ]; then
@@ -1128,9 +1128,9 @@ case6() {
 
   # CLAUDE_CODE_REMOTE and CLAUDE_CODE_REMOTE_SESSION_ID unset: a cloud session prints its session-tier line by design.
   out=$(cd "$outside" && CLAUDE_CONFIG_DIR="$cfg" GIT_CEILING_DIRECTORIES="$outside" \
-        env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_REMOTE_SESSION_ID sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/c6err)
+        env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_REMOTE_SESSION_ID sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/c6err")
   rc=$?
-  errsize=$(wc -c < /tmp/c6err | tr -d '[:space:]'); rm -f /tmp/c6err
+  errsize=$(wc -c < "$work/c6err" | tr -d '[:space:]'); rm -f "$work/c6err"
 
   if [ $rc -ne 0 ]; then
     bad "$name" "exit $rc"
@@ -1154,9 +1154,9 @@ case9() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$pointer_co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/c9err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/c9err")
   rc=$?
-  errsize=$(wc -c < /tmp/c9err | tr -d '[:space:]'); rm -f /tmp/c9err
+  errsize=$(wc -c < "$work/c9err" | tr -d '[:space:]'); rm -f "$work/c9err"
   lines=$(printf '%s\n' "$out" | grep -c 'differ from this checkout')
 
   if [ $rc -ne 0 ]; then
@@ -1181,9 +1181,9 @@ case10() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$pointer_co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/c10err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/c10err")
   rc=$?
-  errsize=$(wc -c < /tmp/c10err | tr -d '[:space:]'); rm -f /tmp/c10err
+  errsize=$(wc -c < "$work/c10err" | tr -d '[:space:]'); rm -f "$work/c10err"
   lines=$(printf '%s\n' "$out" | grep -c 'differ from this checkout')
 
   if [ $rc -ne 0 ]; then
@@ -2240,9 +2240,9 @@ caseF2() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/cF2err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/cF2err")
   rc=$?
-  errsize=$(wc -c < /tmp/cF2err | tr -d '[:space:]'); rm -f /tmp/cF2err
+  errsize=$(wc -c < "$work/cF2err" | tr -d '[:space:]'); rm -f "$work/cF2err"
   lines=$(printf '%s\n' "$out" | grep -c 'commits behind origin/main')
 
   if [ $rc -ne 0 ]; then
@@ -2266,9 +2266,9 @@ caseF3() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/cF3err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/cF3err")
   rc=$?
-  errsize=$(wc -c < /tmp/cF3err | tr -d '[:space:]'); rm -f /tmp/cF3err
+  errsize=$(wc -c < "$work/cF3err" | tr -d '[:space:]'); rm -f "$work/cF3err"
   branch_lines=$(printf '%s\n' "$out" | grep -c 'is on feature-branch, not main')
   stale_lines=$(printf '%s\n' "$out" | grep -c 'commits behind origin/main')
 
@@ -2299,9 +2299,9 @@ caseF4() {
   mkdir -p "$cfg"
   printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
 
-  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/cF4err)
+  out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/cF4err")
   rc=$?
-  errsize=$(wc -c < /tmp/cF4err | tr -d '[:space:]'); rm -f /tmp/cF4err
+  errsize=$(wc -c < "$work/cF4err" | tr -d '[:space:]'); rm -f "$work/cF4err"
   stale_lines=$(printf '%s\n' "$out" | grep -c 'commits behind origin/main')
   unknown_lines=$(printf '%s\n' "$out" | grep -c 'freshness unknown')
 
@@ -2345,9 +2345,9 @@ EOF
   printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
 
   out=$(cd "$co" && CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_FETCH_TIMEOUT=0 \
-        sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/cF6err)
+        sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/cF6err")
   rc=$?
-  errsize=$(wc -c < /tmp/cF6err | tr -d '[:space:]'); rm -f /tmp/cF6err
+  errsize=$(wc -c < "$work/cF6err" | tr -d '[:space:]'); rm -f "$work/cF6err"
   stale_lines=$(printf '%s\n' "$out" | grep -c 'commits behind origin/main')
   unknown_lines=$(printf '%s\n' "$out" | grep -c 'freshness unknown')
 
@@ -4508,9 +4508,9 @@ caseF5() {
 
   # CLAUDE_CODE_REMOTE and CLAUDE_CODE_REMOTE_SESSION_ID unset: a cloud session prints its session-tier line by design.
   out=$(cd "$outside" && CLAUDE_CONFIG_DIR="$cfg" GIT_CEILING_DIRECTORIES="$outside" \
-        env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_REMOTE_SESSION_ID sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>/tmp/cF5err)
+        env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_REMOTE_SESSION_ID sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/cF5err")
   rc=$?
-  errsize=$(wc -c < /tmp/cF5err | tr -d '[:space:]'); rm -f /tmp/cF5err
+  errsize=$(wc -c < "$work/cF5err" | tr -d '[:space:]'); rm -f "$work/cF5err"
 
   if [ $rc -ne 0 ]; then
     bad "$name" "exit $rc"
@@ -4770,11 +4770,13 @@ keep_sub1() {
 
 # walk_git_above DIR: prints the first folder above DIR that holds a .git and returns 0. Returns 1 when none is above it.
 walk_git_above() {
-  wga_d=$(dirname "$1")
+  wga_d=$1
   while :; do
+    # An empty parent (a dirname that failed) or an unchanged one (/, //, .) ends the walk, as under_git_repo does in install.sh.
+    wga_up=$(dirname "$wga_d")
+    { [ -z "$wga_up" ] || [ "$wga_up" = "$wga_d" ]; } && return 1
+    wga_d=$wga_up
     [ -e "$wga_d/.git" ] && { printf '%s\n' "$wga_d"; return 0; }
-    [ "$wga_d" = / ] && return 1
-    wga_d=$(dirname "$wga_d")
   done
 }
 
@@ -4818,6 +4820,49 @@ keep_walk1() {
   elif [ "$rc" -ne 0 ]; then why="$why install.sh exited $rc, want 0: $out;"; fi
   if [ -n "$why" ]; then bad "$name" "$why"; else keep_check "$name" "$rc" "$out" "$cfg" "$h" "$dir"; fi
   rm -rf "$h"
+}
+
+# walk_bounded DIR ARG: walk_git_above ARG, run from DIR in its own sh under a hang guard, so a walk that never ends
+# reads as rc 124 and hangs nothing. Sets wb_out and wb_rc; wb_fn is empty when the walk's text was not found.
+walk_bounded() {
+  wb_fn=$(sed -n '/^walk_git_above() {$/,/^}$/p' "$HERE/test_install_src.sh")
+  wb_out=$(cd "$1" && timeout -k 5 30 sh -c "$wb_fn
+walk_git_above \"\$1\"" sh "$2"); wb_rc=$?
+}
+
+# keep_walk2: one dirname that fails, on an absolute path, ends the walk. The empty answer must not become the next folder.
+keep_walk2() {
+  name="keep_walk2: walk_git_above ends when one dirname fails on an absolute path, not spins"
+  if ! command -v timeout >/dev/null 2>&1; then skip "$name" "timeout(1) not found: without a bound, the walk that never ends would hang the run"; return; fi
+  d="$work/keep_walk2"; shim="$d/bin"; mkdir -p "$shim" "$d/cwd" "$d/repo/.git" "$d/repo/sub"
+  walk_bounded "$d/cwd" "$d/repo/sub"
+  [ -n "$wb_fn" ] || { bad "$name" "fixture: walk_git_above was not found in the suite"; return; }
+  [ "$wb_rc" = 0 ] && [ "$wb_out" = "$d/repo" ] || { bad "$name" "control: with a real dirname the walk gave rc $wb_rc [$wb_out], want rc 0 and $d/repo"; return; }
+  cat > "$shim/dirname" <<EOF
+#!/bin/sh
+case "\$1" in /*) [ -e "$d/failed" ] || { : > "$d/failed"; exit 1; } ;; esac
+exec "$(command -v dirname)" "\$1"
+EOF
+  chmod +x "$shim/dirname"
+  keep_walk2_path=$PATH; PATH="$shim:$PATH"
+  walk_bounded "$d/cwd" "$d/repo/sub"
+  PATH=$keep_walk2_path
+  if [ ! -e "$d/failed" ]; then bad "$name" "the dirname stub never failed, so nothing was tried"
+  elif [ "$wb_rc" = 124 ]; then bad "$name" "the walk did not end within 30 s (rc 124) after one dirname failed: an empty parent did not end it"
+  elif [ "$wb_rc" != 1 ] || [ -n "$wb_out" ]; then bad "$name" "the walk gave rc $wb_rc [$wb_out] after one dirname failed, want rc 1 and no output"
+  else ok "$name"; fi
+}
+
+# keep_walk3: a relative path walks up to "." and ends there: dirname keeps "." at ".", which is not /.
+keep_walk3() {
+  name="keep_walk3: walk_git_above ends on a relative path, not spins"
+  if ! command -v timeout >/dev/null 2>&1; then skip "$name" "timeout(1) not found: without a bound, the walk that never ends would hang the run"; return; fi
+  d="$work/keep_walk3"; mkdir -p "$d/cwd"
+  walk_bounded "$d/cwd" rel/sub
+  if [ -z "$wb_fn" ]; then bad "$name" "fixture: walk_git_above was not found in the suite"
+  elif [ "$wb_rc" = 124 ]; then bad "$name" "the walk did not end within 30 s (rc 124) on a relative path: an unchanged parent did not end it"
+  elif [ "$wb_rc" != 1 ] || [ -n "$wb_out" ]; then bad "$name" "the walk gave rc $wb_rc [$wb_out] on a relative path with no .git, want rc 1 and no output"
+  else ok "$name"; fi
 }
 
 # refuse_wt4: a linked worktree whose path has a space in it refuses. Every path the check builds from SRC must survive
@@ -11183,6 +11228,8 @@ run refuse_pin3
 run keep_wt1
 run keep_plain1
 run keep_walk1
+run keep_walk2
+run keep_walk3
 run pinned_wt1
 run pinoff1
 run pinoff2

@@ -19,10 +19,11 @@ remote-tracking refs only: no local branch, no tag, no working tree.
 A run, a preview too, also clears a dead ref lock that fails that fetch (decision
 `when-a-worktree-may-be-removed`).
 
-The sweep never stops a program a live session still needs. It can stop three
+The sweep never stops a program a live session still needs. It can stop four
 kinds. The first is an orphaned TCP listener inside a repository or worktree this
-sweep covers. The second is an orphaned dead-rooted server. The third is an iOS
-simulator that a session booted. The first two must be owned by the account
+sweep covers. The second is an orphaned dead-rooted server. The third is an
+orphan of a test run whose test folder is gone (a full run only, never the run at
+a session's end). The fourth is an iOS simulator that a session booted. The first three must be owned by the account
 running the sweep. See "Orphaned TCP listeners" and "Dead-rooted servers" below.
 A simulator is machine-wide. The sweep stops only a device that a session booted,
 that is idle, and that the owner did not boot (decision
@@ -120,6 +121,10 @@ The sweep keeps a branch that any worktree checks out.
 The sweep keeps `main`, `master` and the default branch itself.
 
 The sweep keeps a worktree that holds uncommitted or untracked work.
+
+The sweep keeps a worktree with an edit that git hides: a file under
+assume-unchanged or skip-worktree whose content or type differs from the index. The reason names
+the first such path.
 
 The sweep keeps a worktree that a live session stands in.
 

@@ -483,7 +483,7 @@ def all_problems(text):
 def triggers_on(text, event):
     """True, False or None (unreadable) for "the workflow has an `event` trigger". An `on:` of a shape ci_triggers cannot read is
     True when that block names the event, else None."""
-    from compliance_probes import ci_block, ci_triggers, uncommented  # lazy: the one home of the trigger reader, a large module
+    from workflow_steps import ci_block, ci_triggers, uncommented  # the one home of the trigger reader
     bare = "\n".join(uncommented(text))
     events = ci_triggers(bare)
     if events is not None:

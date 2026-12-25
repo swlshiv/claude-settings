@@ -60,7 +60,7 @@
                           After a failed fix verifier that followed a pass past the first round, it offers only a new pull request, whose review starts over.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
                           its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left, or a fix verifier that failed after a pass short of the last round, stale or not), fix verifier,
-                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
+                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
                           is a PR whose base branch is the head branch of open PR #N) and its live CI (not read for a ready PR with no record); then the PRs with no
@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -2855,6 +2855,7 @@ SHARED_TOUCHED = _ll.SHARED_TOUCHED
 PROFILE_ACTION = _ll.PROFILE_ACTION
 UNRUN_SHOWN = _ll.UNRUN_SHOWN
 FIX_TAIL = _ll.FIX_TAIL
+OTHER_WORKFLOW_TAIL = _ll.OTHER_WORKFLOW_TAIL
 NOT_PICKED = _ll.NOT_PICKED
 capped = _ll.capped
 pass_notes = _ll.pass_notes

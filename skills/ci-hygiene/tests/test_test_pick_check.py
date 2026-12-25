@@ -154,8 +154,9 @@ class Fixture:
             return sorted(handle.read().split())
 
 
-def run(root, *args):
+def run(root, *args, **extra):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(extra)
     return subprocess.run([sys.executable, SCRIPT, "--root", root] + list(args), env=env, cwd=RUN_FOLDER,
                           capture_output=True, text=True, encoding="utf-8")
 
@@ -553,7 +554,8 @@ class ChildParts(ReportCase):
 class Excused(ReportCase):
     def test_a_gitignore_a_mockup_and_a_lock_file_need_no_test(self):
         excused = [".gitignore", "web/.gitignore", "docs/design/mockups/big screen.html", "web/package-lock.json",
-                   "server/uv.lock"]
+                   "server/uv.lock", "a/npm-shrinkwrap.json", "b/yarn.lock", "c/pnpm-lock.yaml", "d/poetry.lock",
+                   "e/Cargo.lock", "f/Package.resolved"]
         named = ["src/lock.py", "src/gitignore.py", "web/index.html"]  # real source, beside them
         fixture = Fixture("excused", {})
         fixture.squash(*excused + named)
@@ -652,6 +654,23 @@ class SideBySide(ReportCase):
         self.assertEqual(said["4"], said["1"])
         self.assertEqual([line.split(" ")[1] for line in said["4"][1] if line.startswith("select-failed: ")],
                          ["src/fails.py", "src/also.py"], "the failures are not in the order of the changes")
+
+    def test_a_slow_select_adds_no_line_to_the_report(self):
+        fixture = Fixture("beat", {"src/one.py": [TESTS[0]], "src/bare.py": []})
+        fixture.squash("src/one.py", "src/bare.py")
+        fixture.publish()
+        slow = os.path.join(fixture.home, "slow_select.py")
+        fixture.put(slow, "import runpy, time\ntime.sleep(3)  # longer than the heartbeat of one second\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % fixture.select)
+        said = []
+        for script in (fixture.select, slow):
+            profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
+                                       "select": [sys.executable, script, "{path}"]})
+            done = run(fixture.root, "--count", "1", "--profile-file", profile,
+                       VERDICT_HEARTBEAT="1", VERDICT_HANG_SECONDS="600")  # a beat needs the hang stop on
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, ["src/bare.py"]), done.stdout + done.stderr)
+            said.append(done.stdout.splitlines())
+        self.assertEqual(said[1], said[0], "the wait for a slow select printed a line into the report")
 
     @unittest.skipIf(os.name == "nt", "a POSIX signal stops the run")
     def test_a_stopped_run_leaves_no_select_running(self):
@@ -801,8 +820,9 @@ class WhichProfile(ReportCase):
 
 def defect(ident, path, suite, argv=None):
     """One entry of `.github/known-defects.json`: the defect of `path` that the run of `suite` catches."""
-    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b",
-            "argv": argv or ["python3", suite], "classify": "fail_line"}
+    # copy-of: hooks/test_mutate_ci.py: its helper takes the old and new text and plants them in calc.py for a real replay, and an import of it loads two more suites
+    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b", "argv": argv or ["python3", suite],
+            "classify": "fail_line"}
 
 
 def dotted(ident, path, suite):
@@ -814,13 +834,13 @@ def dotted(ident, path, suite):
 class KnownDefects(unittest.TestCase):
     """The pick for the file of each planted defect of `.github/known-defects.json` holds the suite that catches it."""
 
-    def judged(self, name, picks, defects, parts=False, changed="src/a.py"):
+    def judged(self, name, picks, defects, parts=False, changed="src/a.py", tracked=()):
         """The finished check of a fixture whose one change is `changed`. `defects` is the list, raw text, or None for no
-        file. With `parts`, the profile is a `parts` one."""
+        file. With `parts`, the profile is a `parts` one. `tracked` names more files the fixture holds."""
         fixture = Fixture(name, picks)
         if defects is not None:
             fixture.put(".github/known-defects.json", defects if isinstance(defects, str) else json.dumps(defects))
-        fixture.commit(["src/b.py"], "the source and the defects")
+        fixture.commit(["src/b.py", *tracked], "the source and the defects")
         fixture.squash(changed)
         fixture.publish()
         profile = None
@@ -863,6 +883,15 @@ class KnownDefects(unittest.TestCase):
             _, done = self.judged("defects-words", {"src/a.py": [TESTS[0]]},
                                   [defect(ident, "src/a.py", "", ["python3", TESTS[0]] + more) for ident, more in words])
             self.assertEqual((done.returncode, lines(done, "stale-case")), (0, []), done.stdout + done.stderr)
+
+    def test_a_start_script_is_no_catcher(self):
+        _, done = self.judged("defects-script", {"src/a.py": [TESTS[0]]},
+                              [defect("by-script", "src/a.py", "", ["bash", "tools/run.sh"])], tracked=["tools/run.sh"])
+        said = done.stdout + done.stderr
+        stale = lines(done, "stale-case")
+        self.assertEqual((done.returncode, len(stale), lines(done, "pick-miss")), (2, 1, []),
+                         "an argv that names no test of the profile has no catcher:\n" + said)
+        self.assertIn("by-script", stale[0], said)
 
     def test_no_defect_file_is_said_in_one_line(self):
         _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)

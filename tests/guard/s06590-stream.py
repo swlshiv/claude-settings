@@ -397,7 +397,7 @@ add("check-tail: uv run --cache-dir then ci-job checks --lint piped to tail, bac
     command="uv run --cache-dir /tmp/c ci-job checks --lint | tail -5")
 add("check-tail: pytest with bin/ci-job as an argument piped to tail, backgrounded, is allowed",
     "allow", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
-    command="python3 -m pytest hooks/test_guard.py -k bin/ci-job | tail -5")
+    command="GUARD_FAMILY=stream python3 -m pytest hooks/test_guard.py -k bin/ci-job | tail -5")
 
 # Wrapper forms in the foreground: each deny reads its check through the wrapper, each allow does not.
 sh("check-tail: uv run python runs the script piped to tail in the foreground is refused",
@@ -661,9 +661,9 @@ sh("check-tail: merge --review-record piped to head in the foreground is refused
    "~/.claude/bin/merge 12 --review-record --head 0123456789abcdef0123456789abcdef01234567 | head -20",
    "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: ci-job piped to tail in the foreground is allowed",
-   "~/.claude/bin/ci-job checks --lint --base origin/main 2>&1 | tail -20", "allow", cwd=NOGIT)
+   "~/.claude/bin/ci-job checks --step x --lint --base origin/main 2>&1 | tail -20", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks --lint piped to tail in the foreground is allowed",
-   "~/.claude/bin/ci-job checks --lint 2>&1 | tail -20", "allow", cwd=NOGIT)
+   "~/.claude/bin/ci-job checks --step x --lint 2>&1 | tail -20", "allow", cwd=NOGIT)
 sh("verdict-pipe: a verdict call piped to tail in the foreground is refused",
    "verdict merge --lane-lint 1476 | tail -3", "deny", "verdict-pipe", cwd=NOGIT)
 
@@ -711,12 +711,12 @@ add("check-tail: ci-job checks --lint piped to tail, then a trailing background 
     "detached-launch", cwd=NOGIT, description=TAIL_BG_UNTIL,
     command="~/.claude/bin/ci-job checks --lint | tail -3 &")
 sh("check-tail: ci-job checks --lint piped to tail in the foreground, with no &, is allowed",
-   "~/.claude/bin/ci-job checks --lint | tail -3", "allow", cwd=NOGIT)
+   "~/.claude/bin/ci-job checks --step x --lint | tail -3", "allow", cwd=NOGIT)
 # `|&` pipes both streams. Its `&` is part of the pipe, not a background `&`, so these are allowed.
 sh("check-tail: ci-job checks --lint |& tail -3 in the foreground, the & of |& is a pipe, is allowed",
-   "~/.claude/bin/ci-job checks --lint |& tail -3", "allow", cwd=NOGIT)
+   "~/.claude/bin/ci-job checks --step x --lint |& tail -3", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks --lint 2>&1 |& cat in the foreground, the & of |& is a pipe, is allowed",
-   "~/.claude/bin/ci-job checks --lint 2>&1 |& cat", "allow", cwd=NOGIT)
+   "~/.claude/bin/ci-job checks --step x --lint 2>&1 |& cat", "allow", cwd=NOGIT)
 
 # A `&` glued to the last word backgrounds the pipeline as a spaced one does: `tail -3&` is `tail -3 &`.
 # detached-launch reads that job through `backgrounding_amp` and refuses it first, since no pid is
@@ -765,9 +765,9 @@ sh("check-tail: ci-job checks | grep \"don't\"&echo done, a glued & after a quot
    "detached-launch refuses it first", 'ci-job checks | grep "don\'t"&echo done', "deny", "detached-launch",
    cwd=NOGIT)
 sh("check-tail: ci-job checks | tail -3 # a& b, a glued & after a comment's #, is allowed",
-   "ci-job checks | tail -3 # a& b", "allow", cwd=NOGIT)
+   "ci-job checks --step x | tail -3 # a& b", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks | grep \"x& y\" over a newline \"z\", a glued & inside a multi-line quote, is allowed",
-   'ci-job checks | grep "x& y\nz"', "allow", cwd=NOGIT)
+   'ci-job checks --step x | grep "x& y\nz"', "allow", cwd=NOGIT)
 
 # A `&` glued to a word that starts no job. PowerShell's call operator takes an `&` before a command
 # (`& $tool x`, `&$tool $_`). In Bash, a `&` inside `$(( ))` or `(( ))` is bitwise and, and a `&` in a
@@ -780,7 +780,7 @@ sh("detached-launch: $a = @(& $tool x), a call operator inside @(), is allowed",
 sh("detached-launch: 1..3 | ForEach-Object {&$tool $_}, a glued call operator in a scriptblock, is allowed",
    "1..3 | ForEach-Object {&$tool $_}", "allow", tool="PowerShell", cwd=NOGIT)
 sh("detached-launch: $r = (& ci-job checks), a call operator on a roster command, is allowed",
-   "$r = (& ci-job checks)", "allow", tool="PowerShell", cwd=NOGIT)
+   "$r = (& ci-job checks --step x)", "allow", tool="PowerShell", cwd=NOGIT)
 sh("detached-launch: $x = (& git rev-parse HEAD), a call operator on git, is allowed",
    "$x = (& git rev-parse HEAD)", "allow", tool="PowerShell", cwd=NOGIT)
 sh("detached-launch: echo $((5&3)), a bitwise & in arithmetic expansion, is allowed",
@@ -812,7 +812,7 @@ sh("detached-launch: curl 'x?a=1&b=2', a single-quoted URL, is allowed",
 sh("check-tail: grep '&' file, a quoted lone &, is allowed", "grep '&' file", "allow", cwd=NOGIT)
 sh("check-tail: cut -d '&' -f1 q | head -3, a quoted lone &, is allowed", "cut -d '&' -f1 q | head -3", "allow",
    cwd=NOGIT)
-sh("check-tail: ci-job checks | grep -c '&', a quoted lone &, is allowed", "ci-job checks | grep -c '&'", "allow",
+sh("check-tail: ci-job checks | grep -c '&', a quoted lone &, is allowed", "ci-job checks --step x | grep -c '&'", "allow",
    cwd=NOGIT)
 sh("check-tail: grep \"&\" file | tail -3, a double-quoted lone &, is allowed", 'grep "&" file | tail -3', "allow",
    cwd=NOGIT)
@@ -827,22 +827,22 @@ add("check-tail: ci-job checks | tail -3 && echo done& echo $!, a glued & backgr
 # background job would refuse every one: the `&` of `|&` (also glued to the next word), `&&`, a quoted
 # `&`, a `>&` or `2>&` redirect, a `&` after a comment's `#`, and a `&` at a line's end in a multi-line quote.
 sh("check-tail: ci-job checks |& tail -3 in the foreground, the & of |& is a pipe, is allowed",
-   "ci-job checks |& tail -3", "allow", cwd=NOGIT)
+   "ci-job checks --step x |& tail -3", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks|&tail -3 in the foreground, the & of |& glued to the next word, is allowed",
-   "ci-job checks|&tail -3", "allow", cwd=NOGIT)
+   "ci-job checks --step x|&tail -3", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks && tail x in the foreground is allowed",
-   "ci-job checks && tail x", "allow", cwd=NOGIT)
+   "ci-job checks --step x && tail x", "allow", cwd=NOGIT)
 sh("check-tail: echo a&&b is allowed", "echo a&&b", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks piped to grep, a & inside quotes, is allowed",
-   "ci-job checks | grep 'a&'", "allow", cwd=NOGIT)
+   "ci-job checks --step x | grep 'a&'", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks piped to tail -3 >&2 in the foreground is allowed",
-   "ci-job checks | tail -3 >&2", "allow", cwd=NOGIT)
+   "ci-job checks --step x | tail -3 >&2", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks piped to tail -3 2>&1 in the foreground is allowed",
-   "ci-job checks | tail -3 2>&1", "allow", cwd=NOGIT)
+   "ci-job checks --step x | tail -3 2>&1", "allow", cwd=NOGIT)
 sh("check-tail: a & after a comment's # is no job, piped to tail, is allowed",
-   "ci-job checks | tail -3 # bg&", "allow", cwd=NOGIT)
+   "ci-job checks --step x | tail -3 # bg&", "allow", cwd=NOGIT)
 sh("check-tail: a & at a line's end inside a multi-line quote is no job, is allowed",
-   'ci-job checks | grep "first line&\nsecond line"', "allow", cwd=NOGIT)
+   'ci-job checks --step x | grep "first line&\nsecond line"', "allow", cwd=NOGIT)
 
 # A merge script run by its path, with no interpreter word, is the same verdict call as
 # `python merge/merge.py`, so check-tail refuses it too.
@@ -1651,7 +1651,7 @@ add("background-end: a dev server with an until note is allowed", "allow", cwd=N
 add("background-end: a build under run_in_background needs no note, allowed", "allow",
     cwd=NOGIT, command="npm run build", run_in_background=True)
 add("background-end: the guard suite under run_in_background needs no note, allowed", "allow",
-    cwd=NOGIT, command="python3 hooks/test_guard.py", run_in_background=True)
+    cwd=NOGIT, command="GUARD_FAMILY=stream python3 hooks/test_guard.py", run_in_background=True)
 add("background-end: a note does not unlock gh run watch, the waiter rule still refuses it",
     "deny", "waiter", cwd=NOGIT, command="gh run watch 7", run_in_background=True,
     description="until: run 7 ends")

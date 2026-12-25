@@ -14,7 +14,8 @@ asks for the score. The failure classes under test:
 - a mutant that a suite kills is not run on the suites after it, and a mutant that suite misses is;
 - each finished mutant prints one line before its pull request's row, so a long pull request shows progress;
 - a profile's `select` gives the suites to run against each product file's mutants, and a failed select falls
-  back to every changed suite, with a note in the row;
+  back to every changed suite, with a note in the row. A line `all: <reason>` with no suite beside it does the same, and
+  under `select_all` runs every suite the commit holds. Beside listed suites, the list stands;
 - a `pr_budget` leaves the mutants not started past it as `not_run`, never as a kill, a survivor or a crash;
 - a replay leaves the repository, the temp folders and the child processes as it found them;
 - a banchi pull request that changes a T7 group module, harness/tests/t7/<group>.py, is scored by that group's own
@@ -584,12 +585,13 @@ LATER_BOTH = {"harness/tests-for.mjs": SELECTOR_LISTS_BOTH}
 LATER_BARE_NODE = dict(LATER_IMPORTS, node="not a program\n")
 
 
-def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None):
+def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None, unchanged=False):
     """One merged pull request, 1, that changes src/x.mjs, src/y.mjs, test/a.test.mjs and test/b.test.mjs. Its base
     holds `selector` at harness/tests-for.mjs, or no selector when `selector` is None. With `pr_deletes_selector` the
     pull request deletes that file, so the selector is missing at its commit. With `later`, a {path: text} map, a
     second merged pull request, 2, writes those files after pull request 1: the repository's HEAD is then pull
-    request 2's merge, and `sha` stays pull request 1's. Built once per `name`."""
+    request 2's merge, and `sha` stays pull request 1's. With `unchanged` the base also holds test/unchanged.test.mjs,
+    a suite the pull request does not change, with its own run log. Built once per `name`."""
     key = "select-" + name
     if key not in CACHE:
         repo = new_repo(name)
@@ -597,9 +599,12 @@ def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, lat
                 "test/a.test.mjs": SELECT_A_BASE, "test/b.test.mjs": SELECT_B_BASE}
         if selector is not None:
             base["harness/tests-for.mjs"] = selector
+        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
+        if unchanged:
+            logs["unchanged"] = os.path.join(fresh(), "runs-unchanged.txt")
+            base["test/unchanged.test.mjs"] = counting_suite(SELECT_A_BASE, logs["unchanged"], wait_ms=0)
         put(repo, base)
         commit(repo, "Base")
-        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
         files = {"src/x.mjs": SELECT_X_PR, "src/y.mjs": SELECT_Y_PR,
                  "test/a.test.mjs": counting_suite(SELECT_A_PR, logs["a"], wait_ms=0),
                  "test/b.test.mjs": counting_suite(SELECT_B_PR, logs["b"], wait_ms=0)}
@@ -1985,6 +1990,26 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
+# Selectors with an `all: <reason>` line: alone, and beside a list of suites.
+ALL_REASON = "cannot read x.toml"
+SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
+SELECTOR_SAYS_ALL_BESIDE_A = SELECTOR_SAYS_ALL + "console.log('test/a.test.mjs');\n"
+SELECTOR_SAYS_ALL_FOR_X = """\
+if (process.argv[2] === 'src/x.mjs') {
+  console.log('all: %s');
+} else {
+  console.log('test/b.test.mjs');
+}
+""" % ALL_REASON
+# q_max's form: the list of a file's suites, then why the list is short of every test.
+SELECTOR_LISTS_THEN_HUB = """\
+const path = process.argv[2];
+console.log(path === 'src/x.mjs' ? 'test/a.test.mjs' : 'test/b.test.mjs');
+console.log('all: ' + path + ' is a hub');
+"""
+SELECTOR_SAYS_NOTHING = "console.log('tests for ' + process.argv[2]);\n"
+
+
 class SelectTests(unittest.TestCase):
     """The profile's `select` argv names the suites to run against each product file's mutants, and the selector a
     replay reads when its commit has none."""
@@ -2054,6 +2079,78 @@ class SelectTests(unittest.TestCase):
         notes = repr(row.get("notes"))
         self.assertIn("src/x.mjs", notes, "the row must record the fallback for src/x.mjs")
         self.assertIn("src/y.mjs", notes, "the row must record the fallback for src/y.mjs")
+
+    def replay_select_all(self, name, selector):
+        """A `select_all` replay of a fixture whose commit also holds a suite it did not change. (row, runs, fixture)"""
+        fixture = select_fixture(name, selector=selector, unchanged=True)
+        row = api("replay_pr")(fixture["repo"], fixture["sha"], SELECT_PROFILE, limit=1000, seed=0,
+                               suite_timeout=60, jobs=2, select_all=True)
+        return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
+
+    def assert_every_suite_ran(self, row, runs, fixture):
+        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
+                         "each of the %d mutants" % made)
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+
+    def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
+        row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made, "b": 1}, "an `all:` line beside a list replaced the list")
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+                         "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
+        self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
+                        "no note gives the reason of the `all:` line: %r" % row["notes"])
+
+    def test_an_all_line_in_select_all_mode_never_reads_as_no_tests_needed(self):
+        row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
+        self.assertFalse([note for note in row["notes"] if "reaches it" in note],
+                         "an `all:` line reads as no tests needed: %r" % row["notes"])
+        self.assert_every_suite_ran(row, runs, fixture)
+
+    def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", row["reason"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+                         "a plain list no longer runs exactly the suites it names for each file")
+
+    def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
+        row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+                         "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
+
+    def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
+        row, runs, fixture = select_run("says-nothing", selector=SELECTOR_SAYS_NOTHING)
+        self.assertEqual(row["not_run"], row["made"], "an empty list ran a suite on a mutant: %r" % row)
+        self.assertEqual(runs, {"a": 1, "b": 1}, "an empty list ran a suite beyond its clean run")
+
+    def test_a_suite_whose_name_begins_with_all_is_a_suite(self):
+        dest = fresh()
+        put(dest, {"all": "", "allow.test.py": "", "all.test.py": "", "other.test.py": ""})
+        said = "print('allow.test.py'); print('all.test.py'); print('all::fam')"  # the last: a family of the file `all`
+        profile = {"tests": r"\.test\.py$|^all$", "select": [sys.executable, "-c", said, "{path}"]}
+        for suites in (["all", "all.test.py", "allow.test.py", "other.test.py"], None):
+            with self.subTest(suites=suites):
+                chosen, note = api("_select_suites")(profile, dest, "src/x.py", suites)
+                self.assertEqual((sorted(chosen or []), note), (["all.test.py", "all::fam", "allow.test.py"], ""),
+                                 "a suite that begins with `all` is not picked as a suite")
 
     def test_the_banchi_ts_part_names_the_per_file_selector(self):
         self.assertEqual(banchi_part("ts").get("select"), BANCHI_SELECT, "the banchi ts part has no per-file selector")

@@ -50,7 +50,7 @@ import limits  # noqa: E402  the home of an outsider's number
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
 from select_words import select_argv, takes_many  # noqa: E402
-from shared_names import SETTINGS_REPO  # noqa: E402
+from shared_names import LOCK_FILES, SETTINGS_REPO  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
@@ -96,7 +96,7 @@ CHECKED_BY = (
     (r"\.claude/shoot\.json", "design probe and bin/shoot"),
 )
 # The paths that need no test: a .gitignore and a package manager's lock file. A mockup is one too (`needs_no_test`).
-NEEDS_NO_TEST = r"(?:.*/)?(?:\.gitignore|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|uv\.lock|poetry\.lock|Cargo\.lock|Package\.resolved)"
+NEEDS_NO_TEST = r"(?:.*/)?(?:%s)" % "|".join(map(re.escape, (".gitignore",) + LOCK_FILES))
 # The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
 # repository. In claude-settings itself, `$/actions/<check>` does too.
 STEP_CHECKS = {check: r"^%s/actions/%s@[^@\s]+$" % (re.escape(SETTINGS_REPO), check) for check in ("zizmor", "code-check")}
@@ -160,7 +160,7 @@ def run_select(root, command, paths):
     shown = " ".join(select_argv(command, paths[0]))
     try:
         # Its own process group, which `request_stop` can kill from another thread, under the hang stop alone.
-        code, output, hung = mutate_shared.run_in_group(argv, root, stderr=sys.stderr)
+        code, output, hung = mutate_shared.run_in_group(argv, root, stderr=sys.stderr, beat=False)  # stdout is the report
     except (OSError, RuntimeError) as error:  # RuntimeError: the run was stopped
         return None, "did not run (%s): %s" % (error, shown)
     if hung or code != 0:
@@ -447,8 +447,8 @@ def planted_defects(root):
 
 
 def catchers(argv, held, every):
-    """The tracked files that the words of a defect's `argv` name, the tests of the profile first: a path,
-    `path::case`, or a unittest name with dots."""
+    """The tests of the profile that the words of a defect's `argv` name: a path, `path::case`, or a unittest name
+    with dots. A file that is no test, such as a start script, names no suite."""
     found = set()
     for word in argv:
         name = mutate_shared.split_suite(word)[0]
@@ -459,7 +459,7 @@ def catchers(argv, held, every):
             name = next((module for module in modules if module in held), None)
         if name:
             found.add(name)
-    return found & every or found
+    return found & every
 
 
 def defect_plan(defects, held, every):

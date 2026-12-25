@@ -9,7 +9,7 @@ for ordinary in (
     VCS + " add -A && " + VCS + " commit -m WIP",
     'grep -rn "tieOutState" src/',
     'sed -i "s/a/b/" src/components/Dashboard.tsx',
-    "python hooks/test_guard.py",
+    "GUARD_FAMILY=paths python hooks/test_guard.py",
 ):
     sh("ordinary: " + ordinary[:44], ordinary, "allow", cwd=NOGIT)
 sh("ordinary: npm ci is not the PowerShell ci alias", "npm ci", "allow", tool="PowerShell",
