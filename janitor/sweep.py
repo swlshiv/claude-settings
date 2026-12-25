@@ -4226,11 +4226,12 @@ def _name_leak(name: str):
 
 
 def _masked(line: str) -> str:
-    """LINE with each token shape in it replaced, so that the report never prints a token-shaped name whole."""
+    """LINE with each token shape in it, and the rest of that word, replaced, so that the report never prints a
+    token-shaped name whole. Some shapes match only a label, such as `password=`; the value follows it."""
     loaded = _secret_shapes()
     for name, shape in loaded[0] if loaded else ():
         if name not in ARCHIVE_PERSONAL_SHAPES:
-            line = shape.sub("[%s]" % name, line)
+            line = re.sub("(%s)\\S*" % re.escape("[%s]" % name), r"\1", shape.sub("[%s]" % name, line))
     return line
 
 
@@ -4437,7 +4438,7 @@ def archive_own_tree(where: str, entry: dict):
 # `_free_branch_verdict` reads no commit; `_archive_free_branches` scans, pushes and cuts, longest idle first.
 # Cost per repository with a candidate: one `ls-remote`, and for each candidate one `remote get-url`, one
 # `for-each-ref`, one `rev-parse`, one `ls-tree` and three `git log` runs; for each archived branch also the push and
-# read-back of `_push_archive` and the five starts of the cut. No file beyond the cut's tombstone and restore log line.
+# read-back of `_push_archive` and the four starts of the cut. No file beyond the cut's tombstone and restore log line.
 
 ARCHIVE_BRANCH_CAP = 50  # time-pinned-ok: a count of branches archived in one repository in one run, set by no outside system
 
