@@ -553,6 +553,12 @@ for _name, _command, _tool in (
     ("the where alias with a script block",
      'Get-Process | where { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
     ("Where-Object on ProcessName", "Get-Process | Where-Object ProcessName -eq node | Stop-Process", "PowerShell"),
+    ("Stop-Process -PID of a process found by name", "Stop-Process -PID (Get-Process node).Id", "PowerShell"),
+    ("Stop-Process -Id of a listing by name in a second bracket",
+     "Stop-Process -Id ((Get-Process node).Id)", "PowerShell"),
+    ("the name flag cut to -Na", "Stop-Process -Na node", "PowerShell"),
+    ("the ProcessName flag cut to -Proc", "Stop-Process -Proc node", "PowerShell"),
+    ("Get-Process -Na piped to Stop-Process", "Get-Process -Na node | Stop-Process", "PowerShell"),
 ):
     sh("kill win-form: %s is refused" % _name, _command, "deny", "machine-wide-kill", tool=_tool, cwd=NOGIT)
 for _name, _command, _tool in (
@@ -571,6 +577,14 @@ for _name, _command, _tool in (
     ("a listing by name, then a pipe by id",
      "Get-Process node; Get-Process -Id 4711 | Stop-Process", "PowerShell"),
     ("Where-Object on the id", "Get-Process | Where-Object Id -eq 4711 | Stop-Process", "PowerShell"),
+    ("a listing by id filtered on ProcessName",
+     "Get-Process -Id 4711 | Where-Object ProcessName -eq node | Stop-Process", "PowerShell"),
+    ("a listing by id filtered on the name in a script block",
+     "Get-Process -Id 4711 | Where-Object {$_.ProcessName -eq 'node'} | Stop-Process", "PowerShell"),
+    ("Get-Process -PID piped to Stop-Process", "Get-Process -PID 4711 | Stop-Process", "PowerShell"),
+    ("Stop-Process -PID", "Stop-Process -PID 4711", "PowerShell"),
+    ("-PassThru is no name flag", "Stop-Process -Id 4711 -PassThru", "PowerShell"),
+    ("one letter after the dash names no flag", "Stop-Process -P 4711", "PowerShell"),
     ("the pipe form held in a PowerShell string",
      'Write-Output "Get-Process node | Stop-Process"', "PowerShell"),
     ("an echo of the text", 'echo "taskkill //IM x"', "Bash"),
