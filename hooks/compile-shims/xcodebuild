@@ -190,7 +190,7 @@ def slow_down(name, args, tool):
     else:
         code = compile_first(words, tool, plan)
         if code < 0 or code == COMPILE_FAILED[name]:
-            sys.stderr.write("compile-queue: the compile failed, so the tests did not run\n")
+            sys.stderr.write("compile-queue: the compile failed, so no test ran\n")
             return 128 - code if code < 0 else code
 
 
