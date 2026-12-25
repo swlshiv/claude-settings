@@ -223,10 +223,10 @@ def _opened_or_merged(call, output):
 def _locked(hook, title):
     """Why `title` may not change the words or the kind yet, or None. The tail of the transcript shows the title before,
     and whether a typed message, an answered question box, or a pull request opened or merged, followed the last change
-    of its words. A rename of another session, a `fin` title, no title before, one out of the form, a role title on
+    of its words. A rename of another session, no title before, one out of the form, a role title on
     either side and an unreadable transcript all allow the change."""
     new = _words_key(title)
-    if new is None or code_of(title)[0] == "fin" or not _names_self(hook["tool_input"].get("session_id")):
+    if new is None or not _names_self(hook["tool_input"].get("session_id")):
         return None
     records, checkins, results = _tail(hook.get("transcript_path"))
     failed = {call for call, block in results.items() if block.get("is_error")}
