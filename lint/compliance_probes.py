@@ -56,7 +56,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
-  A repo with no Excel or VBA file is n/a. Comments do not count.
+  A repo with no Excel or VBA file is n/a. So is a repo of another declared kind with no VBA export and no
+  workbook that can hold macros. Comments do not count.
 words: each retired word in a checked repo, one item per line: `  <word>: <file>:<line> <detail>`, with `-` for
   the line of a path hit. The word list is read live from lint/check_glossary.py and the GLOSSARY.md beside
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
@@ -160,7 +161,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
   CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
-  list, with no `${{`, no `macos` in any letter case and no `xcode-N` label) action or a detect step: a step
+  list, with no `${{`, no `macos` in any letter case and no `xcode-N` or `xcode-latest` label) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -278,6 +279,8 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 SHOOT_CONFIG = ".claude/shoot.json"
 # The pinned CI image of the iOS standard (skills/ios-apps). The starter writes the same name; its test pins the two equal.
 IOS_RUNNER = "macos-26"
+# The Xcode major that image holds. A preview image of a later major passes where the repo states the SDK it is for.
+IOS_RUNNER_XCODE = 26
 # The one CI exemption form of the iOS standard (skills/ios-apps): an app that needs a newer SDK than any macOS image holds.
 IOS_CI_EXEMPTION = "tools/ios-ci-exemption.json"
 # The one home of the test-pick check (skill ci-hygiene, step 22).
@@ -1027,10 +1030,11 @@ XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
 TOOLS_VERSION = re.compile(r"^//\s*swift-tools-version:\s*([0-9][0-9.]*)", re.M)
 MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(ersion\(\"?)?5|\.swiftLanguageMode\(\s*\.v5\b")
-# A GitHub macOS image label: `macos-<name>`, or a preview image, `xcode-<number>`. names_macos and MACOS_IMAGE read it.
-MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-\d+(?![\w.-]))"
-# A macOS image on a runs-on line, or in a matrix `os:` or a `labels:` value. A job name is not an image.
-MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL, re.M)
+# A GitHub macOS image label: `macos-<name>`, or `xcode-<number>` or `xcode-latest`. names_macos, MACOS_IMAGE and probe_ios read it.
+MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-(?:\d+|latest)(?![\w.-]))"
+# A runs-on line, or a matrix `os:` or `labels:` line, that names a macOS image. A job name is not an image. The match
+# runs to the end of the line, so probe_ios reads every label on it.
+MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL + ".*", re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
@@ -1373,6 +1377,43 @@ def ios_sources(root, files):
             [f for f in files if XCODEGEN.search(f) and re.search(r"\biOS\b", read(root, f) or "")])
 
 
+def newer_xcode(label):
+    """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
+    major = label[len("xcode-"):]
+    return label.startswith("xcode-") and major.isdigit() and int(major) > IOS_RUNNER_XCODE
+
+
+def states_sdk(label, text):
+    """True when `text` holds the label, whole, and the word SDK."""
+    return bool(re.search(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(label), text) and re.search(r"\bSDK\b", text))
+
+
+def comment_blocks(text):
+    """Each run of adjacent whole-line comments, joined. A `#` after code, a quoted one too, is in no block."""
+    lines = (line.strip() for line in text.splitlines())
+    return [" ".join(run) for comment, run in itertools.groupby(lines, lambda line: line.startswith("#")) if comment]
+
+
+def sdk_statement(root, files, flows, label):
+    """The first tracked file that states why the repo picks `label`, else None: one comment block of a workflow, or one
+    paragraph of a decision record."""
+    for rel in flows:
+        if any(states_sdk(label, block) for block in comment_blocks(read(root, rel) or "")):
+            return rel
+    try:
+        homes = tuple(where.strip("/") + "/" for where in layout.candidates(root, "decisions"))
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    for rel in files:
+        if not (rel.startswith(homes) and rel.endswith(".md")):
+            continue
+        text = read(root, rel) or ""
+        # Only a record that holds both is split, so another record's open fence does not stop the group.
+        if states_sdk(label, text) and any(states_sdk(label, unit) for _, unit in paragraphs(text, rel)):
+            return rel
+    return None
+
+
 def probe_ios(root):
     files = tracked(root)
     pbx, specs = ios_sources(root, files)
@@ -1418,16 +1459,24 @@ def probe_ios(root):
     item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode")
     flows = [f for f in files if WORKFLOW.search(f)]
     # The pinned image, or a larger runner of it (macos-26-xlarge).
-    floating = ["%s: %s" % (f, r) for f in flows for r in sorted(set(MACOS_IMAGE.findall(text[f])))
-                if r != IOS_RUNNER and not r.startswith(IOS_RUNNER + "-")]
+    images = [(f, r) for f in flows for r in sorted(
+        {r for line in MACOS_IMAGE.finditer(text[f]) for r in re.findall(MACOS_LABEL, line.group())})]
+    on_pin = [r for _, r in images if r == IOS_RUNNER or r.startswith(IOS_RUNNER + "-")]
+    # One statement of the SDK serves every workflow that names the label.
+    stated = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    floating = ["%s: %s" % (f, r) for f, r in images if r not in on_pin and not stated.get(r)]
+    unstated = sorted(r for r, where in stated.items() if not where)
     pinned = any(RUNS_ON.search(text[f]) and MACOS_IMAGE.search(text[f]) for f in flows)
     exempt_sdk, exempt_problem = ci_exemption(root, files)
     if exempt_problem:
         item("ci runner", "gap", exempt_problem)
     elif floating:
-        item("ci runner", "gap", "; ".join(floating) + " (want %s)" % IOS_RUNNER)
+        hint = "".join("; to keep %s, say why in one workflow comment block or one decision record paragraph that holds"
+                       " %s and the word SDK" % (label, label) for label in unstated)
+        item("ci runner", "gap", "; ".join(floating) + " (want %s)%s" % (IOS_RUNNER, hint))
     else:
-        item("ci runner", "pass" if pinned else "gap", IOS_RUNNER if pinned else "no workflow runs on macOS")
+        passed = ([IOS_RUNNER] if on_pin else []) + ["%s (SDK stated in %s)" % (r, where) for r, where in stated.items()]
+        item("ci runner", "pass" if pinned else "gap", "; ".join(passed) if pinned else "no workflow runs on macOS")
     on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
     package_wants = (("runs the package tests", PACKAGE_TESTS.search),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
@@ -1481,6 +1530,7 @@ def probe_ios(root):
 
 
 EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
+EXCEL_MACRO_BOOK = re.compile(r"\.(xlsm|xlsb|xlam|xltm|xls|xla|xlt)$", re.I)  # the workbooks that can hold macros
 # .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
 EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
 EXCEL_VBA_HEAD = re.compile(rb"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
@@ -1500,23 +1550,25 @@ def is_vba_export(root, rel):
 
 
 def excel_kind(root, files):
-    """(grade, why) for the declared kind. The extras file is read as JSON here, since layout rejects a kind it does not list."""
+    """(grade, why, kind) for the declared kind; `kind` is None where no tracked, readable file names one. The extras file
+    is read as JSON here, since layout rejects a kind it does not list."""
     full = os.path.join(root, *EXCEL_EXTRAS.split("/"))
     if not os.path.lexists(full):
-        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS
+        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS, None
     if EXCEL_EXTRAS not in files:
-        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS
+        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS, None
     text = read(root, EXCEL_EXTRAS)
     try:
         extras = json.loads(text) if text is not None else None
     except ValueError:
         extras = None
     if not isinstance(extras, dict):
-        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS
-    if extras.get("kind") == "excel":
-        return "pass", "%s names kind excel" % EXCEL_EXTRAS
+        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS, None
     kind = extras.get("kind")
-    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind")
+    if kind == "excel":
+        return "pass", "%s names kind excel" % EXCEL_EXTRAS, kind
+    named = kind if isinstance(kind, str) and kind else None
+    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind"), named
 
 
 def probe_excel(root):
@@ -1526,13 +1578,17 @@ def probe_excel(root):
     unopened = [f for f, found in vba.items() if found is None]
     if not (any(EXCEL_BOOK.search(f) for f in files) or any(vba.values()) or unopened):
         return finish("excel", [], "n/a - no Excel or VBA file", 0)
+    grade, why, kind = excel_kind(root, files)
+    # A repo of another kind may hold workbooks as data. A VBA export, or a book that can hold macros, keeps it in scope.
+    if kind not in (None, "excel") and not (unopened or any(vba.values()) or any(EXCEL_MACRO_BOOK.search(f) for f in files)):
+        return finish("excel", [], "n/a - kind %r, no VBA export and no workbook that can hold macros" % kind, 0)
     grades, lines = [], []
 
     def item(name, grade, why):
         grades.append(grade)
         lines.append("  %s: %s - %s" % (name, grade, why))
 
-    item("kind", *excel_kind(root, files))
+    item("kind", grade, why)
     if unopened:
         item("vba files", "unknown", "%s cannot be read, so it may be a VBA export" % ", ".join(unopened))
     flows = [f for f in files if WORKFLOW.search(f)]
