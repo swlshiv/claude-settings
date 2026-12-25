@@ -119,13 +119,13 @@ Gate: A1 to A5 are on stable.
 7. Route every unread answer. Start the doorbell with `--also repo/swlshiv-claude-settings`.
 8. Write a fresh `status.json` to a scratch path, outside the record worktree. Commit it with `store_write.py --status <scratch file>`.
 9. `ArtifactData update meta/page {hosted: true}` on the old page. Old Send off. From here, neither page sends until step 11.
-10. Wait 10 seconds. List all six collections, read the page file, and run `export_page.py --from-session`. It commits locally and does not push.
+10. Wait 10 seconds. Add a throwaway worktree at the record branch's tip. List all six collections, read the page file, and run `export_page.py --from-session` there. It commits in that worktree and does not push. Triage's own worktree never holds this commit before the push.
 11. Check the local commit both ways:
     - The mark is in `meta/page.json` and `view.json`.
     - Every listed answer is in it with the same `at`.
     - Every answer git holds for an open item the page no longer lists is removed.
 
-    Then list the old answers again. If any changed since step 10, run step 10 again. Then push. New Send on. An open page shows it at its next 30-second poll.
+    Then list the old answers again. If any changed since step 10, drop the worktree and run step 10 again in a new one: a second export on an unpushed commit is refused (`check_record_branch`, `skills/waiting-page/export_page.py`). Then push. New Send on. An open page shows it at its next 30-second poll.
 12. After the push, list the old answers once more. An answer new since step 11 is a risk. See Risks.
 13. He sends one real answer and opens the Status tab. Triage runs `mail take --store-branch roadmap`. Then `page_grant.py --mail` must print `counted`, with no "no grant yet" line.
 
@@ -133,7 +133,7 @@ Two live Sends cannot overlap, except in an old tab still running pre-A1 code.
 
 ### Failure before the push (steps 9 to 11)
 
-Set `hosted: false` on the old page. Its Send returns. Then list and export again, so a `hosted: false` commit sits on top of the local one. Triage makes no push from its record worktree before that. Nothing else changes.
+Set `hosted: false` on the old page. Its Send returns. Then drop the throwaway worktree. The record branch on origin never had the mark, so nothing else changes.
 
 ### Way back (after the push, if the new page fails)
 
