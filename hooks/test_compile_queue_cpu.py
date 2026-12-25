@@ -2077,8 +2077,8 @@ XC_SHARED = ["-project", "A.xcodeproj", "-scheme", "S", "-destination", "platfor
 XC_TEST_ONLY = ["-only-testing:T/a", "-skip-testing:T/b", "-resultBundlePath", "R.xcresult", "-parallel-testing-enabled", "YES",
                 "-retry-tests-on-failure", "-test-iterations", "3"]
 XC_TEST = ["xcodebuild", *XC_SHARED, *XC_TEST_ONLY, "test"]
-SW_SHARED = ["--package-path", "P", "-c", "release", "--scratch-path", "S", "-Xswiftc", "-DX"]
-SW_TEST = ["swift", "test", *SW_SHARED, "--filter", "F", "--parallel", "--xunit-output", "x.xml"]
+SW_SHARED = ["--package-path", "P", "-c", "debug", "--scratch-path", "S", "-Xswiftc", "-DX"]
+SW_TEST = ["swift", "test", *SW_SHARED, "--filter", "F", "--parallel", "--num-workers", "2", "--xunit-output", "x.xml"]
 
 
 class GentleCase(CompileCpuCase):
@@ -2171,7 +2171,8 @@ class GentleRunTest(GentleCase):
         for cmd in (["xcodebuild"], ["xcodebuild", "build"], ["xcodebuild", "build-for-testing"], ["xcodebuild", "archive"],
                     ["xcodebuild", "analyze"], ["xcodebuild", "install"], ["xcodebuild", "docbuild"], ["xcodebuild", "clean", "build"],
                     ["xcodebuild", "-target", "build"], ["xcodebuild", "-scheme", "test", "build"],
-                    ["xcodebuild", "-xcconfig", "test", "build"], ["swift", "build"]):
+                    ["xcodebuild", "-xcconfig", "test", "build"], ["swift", "build"],
+                    ["swift", "build", "-c", "release"]):
             with self.subTest(" ".join(cmd)):
                 proc = self.gentle_run([sys.executable, "-c", CALLER_SRC, *cmd])
                 self.assert_exit(proc)
@@ -2184,7 +2185,11 @@ class GentleRunTest(GentleCase):
                     ["xcodebuild", "-exportArchive", "-archivePath", "a"], ["xcodebuild", "-resolvePackageDependencies"],
                     ["xcodebuild", "-create-xcframework", "-output", "o"], ["xcodebuild", "-version"], ["xcodebuild", "-list"],
                     ["xcodebuild", "-showBuildSettings"], ["xcodebuild", "-showsdks"], ["xcodebuild", "-checkFirstLaunchStatus"],
-                    ["swift", "run"], ["swift", "package", "resolve"], ["swift", "--version"], ["swift", "test", "--skip-build"]):
+                    ["swift", "run"], ["swift", "package", "resolve"], ["swift", "--version"], ["swift", "test", "--skip-build"],
+                    # a release test build, or one with other testability, is not what `swift build --build-tests` makes
+                    ["swift", "test", "-c", "release"], ["swift", "test", "--configuration", "release"],
+                    ["swift", "test", "--configuration=release"], ["swift", "test", "--disable-testable-imports"],
+                    ["swift", "test", "--enable-testable-imports"], ["swift", "test", "--a-flag-of-a-later-swift"]):
             with self.subTest(" ".join(cmd)):
                 proc = self.gentle_run(cmd)
                 self.assert_exit(proc)
@@ -2211,6 +2216,23 @@ class GentleRunTest(GentleCase):
                 ("swift test", SW_TEST, ["build", "--build-tests", *SW_SHARED])):
             with self.subTest(what):
                 self.assert_two_steps(cmd, first, what)
+
+    def test_no_first_step_lacks_a_build_flag_of_the_command(self):
+        self.write_mode("light")
+        for flags in (["--pkg-config-path", "P"], ["--pkg-config-path=P"], ["-Xmanifest", "-DX"]):
+            with self.subTest(" ".join(flags)):
+                cmd = ["swift", "test", *flags, "--filter", "F"]
+                proc = self.gentle_run(cmd)
+                self.assert_exit(proc)
+                got = self.seen()
+                self.assertIn(len(got), (1, 2), "want the command as given, or a compile then the command: %s" % got)
+                self.assertEqual(got[-1][:2], ("swift", cmd[1:]), "the command did not run as given")
+                if len(got) == 1:
+                    self.assertEqual(got[0][2], [], "the one start is not at full speed")
+                else:
+                    first = got[0][1]
+                    self.assertIn(flags, [first[at:at + len(flags)] for at in range(len(first))],
+                                  "the first step lacks the build flag: %s" % first)
 
     def test_a_failed_or_killed_compile_ends_the_run_and_no_test_starts(self):
         self.write_mode("light")
