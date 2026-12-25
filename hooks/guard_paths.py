@@ -408,7 +408,8 @@ def workflow_command_tests(command: str) -> set:
 # take the same text, so a failed match never backtracks exponentially.
 WORKFLOW_CASE_OPEN = re.compile(
     r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+"""
-    r"""(?:\$\{\{(?:(?!\}\}).)*\}\}|\$\([^()]*\)|\$(?!\(|\{\{)|"[^"]*"|'[^']*'|[^\s"'$])+\s+in(?=\s|$)""")
+    r"""(?:\$\{\{(?:[^}]|\}[^}])*\}\}|\$\([^()]*\)|\$\{[^{\s"']|\$[^\s"'$({]|"[^"]*"|'[^']*'|[^\s"'$])+"""
+    r"""\s+in(?=\s|$)""")
 WORKFLOW_CASE_CLOSE = re.compile(r"^\s*esac(?![\w-])")
 
 
