@@ -340,6 +340,7 @@ class Matcher(unittest.TestCase):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
         # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # A cloud session publishes the page with publish_files or publish_version, which page-stale judges too.
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
@@ -347,6 +348,10 @@ class Matcher(unittest.TestCase):
         listed = {name for m in matchers for name in m.split("|") if name == "ArtifactData" or "__db_" in name}
         self.assertEqual(listed, set(getattr(shared_names_module(), "PAGE_HOOK_TOOLS", ())),
                          "the guard matchers' page tools differ from PAGE_HOOK_TOOLS")
+        for tool in ("mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version"):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                                "no guard matcher covers %s: %r" % (tool, matchers))
 
     def test_guard_matcher_covers_artifact_comments(self):
         # Rule page-thread-reply refuses a reply into a comment thread on the waiting page, made by the
