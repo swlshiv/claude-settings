@@ -406,11 +406,19 @@ HOSTED_ORIGIN = "hosted-origin"  # the layout key: the one origin, as https://<h
 HOSTED_OWNER = "swlshiv"
 PAGE_MARK = "waiting/meta/page.json"  # on the record branch; `"hosted": true` says the repo has switched to the hosted page
 _MARKS = {}  # root -> the mark, so a process that asks twice starts git once
+ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
+
+
+def _hosted_origin():
+    """The layout's hosted origin when it has the form https://<host> (a lower-case host with a dot, nothing else),
+    else None."""
+    origin = layout().get(HOSTED_ORIGIN)
+    return origin if isinstance(origin, str) and ORIGIN.fullmatch(origin) else None
 
 
 def is_hosted_address(url):
     """True when `url` is at the hosted origin. A string test: it says nothing about which repo's page it is."""
-    origin = layout().get(HOSTED_ORIGIN)
+    origin = _hosted_origin()
     return bool(origin) and isinstance(url, str) and url.startswith(origin + "/")
 
 
@@ -418,7 +426,7 @@ def hosted_page(root):
     """The hosted address of `root`'s page, <origin>/?addr=repo/<owner>-<repo>, else None. It needs an origin of the
     HOSTED_OWNER account, the default record branch (the Worker reads no other) and the mark read as exactly true. An
     unread mark is never a hosted address."""
-    origin = layout().get(HOSTED_ORIGIN)
+    origin = _hosted_origin()
     try:
         parts = _hooks_module("mail").repo_parts(root)
         if not origin or not parts or parts[0].lower() != HOSTED_OWNER or record_branch(root) != DEFAULT_RECORD_BRANCH:
