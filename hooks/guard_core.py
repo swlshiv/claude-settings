@@ -1144,47 +1144,6 @@ def _plain_words(words):
     return [word[2:] if word.startswith("./") else word for word in words if not re.match(r"\w+=", word)]
 
 
-# A wrapper that only starts its argument: it says nothing about what reads a written file.
-_PREFIX_RUNNER = re.compile(r"(?:sudo|env|timeout|nohup|nice|command|time)(?:\.exe|\.cmd)?").fullmatch
-_SHELL_WORD = re.compile(r"(?:" + _SHELLS + r")(?:\.exe|\.cmd)?").fullmatch
-# A command that starts what follows it, and a shell argument that names no one file: either may run any script.
-_STARTERS = {"verdict", "compile-queue", "red-run", "sim-test", "setsid", "stdbuf", "ionice", "unbuffer", "caffeinate",
-             "watch", "flock", "find", "uv", "if", "then", "elif", "else", "while", "until", "do", "!", "{", "builtin"}
-_ANY_FILE = re.compile(r"\$\{?[\w@*]+(?:\[[^\]]*\])?\}?|\{\}|.*[*?].*").fullmatch
-
-
-def _shell_runs_written(text: str, header: str) -> bool:
-    """True when a shell reads the file the header's heredoc writes as shell lines, or may: the file matches by its
-    last name part, and a shell that runs a variable, a glob or `{}` runs every written file. Unlike `_runs_written_file`, a
-    pipeline is cut by `split_segments`, so a `;` inside a quoted script starts none, and the runner is the first
-    word past the prefix wrappers: `timeout 5 python3 f` runs python, never a shell, unless a shell word is there too."""
-    written = {word.rsplit("/", 1)[-1] for word in _plain_words(_WRITE_TARGET.findall(header))}
-    if not written:
-        return False
-    ends, pipelines, open_pipe = [], [], False
-    for segment, end in zip(split_segments(_WRITE_TARGET.sub(" ", text), ends), ends):
-        words = _plain_words(_WORDS(segment))
-        if open_pipe:
-            pipelines[-1].append(words)
-        else:
-            pipelines.append([words])
-        open_pipe = end == "|"
-    for stages in pipelines:
-        runners = [name for words in stages for name in (word.rsplit("/", 1)[-1] for word in words) if _RUNNER(name)]
-        lead = next((name for name in runners if not _PREFIX_RUNNER(name)), runners[0] if runners else "")
-        if lead and _SCRIPT_RUNNER(lead) and not any(_SHELL_WORD(name) for name in runners):
-            continue
-        for words in stages:
-            names = [word.rsplit("/", 1)[-1] for word in words]
-            started = bool(names) and names[0] in _STARTERS
-            if any(name in written and (lead or started or at == 0) for at, name in enumerate(names)):
-                return True
-            shell = next((at for at, name in enumerate(names) if _SHELL_WORD(name) or (at == 0 and name in (".", "source"))), None)
-            if shell is not None and any(map(_ANY_FILE, words[shell + 1:])):
-                return True
-    return False
-
-
 def _runs_written_file(text: str, headers, runner=_RUNNER) -> str:
     """The word that runs a file a heredoc writes, else '': the first `runner` word of its pipeline (by default a
     shell, an interpreter or a wrapper: `sh < f`, `cat f | sh`, `timeout 5 sh f`), or the file itself when it is
@@ -1202,25 +1161,24 @@ def _runs_written_file(text: str, headers, runner=_RUNNER) -> str:
     return ""
 
 
-def _feeds_data(header: str, scripts: bool, piped_scripts: bool = False) -> bool:
+def _feeds_data(header: str, scripts: bool) -> bool:
     """True when each heredoc on the header line feeds a command that only holds its body as data: a data
     sink (`_DATA_SINKS`: `cat > n.md <<EOF`, `sudo tee n.md <<EOF`), or with `scripts` a python, node, perl or
     ruby whose script `interpreter_bodies` reads. The command word is read at command position, as
     `resolve_command` reads it. A heredoc piped onward, fed through xargs, or on a segment that cannot be
-    read feeds no data sink. With `piped_scripts`, a script interpreter's heredoc counts when its OUTPUT is piped
-    onward: the pipe carries what the script prints, never its body."""
+    read feeds no data sink."""
     ends = []
     fed = False
     for segment, end in zip(split_segments(header, ends), ends):
         if not heredoc_heads(segment)[0]:
             continue
         tokens = segment_tokens(segment)
-        if (end == "|" and not piped_scripts) or not tokens:
+        if end == "|" or not tokens:
             return False
         at, chain = _walk_wrappers(tuple(tokens))
         word = basename(tokens[at]) if at is not None else ""
         if any(wrapper == "xargs" for wrapper, _ in chain) or not (
-                (word in _DATA_SINKS and end != "|") or (scripts and script_language(word))):
+                word in _DATA_SINKS or (scripts and script_language(word))):
             return False
         fed = True
     return fed
@@ -1247,18 +1205,14 @@ def own_heredoc_bodies(segment: str, raw: str, before: int):
     return list(dict.fromkeys(texts))   # the readings often agree: judge each body once
 
 
-def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = False,
-                         shell_run_only: bool = False) -> str:
+def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = False) -> str:
     """Drop the body of every heredoc, and keep every header line. `shells_only` keeps a body
     only when a shell reads it, for a rule that judges shell lines. One body that runs keeps every body in
     view. With `per_body` that reading drops a body whose own header only feeds it to a data sink
     (`_feeds_data`), unless the header names a shell or an interpreter, pipes it to a shell, or writes a file
     that a later segment runs. Under `shells_only` a python, node, perl or ruby body drops too: it holds a
     script, which `interpreter_bodies` gives to a rule that reads its shell spots. A caller that maps the
-    returned lines back to the command (`heredoc_offsets`) takes the default.
-    With `shell_run_only` (with `shells_only` and `per_body`), a body stays only when its own command is no data sink
-    and no script interpreter, its output goes to a shell, or a shell reads the file it writes
-    (`_shell_runs_written`): a `.sh` file name alone runs nothing."""
+    returned lines back to the command (`heredoc_offsets`) takes the default."""
     if "<<" not in cmd:
         return cmd  # no heredoc: nothing to drop
     walks, bodies, unclosed = _heredoc_walks(cmd)
@@ -1271,7 +1225,7 @@ def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = F
     keep = []
     # The per-body reading starts from main's whole-command test, which both its callers read before.
     if (SHELL_HEREDOC if shells_only and not per_body else INTERPRETER_HEREDOC)(text) or _runs_written_file(
-            text, headers) or (shell_run_only and any(_shell_runs_written(text, header) for header in headers)):
+            text, headers):
         # The body may be executed, so keep it under inspection. With the two walks reading these headers
         # differently, no body can be told apart from another; a heredoc that eval or source runs may open
         # on a line before its header.
@@ -1282,9 +1236,6 @@ def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = F
         keep = [number for number, header in enumerate(headers)
                 if first(header) or _PIPED_SHELL(header) or _runs_written_file(text, [header], runner)
                 or not _feeds_data(header, shells_only)]
-        if shell_run_only:
-            keep = [number for number, header in enumerate(headers) if _PIPED_SHELL(header)
-                    or _shell_runs_written(text, header) or not _feeds_data(header, True, piped_scripts=True)]
     # bash runs each substitution of an unquoted body while it writes the body, so those stay in view as
     # lines of their own; the prose around them is data. A script body is the interpreter's own text, one
     # command (`interpreter_bodies` gives it to a rule that reads its shell spots).

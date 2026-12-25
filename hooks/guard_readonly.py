@@ -8,7 +8,7 @@ through `guard`. The rule index, in check order:
                        writes a file outside its own session's scratchpad: a redirect to a target that is no null
                        device, `tee`, `touch`, or `mktemp` without `-u`. The same forms in an ssh remote command,
                        where no scratchpad path is exempt. A relative write inside the copy a `red-run` with no
-                       `--link` runs passes. A `>` in quotes, a comment or a heredoc body no shell runs is text.
+                       `--link` runs passes. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
                        The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
                        changes files or a branch, or `gh pr checkout`, run by such an agent in a folder that is not
@@ -44,11 +44,6 @@ READONLY_WRITE_DEPTH = 4          # nested shells, ssh commands and substitution
 READONLY_STREAMS = ("/dev/stdout", "/dev/stderr", "/dev/tty")   # open descriptors and the terminal: no file is written
 READONLY_TOUCH_VALUE_FLAGS = ("-d", "-t", "-r", "--date", "--reference")   # `touch` flags that take the next word
 RED_RUN_COPY = os.path.abspath(os.path.join(os.sep, "red-run-copy"))   # stands for the folder `red-run` makes
-
-
-def shell_text(command: str) -> str:
-    """The command with each heredoc body no shell runs dropped: such a body is data to this rule."""
-    return strip_heredoc_bodies(command, shells_only=True, per_body=True, shell_run_only=True)
 
 
 def _red_run_texts(tokens) -> list:
@@ -223,7 +218,7 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
         return ""
     from guard_merge import dir_the_call_names   # loads after this family
     ends = []
-    masked = _mask_comparisons(_resolve_vars(shell_text(command)))
+    masked = _mask_comparisons(_resolve_vars(strip_heredoc_bodies(command, shells_only=True, per_body=True)))
     segments = split_segments(masked, ends)
 
     def outside(path: str, where: str) -> bool:
@@ -329,7 +324,7 @@ def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
         return ""
     from guard_checkout import session_home_git_hit
     from guard_merge import dir_the_call_names, gh_switches_branch
-    command = shell_text(command)
+    command = strip_heredoc_bodies(command, shells_only=True, per_body=True)
     verb = session_home_git_hit(command, where, foreign, by_name=True)
     if verb:
         return "git " + verb
@@ -373,7 +368,7 @@ def shell_hit(call) -> None:
     where = drive_form_cwd(call.cwd)
     foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
     # `$(( ))` arithmetic runs no command, so its text is left out.
-    for text in [raw, *substitution_commands(raw, shell_text(raw), arithmetic=False)]:
+    for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
         hit = _git_move_hit(text, where, foreign)
         if hit:
             guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, hit)
