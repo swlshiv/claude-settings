@@ -860,7 +860,7 @@ UNDEFINED_PY = "print(nope)\n"
 
 
 class RuffRuleSet(unittest.TestCase):
-    """The shared set F, E9 runs only where no tracked ruff config names select or extend-select."""
+    """The shared set F, E9 runs only where no tracked ruff config names select, extend-select, ignore or extend-ignore."""
 
     def ran(self, files, rc_want):
         rc, out = check({".code-check.json": config([]), **files})

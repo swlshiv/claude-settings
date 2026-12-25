@@ -3359,8 +3359,8 @@ class LintTools(Job):
     def setUp(self):
         super().setUp()
         # CI's checkout has actions/code-check, the table it reads from lint/ (which holds ruff's rule set), and the root
-        # ruff.toml with its per-file ignores. A local uses: runs the repo under test's own copy. The base carries all three (lane commits them), so
-        # the diff under test has none of them.
+        # ruff.toml with its per-file ignores. A local uses: runs the repo under test's own copy. The base carries all
+        # three (lane commits them), so the diff under test has none of them.
         # No __pycache__: a checkout that ran code_check.py holds one, and `git add .` below would track its .pyc.
         shutil.copytree(os.path.join(CHECKOUT, "actions", "code-check"), os.path.join(self.root, "actions", "code-check"),
                         ignore=shutil.ignore_patterns("__pycache__"))
