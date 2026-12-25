@@ -4,6 +4,7 @@
 (decision machine-load-brake, Modes). It reads the brake mode at each start. On light or normal a build starts behind `taskpolicy`,
 and a test run that also compiles builds first, slowed, then runs as given at full speed. Everything else, turbo, and any fault
 execs the real tool as given: this program never stops a build. COMPILE_QUEUE_TASKPOLICY stands in for taskpolicy."""
+# utf8-home: it writes to stderr alone, where Python escapes what the stream cannot hold, and the real tool takes the streams as they are.
 import os
 import signal
 import sys
