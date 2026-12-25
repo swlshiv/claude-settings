@@ -118,9 +118,6 @@ REQUIRED_TOOLS = ("Agent", "Task", "Workflow", "Bash", "PowerShell", "Edit", "Wr
                   "mcp__claude-code-remote__confirm_repository_trust")
 # Hook functions reached by a call but not fuzzed directly, each with the reason. The rest are fuzzed.
 OUTSIDE = {
-    ("own_session", "own_session_read"): "raises OSError on a transcript that is missing, by design; every caller in "
-                                         "guard.py and guard_merge.py reads it inside a try that fails closed, and the "
-                                         "direct callers are fuzzed, so a caller that lets the error out is still found",
     ("own_session", "created_sessions"): "raises OSError on a transcript that is missing, by design; every caller in "
                                          "guard_merge.py reads it inside a try that fails closed, its own or its caller's, "
                                          "and those callers are fuzzed",

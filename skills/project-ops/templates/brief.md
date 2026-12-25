@@ -19,6 +19,8 @@ Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an
 Why: {{why}}
 Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
+[lane] Push to: lane/{{slug}}
+[agent] Push to: <coordinator names the branch, or none>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 For test or merge changes, locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
