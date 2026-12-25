@@ -61,8 +61,11 @@ In a repo that has switched to the hosted page (`layout.hosted_page(root)` is an
 still show an answer that changed since. `--fetched` then fetches the record branch once, and:
   - rules 3 to 9 read git's item, not the fetched one.
   - git holds an answer that differs in item, n, at, choice or note: `not counted`, a different or newer answer sits
-    on the new page.
-  - git holds none but its history held this one: `not counted`, taken back. Git never held it: judged as above.
+    on the new page. When the fetched `at` is the later one: the old page holds the later answer, ask him in words.
+  - git holds the same answer with a follow-up or a message the fetched one lacks: judged as above, and a counted line
+    is followed by WROTE_MORE on a second line.
+  - git holds none but its history held this one: `not counted`, git removed it, taken back or filed. Git never held
+    it: judged as above.
   - the branch cannot be fetched or read, or its history is cut off by a shallow clone: `unknown`.
 
 `--mail` judges an answer that came as page mail (decision page-moves-off-claude-artifacts, "page_grant mail mode"):
@@ -119,6 +122,7 @@ PAGE_BOT = "swlshiv-waiting-page[bot]"
 SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes git's answer the fetched one
 NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
                 "Relayed Grant entry in settings.json.")
+WROTE_MORE = "He wrote more on the new page: read it there before you act."
 
 
 class Verdict(Exception):
@@ -356,6 +360,31 @@ def same_answer(held, answer):
     return isinstance(held, dict) and all((held.get(k) or "") == (answer.get(k) or "") for k in SAME_ANSWER)
 
 
+def messages_of(answer):
+    """His messages on an answer, as page.html `messagesOf` reads them: `messages`, else the note."""
+    found = answer.get("messages")
+    if isinstance(found, list) and found:
+        return [(m["text"], m.get("at")) for m in found if isinstance(m, dict) and isinstance(m.get("text"), str)]
+    note = answer.get("note")
+    return [(note, answer.get("at"))] if isinstance(note, str) and note.strip() else []
+
+
+def wrote_more(held, answer):
+    """True when git's copy holds a follow-up mark or a message that the fetched answer lacks."""
+    if held.get("followup") is True and answer.get("followup") is not True:
+        return True
+    ours = messages_of(answer)
+    return any(message not in ours for message in messages_of(held))
+
+
+def is_later(answer, held):
+    """True only when both `at` are readable times and the fetched answer's is the later one."""
+    try:
+        return moment(answer.get("at"), "answer at") > moment(held.get("at"), "git's answer at")
+    except (Verdict, AttributeError):
+        return False
+
+
 def history_cut(store_write, root, tip, shallow, shallow_file):
     """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary."""
     if shallow != "true":
@@ -394,10 +423,16 @@ def switched_item(layout, args, answer):
         paths = ["%s/%s/%s.json" % (store_write.WAITING_DIR, name, args.item) for name in ("answers", "items")]
         docs = store_write.read_docs(args.root, tip, paths)
         if args.item in docs["answers"]:
-            if not same_answer(docs["answers"][args.item], answer):
+            there = docs["answers"][args.item]
+            if not same_answer(there, answer):
+                if is_later(answer, there):
+                    raise not_counted("the old page holds the later answer, and the new page holds a different one: "
+                                      "ask him in words which one stands")
                 raise not_counted("a different or newer answer sits on the new page: answer there")
+            if wrote_more(there, answer):
+                args.after.append(WROTE_MORE)
         elif any(same_answer(old, answer) for old in past_answers(store_write, args.root, tip, paths[0])):
-            raise not_counted("this answer was taken back: git held it and removed it")
+            raise not_counted("git held this answer and removed it, taken back or filed: read the item")
         elif history_cut(store_write, args.root, tip, shallow, shallow_file):
             raise unknown("the record branch's history is cut off (a shallow clone), so a taken-back answer cannot be seen")
     except store_write.Refused as refused:
@@ -569,6 +604,7 @@ def main(argv=None):
         parser.error("the check needs " + ", ".join(missing))
     if args.mail and args.fetched is not None:
         parser.error("--mail reads the store itself: give no --fetched")
+    args.after = [NO_GRANT_YET] if args.mail else []  # the lines that follow a counted line
     try:
         line, code = (judge_mail if args.mail else judge)(args), COUNTED
     except Verdict as verdict:
@@ -576,8 +612,9 @@ def main(argv=None):
     except Exception as err:  # a crash is unknown, never a grant
         line, code = "unknown: the checker crashed: %s: %s" % (type(err).__name__, err), UNKNOWN
     print(" ".join(line.splitlines()))
-    if args.mail and code == COUNTED:
-        print(NO_GRANT_YET)
+    if code == COUNTED:
+        for extra in args.after:
+            print(extra)
     return code
 
 
