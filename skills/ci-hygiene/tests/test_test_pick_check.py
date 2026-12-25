@@ -46,6 +46,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -57,6 +58,7 @@ sys.path.insert(0, SKILL)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  the home of WHOLE_TREE_SUITES
 import pick_check  # noqa: E402
+import select_words  # noqa: E402
 
 RUN_FOLDER = _test_temp.run_folder()
 TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
@@ -518,7 +520,7 @@ CHILD_PICKS = [
         ("native/Degen/Shell.swift", "native/DegenUITests/ShellUITests.swift"),
         ("app/src/feed.ts", "app/tests/feed.spec.ts"),
         ("native/DegenKit/Sources/DegenKit/Bare.swift", None)]),
-    ("ios_adblock", "scripts/tests-for.mjs", "chrome/test/a.test.mjs", [
+    ("ios_adblock", None, "chrome/test/a.test.mjs", [  # its select is the shared picker, which runs for real
         ("ios/AdBlockKit/Sources/AdBlockKit/Rules.swift", "ios/AdBlockKit/Tests/AdBlockKitTests/RulesTests.swift"),
         ("ios/Shared/Lists.swift", "ios/Tests/ListsTests.swift"),
         ("ios/Shared/Bare.swift", None)]),
@@ -532,18 +534,26 @@ console.log((picks[process.argv.at(-1)] ?? []).join('\\n'));
 
 
 class ChildParts(ReportCase):
-    """The real profile of a child, with the child's select faked in its place."""
+    """The real profile of a child. A child's own select is faked in its place; the shared picker reads `reads:` lines."""
 
     def test_a_swift_or_web_file_whose_select_names_its_test_needs_no_rule(self):
         for name, script, old_test, rows in CHILD_PICKS:
             with self.subTest(profile=name):
                 picks = {path: [suite] for path, suite in rows if suite}
                 fixture = Fixture("child-" + name, picks, origin=name)
-                if script.endswith(".py"):
-                    fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
+                suites = [suite for _, suite in rows if suite]
+                if script is None:
+                    for path, suite in rows:
+                        if suite:
+                            fixture.put(suite, "// reads: %s\n" % path)
+                    fixture.put(old_test, "export const ok = 1;\n")
+                    fixture.commit([], "tests")
                 else:
-                    fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
-                fixture.commit([old_test] + [suite for _, suite in rows if suite], "tests and select")
+                    if script.endswith(".py"):
+                        fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
+                    else:
+                        fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
+                    fixture.commit([old_test] + suites, "tests and select")
                 for path, _ in rows:
                     fixture.squash(path)
                 done = self.report(fixture, len(rows), "--profile", name)
@@ -592,6 +602,49 @@ Q_TEST = "harness/tests/a.test.mjs"
 # Python that runs pick_check as on a machine of two cores.
 TWO_CORES = ("import os, runpy, sys; os.cpu_count = lambda: 2; os.process_cpu_count = lambda: 2; "
              "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
+# A picker that notes the paths of each run, and answers `all:` for one of them.
+NOTING_PICKER = """\
+import os, sys
+paths = sys.argv[1:]
+with open(%(log)r, "a") as log:
+    log.write(" ".join(paths) + "\\n")
+for path in paths:
+    if len(paths) > 1:
+        print("== " + path)
+    print("all: cannot read it" if path == "src/odd.py" else "t/for_" + os.path.basename(path))
+"""
+
+
+class Batched(unittest.TestCase):
+    def test_the_shared_picker_is_asked_once_for_many_paths(self):
+        home = tempfile.mkdtemp(dir=RUN_FOLDER)
+        log = os.path.join(home, "runs")
+        os.makedirs(os.path.join(home, "lint"))
+        for name in ("lint/shared_picker.py", "lint/own_picker.py"):
+            with open(os.path.join(home, name), "w", encoding="utf-8") as handle:
+                handle.write(NOTING_PICKER % {"log": log})
+        paths = ["src/b.py", "src/odd.py", "src/a.py"]
+        want = {"src/b.py": (["t/for_b.py"], None), "src/odd.py": (["all: cannot read it"], None),
+                "src/a.py": (["t/for_a.py"], None)}
+
+        def asked(command):
+            if os.path.exists(log):
+                os.remove(log)
+            with pick_check.Selects(home) as selects:
+                selects.ask_all(command, paths)
+                got = {path: selects.answer(command, path) for path in paths}
+            with open(log, encoding="utf-8") as handle:
+                return got, sorted(handle.read().splitlines())
+
+        with mock.patch.object(select_words, "SETTINGS_HOME", home):
+            got, runs = asked((sys.executable, select_words.SHARED_PICKER, "{path}"))
+            self.assertEqual(got, want, "a batched answer differs from the one-path answer, or `all:` spread")
+            self.assertEqual(runs, [" ".join(paths)], "the shared picker was not asked once for all the paths")
+            got, runs = asked((sys.executable, "{settings}/lint/own_picker.py", "{path}"))
+            self.assertEqual(got, want, "another picker's answer differs")
+            self.assertEqual(runs, sorted(paths), "another picker was not asked path by path")
 
 
 class SideBySide(ReportCase):

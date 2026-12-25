@@ -1660,8 +1660,12 @@ class FamilySuiteEngineTests(unittest.TestCase):
 
     def test_select_lists_a_family_line_whose_file_matches_the_tests_regex(self):
         dest = os.path.join(self.run, "dest")
-        make_files(dest, {"select.py": "print('suites/test_fam.py::x')\n", "suites/test_fam.py": FAMILY_SUITE})
-        profile = {"tests": r"(^|/)test_[^/]*\.py$", "select": [sys.executable, "select.py", "{path}"]}
+        # it answers only when {settings} in a word names the checkout that runs it, and {path} the product file
+        script = ("import os, sys\nif os.path.isfile(sys.argv[1]) and sys.argv[2] == 'widget.py':\n"
+                  "    print('suites/test_fam.py::x')\n")
+        make_files(dest, {"select.py": script, "suites/test_fam.py": FAMILY_SUITE})
+        profile = {"tests": r"(^|/)test_[^/]*\.py$",
+                   "select": [sys.executable, "select.py", "{settings}/hooks/select_words.py", "{path}"]}
         names, note = mutate_shared._select_suites(profile, dest, "widget.py", None, 60)
         self.assertEqual(names, ["suites/test_fam.py::x"],
                          "the regex reads the file part of a family line, so it is a suite: %s" % note)

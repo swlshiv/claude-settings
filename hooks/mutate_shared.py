@@ -46,6 +46,8 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from select_words import select_argv
+
 # A saved verdict is filed under this version too: bump it when a change alters what a verdict means.
 MUTATE_TOOL_VERSION = "1"
 # The folder each judged mutant's verdict is saved in. Read at call time: unset means no save and no reuse.
@@ -1163,7 +1165,7 @@ def format_report(rows, gold=None) -> str:
 # the command runs in (optional), "install": argv, or a list of argv, run once per lockfile hash, install and link, with the
 # lockfile beside it in the deps folder (None for no install), "lockfile": its path in the repository,
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
-# "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
+# "select": argv with the placeholders of hooks/select_words.py, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
 # that fails, or is missing, runs every changed suite and adds a row note; a line `all: <reason>` with no suite beside
 # it does the same, and under `select_all` runs every suite at the commit). A part whose `code` is
@@ -1529,7 +1531,7 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
         return None, ""
     argv = [head(part) or part if head and "/" in part and "{" not in part
             and not os.path.exists(os.path.join(dest, part)) else part for part in select]
-    argv = [part.replace("{path}", path) for part in argv]
+    argv = select_argv(argv, path)
     try:
         code, output, timed_out = run_in_group(argv, dest, timeout)
     except OSError as error:

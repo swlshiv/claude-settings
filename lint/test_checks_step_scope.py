@@ -591,6 +591,7 @@ MAIN_STEPS = [
     'Map check',
     'Layout fixture suite',
     'Label once fixture suite',
+    'Shared test picker suite',
     'Spot check pack fixture suite',
     'Repo colour fixture suite',
     'Retired repo fixture suite',
