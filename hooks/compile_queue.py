@@ -2,7 +2,7 @@
 """compile-queue: the one queue per machine for compiles (a build or a test run that fills the CPUs).
 
 Usage:
-  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] [--screen-tests] -- CMD...
+  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD...
   compile-queue waits
 
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
@@ -70,14 +70,8 @@ the CPU is over: commit, push, read the draft run (decision machine-load-brake, 
 `red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
 `Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
-Gentle: on a Mac the brake mode sets how hard CMD runs (hooks/guard_load_brake.py brake_mode, read once when the run starts): CMD
-starts as `/usr/sbin/taskpolicy <BUILD_PRIORITY words> CMD` and the run says one stderr line that names the mode; turbo has no words,
-so CMD starts as given (decision machine-load-brake, Modes). taskpolicy execs CMD, so the pid and exit code are CMD's. CMD gets
-COMPILE_QUEUE_GENTLE=<mode>: a run inside it inherits the priority and adds no second wrapper. Never wrapped: a run that takes no
-slot, a command that shows a simulator test (`shows_a_simulator_test`), a run with --screen-tests (for a screen test hidden in
-`make` or a script), CI and a cloud session. A brake fault is no mode: that, a
-missing tool or an unfound CMD starts CMD as given. COMPILE_QUEUE_PLATFORM stands in for the platform here too, and
-COMPILE_QUEUE_TASKPOLICY for the tool's path.
+Gentle: on a Mac, outside CI and cloud, CMD starts as given with hooks/compile-shims first on its PATH, so each `xcodebuild` or `swift`
+it starts by name reads the brake mode then and puts its compile behind `taskpolicy` (that program; decision machine-load-brake, Modes).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|ci|stopped|error> exit=<code>
@@ -85,7 +79,6 @@ work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<secon
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
 saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
-A wrapped run's line holds `gentle=light` or `gentle=normal`, and `waits` counts both in one line.
 Every line ends with `prog=<name>`, what CMD was (`prog_name`): each program's file name, with the script, module, target or action word it
 ran (`make:test,pytest`), at most 3 of a chain and then `,+N`, at most 120 bytes, `-` when none can be named. No other argument is recorded,
 because an argument can hold a secret.
@@ -118,7 +111,6 @@ import os
 import re
 import select
 import shlex
-import shutil
 import signal
 import socket
 import statistics
@@ -139,8 +131,8 @@ GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
 TASKPOLICY = "/usr/sbin/taskpolicy"
-GENTLE_MARKER = "COMPILE_QUEUE_GENTLE"  # set in a wrapped CMD's environment to the mode, so a run inside it adds no second wrapper
-BUILD_PRIORITY = {"light": ("-b",), "normal": ("-c", "utility"), "turbo": ()}  # brake mode -> taskpolicy's words; () is no wrapper
+BUILD_PRIORITY = {"light": ("-b",), "normal": ("-c", "utility"), "turbo": ()}  # brake mode -> taskpolicy's words; () is none
+SHIM_DIR = os.path.join(HERE, "compile-shims")  # holds `xcodebuild` and `swift`; on PATH only inside a queued run
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
 
 Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None when free; token: what a take must still find
@@ -457,7 +449,11 @@ def _prog_one(guard_core, words):
     elif program in ("npm", "pnpm", "yarn", "bun"):
         operand = _prog_package(args)
     elif program in ("xcodebuild", "swift", "cargo", "go"):
-        operand = _prog_action(args, XCODEBUILD_VALUE_FLAGS if program == "xcodebuild" else frozenset())
+        value_flags = frozenset()
+        if program == "xcodebuild":
+            import guard_simulator
+            value_flags = guard_simulator.SIM_ROUTE_VALUE_FLAGS
+        operand = _prog_action(args, value_flags)
     else:
         operand = ""
     return _prog_clean(program) + (":" + operand if operand else "")
@@ -516,9 +512,9 @@ def prog_name(cmd):
 
 def log_line(slot, waited, kind, code, work, cost, cmd=()):
     cpu = "-" if cost["cpu"] is None else "%.2f" % cost["cpu"]
-    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s%s prog=%s\n" % (
+    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s prog=%s\n" % (
         now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "",
-        " gentle=%s" % cost["gentle"] if cost.get("gentle") else "", prog_name(cmd))
+        prog_name(cmd))
 
 
 def write_log(slot, waited, kind, code, work="compile", cost=NO_COST, cmd=()):
@@ -565,7 +561,7 @@ def totals_line(title, runs):
 
 
 def cmd_waits():
-    waited, skipped, no_slot, to_ci, gentle, work, progs = [], 0, 0, 0, {}, {}, {}
+    waited, skipped, no_slot, to_ci, work, progs = [], 0, 0, 0, {}, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
@@ -581,9 +577,6 @@ def cmd_waits():
                     no_slot += 1
                 else:
                     waited.append(int(found.group(1)))
-                wrapped = re.search(r" gentle=(\w+) prog=", line)
-                if wrapped:
-                    gentle[wrapped.group(1)] = gentle.get(wrapped.group(1), 0) + 1
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
                 if label:
                     floor = re.search(r"\bcpu_src=floor\b", line) is not None
@@ -603,8 +596,6 @@ def cmd_waits():
         print("ran with no slot (no compile): %d" % no_slot)
     if to_ci:
         print("refused to CI (busy CPU): %d" % to_ci)
-    if gentle:
-        print("ran gently: %s" % ", ".join("%s %d" % (mode, gentle[mode]) for mode in BUILD_PRIORITY if mode in gentle))
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))
@@ -1229,46 +1220,42 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
-def gentle_prefix(cmd, screen_tests=False):
-    """How a run that starts now wraps CMD: None for none, else (the words to put before CMD, the brake mode). Inside a wrapped run
-    the words are empty, since CMD inherits the priority. A fault gives None."""
+def gentle_tool():
+    """The taskpolicy that a compile on this host may be put behind, else None: not a Mac, CI, a cloud session, or no such tool.
+    COMPILE_QUEUE_TASKPOLICY stands in for the tool. A fault gives None."""
     try:
-        inherited = os.environ.get(GENTLE_MARKER)
-        if BUILD_PRIORITY.get(inherited):
-            return [], inherited
         tool = os.environ.get("COMPILE_QUEUE_TASKPOLICY") or TASKPOLICY
         if (cpu_stand_ins()[1] or sys.platform) != "darwin" or not (os.path.isfile(tool) and os.access(tool, os.X_OK)):
             return None
         import guard_core
         if guard_core.is_cloud() or "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             return None
-        if screen_tests or shows_a_simulator_test(cmd):
-            return None
-        import guard_load_brake
-        mode = guard_load_brake.brake_mode()
-        words = BUILD_PRIORITY.get(mode)
-        return ([tool, *words], mode) if words else None
+        return tool
     except Exception:  # the brake's rule: a fault in the brake never stops a build
         return None
 
 
-def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None, gentle=None):
+def shim_first(env):
+    """Put SHIM_DIR first on env's PATH when this host slows compiles. A nested run whose PATH holds it later adds it again."""
+    if gentle_tool() is None:
+        return
+    path = env.get("PATH", os.defpath)
+    if path.split(os.pathsep)[0] != SHIM_DIR:
+        env["PATH"] = SHIM_DIR + os.pathsep + path
+
+
+def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
     `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
     DiskWatch), else one is made: a stop by it kills CMD's tree at once, prints its DISK line on stdout and returns DISK_EXIT.
     `hang` above 0 is the hang stop's window in seconds (HangWatch): a stop by it prints one HANG line and returns HANG_EXIT.
-    `verdict` is the bin/verdict that HangWatch.early loaded, else it is loaded here. `gentle` is gentle_prefix's answer."""
+    `verdict` is the bin/verdict that HangWatch.early loaded, else it is loaded here."""
     watch = watch or _nowindow.DiskWatch(cmd)
     disk = None
     env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
-    # A CMD that is not found starts as given, so it still ends 127 with its own "cannot start" line.
-    if gentle and gentle[0] and not shutil.which(cmd[0], path=env.get("PATH")):
-        gentle = None
-    words, mode = gentle or ([], None)
-    if mode:
-        env[GENTLE_MARKER] = mode
+    shim_first(env)
     quiet = HangWatch.open(hang, verdict)
     out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
@@ -1277,7 +1264,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None, gentle=None)
     _child["starting"] = True  # a stop from here until the child is held is recorded, not raised: a raise would leave a started child unwaited
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
-        proc = subprocess.Popen([*words, *cmd], env=env, **out)
+        proc = subprocess.Popen(cmd, env=env, **out)
     except OSError as err:
         _child["starting"] = False
         if quiet:
@@ -1288,10 +1275,6 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None, gentle=None)
             raise Stopped(_child["got"])
         return 127
     meter.started(proc)
-    if words:
-        say("%s: the brake is on %s" % ("low priority, a few cores" if mode == "light" else "lower priority", mode))
-    if mode and cost is not None:
-        cost["gentle"] = mode
     if quiet:
         quiet.started(proc)
     _child["proc"] = proc
@@ -1380,10 +1363,6 @@ def disk_refusal(watch=None):
 
 
 SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"  # set by bin/sim-test on its own `compile-queue run`, which holds the Mac lock and the sim lease
-XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -configuration -derivedDataPath -sdk -testPlan -only-testing "
-                                   "-skip-testing -resultBundlePath -xctestrun -arch -toolchain -jobs -test-iterations "
-                                   "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
-
 
 def sim_commands(cmd):
     """(command word, its arguments) for each command CMD runs: past prefix words (`env VAR=x`, `nice`, `time`), into `sh -c` and `bash -c`
@@ -1399,42 +1378,19 @@ def sim_commands(cmd):
 def tests_on_a_simulator(args):
     """True when the arguments of an `xcodebuild` run a `test` or `test-without-building` action against an iOS Simulator destination.
     A generic destination only builds, so it does not count."""
-    destinations = []
+    import guard_simulator
+    action, destinations = False, []
     for at, word in enumerate(args):
-        if at and args[at - 1] == "-destination":
+        before = args[at - 1] if at else ""
+        if before == "-destination":
             destinations.append(word)
         elif word.startswith("-destination="):
             destinations.append(word.split("=", 1)[1])
+        elif before not in guard_simulator.SIM_ROUTE_VALUE_FLAGS and word in ("test", "test-without-building"):
+            action = True
     # a shell operator glued after a closing quote reads into the value (`'id=X'&`): cut it, as the guard's `_xcodebuild_boot_names` does
     destinations = [re.split(r"[&<>|;]", value, maxsplit=1)[0] for value in destinations]
-    return has_test_action(args) and any("platform=iOS Simulator" in value and not value.startswith("generic/") for value in destinations)
-
-
-def has_test_action(args):
-    """True when the arguments of an `xcodebuild` hold the action `test` or `test-without-building`, not as a flag's value."""
-    return any(word in ("test", "test-without-building") and (not at or args[at - 1] not in XCODEBUILD_VALUE_FLAGS)
-               for at, word in enumerate(args))
-
-
-def shows_a_simulator_test(cmd):
-    """True when a command in CMD is `sim-test`, or `xcodebuild` with a test action on any destination. Such a run keeps its full
-    priority: a screen test waits on fixed limits. A test hidden inside a script or `make` is not seen."""
-    text = " ".join(cmd).lower()
-    if "xcodebuild" not in text and "sim-test" not in text:
-        return False
-    import guard_core
-    import guard_stream
-    for command, rest in sim_commands(cmd):
-        word = guard_core.basename(command)
-        if guard_core.basename(guard_stream._script_run([command, *rest], 0)) == "sim-test":  # `python3 sim-test`
-            return True
-        if word in ("bash", "sh", "zsh") and rest:
-            word, rest = guard_core.basename(rest[0]), rest[1:]
-        elif word == "xcrun" and "xcodebuild" in rest:
-            word, rest = "xcodebuild", rest[rest.index("xcodebuild") + 1:]
-        if word == "sim-test" or (word == "xcodebuild" and has_test_action(rest)):
-            return True
-    return False
+    return action and any("platform=iOS Simulator" in value and not value.startswith("generic/") for value in destinations)
 
 
 def may_boot_a_simulator(cmd):
@@ -1697,8 +1653,6 @@ def cmd_run(args):
         noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
         no_slot = kind != "nested" and needs_no_slot(cmd)
-        # Read once, before any wait. A nested run takes no slot either way, so its CMD is asked the same question.
-        gentle = None if no_slot or (kind == "nested" and needs_no_slot(cmd)) else gentle_prefix(cmd, getattr(args, "screen_tests", False))  # optional: a caller may build args by hand
         if kind == "skip" and not no_slot and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
             # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
@@ -1712,7 +1666,7 @@ def cmd_run(args):
         watch = _nowindow.DiskWatch(cmd)
         if kind:
             cost = dict(NO_COST)
-            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch, gentle=gentle)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch)
             write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost, cmd)
             return code
         full = disk_refusal(watch)
@@ -1734,10 +1688,10 @@ def cmd_run(args):
                 say(refusal)
                 write_log("", 0, "ci", 2, args.work, cmd=cmd)
                 return 2
-        return queued(args, cmd, wait_s, watch, lifted, gentle)
+        return queued(args, cmd, wait_s, watch, lifted)
 
 
-def queued(args, cmd, wait_s, watch=None, lifted=False, gentle=None):
+def queued(args, cmd, wait_s, watch=None, lifted=False):
     """Run CMD in a slot. `lifted`: the owner's grant lifted the CPU's hold on this run, so it waits for no CPU."""
     try:
         host = host_hash()
@@ -1776,7 +1730,7 @@ def queued(args, cmd, wait_s, watch=None, lifted=False, gentle=None):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot, cost, watch, hang, verdict, gentle)
+            code = run_cmd(cmd, slot, cost, watch, hang, verdict)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
@@ -1800,8 +1754,7 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2."""
 
     def error(self, message):
-        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] [--screen-tests] -- CMD... | waits; "
-              + message.replace("\n", " "),
+        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD... | waits; " + message.replace("\n", " "),
               file=sys.stderr)
         sys.exit(2)
 
@@ -1825,7 +1778,6 @@ def main(argv=None):
     run.add_argument("--remote")
     run.add_argument("--wait", type=float)
     run.add_argument("--work", default="compile", type=work_label)
-    run.add_argument("--screen-tests", action="store_true")
     sub.add_parser("waits")
     args = p.parse_args(argv)
     if args.verb == "waits":

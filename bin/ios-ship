@@ -18,9 +18,10 @@
 #   Prints steps and one verdict line. xcodebuild output goes to a log file. Stops at the first failing app.
 # Compile queue: the archive step of testflight and the build step of install run under `compile-queue run` (bin/compile-queue,
 #   beside this script), the one Mac-wide queue for compiles. The export step does not: it compiles nothing. A run with no queue
-#   (CI, a cloud session, not macOS, or no bin/compile-queue beside this script) runs xcodebuild at once. With the queue beside this
-#   script, neither step has a total-time cap: the queue's hang stop ends a hung command. With none, the build step is capped at 1800 s.
-#   STEP_TIMEOUT, or a caller's COMPILE_QUEUE_WAIT_S, still ends it sooner.
+#   (CI, a cloud session, not macOS, or no bin/compile-queue beside this script) runs xcodebuild at once. The queue has no default wait.
+#   Where the queue runs the build under its hang stop, the build step has no total-time cap. In CI, in a cloud session, with no queue
+#   beside this script or with VERDICT_HANG_SECONDS=0, it is capped at 1800 s. STEP_TIMEOUT, or a caller's COMPILE_QUEUE_WAIT_S, still
+#   ends it sooner.
 # install: build each app in its own clone and install it on the phone (devicectl). Env: REINSTALL_HOME (clones + stamps),
 #   LOG_DIR, OVERDUE_DAYS, STEP_TIMEOUT (seconds; overrides every step timeout). One app's failure does not stop the others.
 #   --force has no effect (every run installs). --debug builds Debug. --no-install stops after a generic-iOS build, no phone needed.
@@ -388,8 +389,10 @@ run_app() {
   # Aimed at the phone, not generic iOS, so Xcode registers a new phone and puts it in the profile.
   # --no-install installs nothing, so it builds generic and needs no phone.
   dest="id=$DEVICE_UDID"; (( noinstall )) && dest=generic/platform=iOS
-  local build_cap=1800  # queued: no total cap (0 sets no alarm), since the queue wait and a slow build are no hang
-  (( ${#queue[@]} )) && build_cap=0
+  local build_cap=1800  # 0 sets no alarm: under the queue's hang stop, the queue wait and a slow build are no hang
+  if (( ${#queue[@]} )) && [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${CLAUDE_CODE_REMOTE:-} != true && ${VERDICT_HANG_SECONDS:-} != 0 ]]; then
+    build_cap=0
+  fi
   step build "$build_cap" ${queue[@]+"${queue[@]}"} xcodebuild -scheme "$scheme" -configuration "$config" -destination "$dest" \
     -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration ${asc[@]+"${asc[@]}"} ${plugins[@]+"${plugins[@]}"} DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic build
   drop_copies
