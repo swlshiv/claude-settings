@@ -6,8 +6,15 @@ import re
 
 # copy-of: hooks/title_status.py: the tests state the expected codes; hooks/test_title_status.py keeps the two equal
 CODES = ("!!", "??", "bz", "park", "rev", "mq", "W8", "fin")
-# The short repo names of the printed lines (hooks/test_title_status.py ShortNames).
-SHORT_NAMES = {"claude-settings": "cs", "degen": "dg", "banchi": "bc", "home": "ha", "mailaudit": "ma"}
+# The kinds of a work title and the roles of a role title (owner, 04:04 and 04:06 CST Dec 25, 2026).
+KINDS = ("UX", "Feat", "Fix", "Plumb", "Rule", "Docs")
+ROLES = ("Coordinator", "Triage", "Consultant")
+# The short-name table (owner, 04:06 CST Dec 25, 2026; hooks/test_title_status.py ShortNames).
+SHORT_NAMES = {"session-mailbox": "mb", "mailaudit": "ma", "excel-ui-kit": "eu", "claude-settings": "cs", "banchi": "bc",
+               "home": "ha", "ios-adblock": "ia", "degen": "dg", "q_max": "qm", "shiv-mac": "sm", "intake-triage": "it",
+               "joyous": "jo", "tile-windows": "tw", "frag-head-beta": "fh", "intake-submissions": "is",
+               "adblock-lists": "al", "claude-sharables": "cs2", "rea": "re", "inbox-engine": "ie", "Brewer-KYC": "bk",
+               "job-cost-reporting": "jc", "glen-tools": "gt", "teams-daily-digest": "td", "note-scrape": "ns"}
 
 
 def set_codes(text):

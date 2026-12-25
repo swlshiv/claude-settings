@@ -8742,5 +8742,52 @@ def BZ5_cloud_title_comes_from_the_rename_call():
     return problems + asks_for_end_code(reason)
 
 
+def own_title(title, ok=True, then=None, cloud=False):
+    """The session's own rename call of `title` and its result. A desktop call that worked also leaves a title record,
+    and `then` is a later title record that no call of the session made."""
+    tool = "mcp__claude-code-remote__set_session_title" if cloud else "mcp__ccd_session_mgmt__set_session_title"
+    use = {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_title", "name": tool,
+         "input": {"session_id": "session_abc" if cloud else "self", "title": title}}]}}
+    records = [use, tool_result("toolu_title", "Renamed." if ok else "Title refused.", is_error=not ok)]
+    if ok and not cloud:
+        records.append(titled(title))
+    return records + ([titled(then)] if then else [])
+
+
+@case
+def BZ6_own_title_out_of_shape_blocks_once():
+    """BZ6. a title the session's own rename call set, out of shape, blocks with the reason, once"""
+    # Each row: a title that breaks the shape and a token of its reason (owner, 03:40 to 04:06 CST Dec 25, 2026).
+    problems = []
+    for name, title, says in (("no kind", "rev [cs]: Wake Fixes", "Plumb"),
+                              ("a kind outside the six", "rev [cs] Chore: Wake Fixes", "Plumb"),
+                              ("a role title with words", "[cs] Triage: Wake Fixes", "Coordinator"),
+                              ("over 35", "rev [cs] Plumb: Wake Fixes And Grants", "35"),
+                              ("a PR number", "rev [cs] Fix: Wake PR 12", "number")):
+        more, reason = title_block(own_title(title))
+        problems += more + expect(says in reason, f"{name}: the Stop did not block with the reason: {reason!r}")
+        more, again = title_block(own_title(title), stop_hook_active=True)
+        problems += more + expect(again == "", f"{name}: the Stop after a block blocked again: {again!r}")
+    more, reason = title_block(own_title("rev [cs-c]: Wake Fixes", cloud=True), entrypoint="remote_desktop", remote=True)
+    return problems + more + expect("Plumb" in reason, f"cloud: the Stop did not block with the reason: {reason!r}")
+
+
+@case
+def BZ7_titles_in_shape_and_titles_no_own_call_set_do_not_block():
+    """BZ7. silent for a title in shape, a refused call, and a title no rename call set. Control: a broken one blocks"""
+    broken = "rev [cs]: Wake Fixes"
+    problems, reason = title_block(own_title(broken))
+    problems += expect("Plumb" in reason, f"control: the Stop did not block the broken title: {reason!r}")
+    for name, records in (("a work title", own_title("rev [cs] Plumb: Title Shape")),
+                          ("a role title with an ending", own_title("[cs] Triage - C1")),
+                          ("no rename call", [titled(broken)]),
+                          ("a refused call", own_title("rev [cs] Fix: Wake") + own_title(broken, ok=False)),
+                          ("the owner's later title", own_title("rev [cs] Fix: Wake", then=broken))):
+        more, reason = title_block(records)
+        problems += more + expect(reason == "", f"{name}: blocked: {reason!r}")
+    return problems
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
