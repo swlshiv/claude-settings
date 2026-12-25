@@ -4391,6 +4391,8 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
@@ -4425,6 +4427,9 @@ ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && su
 
 # The `code` of a part that only lets an edited test file run, and mutates nothing.
 NO_PRODUCT = r"(?!)"
+# A part marked `pick_only` serves skills/ci-hygiene/pick_check.py alone: its suites need a Mac, a browser or node, which the
+# replay's Linux job does not give them. The mutation report and actions/touched-tests skip it, so it claims no defect caught.
+# Its `code` only keeps it out of NO_PRODUCT. A part's `tests` names only suites that a job of the child's CI runs.
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
     # `--tests-for` (below) names the suites of a file. No install: the suites use the standard library.
@@ -4475,13 +4480,19 @@ REPLAY_PROFILES = {
             "sparse_skip": ["demo-assets", "vendor"],
         },
     }},
-    "mailaudit": {
-        "code": r"^(src/[^/]+\.(mjs|jsx)|worker/[^/]+\.mjs|scripts/[^/]+\.mjs|build\.mjs|check-[^/]+\.mjs)$",
-        "code_not": r"\.test\.mjs$", "tests": r"^(test/[^/]+|worker/core)\.test\.mjs$",
-        "argv": ["node", "{suite}"], "classify": "fail_line",
-        "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
-        "sparse_skip": [], "select": ["node", "scripts/tests-for.mjs", "{path}"],
-    },
+    "mailaudit": {"parts": {
+        "js": {
+            "code": r"^(src/[^/]+\.(mjs|jsx)|worker/[^/]+\.mjs|scripts/[^/]+\.mjs|build\.mjs|check-[^/]+\.mjs)$",
+            "code_not": r"\.test\.mjs$", "tests": r"^(test/[^/]+|worker/core)\.test\.mjs$",
+            "argv": ["node", "{suite}"], "classify": "fail_line",
+            "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
+            "sparse_skip": [], "select": MAILAUDIT_SELECT,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": MAILAUDIT_SELECT, "pick_only": True,
+        },
+    }},
     "home": {"parts": {
         "js": {
             "code": r"^(web|tools)/[^/]+\.(js|mjs)$", "code_not": r"\.test\.(js|mjs)$",
@@ -4500,6 +4511,14 @@ REPLAY_PROFILES = {
             "argv": ["sh", "-c", HOME_ADDON_RUNNER, "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": [], "select": HOME_SELECT,
         },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^ios/HomeAppTests/([^/]+/)*[^/]*Tests\.swift$",
+            "select": HOME_SELECT, "pick_only": True,
+        },
+        "sh": {
+            "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/test_[^/]*\.sh$",
+            "select": HOME_SELECT, "pick_only": True,
+        },
     }},
     "ios_adblock": {"parts": {
         "node": {
@@ -4517,6 +4536,14 @@ REPLAY_PROFILES = {
             "lockfile": "chrome/package-lock.json", "link": None, "sparse_skip": [],
             "select": IOS_ADBLOCK_SELECT,
         },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^ios/(AdBlockKit/Tests|Tests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": IOS_ADBLOCK_SELECT, "pick_only": True,
+        },
+        "mac_sh": {  # the shell suites that the shell part leaves out and the Mac job runs
+            "code": r"\.(sh|js|mjs)$", "tests": r"^tests/test_(build_rules|chrome_slice|merge_chunks)\.sh$",
+            "select": IOS_ADBLOCK_SELECT, "pick_only": True,
+        },
     }},
     "joyous": {
         "code": r"^src/.*\.(ts|tsx|mts|mjs|js)$", "code_not": r"^tests/|\.(test|spec)\.(mjs|js|ts|tsx|mts)$",
@@ -4526,16 +4553,30 @@ REPLAY_PROFILES = {
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
         "sparse_skip": [], "select": ["node", "scripts/tests-for.mjs", "{path}"],
     },
-    "degen": {
-        "code": r"^server/(?:[^/]+/)*[^/]+\.py$", "tests": r"^tests/(?!(?:web|tokens)/).*test_[^/]*\.py$",
-        "argv": ["env", "FEED_FREE_FLOOR_GB=0", "{deps}/venv/bin/python", "-m", "unittest", "{suite}"],
-        "classify": "fail_line",
-        "install": [[sys.executable, "-m", "venv", "{deps}/venv"],
-                    ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
-                     "requirements-all.txt"]],
-        "lockfile": "requirements-all.txt", "link": None, "sparse_skip": [],
-        "select": ["python3", "scripts/tests-for.py", "{path}"],
-    },
+    "degen": {"parts": {
+        "py": {
+            "code": r"^server/(?:[^/]+/)*[^/]+\.py$", "tests": r"^tests/(?!(?:web|tokens)/).*test_[^/]*\.py$",
+            "argv": ["env", "FEED_FREE_FLOOR_GB=0", "{deps}/venv/bin/python", "-m", "unittest", "{suite}"],
+            "classify": "fail_line",
+            "install": [[sys.executable, "-m", "venv", "{deps}/venv"],
+                        ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
+                         "requirements-all.txt"]],
+            "lockfile": "requirements-all.txt", "link": None, "sparse_skip": [],
+            "select": DEGEN_SELECT,
+        },
+        "web": {  # the Playwright specs, and the unittest modules that need node
+            "code": r"^app/.*\.(ts|tsx|css|mjs)$", "tests": r"^(app/tests/([^/]+/)*[^/]+\.spec\.ts|tests/(web|tokens)/test_[^/]*\.py)$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^native/(DegenKit/Tests|DegenUITests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+        "sh": {
+            "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/(?!fetch-blocklists_test\.sh$)[^/]+_test\.sh$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+    }},
     "tile_windows": {
         "code": r"^[^/]+\.ps1$",
         "tests": r"^test/(?!(?:direct-run-job|place-step|preview-proxy|run|run-folders|shard|shard-count)\.ps1$)[^/]+\.ps1$",
