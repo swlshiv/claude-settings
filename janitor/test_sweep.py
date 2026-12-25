@@ -16612,6 +16612,29 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                 self.assertTwinRemoved(twin)
                 self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
 
+        # a match of more lines than a set of HEAD's runs holds: it is searched for in HEAD's whole text
+        # `zz` is no well-known cookie name: with `sid`, a second shape reads the value line alone and keeps the tree
+        head = "Coo" + "kie:\n" + "\n" * sweep.ARCHIVE_HELD_SET_LINES + "zz=%s\n"
+        below = "".join("line %d\n" % n for n in range(1, 7))
+        old, new = (head % value + below for value in ("Zq7" * 4, "Wm8" * 4))
+        self.require_shape(old, "cookie-header")
+        self.require_shape(new, "cookie-header")
+        with self.subTest(form="long match, unchanged"):
+            repo, tree, twin = self.holding("long", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), old + "edited\n")  # more than five lines under the match
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-long", "c.txt"), old + "edited\n",
+                             "a long match that HEAD holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-long", "unchanged long match")
+        with self.subTest(form="long match, changed value"):
+            repo, tree, twin = self.holding("longv", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), new)
+            sha = self.blob_of(tree, "c.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-longv", "changed value at the end of a long match")
+
     def test_old_matches_on_one_line_are_judged_once(self):
         line = ("token = " + self.OLD + " ") * 200 + "\n"
         self.require_shape(line, "github-token")
