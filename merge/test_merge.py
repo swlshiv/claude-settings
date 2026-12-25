@@ -2363,6 +2363,17 @@ class CutBranchTree(Env):
     def test_clean_merged_tree_is_removed_with_its_branch(self):
         self.assert_clean_tree_removed(self.merged_feat())
 
+    def test_the_cut_moves_only_a_holder_whose_folder_is_gone(self):
+        merged = self.merged_feat()
+        self.worktree()
+        gone, stands = types.SimpleNamespace(cwd=self.wt), types.SimpleNamespace(cwd=self.other)
+        with contextlib.redirect_stdout(io.StringIO()):
+            new = merge.cut_branch(self.wt, "feat", merged, (gone, stands))
+        self.assertFalse(os.path.exists(self.wt), "scope: the cut did not remove the tree it ran from")
+        self.assertTrue(os.path.samefile(new, self.co), "scope: the run did not move to the main worktree: %r" % new)
+        self.assertEqual(gone.cwd, new, "the holder whose folder the cut removed was not moved")
+        self.assertEqual(stands.cwd, self.other, "the holder whose folder still stands was moved")
+
     def record_at(self, cwd):
         """A live session record whose cwd is CWD, in this case's own config folder. -> the patch that points
         CLAUDE_CONFIG_DIR there."""
@@ -2455,6 +2466,110 @@ class CutBranchTree(Env):
             out = self.cut(merged)
         self.assertFalse(remove.called, f"the sweep removed a tree its own lock rule keeps; out: {out!r}")
         self.assertKept(out, r"feat kept here: .*locked: claude agent agent-x")
+
+class AfterCutSteps(Env):
+    """`merge N --confirm` names its checkout with -C. When that checkout is a lane worktree, the branch cut removes it, and each step after
+    the cut still has to run. The pace reader is real. One judge is stubbed to report one flag line."""
+    FLAG = "merge: #7 prose judge: one flag"
+    MERGED_AT = "2099-01-02T00:00:00Z"  # after the fixture's commits, which carry the run's date, so the pace window holds them
+
+    def setUp(self):
+        super().setUp()
+        lint_temp = os.path.join(self.t, "run-tmp")  # the run's own temp root, where the lint tree is made
+        config = os.path.join(self.t, "cfg")
+        put(os.path.join(config, "projects", "C--repo", "sid-after-cut.jsonl"),  # records around and inside any window the fixture's commits give
+            "".join(json.dumps({"type": "user", "timestamp": at, "message": {"content": "go"}}) + "\n" for at in ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00Z", "2099-06-01T00:00:00Z")))
+        put(os.path.join(config, "guard.log"), "")
+        os.makedirs(lint_temp)
+        for patch in (unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config, "CLAUDE_CODE_SESSION_ID": "sid-after-cut"}),
+                      unittest.mock.patch.object(tempfile, "tempdir", lint_temp),
+                      unittest.mock.patch.object(merge, "prose_judge_plan", return_value="plan"),
+                      unittest.mock.patch.object(merge, "prose_judge_run", return_value=[self.FLAG]),
+                      unittest.mock.patch.object(merge, "where_else_plan", return_value=None),
+                      unittest.mock.patch.object(self.host, "post_comment", self.post_from_host_folder)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+
+    def post_from_host_folder(self, n, body):
+        """Host.post_comment as it runs for real, from the folder the run's host stands in (Host.cwd): only gh is replaced, by a child
+        that starts in the same folder."""
+        real = merge.Host(repo="o/r", pause=lambda s: None, cwd=self.host.cwd)
+
+        def gh(args, cwd=None, **kwargs):
+            subprocess.run(["git", "--version"], cwd=cwd, capture_output=True, check=True)
+            self.host.posted.append((n, body))
+            return 0, "{}"
+        real.gh = gh
+        real.post_comment(n, body)
+
+    def lane_tree(self, spell=str):
+        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in,
+        each holding the folder as `spell` writes it."""
+        tree = os.path.join(self.t, "wt-feat")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        sh(self.co, "git", "branch", "feat", "origin/feat")
+        sh(self.co, "git", "worktree", "add", "-q", tree, "feat")
+        self.host.cwd = self.lock.root = spell(tree)
+        return tree
+
+    def put_merge_ready(self):
+        """feat is ready for this run's own merge call."""
+        put_base_config(self, complete_config(afterMerge=["exit 0"], deleteBranch=True))
+        head_takes_base(self)
+        self.leave_no_pending_record()
+        self.host.merged_at = self.MERGED_AT
+
+    def assert_after_merge_steps(self, out):
+        said = out.splitlines()
+        with self.subTest("four pace lines"):
+            pace = [l for l in said if l.startswith("pace: ")]
+            self.assertEqual(len(pace), 4, "the pace reader did not print its four lines: %r" % pace)
+            self.assertTrue(pace[0].startswith("pace: wall-clock: "), "the first pace line holds no wall-clock number: %r" % pace[0])
+        with self.subTest("judge flags saved"):
+            self.assertEqual([n for n, body in self.host.posted if self.FLAG in body], [7],
+                             "the judge flags comment was not posted on #7: %r" % [l for l in said if "judge flags" in l])
+        with self.subTest("no lint worktree left"):
+            left = [l for l in sh(self.co, "git", "worktree", "list").splitlines() if "merge-wt-" in l]
+            self.assertEqual(left, [], "a merge-wt- worktree is left behind: %r" % [l for l in said if "could not remove" in l])
+
+    @staticmethod
+    def another_spelling(folder):
+        """The same folder, written with a trailing separator, as Windows can hand back one folder under several spellings."""
+        return os.path.join(folder, "")
+
+    def assert_cut_lane_tree_keeps_after_merge_steps(self, spell=str):
+        tree = self.lane_tree(spell)
+        rc, out = self.run_merge_once("7", "--confirm", "-C", tree)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed and ran its steps
+        self.assertFalse(os.path.exists(tree), "subject: the branch cut did not remove the lane's worktree\n" + out)
+        self.assert_after_merge_steps(out)
+        with self.subTest("merge lock released"):
+            self.assertFalse(self.lock_ref(), "the merge lock is still held after the run\n" + out)
+
+    def test_own_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_queue_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_own_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_queue_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_merge_from_the_main_worktree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        rc, out = self.run_merge_once("7", "--confirm", "-C", self.co)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed
+        self.assert_after_merge_steps(out)
 
 # ------------------------------------------------------------------ the branches a merge keeps
 HELD = {"batch-map", "map-format-version", "map-skill-move", "claude-p-fetch-key"}  # the branches the repo's own config keeps

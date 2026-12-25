@@ -11,7 +11,7 @@
       "shebangs": ["python", "python3"],
       "gold": {"typecheck": "mypy --strict", "lint": "ruff check, bug rules", "format": "ruff format"},
       "typecheck": {"run": "mypy"},
-      "lint": {"run": "ruff"},
+      "lint": {"run": "ruff", "select": ["F", "E9"]},
       "format": {"skip": "after o2"}
     },
     "shell": {
