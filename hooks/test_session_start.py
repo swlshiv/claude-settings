@@ -5202,6 +5202,8 @@ def share_steps(text):
 # The line a start or an owner prompt prints when it moved the checkout: "moved X to Y, N commits".
 MOVED = re.compile(r"moved ([0-9a-f]{7,40}) to ([0-9a-f]{7,40}), (\d+) commits?")
 OWNER_PROMPT = "what is next?"
+# A git subcommand that reaches a remote, as GIT_TRACE writes it.
+NETWORK_GIT = re.compile(r"trace: built-in: git (?:fetch|fetch-pack|ls-remote|pull|push|clone|remote update|remote show)\b.*")
 # Prompts a tool or another session sends. None of them is the owner's.
 MACHINE_PROMPTS = (
     "<task-notification>\n<task-id>z9</task-id>\n<status>completed</status>\n</task-notification>",
@@ -5212,7 +5214,8 @@ MACHINE_PROMPTS = (
 class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTests):
     """Ruling fast-forward-clean-start and card 1383 option a. At a session start or an owner prompt, a session
     fast-forwards its own clean checkout to origin/main, on the default branch or on a branch with no commits of its
-    own, and prints one "moved X to Y, N commits" line. Each case that holds the checkout still ends with its control:
+    own, and prints one "moved X to Y, N commits" line. A start fetches origin/main first. A prompt makes no network
+    call (decision stale-install-cost): it moves only to the origin/main already fetched. Each case that holds the checkout still ends with its control:
     with the one blocker gone, the same checkout moves."""
 
     # The 51-worktree case builds 51 worktrees; this class does not repeat it.
@@ -5222,11 +5225,14 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         super().setUp()
         self.make_origin()
 
-    def fall_behind(self, **kwargs):
-        """Origin's main gains two commits. Returns (the checkout's HEAD, origin's new tip)."""
+    def fall_behind(self, fetched=False, **kwargs):
+        """Origin's main gains two commits, which the checkout has fetched only with `fetched`. Returns (the checkout's
+        HEAD, origin's new tip)."""
         old = self.head_sha()
         new = self.advance_origin_main(commits=2, **kwargs)
         self.assertNotEqual(old, new, "scope: origin did not move")
+        if fetched:
+            vcs(self.primary, "fetch", "-q", "origin")
         return old, new
 
     def branch_now(self):
@@ -5235,7 +5241,7 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
     def start(self, source="startup"):
         return "\n".join(self.run_hook(source=source))
 
-    def prompt(self, text=OWNER_PROMPT, transcript=None):
+    def prompt(self, text=OWNER_PROMPT, transcript=None, trace_file=None):
         """The output of every UserPromptSubmit command of this repo's settings.json, run as the harness runs them,
         with the config folder's hooks and lint folders linked to this tree. The case names no script, so the move may
         live in any of them."""
@@ -5245,8 +5251,9 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
                 self.link_to(os.path.join(HERE, "..", name), link)
         home = os.path.join(self.root, "home")
         os.makedirs(home, exist_ok=True)
-        _argv, env, _payload, where = self.hook_launch()
+        _argv, env, _payload, where = self.hook_launch(trace_file=trace_file)
         env.update(HOME=home, GIT_CONFIG_NOSYSTEM="1")
+        env.pop("MAILBOX_REPO", None)  # the mail poll has its own network call, and the caller's mailbox is real
         body = {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": where.replace("\\", "/"),
                 "prompt": text}
         if transcript is not None:
@@ -5435,15 +5442,25 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         self.assert_moved(self.start(), old, new, "at a startup start")
 
     def test_an_owner_prompt_moves_the_checkout_and_a_machine_prompt_does_not(self):
-        old, new = self.fall_behind()
+        old, new = self.fall_behind(fetched=True)
+        # Origin gains one more commit that the checkout has not fetched.
+        other = os.path.join(self.root, "other")
+        vcs(other, "commit", "-q", "--allow-empty", "-m", "not fetched")
+        vcs(other, "push", "-q", "origin", "HEAD:main")
         for text in MACHINE_PROMPTS:
             with self.subTest(prompt=text.split(">")[0]):
                 self.assert_held(self.prompt(text), old, "on a prompt the owner did not send")
-        self.assert_moved(self.prompt(), old, new, "on an owner prompt")
+        trace = os.path.join(self.root, "git-trace.log")
+        output = self.prompt(trace_file=trace)
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            calls = handle.read()
+        self.assertIn("trace: built-in: git ", calls, "scope: the trace recorded no git call of the prompt")
+        self.assertEqual(NETWORK_GIT.findall(calls), [], "an owner prompt ran a network git call")
+        self.assert_moved(output, old, new, "on an owner prompt")
 
     def test_an_owner_prompt_waits_while_an_agent_or_a_background_command_runs(self):
         # Each kind of job the harness starts, with the result it writes to a session's transcript.
-        old, new = self.fall_behind()
+        old, new = self.fall_behind(fetched=True)
         transcript = os.path.join(self.root, "transcript.jsonl")
         output = os.path.join(self.root, "tasks", "shell2.output")
         jobs = (
