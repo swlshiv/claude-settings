@@ -4387,7 +4387,8 @@ def run_claim(prs, runs, payload=None, **how):
 def case_claim_line_of_a_confirm_wakes_on_the_new_head():
     """The claim line in the output of a confirm call starts a watch of the claim head: a green run wakes with the CI line
     on that head and `run merge 12 --confirm`. The line is what starts it, so the `make merge` form, which is no merge call
-    to the recogniser, starts it too."""
+    to the recogniser, starts it too. The PR is read in the folder of its merge call, and in the shell's folder when the
+    line came from no merge call."""
     for command in ("merge 12 --confirm", 'make merge ARGS="12 --confirm"', "verdict merge 12 --confirm"):
         label = "claim line of %s" % command
         res = run_claim([pr(12)], [GREEN], claim_payload(command))
@@ -4395,6 +4396,13 @@ def case_claim_line_of_a_confirm_wakes_on_the_new_head():
         check("%s: the green line ends with run merge 12 --confirm" % label,
               first_line(res).endswith("; run merge 12 --confirm"), why(res))
         expect_watch(label, res, ["901"])
+
+    for command in ("cd {base}/clone && merge 12 --confirm", "merge -C {base}/clone 12 --confirm"):
+        res = folder_case(command, claim=CLAIM_OUTPUT)[0]
+        expect_verdict("claim line of %s: the clone's folder is read" % command, res, "green")
+    command = 'make merge ARGS="12 --confirm"'
+    res = folder_case(command, claim=claim_line(12, "hook-wave-2", SHA_B))[0]
+    expect_verdict("claim line of %s: the session's folder is read" % command, res, "red", sha7=SHA7_B)
 
 
 def case_claim_watch_waits_for_the_pr_to_show_the_claim_head():
@@ -5354,11 +5362,12 @@ def cd_base():
     return CD_BASE[0]
 
 
-def folder_case(command):
+def folder_case(command, claim=None):
     """Run `command` (with {base} for cd_base) from the session folder. PR 12 is red in the session's repo and green in
     the clone's. The confirm cases' pull request is open in the session's and merged in the clone's and the twin's.
     PR 5 is green in the clone's
-    and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
+    and red in the twin's. So each wake names the folder gh read. `claim` is a claim line that the call printed.
+    -> (the result, the fake verdict's env)."""
     base = cd_base()
     prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
            pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
@@ -5370,8 +5379,11 @@ def folder_case(command):
     env = verdict_env(green, merge_line(green))
     # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
     payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
-    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
-                   launcher=VERDICT_LAUNCHER if "4399" in command else None)
+    launcher = VERDICT_LAUNCHER if "4399" in command else None
+    if claim:
+        payload = dict(claim_payload(payload["tool_input"]["command"], claim), cwd=payload["cwd"])
+        env, launcher = dict(env, CI_WAKE_DEADLINE=BG_DEADLINE), FAST_SLEEP_LAUNCHER
+    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env, launcher=launcher)
     return res, env
 
 
