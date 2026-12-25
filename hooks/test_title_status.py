@@ -9,8 +9,9 @@ Contract:
 - hooks/title_status.py: CODES, code_of(title) -> (code or "", rest), short_name(repo name) -> the short name.
 - A work title is `<code> [<repo>] <Kind>: <words>`, and a role title `<code> [<repo>] <Role>`, with `[<repo>-c]` in a
   cloud session. At most 35 characters.
-- The rename check refuses new words or a new kind until the owner types a message or a pull request opens or merges.
-  A rename to or from a role title is always allowed.
+- The rename check refuses new words or a new kind until the owner types a message (a slash command and an answer in a
+  question box count) or a pull request opens or merges. A rename to or from a role title, a rename to `fin` and a
+  rename of another session are always allowed.
 - Words change only then (owner, card 1400, 04:06 CST Dec 25, 2026): the message line and the pull-request lines ask for
   fresh words; the next-step box, Stop and merge-queue lines say to keep the words and set only the code.
 - A PreToolUse hook of settings.json runs title_status.py on the two rename tools and refuses a wrong title.
@@ -52,7 +53,7 @@ MODULE = os.path.join(HERE, "title_status.py")
 LOCAL_TIME = os.path.join(HERE, "local_time.py")
 SESSION = "title-status-case"
 CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-22T18:00:00+00:00", "GH_REPO": "",
-           "CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_REMOTE_SESSION_ID": ""}
+           "CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_REMOTE_SESSION_ID": "", "CLAUDE_CODE_HOST_SESSION_ID": ""}
 
 
 DESKTOP_TOOL = "mcp__ccd_session_mgmt__set_session_title"
@@ -519,10 +520,10 @@ class WrapUp(Lines):
         self.assertIn("title to `?? [<repo>]", run.stdout, "the wired command printed no rename line: " + run.stderr)
 
 
-def renamed(title, session="session_abc"):
+def renamed(title, session="session_abc", call="t"):
     """A transcript record of a cloud session's own rename call."""
     return {"type": "assistant", "message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": "t", "name": CLOUD_TOOL, "input": {"session_id": session, "title": title}}]}}
+        {"type": "tool_use", "id": call, "name": CLOUD_TOOL, "input": {"session_id": session, "title": title}}]}}
 
 
 def cloud_env(where):
@@ -585,6 +586,17 @@ class Cloud(Lines):
             self.assertEqual([t for t in asked(out) if not t.startswith("bz ")], [])
             self.assert_rules(out, in_cloud=True)
             self.assert_bz(out)
+
+    def test_the_stop_form_check_reads_the_last_rename_that_worked(self):
+        env = {"CLAUDE_CODE_REMOTE": "true", "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_abc"}
+        bad = "rev [cs-c]: Wake Fixes"  # no kind: out of form
+        worked = [renamed(bad, call="a"), result_of("a", "Renamed.")]
+        refused = [renamed("rev [cs-c] Fix: Wake Fixes", call="b"), result_of("b", "Title refused.", True)]
+        for name, records in (("the last call worked", worked), ("a refused call follows", worked + refused)):
+            with self.subTest(name), mock.patch.dict(os.environ, env):
+                line = load_module().stop_line(transcript(folder(), records), False)
+                self.assertIsNotNone(line, "no form line for the title the session still shows")
+                self.assertIn("`%s` is out of form" % bad, line, "the line names another title")
 
     def test_settings_runs_it_after_the_cloud_box(self):
         with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
@@ -649,6 +661,21 @@ def result_of(call, text, is_error=False):
         {"type": "tool_result", "tool_use_id": call, "content": text, "is_error": is_error}]}}
 
 
+def asked_box(answer, is_error=False):
+    """An AskUserQuestion call and its result."""
+    question = {"question": "Which words?", "header": "Words", "options": [{"label": "Wake"}, {"label": "Keep"}]}
+    return [{"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "q", "name": "AskUserQuestion", "input": {"questions": [question]}}]}},
+        result_of("q", answer, is_error)]
+
+
+def slash_command(*tags):
+    """The record of a slash command the owner typed: its tags in the order the harness wrote them."""
+    lines = {"name": "<command-name>/ship</command-name>", "message": "<command-message>ship</command-message>",
+             "args": "<command-args>now</command-args>"}
+    return user_record("\n".join(lines[t] for t in tags))
+
+
 def shell_call(command, output, is_error=False):
     """A Bash call and its result."""
     return [{"type": "assistant", "message": {"role": "assistant", "content": [
@@ -683,18 +710,21 @@ class RenameCheck(unittest.TestCase):
         self.assertIsNotNone(found, "the hook command names no mode")
         return found.group(1)
 
-    def rename(self, title, in_cloud=False, raw=None, records=None):
-        """-> (the refusal reason or None, the run, the files changed)."""
+    def rename(self, title, in_cloud=False, raw=None, records=None, target=None, tool=None):
+        """-> (the refusal reason or None, the run, the files changed). `target` and `tool`: the session the call names
+        and the rename tool, by default this session's own. This desktop session's own id is `local_me`."""
         flag = self.flag()
         where = folder()
-        tool, session = (CLOUD_TOOL, "session_abc") if in_cloud else (DESKTOP_TOOL, "self")
+        own_tool, session = (CLOUD_TOOL, "session_abc") if in_cloud else (DESKTOP_TOOL, "self")
+        tool, session = tool or own_tool, target or session
         if raw is None:
             body = {"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": tool,
                     "tool_input": {"session_id": session, "title": title}, "cwd": where}
             body["transcript_path"] = transcript(where, records or [user_record("go")])
             raw = json.dumps(body)
         before = cost_probe.snapshot(where)
-        run = cost_probe.run_hook(MODULE, raw, where, env=cloud_env(where) if in_cloud else env_for(where), args=(flag,))
+        env = cloud_env(where) if in_cloud else dict(env_for(where), CLAUDE_CODE_HOST_SESSION_ID="local_me")
+        run = cost_probe.run_hook(MODULE, raw, where, env=env, args=(flag,))
         changed = [f for f in cost_probe.written(before, cost_probe.snapshot(where)) if f != "events.log"]
         out = output_of(run)
         if out.get("permissionDecision") == "deny":
@@ -756,15 +786,15 @@ class RenameCheck(unittest.TestCase):
 
     LAST = "mq [cs] Plumb: Title Shape"
 
-    def assert_locked(self, name, records, title="mq [cs] Plumb: Wake Fixes", in_cloud=False):
+    def assert_locked(self, name, records, title="mq [cs] Plumb: Wake Fixes", in_cloud=False, **call):
         with self.subTest(name):
-            reason = self.rename(title, in_cloud, records=records)[0]
+            reason = self.rename(title, in_cloud, records=records, **call)[0]
             self.assertIsNotNone(reason, "new words or a new kind passed with nothing to allow them")
             self.assertRegex(reason, r"(?i)\bmessage\b", "the refusal does not say when the words may change")
 
-    def assert_free(self, name, records, title="mq [cs] Plumb: Wake Fixes", in_cloud=False):
+    def assert_free(self, name, records, title="mq [cs] Plumb: Wake Fixes", in_cloud=False, **call):
         with self.subTest(name):
-            self.assertIsNone(self.rename(title, in_cloud, records=records)[0], "an allowed rename was refused")
+            self.assertIsNone(self.rename(title, in_cloud, records=records, **call)[0], "an allowed rename was refused")
 
     def test_new_words_wait_for_the_owners_message_or_a_pull_request(self):
         last = own_rename(self.LAST)
@@ -792,6 +822,20 @@ class RenameCheck(unittest.TestCase):
         self.assert_locked("cloud: a GitHub event is not the owner",
                            cloud + [user_record("<github-webhook-activity>CI failed</github-webhook-activity>")],
                            "mq [cs-c] Plumb: Wake Fixes", True)
+        self.assert_locked("this session by its own id", last, target="local_me")
+        self.assert_locked("cloud: this session by its own id", cloud, "mq [cs-c] Plumb: Wake Fixes", True,
+                           target="session_abc")
+        self.assert_locked("auto-merge switched off merges nothing",
+                           last + shell_call("gh pr merge 7 --disable-auto", ""))
+        post = "gh api repos/o/r/pulls -f title=t -f head=h -f base=main --jq .number"
+        self.assert_locked("a failed create by gh api", last + shell_call(post, "Exit code 1\n422", is_error=True))
+        self.assert_locked("a list of pull request numbers", last + shell_call(
+            "gh api repos/o/r/pulls --jq '.[0].number'", "7\n"))
+        stopped = user_record([{"type": "text", "text": "[Request interrupted by user for tool use]"}])
+        self.assert_locked("an interrupt note is no message", last + [stopped])
+        self.assert_locked("a refused question box", last + asked_box("The user doesn't want to proceed.", True))
+        self.assert_locked("a local command's output alone", last + [user_record(
+            "<local-command-stdout>done</local-command-stdout>")])
 
     def test_a_code_or_ending_change_and_each_allowing_event_pass(self):
         last = own_rename(self.LAST)
@@ -812,6 +856,20 @@ class RenameCheck(unittest.TestCase):
                          last + [create, result_of("m", json.dumps({"number": 7, "html_url": URL}))])
         self.assert_free("a pull request merged", last + shell_call(
             "~/.claude/bin/merge 7 --confirm", MERGED_AS_LINE.format(n=7, commit="abc1234def") + "\n"))
+        self.assert_free("a slash command, message tag first", last + [slash_command("message", "name")])
+        self.assert_free("a slash command, name tag first", last + [slash_command("name", "message", "args")])
+        self.assert_free("an answer in a question box", last + asked_box(
+            'Your questions have been answered: "Which words?"="Wake".'))
+        self.assert_free("a pull request opened by gh api that prints its number", last + shell_call(
+            "gh api repos/o/r/pulls -f title=t -f head=h -f base=main --jq .number", "7\n"))
+        self.assert_free("fin may change the words", last, "fin [cs] Plumb: Wake Fixes")
+        self.assert_free("cloud: fin may change the words", [renamed("mq [cs-c] Plumb: Title Shape")],
+                         "fin [cs-c] Plumb: Wake Fixes", True)
+        self.assert_free("another session is renamed", last, target="local_other")
+        self.assert_free("a cloud session renamed from a computer", last, "mq [cs-c] Plumb: Wake Fixes",
+                         target="session_other", tool=CLOUD_TOOL)
+        self.assert_free("cloud: another session is renamed", [renamed("mq [cs-c] Plumb: Title Shape")],
+                         "mq [cs-c] Plumb: Wake Fixes", True, target="session_other")
         self.assert_free("a first title", [user_record("go")])
         self.assert_free("another session's rename", [renamed("mq [cs-c] Plumb: Title Shape", "session_other")],
                          "mq [cs-c] Plumb: Wake Fixes", True)
