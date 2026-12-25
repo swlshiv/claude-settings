@@ -1,0 +1,11 @@
+{
+ "id": "own-update-idle-branches-too",
+ "at": "2026-12-24T19:26:00-06:00",
+ "title": "A start also updates a clean branch with no commits of its own",
+ "ruling": "Owner, saved on the waiting page at 19:26 CST Dec 24, card 1383: option A: the session-start update also moves a clean branch that has no commits of its own. Probe and tests come first (card 1350).",
+ "quote": "A: Yes, idle branches too",
+ "source": "answers/move-clean-branch-with-no-commits on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fast-forward-clean-start"
+}

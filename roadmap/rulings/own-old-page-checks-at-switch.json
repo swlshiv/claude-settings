@@ -1,0 +1,11 @@
+{
+ "id": "own-old-page-checks-at-switch",
+ "at": "2026-12-24T19:26:00-06:00",
+ "title": "Old page checks go at the switch only if pages are effortless everywhere",
+ "ruling": "Owner, saved on the waiting page at 19:26 CST Dec 24, card 1351: remove the old page checks at the switch if all repos and sessions, present and new, can create their pages with no effort in one go.",
+ "quote": "it depends on if we successfully build the pages for all repos in one shot go or not like if it'll be easy for all repos/sessions and future/new repos to create pages effortlessly then yeah probs delete on switch over",
+ "source": "answers/old-page-checks-at-cutover on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}

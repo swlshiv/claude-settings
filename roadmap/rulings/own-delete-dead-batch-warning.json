@@ -1,0 +1,11 @@
+{
+ "id": "own-delete-dead-batch-warning",
+ "at": "2026-12-24T19:26:00-06:00",
+ "title": "Delete the stuck-batch warning that never fires",
+ "ruling": "Owner, saved on the waiting page at 19:26 CST Dec 24, card 1359: option A, delete the stuck-batch warning.",
+ "quote": "A: Delete it",
+ "source": "answers/dead-batch-warning on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "batch-label-setter"
+}
