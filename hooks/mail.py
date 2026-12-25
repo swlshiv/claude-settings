@@ -54,7 +54,7 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
-NO_ACCESS = re.compile(r"returned error: 40[13]\b|[Rr]epository not found|repository '[^']*' not found")  # git's words for a refused repository
+NO_ACCESS = re.compile(r"Authentication failed|could not read (Username|Password)|returned error: 40[13]\b|[Rr]epository not found|repository '[^']*' not found")  # git's words for a refused repository
 FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
@@ -136,7 +136,7 @@ def refusal(stderr, env):
     repositories attached to it, and GitHub answers for any other one as for a wrong login or a missing repository."""
     text = reason(stderr)
     slug = shared_names.lane_source_repo({"source_url": env.get("MAILBOX_REPO")})
-    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not (text == "auth" or NO_ACCESS.search(stderr or "")):
+    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not NO_ACCESS.search(stderr or ""):
         return text
     return "%s. This cloud session has no access to the mailbox: %s. Then start `~/.claude/bin/mail wait` in the background." % (
         text, shared_names.mailbox_attach(slug))
