@@ -110,7 +110,7 @@ def stamp_git(root, *a):
     if program == "git":  # resolve_program names the bare word when PATH holds no git
         program = next((f for d in GIT_FOLDERS if (f := _m.shutil.which("git", path=d))), "git")
     import git_reads  # hooks/git_reads.py, on sys.path from the top of merge.py
-    return git_reads.retry_lock_loss(a, lambda: _m.sh([program, "-C", root, *a]))
+    return git_reads.retry_lock_loss(a, lambda: _m.sh([program, "-C", root, *a]), root)
 
 def head_none_stamp(root, head, path, branch=None, base="main"):
     """-> the stamp object at commit `head` when that stamp sets merge.requiredChecks "none" and the PR changes requiredChecks against its merge-base with origin/`base` (the local `base` when that ref is missing), else None.

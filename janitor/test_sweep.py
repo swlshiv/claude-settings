@@ -12180,6 +12180,59 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertKept(tree, out)
         self.assertReason(tree, out, "unreadable-subject: the dirty files could not be read")
 
+    def test_a_preview_and_a_confirm_run_clear_a_dead_ref_lock_and_name_it(self):
+        bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
+        sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
+        for branch, flags in (("side-preview", ()), ("side-confirm", ("--confirm",))):
+            with self.subTest(flags=flags):
+                require(run_vcs(bare, "update-ref", "refs/heads/" + branch, sha).returncode == 0, "no " + branch)
+                held = os.path.join(self.repo, ".git", "refs", "remotes", "origin", branch + ".lock")
+                write(held, "")
+                os.utime(held, (time.time() - 630,) * 2)
+                with mock.patch.object(sweep.git_reads, "git_processes", lambda: [], create=True), \
+                        mock.patch.object(sweep.git_reads, "FETCH_LOCK_PAUSE", 0):
+                    out = self.run_sweep(0, flags=flags)  # the real clock: the lock's age is its mtime's
+                self.assertFalse(os.path.lexists(held), "the dead ref lock was not cleared\n" + out)
+                self.assertRegex(out, r"ref-lock: cleared .*%s\.lock \(empty, 10 min old\)" % branch)
+                self.assertNotIn("git fetch failed:", out, "a fetch that then succeeded is reported as failed")
+
+    def test_the_session_end_deadline_bounds_the_retry_and_the_fetch_after_a_clear(self):
+        """Each fetch takes 9 s of a fake clock and the retry's pause 2 s. A fetch is bounded by min(10, time left),
+        and none starts with no time left. A retry that finds no time left keeps git's own lock error."""
+        bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
+        sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
+        for name, budget, want in (("time for three", 25.0, [10, 10.0, 5.0]), ("time for two", 20.0, [10, 9.0]),
+                                   ("under 2 s after the first", 10.5, [10])):
+            with self.subTest(name):
+                branch = "side%d" % budget
+                require(run_vcs(bare, "update-ref", "refs/heads/" + branch, sha).returncode == 0, "no " + branch)
+                held = os.path.join(self.repo, ".git", "refs", "remotes", "origin", branch + ".lock")
+                write(held, "")
+                os.utime(held, (time.time() - 630,) * 2)
+                # no fetch record of the row before, which would throttle this row's fetch
+                shutil.rmtree(os.path.dirname(sweep._fetch_record_path("any")), ignore_errors=True)
+                clock, seen, real = [1000.0], [], sweep._nowindow.run
+
+                def run(argv, *args, **kwargs):
+                    if "fetch" not in argv:
+                        return real(argv, *args, **kwargs)
+                    seen.append(kwargs.pop("timeout", None))
+                    done = real(argv, *args, **kwargs)
+                    clock[0] += 9
+                    return done
+
+                timer = mock.Mock(wraps=time)
+                timer.sleep = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+                with _clock_only(clock), mock.patch.object(sweep.git_reads, "time", timer), \
+                        mock.patch.object(sweep.git_reads, "git_processes", lambda: [], create=True), \
+                        mock.patch.object(sweep._nowindow, "run", run), sweep.git_reads.reads_bounded():
+                    out = self.run_sweep(0, flags=("--confirm", "--deadline-seconds", deadline_for(budget)))
+                self.assertEqual(seen, want, "the fetch starts and their limits\n" + out)
+                if len(want) == 1:
+                    told = [line for line in out.splitlines() if "git fetch failed:" in line]
+                    self.assertEqual(len(told), 1, "scope: not one failed fetch in the report\n" + out)
+                    self.assertIn("cannot lock ref", told[0], "git's own lock error is dropped from the report")
+
     def test_a_failed_fetch_is_reported_once_and_is_no_trees_reason(self):
         """A held lock on a tracking ref fails the run's fetch. The report says so once, with git's words.
         A conflicted tree and a tree with a failed status read each keep their own reason."""
@@ -12187,7 +12240,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
         require(run_vcs(bare, "update-ref", "refs/heads/side", sha).returncode == 0, "no side ref")
-        write(os.path.join(self.repo, ".git", "refs", "remotes", "origin", "side.lock"), "")
+        write(os.path.join(self.repo, ".git", "refs", "remotes", "origin", "side.lock"), "x\n")  # an empty one reads as dead
 
         def fail(argv, cwd):
             return "status" in argv and _aimed_at(blind, argv, cwd)

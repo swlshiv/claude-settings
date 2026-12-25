@@ -412,7 +412,7 @@ def judge_mail(args):
     if not env.get("MAILBOX_REPO"):
         raise unknown("the mail cannot be read: MAILBOX_REPO is not set")
     try:
-        mail_tip = mail.sync(env, mail.TRANSFER_BOUND)  # before the record branch: a capture lands before its take
+        mail_tip = mail.sync(env, None)  # before the record branch: a capture lands before its take
     except mail.MailError as err:
         raise unknown("the mail cannot be read: %s" % err)
 
