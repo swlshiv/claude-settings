@@ -11887,6 +11887,12 @@ async function answerWithoutSend(t, { width, scheme }) {
   assert.ok(Math.abs(dropped[B].top - scrolled[B].top) <= 1, `the card below moved when the held card dropped: ${scrolled[B].top} to ${dropped[B].top}`);
 }
 
+// The empty height under a card's last child, inside its padding and border: what a held height leaves blank.
+const blankUnder = (locator) => locator.evaluate((c) => {
+  const s = getComputedStyle(c);
+  return c.getBoundingClientRect().bottom - c.lastElementChild.getBoundingClientRect().bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth);
+});
+
 // An answered card at load takes its receipt's own height. A group member stays in its section until the whole
 // group is answered, so it is a receipt card in view. The hosted page takes the items and the answers in one read; on the claude.ai page the answers
 // may arrive after the items and the meta, so it paints the full card first and may shrink it once. Only the hosted page paints no other height.
@@ -11909,9 +11915,10 @@ for (const late of [false, true]) for (const width of [390, 1100]) {
     await done.locator(":scope > .receipt").waitFor();
     await frameWait(page, 4);
     const got = await done.evaluate((c) => {
-      const b = c.getBoundingClientRect(), s = getComputedStyle(c);
-      return { group: c.closest("section").id, top: b.top, h: b.height, blank: b.bottom - c.lastElementChild.getBoundingClientRect().bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth), painted: window.__painted };
+      const b = c.getBoundingClientRect();
+      return { group: c.closest("section").id, top: b.top, h: b.height, painted: window.__painted };
     });
+    got.blank = await blankUnder(done);
     assert.equal(got.group, "group-pair", "fixture: the answered card left its group, so it is not a card that stays in its section");
     assert.ok(got.top >= 0 && got.top < 1600, `fixture: the answered card is not in view at load, top ${got.top}`);
     assert.ok(got.blank <= 1, `an answered card holds a blank area under its receipt at load: ${Math.round(got.blank)}px of a ${Math.round(got.h)}px card`);
@@ -11919,6 +11926,63 @@ for (const late of [false, true]) for (const width of [390, 1100]) {
     assert.ok(got.painted.length > 0, "fixture: no painted frame of the answered card was recorded");
     const other = got.painted.filter((h) => Math.abs(h - got.h) > 1);
     assert.equal(other.length, 0, `an answered card was painted at ${Math.round(other[0])}px before it took its ${Math.round(got.h)}px at load, so what is below it moved`);
+  });
+}
+
+// An answered card above the screen when the answers land: the card he reads stays put, though the answered card drops its full height and the
+// seen divider comes in above what he reads. The answered card has the highest number, so it is in the first group, above the cards he reads.
+// Scroll anchoring is off, as in Safari. 4px covers whole-pixel scroll rounding.
+for (const failed of [false, true]) for (const width of [390, 1100]) {
+  const which = failed ? "after a failed first answers read" : "with the answers read last";
+  test(`an answered card above the screen at load leaves the card he reads in place, ${which}, at ${width} wide`, async (t) => {
+    const items = [mk("done", 20, { context: LONG, group: "pair" }), mk("open", 21, { group: "pair" }), ...Array.from({ length: 8 }, (_, i) => mk("fill-" + i, 3 + i, { context: LONG }))];
+    const answers = { done: { item: "done", n: 20, at: "2026-10-29T14:00:00Z", choice: "a", note: "" } };
+    const [done, reading] = [items[0], items.find((x) => x.id === "fill-5")];
+    const page = await open(t, { viewport: { width, height: 800 }, items, answers, meta: { writer: "triage" }, [failed ? "failRead" : "holdRead"]: ["answers"] });
+    if (!page) return;
+    await noAnchor(page);
+    await settleAt(page, reading, "top", 100);
+    const before = await cardMap(page);
+    assert.ok(before["item-done"].bottom < 0, `fixture: the answered card is not above the screen, its bottom is ${before["item-done"].bottom}`);
+    // The error strip leaves on the good read. The room it takes above the list is the only move allowed, up.
+    const strip = failed ? await page.evaluate(() => {
+      const e = document.getElementById("unread"), list = document.getElementById("list");
+      if (!e.firstElementChild) return 0;
+      const shown = list.getBoundingClientRect().top;
+      e.style.display = "none";
+      const gone = list.getBoundingClientRect().top;
+      e.style.display = "";
+      return shown - gone;
+    }) : 0;
+    if (failed) assert.ok(strip > 0, "fixture: no error strip takes room above the list after the failed read");
+    await page.evaluate(() => window.__recoverRead("answers"));
+    await card(page, done).locator(":scope > .receipt").waitFor({ state: "attached" });
+    await frameWait(page, 6);
+    if (failed) assert.equal(await page.locator("#unread > *").count(), 0, "fixture: the error strip stayed after the good read");
+    const moved = (await cardMap(page))["item-fill-5"].top - before["item-fill-5"].top;
+    assert.ok(moved <= 4 && moved >= -strip - 4, `the card he reads moved ${Math.round(moved)}px when the answers landed${failed ? `, more than the ${Math.round(strip)}px the error strip took` : ""}`);
+    const blank = await blankUnder(card(page, done));
+    assert.ok(blank <= 1, `an answered card above the screen holds ${Math.round(blank)}px of blank area after the answers land`);
+  });
+}
+
+// An answer that asked back, then filed: until the receipts land the card asks again, then it turns into a receipt. That is still the load.
+for (const width of [390, 1100]) {
+  test(`at load, an answered card that asked back and was filed holds no blank area once the receipts land, at ${width} wide`, async (t) => {
+    const items = [mk("done", 1, { context: LONG, group: "pair", reply: "Red, not grey.", replied: "2026-10-29T15:00:00Z" }), mk("open", 2, { group: "pair" })];
+    const answers = { done: { item: "done", n: 1, at: "2026-10-29T14:00:00Z", choice: "none", note: "Which one is grey?" } };
+    const receipts = { done: { read: "2026-10-29T16:00:00Z", filed: "2026-10-29T16:00:00Z" } };
+    const page = await open(t, { viewport: { width, height: 1600 }, items, answers, receipts, holdReceipts: true, meta: { writer: "triage" } });
+    if (!page) return;
+    await noAnchor(page);
+    await frameWait(page, 4);
+    const done = card(page, items[0]);
+    assert.equal(await done.locator(":scope > .receipt").count(), 0, "fixture: the card is a receipt before the receipts land, so the filing does not change it");
+    await page.evaluate(() => window.__releaseReceipts());
+    await done.locator(":scope > .receipt").waitFor();
+    await frameWait(page, 4);
+    const blank = await blankUnder(done);
+    assert.ok(blank <= 1, `a filed card holds ${Math.round(blank)}px of blank area once the receipts land at load`);
   });
 }
 
