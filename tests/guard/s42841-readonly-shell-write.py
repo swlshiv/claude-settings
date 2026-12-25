@@ -275,6 +275,18 @@ def build_e7_temp():
 lazy_fixture([E7_HOME_REPO, E7_HOME, E7_RED], build_e7_home)
 lazy_fixture([E7_TEMP_REPO], build_e7_temp)
 
+# A repo unrelated to E7_HOME's clone: no origin, so it is no separate clone of it, and it sits under ROOT but outside
+# RO_TEMP, the folder the guard reads as the temp folder (TEMP_DIR), so the temp exemption does not apply.
+E7_UNRELATED = os.path.join(ROOT, "e7-unrelated")
+
+
+def build_e7_unrelated():
+    """A repo with no origin, in no checkout of E7_HOME's clone, outside the temp folder."""
+    make_repo(E7_UNRELATED, {"f.txt": "other\n"})
+
+
+lazy_fixture([E7_UNRELATED], build_e7_unrelated)
+
 
 def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT):
     """One case: an agent runs `command` in `cwd` (an Explore with no home, unless the caller names a role and an id),
@@ -347,6 +359,11 @@ e7_refuse("other-checkout: a reviewer with a home runs git -C its primary checko
           agent_type="reviewer", agent_id=E7_HOME_AGENT)
 e7_refuse("other-checkout: a reviewer with a home cd's into its primary checkout and switches main is refused",
           "cd %s && git switch main" % slash(E7_HOME_REPO), cwd=E7_HOME, rule="other-checkout",
+          agent_type="reviewer", agent_id=E7_HOME_AGENT)
+# The readonly arm's home branch: the folder is in no checkout of this clone, so other-checkout passes it, and it is
+# no home, red-run folder, temp folder or scratchpad, so readonly-shell-write refuses it.
+e7_refuse("readonly-shell-write: a reviewer with a home runs git -C an unrelated repo's checkout --detach is refused",
+          "git -C %s checkout --detach" % slash(E7_UNRELATED), cwd=E7_HOME,
           agent_type="reviewer", agent_id=E7_HOME_AGENT)
 
 # Open false alarms of this rule, pinned as main judges them today: this change moves neither outcome. A fetcher (an
