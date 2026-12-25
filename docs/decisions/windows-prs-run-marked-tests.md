@@ -48,7 +48,7 @@ A Windows-only break in an unmarked guard or git-half test now reaches main. A r
 
 ## Departs from
 
-- The plain words of the 21:19 CST Nov 24 ruling. Fourteen flag-gated Windows jobs still run whole on a ready PR that touches their files. The merge job's two launcher steps also run whole.
+- The plain words of the 21:19 CST Nov 24 ruling. Sixteen flag-gated Windows jobs still run whole on a ready PR that touches their files. The merge job's two launcher steps also run whole.
 - Decision `ci-cut-in-steps`, rule R4a, as it stood on main: Windows shards on a pull request ran under their scope flag. Now the 13 shard jobs do not run on a pull request.
 - The full Windows shards on a ready pull request, from roadmap step R62. Its record lives on the roadmap branch, not on main.
 
