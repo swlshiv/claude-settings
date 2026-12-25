@@ -431,8 +431,8 @@ class ReviewFixBase(tm.ReviewEnv):
     def two_rounds(self, first="PASS"):
         return ("--round", f"1:reviewer:sonnet:{first}", "--round", "2:reviewer:sonnet:PASS")
 
-    def test_a_failed_fix_check_in_a_log_with_a_later_round_is_refused(self):
-        # A FAIL fix check from A followed by round 2 reads as the last word, so no later PASS fix check is accepted. The refusal names the two logs to post.
+    def test_a_failed_fix_verifier_in_a_log_with_a_later_round_is_refused(self):
+        # A FAIL fix verifier from A, in one log with a newer round, reads as the last word and shuts out any later PASS one. The refusal names both logs to post.
         for first in ("PASS", "FAIL"):
             with self.subTest(round_one=first):
                 host = self.record_host(tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=(f"Round 1: reviewer, sonnet, {first}",))))
@@ -441,7 +441,7 @@ class ReviewFixBase(tm.ReviewEnv):
                 self.assertIn(tm.REVIEW_OLD_HEAD[:9], err, "the refusal does not name the head the failed fix check read from:\n" + err)
                 self.assertIn("no Fix check line", err, "the refusal does not name the new round's log with no Fix check line:\n" + err)
 
-    def test_the_logs_that_keep_a_failed_fix_check_before_its_next_round_are_accepted(self):
+    def test_the_logs_that_keep_a_failed_fix_verifier_before_its_next_round_are_accepted(self):
         first = tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_PASS))
         failed = tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=tm.REVIEW_PASS, fix=(tm.fix_verifier_line("FAIL"),)))
         second = tm.review_comment(3, 7, tm.record_text(head=self.EARLIER_HEAD, rounds=tm.ROUNDS_PASSED_TWO))
