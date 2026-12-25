@@ -2701,9 +2701,9 @@ def _rewritten(segments, path: str) -> bool:
 def _script_file_hit(raw: str, cwd: str, predicate) -> str:
     """The test path a script file run by `python3 f.py` or `node f.js` writes: the file as it stands on
     disk, and each heredoc body of the same command that writes it before the run. When such a heredoc overwrites
-    the file, the text judged starts there and the disk copy is not read. The disk copy of a `test_*` script that
-    `predicate` accepts and that lies in a repository (a test script run by name) is not read either: a builder
-    cannot write it. A folder, a missing or an unreadable file is no hit. `__file__` and `__dirname` are the
+    the file, the text judged starts there and the disk copy is not read. The disk copy is not read either when its real
+    path is a `test_*` script that `predicate` accepts and that lies in a repository (a test script run by name):
+    a builder cannot write it. A folder, a missing or an unreadable file is no hit. `__file__` and `__dirname` are the
     script's own path and folder."""
     from guard_paths import repo_rel   # loads after this file
     ends = []
@@ -2731,8 +2731,9 @@ def _script_file_hit(raw: str, cwd: str, predicate) -> str:
                   for made, body, replaces in written.get(path, ()) if made < number]
         last = max((i for i, (_body, replaces) in enumerate(before) if replaces), default=None)
         bodies = [(body, False) for body, _replaces in before[last or 0:]]
-        if last is None and not (basename(path).startswith("test_") and predicate(path, at)
-                                 and repo_rel(path, at, outside=False) is not None):
+        real = os.path.realpath(path)   # a link may spell a writable file as a test of the repository
+        if last is None and not (basename(real).startswith("test_") and predicate(real, at)
+                                 and repo_rel(real, at, outside=False) is not None):
             bodies.append(_read_script(path))
         for body, cut in bodies:
             if not body:
