@@ -2218,6 +2218,54 @@ class StalledStep(UpkeepFixture):
         self.assertEqual(self.code, 1, "a stalled step must exit 1")
 
 
+class ItemsFromStore(UpkeepFixture):
+    """--items-from <waiting folder> fills the live items from the store's items/<id>.json docs."""
+
+    def row_and_doc(self):
+        """(the row the build keeps, the store doc that holds it among other fields)."""
+        row = dict(self.item(12, home="step c1", status="open", lane="x"), owner="session_a")
+        return row, dict(row, title="A question")
+
+    def store(self, docs):
+        items = pathlib.Path(self.tmp.name) / "waiting" / "items"
+        items.mkdir(parents=True)
+        for doc_id, data in docs.items():
+            (items / (doc_id + ".json")).write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+        return str(items.parent)
+
+    def live_blocks(self, folder):
+        """(the baked live block, the status file's stalled block) of a build from main that reads the store."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", str(self.status),
+                              "--live", str(self.live), "--items-from", folder)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --items-from:\n" + out)
+        self.assertIn(code, (0, 1), out)
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        return build_info(self.out.read_text(encoding="utf-8"))["live"], status["build"]["stalled"]
+
+    def test_the_store_fills_the_items_of_a_live_file_that_holds_none(self):
+        self.publish(sessions=[])
+        row, doc = self.row_and_doc()
+        live, stalled = self.live_blocks(self.store({"q": doc}))
+        self.assertEqual(live["pageItems"], [row], "the live items are not the store's rows")
+        self.assertEqual((stalled["items"], stalled.get("itemsWhy")), ([{"n": 12, "lane": "x"}], None),
+                         "the status file does not read the store's item")
+
+    def test_the_store_wins_over_the_items_of_the_live_file(self):
+        self.publish(sessions=[], items=[self.item(99, status="open", lane="y")])
+        row, doc = self.row_and_doc()
+        live, stalled = self.live_blocks(self.store({"q": doc}))
+        self.assertEqual(live["pageItems"], [row], "the live file's items beat the store's")
+        self.assertEqual(stalled["items"], [{"n": 12, "lane": "x"}])
+
+    def test_an_unreadable_store_doc_reads_the_items_unknown(self):
+        self.publish(sessions=[], items=[self.item(99, status="open", lane="y")])
+        live, stalled = self.live_blocks(self.store({"q": self.row_and_doc()[1], "bad": "{not json"}))
+        self.assertIsNone(live["pageItems"], "an unreadable doc left a list of items")
+        self.assertIsNone(stalled["items"], "an unreadable doc left a list of stalled items")
+        self.assertTrue(str(stalled.get("itemsWhy")).startswith("unknown"), stalled)
+
+
 class StalledItem(UpkeepFixture):
     """A waiting-page item whose answer went to a lane that is gone. An open item (status not closed) whose `lane`
     is set and not live prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and the build exits
