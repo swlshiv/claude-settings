@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit adc478a16436973c9254df22625fde2f4649d143
+Built from commit 3ced3c0a4da784b728cf8b5e9d7c10dac91706ef
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -458,6 +458,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `one-browser-setup-no-apt` | Roadmap step c78 (one shared browser-test setup), 2026-10-26: one composite action installs the browser-test setup for every repo, so a CI fix lands once. | [`docs/decisions/one-browser-setup-no-apt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/one-browser-setup-no-apt.md) |
 | `outbox-ruling-home-check` | When triage reports status, a check lists each owner ruling in the outbox. | [`docs/decisions/outbox-ruling-home-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/outbox-ruling-home-check.md) |
 | `owner-override` | The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. | [`docs/decisions/owner-override.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/owner-override.md) |
+| `page-call-one-form` | Owner, 16:47 CST Dec 24, 2026: tool names in the checks "can keep chagning based on cloud/mac/windows/software/platform", so he asked for "some sort of shared helper concepts". | [`docs/decisions/page-call-one-form.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/page-call-one-form.md) |
 | `page-moves-off-claude-artifacts` | Status: accepted for host, as of 16:46 CST Dec 10, 2026. | [`docs/decisions/page-moves-off-claude-artifacts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/page-moves-off-claude-artifacts.md) |
 | `page-reply-in-proportion` | Owner, 21:31 CST Dec 11, 2026, waiting-page chat, "approved" on option a: a model judge reads each write of a page item's `reply` beside the owner's latest comment on that item, and refuses a reply that is not in proportion to it. | [`docs/decisions/page-reply-in-proportion.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/page-reply-in-proportion.md) |
 | `page-writer-only` | Rule `page-writer-only` refuses an item write of this repo's waiting page unless the session holds `lease/triage` under its own id. | [`docs/decisions/page-writer-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/page-writer-only.md) |
