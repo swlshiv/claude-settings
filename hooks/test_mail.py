@@ -922,6 +922,8 @@ class RefusedLogin(MailCase):
     def test_a_cloud_read_that_fails_for_another_cause_names_no_attach(self):
         lost = "fatal: unable to access '%s/': Could not resolve host: github.com\n" % self.MAILBOX
         self.assertNotIn("add_repo", self.unknown_line(lost))
+        self.assertNotIn("add_repo", self.unknown_line("error: cannot open mail.git/FETCH_HEAD: Permission denied\n"),
+                         "a local file that git may not open is no refused repository")
         self.assertNotIn("add_repo", self.unknown_line(self.NO_LOGIN, repo="https://git.example.invalid/box.git"),
                          "add_repo attaches a GitHub repository only")
 

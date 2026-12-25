@@ -547,6 +547,8 @@ class SharedConstants(unittest.TestCase):
             address = json.load(handle)["env"]["MAILBOX_REPO"]
         self.assertEqual("https://github.com/%s.git" % getattr(shared_names, "MAILBOX_SLUG", None), address,
                          "a lane start names another mailbox than the one the mail tool reads")
+        with open(os.path.join(REPO, "hooks", "session_start.sh"), encoding="utf-8") as handle:
+            self.assertIn("`%s`" % shared_names.MAILBOX_SLUG, handle.read(), "the start line for mail names another mailbox")
 
     def test_the_helper_takes_the_step_lease_name_from_shared_names(self):
         self.assertIn("step_lease_name", imported_from_shared_names(HELPER),

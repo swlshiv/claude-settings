@@ -431,11 +431,12 @@ LANE_BODY = "Build the widget pruning exporter so stale widgets leave the nightl
 
 
 def lane_prompt(body=LANE_BODY):
-    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, then `body`."""
+    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, mailbox line, then `body`."""
     import shared_names  # hooks/ is on sys.path
     slug, topic = "zebra-slug", "quokka-topic"
     return "\n".join(["Grant: none", shared_names.lane_brief_line(slug, topic), shared_names.lane_switch_line(slug),
-                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic)] + ([body] if body else []))
+                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic),
+                      shared_names.lane_mail_line()] + ([body] if body else []))
 
 
 def lane_fields():
@@ -478,7 +479,8 @@ def lane_start_and_lane_brief_get_the_block_and_need_no_line():
             problems += expect(sent[field].startswith(payload["tool_input"][field] + "\n\n" + MARK),
                                "%s: %s does not hold the text then the block: %r" % (tool, field, sent[field][-200:]))
             words = " ".join(c.starts()[0]) if c.starts() else ""
-            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words,
+            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words
+                               and "mailbox" not in words,
                                "%s: the words searched are not the body's: %r" % (tool, words))
             problems += expect(refusal(payload) is None, "%s: still refused with no Prior work line" % tool)
     return problems
