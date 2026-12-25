@@ -50,9 +50,7 @@ def ready_line_pattern(fmt):
 
 RECORDS_STEP = "Rules and records move together"  # the checks.yml step that uses $/actions/claude-md-cites; it reads the PR body, so a run with no body skips it (bin/cheap-lints)
 
-import workflow_steps  # noqa: E402  the one home of how a readyChecks name is read; merge.py has put lint/ on sys.path
-READY_JOB_PREFIX = workflow_steps.READY_JOB_PREFIX
-ready_job_groups = workflow_steps.ready_job_groups
+from workflow_steps import READY_JOB_PREFIX, ready_job_groups  # noqa: E402  the one home of how a readyChecks name is read; merge.py has put lint/ on sys.path
 
 # The detail bin/ci-job prints for a listed (--step) step it cannot run because it is an action (its `uses:` key): bin/ci-job plan() says `an action (uses: X); CI runs it`
 # and its --step branch wraps it as `--step named it, but it did not run (<state>): <detail>`. The copy here is of that text; bin/ci-job is a script with no import, so the two files cannot share a constant.
