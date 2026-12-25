@@ -4965,13 +4965,21 @@ def case_background_ready_ends_silent_when_the_pr_closes():
 def case_background_merge_ready_watches_the_head_then_says_the_next_step():
     """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
     re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
-    12 --confirm`."""
+    12 --confirm`, for a repo of the merge grant only: a PR of any other repo gets the plain green line."""
     label = "background merge 12 --ready, PR ready at its second read"
     res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
                    launcher=FAST_SLEEP_LAUNCHER)
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
           and first_line(res).count("run merge 12 --confirm") == 1, why(res))
+    for repo, granted in (("compassdc/q_max", True), ("example-org/example-repo", False)):
+        url = "https://github.com/%s/pull/12" % repo
+        res = run_hook(bash("merge 12 --ready", background=True),
+                       fixture([dict(pr(12, draft=True), url=url, turns_ready_at_read=2)], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+        line = first_line(res)
+        check("%s: a PR of %s %s the next step" % (label, repo, "names" if granted else "does not name"),
+              res.rc == 2 and not res.hung and line.startswith("CI green on %s" % SHA7)
+              and ("run merge" in line) == granted, why(res))
 
 
 def case_background_merge_confirm_waits_for_the_merge_then_judges_main():

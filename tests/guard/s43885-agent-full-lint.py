@@ -285,6 +285,7 @@ al_suite_add("agent-full-lint: the refusal of a merge-queue-only file sends a se
              cwd=AL_TABLE_CWD)
 
 # ---- E1. Each new form, from the session and from an agent: (label, command, the fragments its reason must carry).
+AL_STEP_FORM = ('ci-job <job> --step "<step>"',)   # the narrow form of a whole CI job
 AL_NEW_REFUSED = (
     # A wrapper script that runs the command in its later words is read at the interpreter word.
     ("a whole suite behind a python wrapper script, with a job count",
@@ -295,13 +296,19 @@ AL_NEW_REFUSED = (
     ("a whole shell suite behind a shell wrapper", "bash /tmp/wrap.sh sh hooks/test_install_src.sh", SUITE_CASE),
     ("a full cheap-lints run behind a wrapper script", "python3 /tmp/w.py python3 bin/cheap-lints", AL_CARRIES),
     # A whole CI job, with no --lint.
-    ("a whole `bin/ci-job checks`", "bin/ci-job checks", AL_NO_OWN),
-    ("a whole `bin/ci-job checks` scoped to a base", "bin/ci-job checks --scoped --base origin/main", AL_NO_OWN),
-    ("a whole `bin/ci-job` job inside verdict", "verdict bin/ci-job checks", AL_NO_OWN),
-    ("a whole `bin/ci-job` job run by python3", "python3 bin/ci-job lane --pinned", AL_NO_OWN),
+    ("a whole `bin/ci-job checks`", "bin/ci-job checks", AL_NO_OWN + AL_STEP_FORM),
+    ("a whole `bin/ci-job checks` scoped to a base", "bin/ci-job checks --scoped --base origin/main", AL_NO_OWN + AL_STEP_FORM),
+    ("a whole `bin/ci-job` job inside verdict", "verdict bin/ci-job checks", AL_NO_OWN + AL_STEP_FORM),
+    ("a whole `bin/ci-job` job run by python3", "python3 bin/ci-job lane --pinned", AL_NO_OWN + AL_STEP_FORM),
     # The mutation test is a whole CI job.
     ("a whole hooks/mutate_guard.py run", "python3 hooks/mutate_guard.py", AL_NO_OWN),
     ("a whole hooks/mutate_guard.py run inside verdict", "verdict python3 hooks/mutate_guard.py", AL_NO_OWN),
+    # A `bash -c` behind a runner is read as a plain `bash -c` is.
+    ("a whole suite in bash -c", "bash -c 'python3 hooks/test_guard.py'", SUITE_GUARD),
+    ("a whole suite in bash -c under compile-queue run", "compile-queue run -- bash -c 'python3 hooks/test_guard.py'", SUITE_GUARD),
+    ("a whole suite in bash -c under red-run",
+     "~/.claude/bin/red-run b9b0b88518 -- bash -c 'python3 hooks/test_guard.py'", SUITE_GUARD),
+    ("a full cheap-lints run in bash -c under compile-queue run", "compile-queue run -- bash -c 'bin/cheap-lints'", AL_CARRIES),
 )
 for _label, _command, _carries in AL_NEW_REFUSED:
     al_suite_add("agent-full-lint: %s from an agent is refused" % _label, "deny", "Bash", _command, False, carries=_carries)
@@ -325,6 +332,10 @@ AL_STILL_ALLOWED = (
     ("a quoted wrapper run", 'echo "python3 /tmp/w.py python3 hooks/test_guard.py"'),
     ("a heredoc that holds a wrapper run", "cat <<'EOF'\npython3 /tmp/w.py python3 hooks/test_guard.py\nEOF"),
     ("a comment that holds a whole ci-job", "# bin/ci-job checks\npython3 hooks/test_limits.py"),
+    ("a narrowed run in bash -c under compile-queue run",
+     "compile-queue run -- bash -c 'GUARD_FAMILY=stream python3 hooks/test_guard.py'"),
+    ("a narrowed run in bash -c under red-run",
+     "~/.claude/bin/red-run b9b0b88518 -- bash -c 'GUARD_FAMILY=stream python3 hooks/test_guard.py'"),
 )
 for _label, _command in AL_STILL_ALLOWED:
     al_suite_add("agent-full-lint: %s from an agent stays allowed" % _label, "allow", "Bash", _command, False)
