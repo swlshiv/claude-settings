@@ -103,7 +103,7 @@ Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
 | project file | no tracked `.xcodeproj`; XcodeGen writes it from `project.yml`. A tracked one is `partial` |
 | kit package | a tracked `Package.swift` holds the app logic. None is `partial` |
 | swift 6 | each project file sets `SWIFT_VERSION` 6, no `swift-tools-version` below 6, no language mode 5 |
-| ci runner | each macOS image a workflow names, matrix values too, is the pinned image (`IOS_RUNNER`) or a larger runner of it, never `macos-latest`. A valid `IOS_CI_EXEMPTION` form waives nothing here; a broken, untracked or unreadable one is a gap |
+| ci runner | each macOS image a workflow names, matrix values too, is the pinned image (`IOS_RUNNER`) or a larger runner of it, never `macos-latest`. A preview label `xcode-<N>` passes too when N is above the pinned Xcode major (`IOS_RUNNER_XCODE`) and one workflow comment block, or one decision record paragraph, holds the label and the word `SDK`. A valid `IOS_CI_EXEMPTION` form waives nothing here; a broken, untracked or unreadable one is a gap |
 | ci checks | a pull-request workflow runs the package tests (when a package exists) and compiles the app. `xcodebuild -showsdks`, `-list`, `-showBuildSettings`, `-help` and `-version` compile nothing. A valid, tracked `IOS_CI_EXEMPTION` form waives the app compile only, and the item passes as `exempt: <sdk> (app compile waived)` only when the app compile is actually missing, else with its normal detail; the package tests and the pull-request workflow stay required. A broken, untracked or unreadable form is a gap |
 | slow tests | no job that runs UI tests (`make ui-test`, `make native-check`, `sim-test`, or an `xcodebuild test` that covers a UI-test bundle by `-only-testing:` or the scheme's test targets) can start on a push, a queue run or a pull request with no label. A run by hand or on a schedule passes, and so does a pull-request job whose `if:` is false when each named-label test is false. A UI command in the workflow's `env:` counts against each job not on a `ubuntu-` or `windows-` runner. A run, an `on:` or an `if:` the probe cannot read is a gap, and so is any other event. `paths:` filters are not read. One gap line per workflow |
 | test diagnostics | each `xcodebuild test` or `test-without-building` run in a workflow, the Makefile or a tracked `*.sh` sets `-collect-test-diagnostics never`, so a failed test starts no `simctl diagnose` of up to 10 minutes. `sim-test` adds it; `build-for-testing` is no run. Named incident, landed 2026-10-29: Restyle and Duo each patched it alone |
@@ -162,7 +162,7 @@ jobs:
 
 `$PY $P/lint/compliance_probes.py excel .` grades each item on its own line. A child with no tracked workbook
 or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .xla .xlt .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
-in shape or n/a. Exit 1: a gap. Exit 2: unknown, with no gap.
+in shape or n/a. A child whose tracked extras file names a kind other than excel is `n/a` too, when it tracks no VBA export and no workbook that can hold macros (`.xls .xlt .xlsm .xlsb .xlam .xltm .xla`). An unreadable `.bas`, `.frm` or `.cls` keeps it in scope. Exit 1: a gap. Exit 2: unknown, with no gap.
 
 | Item | Pass when |
 | --- | --- |
