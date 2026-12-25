@@ -3552,13 +3552,14 @@ def _held_matcher(text: str, held: str):
     breaks = [found.start() for found in re.finditer("\n", text)]
     ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
     held = ended(held)
+    padded = "\n" + held  # built once: a search per long run reads it
     starts = [0] + [found.end() for found in re.finditer("\n", held)]  # of each line of HELD, then its end
     judged, windows = {}, {}
 
     def in_held(run):
         count = run.count("\n")
         if count > ARCHIVE_HELD_SET_LINES:
-            return "\n" + run in "\n" + held
+            return "\n" + run in padded
         if count not in windows:
             # the set keeps each run's own text, so a hash collision excuses nothing
             windows[count] = {held[begin:end] for begin, end in zip(starts, starts[count:])}
