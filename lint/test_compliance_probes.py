@@ -2958,6 +2958,65 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                          "  group: ${{ format('{0} #{1}', github.ref, github.event.pull_request.draft) }}  # don't share\n")
         self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
+    # GitHub fails a job at once, with no step and no log, when its group is the group its workflow holds
+    # (mailaudit pull request 506, run 51773195203). Group names are case insensitive:
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+    SAME = "checks-${{ github.ref }}-${{ github.event.pull_request.draft }}"
+
+    def grouped(self, group, text=None, form="    concurrency:\n      group: %s\n"):
+        """The child with a needed job `checks` whose concurrency is `group`."""
+        body = self.GUARD + ("" if group is None else form % group)
+        return self.job(self.green() if text is None else text, "checks", body)
+
+    def test_a_job_group_that_is_its_workflow_group_is_a_gap(self):
+        real = ("${{ github.ref == 'refs/heads/main' && %s || "
+                "format('{0}-{1}', github.ref, github.event.pull_request.draft) }}")
+        before = self.swap(self.green(), self.GROUP,
+                           "  group: ${{ github.workflow }}-" + real % "github.run_id" + "\n")
+        nameless = self.swap(self.green(), "name: checks\n", "")
+        later = self.swap(self.green(), self.GROUP,
+                          "  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.draft }}\n")
+        string = self.swap(self.green(), "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n",
+                           "concurrency: " + self.GROUP.split("group: ", 1)[1])
+        hashed = "${{ format('{0} #{1}', github.ref, github.run_id) }}"
+        quoted = self.swap(self.green(), self.GROUP,
+                           "  group: checks-%s-${{ github.event.pull_request.draft }}\n" % hashed)
+        for case, text in (
+                ("mailaudit 506 before the fix", self.grouped("checks-" + real % "github.sha", before)),
+                ("github.job is the job id", self.grouped(self.SAME.replace("checks", "${{ github.job }}"))),
+                ("github.workflow after other text", self.grouped("ci-" + self.SAME, later)),
+                ("no name: the workflow is its path", self.grouped(self.SAME.replace("checks", self.WORKFLOW), nameless)),
+                ("the string form at both levels", self.grouped(self.SAME, string, form="    concurrency: %s\n")),
+                ("a case difference", self.grouped(self.SAME.replace("checks", "Checks"))),
+                ("a comment with a lone quote after the group", self.grouped(self.SAME + "  # don't share")),
+                ("a hash inside a string", self.grouped("checks-%s-${{ github.event.pull_request.draft }}" % hashed,
+                                                       quoted))):
+            with self.subTest(case=case):
+                line = self.judge(self.repo(text), 1, "out", group_clash="gap")["group-clash"]
+                self.assertIn("job checks", line)
+                self.assertIn("own group", line)
+                self.assertIn(self.WORKFLOW, line)
+
+    def test_a_job_group_that_cannot_match_its_workflow_group_passes(self):
+        for case, text in (
+                ("other fixed text", self.grouped(self.SAME.replace("checks-", "checks-job-"))),
+                ("a matrix job with another prefix", self.grouped("suite-${{ matrix.shard }}-" + self.SAME)),
+                ("a job with no group", self.grouped(None)),
+                ("a job group only in a comment",
+                 self.grouped(self.SAME, form="    # concurrency:\n    #   group: %s\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", group_clash="pass")
+        with self.subTest(case="a workflow with no group"):
+            bare = self.swap(self.green(), "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n", "")
+            self.judge(self.repo(self.grouped(self.SAME, bare)), 1, "out", group_clash="pass")
+
+    def test_a_job_group_that_may_match_its_workflow_group_is_unknown(self):
+        for case, group in (("literal text where the workflow has expressions", "checks-refs/heads/main-false"),
+                            ("a matrix value, which cannot be compared", self.SAME.replace("github.ref", "matrix.ref"))):
+            with self.subTest(case=case):
+                line = self.judge(self.repo(self.grouped(group)), 2, "unknown", group_clash="unknown")["group-clash"]
+                self.assertIn("job checks", line)
+
     def test_no_merge_group_trigger_is_a_gap(self):
         green = self.green()
         for case, text in (
