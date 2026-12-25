@@ -15953,22 +15953,111 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
                 self.expect_kept(path, repo, "lane-late-" + bit, "a %s edit after the judge" % bit)
 
     def test_a_failed_hidden_bit_read_keeps_the_tree(self):
-        repo = self.repo("noread")
-        path = self.tree(repo, "noread")
-        twin = self.twin(repo, "noread")
-        failed = []
+        for name, words in (("noread", ("ls-files", "-v")), ("nohash", ("hash-object", "--stdin-paths"))):
+            with self.subTest(read=words[0]):
+                repo = self.repo(name)
+                path = self.tree(repo, name)
+                set_bit(path, "assume-unchanged")  # an equal file: only the failed read can keep the tree
+                twin = self.twin(repo, name)
+                failed = []
 
-        def fail(argv, cwd):
-            hit = "ls-files" in argv and "-v" in argv and _aimed_at(path, argv, cwd)
-            if hit:
-                failed.append(argv)
-            return hit
+                def fail(argv, cwd):
+                    hit = all(word in argv for word in words) and _aimed_at(path, argv, cwd)
+                    if hit:
+                        failed.append(argv)
+                    return hit
 
-        with _git_children([], fail):
-            self.sweep([repo])
-        self.assertTwinRemoved(twin)
-        self.expect_kept(path, repo, "lane-noread", "`ls-files -v` failed")
-        self.assertTrue(failed, "scope: no `ls-files -v` read was made")
+                with _git_children([], fail):
+                    self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_kept(path, repo, "lane-" + name, "`%s %s` failed" % words)
+                self.assertTrue(failed, "scope: no `%s %s` read was made" % words)
+
+    def link_repo(self, name):
+        """A repo whose main also holds `link`, a symlink to f.txt."""
+        repo = self.repo(name)
+        os.symlink("f.txt", os.path.join(repo, "link"))
+        for args in (("add", "link"), (*IDENT, "commit", "-q", "-m", "link"),
+                     ("push", "-q", "origin", "main"), ("fetch", "-q", "origin")):
+            made = run_vcs(repo, *args)
+            require(made.returncode == 0, "%r failed: %s" % (args, made.stderr.strip()))
+        return repo
+
+    def replace_hidden(self, path, bit, rel, make):
+        """Set BIT on REL, then put MAKE(full path) in its place. The require proves git does not show it."""
+        set_bit(path, bit, rel)
+        full = os.path.join(path, rel)
+        os.remove(full)
+        make(full)
+        seen = run_vcs(path, "--no-optional-locks", "status", "--porcelain").stdout.strip()
+        require(not seen, "git shows the replaced %s under %s: %r" % (rel, bit, seen))
+
+    def test_a_hidden_symlink_keeps_the_tree_only_when_its_target_changed(self):
+        repo = self.link_repo("ln")
+        kept, gone = [], []
+        for bit, _flag in HIDING_BITS:
+            same = self.tree(repo, "ln-same-" + bit)
+            set_bit(same, bit, "link")
+            require(os.path.islink(os.path.join(same, "link")), "link was not checked out as a symlink")
+            gone.append((bit, same))
+            moved = self.tree(repo, "ln-moved-" + bit)
+            self.replace_hidden(moved, bit, "link", lambda full: os.symlink("elsewhere", full))
+            kept.append((bit, moved))
+        out = self.sweep([repo])
+        for bit, path in gone:
+            with self.subTest(control="unchanged target", bit=bit):
+                self.assertFalse(os.path.isdir(path), "%s: an unchanged link kept its tree" % bit)
+        for bit, path in kept:
+            with self.subTest(arm="changed target", bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-ln-moved-" + bit, "a moved link under " + bit, "link")
+
+    def test_a_hidden_file_replaced_by_another_type_keeps_the_tree(self):
+        repo = self.repo("type", extra={"z.txt": "base\n"})
+        makers = (("folder", os.mkdir), ("link", lambda full: os.symlink("z.txt", full)))  # z.txt: equal text
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            for kind, make in makers:
+                name = "type-%s-%s" % (kind, bit)
+                path = self.tree(repo, name)
+                self.replace_hidden(path, bit, "f.txt", make)
+                kept.append((name, path))
+        out = self.sweep([repo])
+        for name, path in kept:
+            with self.subTest(tree=name):
+                self.expect_hidden_kept(out, path, repo, "lane-" + name, name)
+
+    def test_a_hidden_name_that_needs_quoting_is_compared_by_content(self):
+        names = (("nl", "new\nline.txt"), ("quote", '"lead.txt'))
+        repo = self.repo("odd", extra={rel: "base\n" for _label, rel in names})
+        kept, gone = [], []
+        for label, rel in names:
+            same = self.tree(repo, "odd-same-" + label)
+            set_bit(same, "assume-unchanged", rel)
+            gone.append((label, same))
+            edited = self.tree(repo, "odd-edit-" + label)
+            hide_edit(edited, "assume-unchanged", rel)
+            kept.append((label, edited))
+        out = self.sweep([repo])
+        for label, path in gone:
+            with self.subTest(control="unchanged", name=label):
+                self.assertFalse(os.path.isdir(path), "%s: an unchanged file kept its tree" % label)
+        for label, path in kept:
+            with self.subTest(arm="edited", name=label):
+                self.expect_kept(path, repo, "lane-odd-edit-" + label, "a hidden edit of the %s name" % label)
+                # the row of a newline name is split over two lines, so the report text is read whole
+                self.assertIn("hidden-edit", out)
+
+    def test_a_hidden_edit_keep_puts_back_a_lock_already_lifted(self):
+        repo = self.repo("relock")
+        path = self.tree(repo, "relock")
+        hide_edit(path, "assume-unchanged")
+        # the state the agent-end reap leaves: it lifted the lock, then asks for the removal
+        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here"}
+        sweep.remove_worktree(repo, path, decision)
+        self.assertTrue(os.path.isdir(path), "the tree with a hidden edit was removed")
+        listed = run_vcs(repo, "worktree", "list", "--porcelain").stdout.splitlines()
+        self.assertIn("locked held here", listed, "the lifted lock was not put back")
+        self.assertIs(decision.get("relocked"), True)
 
 
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
