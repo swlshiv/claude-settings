@@ -110,7 +110,7 @@ Due before cutover:
 `hostDb` in `skills/waiting-page/page.html` is the data layer of the hosted page. It answers the calls the page makes on `window.claude.use("db")`, so the artifact page takes its old path.
 
 - Config block: `<script type="application/json" id="hostConfig">{"addr":"repo/<owner>-<repo>"}</script>`, before the page's scripts. The Worker's `GET /` adds it (`servePage` in `skills/waiting-page/host/core.mjs`).
-- Device key: `localStorage["waiting.key"]`, sent as `Authorization: Bearer <key>`. The page has no screen that stores it yet. Cite: `hostDb` in `skills/waiting-page/page.html` (`localStorage.getItem("waiting.key")`); the file has no `setItem` for that key.
+- Device key: `localStorage["waiting.key"]`, sent as `Authorization: Bearer <key>`. The hosted page stores it through one form between the tabs and the list, which opens by itself with no key or a key refused at load, and from Paste new key in the bar after a later refusal. Save key stores a key only after `/state` answers 200 with it, and only a 401 counts as refused. The claude.ai page has no form. The form's placement was a session pick after a refuter run (page item 1263); the owner picked nothing. Drawing: `docs/design/page-device-key-box.html`. Cite: `keyFetch`, `paintKey` and `checkKey` in `skills/waiting-page/page.html`.
 - Read: `GET /state?addr=<addr>` (`readRoute` in `skills/waiting-page/host/core.mjs`) at load, every 30 s while the page is visible, and on focus. `If-None-Match` carries the ETag of the last read the page applied.
 - A failed or unreadable read changes nothing on the page. With no good read yet, the page stays on its loading line. Cite: `hostDb` `read` in `skills/waiting-page/page.html`; `renderList` shows the loading line while `state.loaded` is false, and `state.loaded` turns true only on the first items snapshot.
 - One read is applied in the order meta, groups, receipts, items, answers, asks. Cite: `ORDER` in `hostDb`, `skills/waiting-page/page.html`.
@@ -168,12 +168,12 @@ Each slice names the grant it needs. A slice with no grant line is landed.
 No App credentials are on this Mac. The saved wrangler login's file (`~/Library/Preferences/.wrangler/config/default.toml`) shows `expiration_time` 2026-11-28T22:49:04Z, which is already past (today is 2026-12-10), and holds `offline_access`. Whether that login works is unknown. Check with `npx wrangler whoami`. The Mailaudit Coordinator's report says deploys run by hand from this Mac with that login, last recorded 2026-10-13. That report is not re-checked here.
 
 1. Slice 1 build grant: given, as own-1094-a (16:57 CST Dec 10, 2026, no deploy).
-2. Make the GitHub App on his web login. Permissions: Contents read-write and Metadata read. No webhook. Install it on `swlshiv/session-mailbox` only. Never install it on claude-settings: a GitHub App's permission applies to every repo it is installed on, so an installed key could write there.
-3. Check the first line of the downloaded key. GitHub usually issues PKCS#1 (`BEGIN RSA PRIVATE KEY`), which WebCrypto cannot import. Convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. A `BEGIN PRIVATE KEY` line needs no conversion. Send the PKCS#8 key into `wrangler secret put APP_PRIVATE_KEY`, then delete both files. Never put either on a session-readable path. The Worker test generates a PKCS#1 key and converts it the same way before import.
+2. Done, Dec 24, 2026. Make the GitHub App on his web login. Permissions: Contents read-write and Metadata read. No webhook. Install it on `swlshiv/session-mailbox` only. Never install it on claude-settings: a GitHub App's permission applies to every repo it is installed on, so an installed key could write there.
+3. Done, Dec 24, 2026 (the App's key). Check the first line of the downloaded key. GitHub usually issues PKCS#1 (`BEGIN RSA PRIVATE KEY`), which WebCrypto cannot import. Convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. A `BEGIN PRIVATE KEY` line needs no conversion. Send the PKCS#8 key into `wrangler secret put APP_PRIVATE_KEY`, then delete both files. Never put either on a session-readable path. The Worker test generates a PKCS#1 key and converts it the same way before import.
 4. Run `npx wrangler login`, then `npx wrangler whoami`.
-5. Make the device key on the phone or in his own terminal, never in a session. Put only its sha256 into `wrangler secret put DEVICE_KEY_HASHES`. A key a session shows stays in its transcript.
+5. Done, Dec 24, 2026 (the phone key). Make the device key on the phone or in his own terminal, never in a session. Put only its sha256 into `wrangler secret put DEVICE_KEY_HASHES`. A key a session shows stays in its transcript.
 6. Type the deploy grant. He runs the deploy.
-7. On the phone: open the URL, paste the key, Add to Home Screen.
+7. On the phone: open the URL in Safari, Add to Home Screen first, open the page from the new icon, then paste the key there (page item 1264).
 8. Before slice 3: type the Q3 reword and the Q4 retirements.
 
 ### What it costs to run
