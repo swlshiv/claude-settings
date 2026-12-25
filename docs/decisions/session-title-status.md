@@ -81,8 +81,8 @@ The hook does not work out the repo from folders. In a cloud session whose start
 
 ## When a title changes
 
-- The words and the kind change only after a message the owner typed, or a pull request this session opened or merged. A message typed while a turn runs counts. A task notice, a check-in or another session's message does not. Opened or merged means `gh pr create`, a `gh api` POST to `/pulls`, the GitHub tool's create or merge call, `gh pr merge` without `--auto`, or the merge tool's merged line. The code changes freely.
-- A role taken or given back, a new repo, a new ending, a first title, a title in an older form and a title that itself breaks the form may change at any time.
+- The words and the kind change only after a message the owner typed, or a pull request this session opened or merged. A message typed while a turn runs counts, and so do a slash command and an answer in a question box. A task notice, a check-in or another session's message does not. Opened or merged means `gh pr create`, a `gh api` POST to `/pulls`, the GitHub tool's create or merge call, `gh pr merge` without `--auto` or `--disable-auto`, or the merge tool's merged line. The code changes freely.
+- A role taken or given back, a new repo, a new ending, a first title, a title in an older form, a title that itself breaks the form and a rename to `fin` may change at any time. The word rule covers only a session that renames itself.
 - `bz` is set with a turn's first tool call, unless a higher code applies. At the end of the turn, the session sets the code that is then true. A turn that a message no person typed starts may not set `bz` (see Limits).
 - The other codes are set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
 - The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `W8` and `fin` change when the work changes. `park` changes when he lifts the hold.
@@ -162,7 +162,8 @@ These are the lane's picks. The owner did not rule them.
 - A stale `bz` can stay after an interrupted or limit-ended turn.
 - A message no person typed prints no title line, except in two cases. (1) A peer message that starts "Another Claude session sent a message:" and is followed by a cross-session-message tag prints one. Under `??` or `!!`, that line is the rename that drops the code. Whether the harness sends that form is unmeasured (the open debt on other notices saved to the mailbox). (2) A send_later check-in whose call is older than the transcript tail prints a title check (see the check-in bullet above). A turn that such a message starts gets no `bz` line, except in those two cases. The Stop backstop (Backstop section) still catches a `bz` that is set at the stop.
 - A repo with no row can share a short name with another one until it gets a row.
-- A merge by the queue while the session sleeps, and a merge run in the background, are not seen. The words stay until the owner's next message.
+- A merge by the queue while the session sleeps, and a merge run in the background, are not seen. The words stay until the owner's next message, or the rename to `fin`.
+- The Stop form check sees only a rename in the transcript's last 1 MiB.
 - The rename check in a cloud session tells the rename it is judging from earlier ones by the call id the hook is given. This is not measured on a live cloud session.
 - The word rule reads the transcript's end only. When the last change of the words is older than that, the rename is allowed.
 - The short line (new-form title) lists the codes without their meanings, so a session that has seen only short lines has no meaning for `park` or `W8` in context.
