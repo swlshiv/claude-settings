@@ -251,7 +251,7 @@ sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses,
-    is_page_call, page_call_is_read)
+    is_page_call, page_call_is_read, written_docs)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
@@ -5587,24 +5587,39 @@ def mark_turn_landed(records, hook, text):
 
 
 def unlisted_page_call_problem(records):
-    """The refusal text for a page database write in `records` by a tool name settings.json does not list, so no check
-    judged it (rule page-call-unlisted), else ''. A failed call and a known read are none."""
-    failed = None
+    """The refusal text for the page database writes in `records` by tool names settings.json does not list, so no check
+    judged them (rule page-call-unlisted), else ''. A failed call and a known read are none, and a later write of the same
+    documents by a listed name clears one."""
+    failed, owed = None, []
     for rec in records:
         for use in tool_uses(rec):
             name, inp = use.get("name"), use.get("input")
-            if not is_page_call(name, inp) or page_call_is_read(name, inp):
+            if not isinstance(inp, dict) or not is_page_call(name, inp) or page_call_is_read(name, inp):
+                continue
+            failed = failed_tool_use_ids(records) if failed is None else failed
+            if use.get("id") in failed:
                 continue
             _hooks_on_path()
             import shared_names
+            docs = written_docs(inp)
             if name in shared_names.PAGE_HOOK_TOOLS:
-                continue
-            failed = failed_tool_use_ids(records) if failed is None else failed
-            if use.get("id") not in failed:
-                return owner_line(
-                    "page-call-unlisted", "no check judged the page write by `%s`, a tool name the settings do not list; "
-                    "the document is owed a second send with db_write" % name)
-    return ""
+                owed = [(other, sent) for other, sent in owed if not sent <= docs]
+            else:
+                owed.append((name, docs))
+    if not owed:
+        return ""
+    return owner_line(
+        "page-call-unlisted", "no check judged the page write by %s, a tool name the settings do not list; "
+        "the same write is owed again through db_write" % ", ".join("`%s`" % n for n in dict.fromkeys(n for n, _ in owed)))
+
+
+def unlisted_page_call_refusal(records):
+    """unlisted_page_call_problem of a Stop's own window, or '' with one stderr line when the check cannot run."""
+    try:
+        return unlisted_page_call_problem(records)
+    except Exception as exc:
+        print_unknown("page-call-unlisted guard", exc, "the page calls went unchecked")
+        return ""
 
 
 def main():
@@ -5644,6 +5659,9 @@ def _stop_hook():
         if marked and marked not in reasons:  # a missing-report block's rewrite checks the markup already
             reasons.append(marked)
         reasons += rewrite_relay(hook)
+        unlisted = unlisted_page_call_refusal(records_after_last_human(records))  # the calls made since the block
+        if unlisted:
+            reasons.append(unlisted)
         try:  # a rewrite that keeps the mark must still be a clean one-line report
             reply = last_reply(hook)
             mark = quiet_mark_problem(reply, mark_turn_landed(records, hook, reply)) if isinstance(reply, str) else ""
@@ -5784,10 +5802,8 @@ def _stop_hook():
             relay.append(placeholder_problem(text))
         except Exception:
             pass
-        try:
-            relay.append(unlisted_page_call_problem(after))
-        except Exception as exc:
-            print_unknown("page-call-unlisted guard", exc, "the page calls went unchecked")
+    # A session that no owner typed in, such as a lane fed by peers, is read from its last message.
+    relay.append(unlisted_page_call_refusal(turn if last_human_idx is None else after))
     relay.append(notification)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:

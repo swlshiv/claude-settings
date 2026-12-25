@@ -1399,12 +1399,12 @@ class UnlistedPageCallTests(trg.SameTurnWriter, unittest.TestCase):
     WRITE = {"slug": "waitpage", "ops": [{"op": "set", "path": "answers/a-1", "data": {"note": "x"}}]}
     UNLISTED = (("mcp__claude-artifacts__db_upsert", WRITE), (UUID + "db_write", WRITE))
 
-    def stop(self, calls, active=False, before=()):
+    def stop(self, calls, active=False, before=(), opener=None):
         """The Stop's output, or None, for a turn that makes `calls` and ends on a plain line. `before` holds the records
-        of earlier turns."""
+        of earlier turns, and `opener` the record that starts this one (default: the owner's message)."""
         folder = tempfile.mkdtemp(dir=trg._ISOLATION["dir"])
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-        records = [*before, trg.human("write the answer"), *calls, trg.assistant_text("Noted.")]
+        records = [*before, *([trg.human("write the answer")] if opener is None else opener), *calls, trg.assistant_text("Noted.")]
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, folder),
                 "stop_hook_active": active, "cwd": folder}
         env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, HOME=folder)
@@ -1440,11 +1440,47 @@ class UnlistedPageCallTests(trg.SameTurnWriter, unittest.TestCase):
                           trg.assistant_text("Noted.")]
                 self.assertIsNone(self.stop([], before=before), "a write of an earlier turn was refused again")
 
-    def test_a_second_stop_does_not_refuse_again(self):
+    BLOCK = "Stop hook feedback:\nReport-shape guard: the reply does not end with the report."
+
+    def test_a_write_is_refused_once(self):
+        # The refusal ends a window: the rewrite's Stop, and every later one, reads only the calls made after it.
+        for name, sent in self.UNLISTED:
+            for active in (True, False):
+                with self.subTest(name=name, active=active):
+                    calls = [*self.call(name, sent, result="ok"), trg.assistant_text("Noted."), trg.human(self.BLOCK)]
+                    out = self.stop(calls, active=active) or {}
+                    self.assertNotIn("page-call-unlisted", out.get("reason", ""), "the write was refused again")
+
+    def test_a_write_made_in_a_rewrite_is_named(self):
         for name, sent in self.UNLISTED:
             with self.subTest(name=name):
-                out = self.stop(self.call(name, sent, result="ok"), active=True) or {}
-                self.assertNotEqual(out.get("decision"), "block", "the rewrite was refused again: %s" % out)
+                out = self.stop([trg.assistant_text("Noted."), trg.human(self.BLOCK), *self.call(name, sent, result="ok")],
+                                active=True) or {}
+                self.assertIn(name, out.get("reason", ""), "the rewrite's write was not named")
+
+    def test_a_write_in_a_session_no_owner_typed_in_is_named(self):
+        for name, sent in self.UNLISTED:
+            with self.subTest(name=name):
+                out = self.stop(self.call(name, sent, result="ok"), opener=[]) or {}
+                self.assertIn(name, out.get("reason", ""), "the write was not named")
+
+    def test_a_second_send_by_a_listed_name_clears_the_write(self):
+        other = {"slug": "waitpage", "ops": [{"op": "set", "path": "answers/a-2", "data": {"note": "y"}}]}
+        listed = "mcp__claude-artifacts__db_write"
+        for name, sent in self.UNLISTED:
+            first = self.call(name, sent, result="ok")
+            with self.subTest(name=name):
+                self.assertIsNone(self.stop([*first, *self.call(listed, self.WRITE, result="ok")]),
+                                  "a document sent again by db_write was refused")
+                for label, sent_again, error in (("another document", other, False), ("a failed second send", self.WRITE, True)):
+                    out = self.stop([*first, *self.call(listed, sent_again, result="ok", is_error=error)]) or {}
+                    self.assertIn(name, out.get("reason", ""), "%s cleared the write" % label)
+
+    def test_every_unlisted_name_is_in_the_one_refusal(self):
+        calls = [rec for name, sent in self.UNLISTED for rec in self.call(name, sent, result="ok")]
+        reason = (self.stop(calls) or {}).get("reason", "")
+        for name, _sent in self.UNLISTED:
+            self.assertIn(name, reason)
 
 
 if __name__ == "__main__":

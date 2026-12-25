@@ -82,7 +82,7 @@ pc("a postgres db_write with sql and no slug is allowed", "allow", "mcp__postgre
 pc("a postgres db_upsert with no slug is allowed", "allow", "mcp__postgres__db_upsert", sql="x")
 pc("publish_files is allowed", "allow", PC_KNOWN + "publish_files", slug=PC_SLUG, files="x")
 pc("an ArtifactComments list is allowed", "allow", "ArtifactComments", action="list", url=PQ_URL)
-# Controls: the nine desktop actions in good form.
+# Controls: the desktop actions in good form.
 
 
 def pc_desktop(action, **fields):
@@ -94,6 +94,9 @@ pc_desktop("get", doc_id="a-1")
 pc_desktop("list")
 pc_desktop("query")
 pc_desktop("profiles")
+# The desktop tool shares one read list with the db_ methods, so a read known there is never refused here.
+for pc_read in ("rules_get", "usage", "whoami"):
+    pc_desktop(pc_read)
 pc_desktop("set", doc_id="a-1", data={"note": "x"})
 pc_desktop("update", doc_id="a-1", data={"note": "x"})
 pc_desktop("str_replace", doc_id="a-1", field="note", old_str="x", new_str="y")

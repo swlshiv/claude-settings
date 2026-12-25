@@ -782,8 +782,7 @@ def as_artifact_data(name, inp):
     return DATA_TOOL, shaped
 
 
-DESKTOP_READS = ("get", "list", "query", "profiles")
-DESKTOP_ACTIONS = DESKTOP_READS + ("set", "update", "str_replace", "delete", "batch")
+DESKTOP_ACTIONS = _PAGE_DB_READS + ("set", "update", "str_replace", "delete", "batch")
 WRITE_OPS = ("set", "merge", "update", "delete")
 
 
@@ -791,8 +790,14 @@ def page_call_is_read(name, inp):
     """True for a page database call that is a known read."""
     method = _page_db_method(name)
     if method is None:
-        return isinstance(inp, dict) and inp.get("action") in DESKTOP_READS
+        return isinstance(inp, dict) and inp.get("action") in _PAGE_DB_READS
     return method in _PAGE_DB_READS
+
+
+def written_docs(inp):
+    """The `collection/doc_id` paths that a page write's input names, mapped or as sent."""
+    entries = next((inp[key] for key in ("writes", "ops", "files") if isinstance(inp.get(key), list)), [inp])
+    return {str(e.get("path") or "%s/%s" % (e.get("collection"), e.get("doc_id"))) for e in entries if isinstance(e, dict)}
 
 
 def _path_problem(path):

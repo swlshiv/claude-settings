@@ -15,7 +15,7 @@ Part 1 of the design was a pattern in the hook settings. `settings.json` keeps e
 
 Reason: a pattern in a PreToolUse matcher makes the desktop app show the start-session card, even in Bypass mode and even when the pattern does not match that tool (decision `start-session-not-pretooluse`, owner test, 18:30 CST Dec 3, 2026). `test_every_pretooluse_matcher_is_a_plain_name_list` holds that line.
 
-What covers the gap: a page write by a name that the settings do not list starts no check before the call. The Stop then refuses once, names the tool, and asks for the document to be sent again with `db_write` (rule `page-call-unlisted`, `lint/report_guard.py`). Add the name to `PAGE_HOOK_TOOLS` and to the settings to have it judged before the call.
+What covers the gap: a page write by a name that the settings do not list starts no check before the call. The Stop then refuses once, names the tool, and says the same write is owed again through `db_write` (rule `page-call-unlisted`, `lint/report_guard.py`). It reads the rewrite after a refusal too, and a session that only peers write to. A second send of the same documents by a listed name clears it. Add the name to `PAGE_HOOK_TOOLS` and to the settings to have it judged before the call.
 
 ## Mistake and harm
 
@@ -25,6 +25,7 @@ What covers the gap: a page write by a name that the settings do not list starts
 ## Still not caught
 
 - An unlisted name before the call: only the Stop sees it.
+- An unlisted name that a subagent calls: no Stop check reads an agent's transcript. Most agent files withhold MCP tools.
 - A page tool whose method has no `db_` prefix, or a call of a renamed server with no `slug`.
 - A known method whose meaning changes while its shape stays.
 - A page write by a shell, a browser or another client.
