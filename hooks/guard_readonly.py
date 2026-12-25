@@ -7,7 +7,8 @@ through `guard`. The rule index, in check order:
                        deny. A shell call by an agent of a read-only role (`READ_ONLY` in agent_brief.py) that
                        writes a file outside its own session's scratchpad: a redirect to a target that is no null
                        device, `tee`, `touch`, or `mktemp` without `-u`. The same forms in an ssh remote command,
-                       where no scratchpad path is exempt. A `>` in quotes, a comment or a heredoc body is text.
+                       where no scratchpad path is exempt. A relative write inside the copy a `red-run` with no
+                       `--link` runs passes. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
                        The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
                        changes files or a branch, or `gh pr checkout`, run by such an agent in a folder that is not
@@ -22,8 +23,8 @@ import shlex
 import guard_core
 from guard_core import (
     POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR, basename, command_indexes,
-    dir_before_segment, inner_commands, path_is_inside, primary_checkout, segment_tokens, shell_abs, split_segments,
-    ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes,
+    dir_before_segment, inner_commands, path_is_inside, primary_checkout, runner_at, segment_tokens, shell_abs,
+    split_segments, ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes, wrapped_commands,
 )
 from guard_frozen import _resolve_vars
 from guard_shared_tree import under_session_scratchpad
@@ -36,9 +37,25 @@ from guard_write import unquoted_at
 # exemption never applies: that path sits on the other machine. Quotes, comments and heredoc bodies are read as
 # the other shell rules read them (`split_segments`, `strip_heredoc_bodies`, `strip_redirections`). Cost: pure
 # text work inside the guard call already running; no process, no file.
+# A step that can move a `red-run` command out of its copy: `eval`, a sourced file, `env -C`.
+_LEAVES_COPY = re.compile(r"(?:^|[;&|({'\"\n]|\b(?:then|do|builtin|command)\s)\s*(?:eval|source|\.)\s|"
+                          r"\benv\s[^;&|\n]*?(?<!\S)(?:-\w*C|--chdir)")
 READONLY_WRITE_DEPTH = 4          # nested shells, ssh commands and substitutions read; text nested deeper is not judged
 READONLY_STREAMS = ("/dev/stdout", "/dev/stderr", "/dev/tty")   # open descriptors and the terminal: no file is written
 READONLY_TOUCH_VALUE_FLAGS = ("-d", "-t", "-r", "--date", "--reference")   # `touch` flags that take the next word
+RED_RUN_COPY = os.path.abspath(os.path.join(os.sep, "red-run-copy"))   # stands for the folder `red-run` makes
+
+
+def _red_run_texts(tokens) -> list:
+    """The command texts a `red-run` in this segment runs in its copy. With `--link`, which puts a link to a folder of
+    the caller's checkout in the copy, there are none: a relative write could go through it. A text that may leave the
+    copy (`_LEAVES_COPY`) is left out too."""
+    found = []
+    for at in command_indexes(tokens):
+        word, rest = runner_at(tokens, at)
+        if word == "red-run" and "--link" not in rest[:rest.index("--") if "--" in rest else 0]:
+            found.extend(text for text in wrapped_commands(tokens, at) if not _LEAVES_COPY.search(text))
+    return found
 
 
 def _null_device(path: str) -> bool:
@@ -132,7 +149,7 @@ def _redirect_writes(segment: str):
             continue
         start = found.start() + operator
         target = segment[start:found.end()]
-        if re.fullmatch(r"&(?:\d+|-)", target):
+        if re.fullmatch(r"&(?:\d+|-)[)`]*", target):   # `)` closes a subshell or `$(`, it names no file
             continue
         target = target.lstrip("&|")   # `>&FILE` sends both streams, `>|FILE` overrides noclobber
         if not target:                 # a space after the operator: the next word is the file
@@ -192,11 +209,14 @@ def _verb_written_paths(verb: str, args):
     return [path for path in paths if not _null_device(path)]
 
 
-def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0) -> str:
+def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0,
+                       copy: bool = False) -> str:
     """The path (or the verb) a read-only agent's shell command writes outside its own scratchpad, else ''.
-    `remote` reads `command` as the text an ssh call runs on the far side: every write counts there."""
+    `remote` reads `command` as the text an ssh call runs on the far side: every write counts there.
+    `copy` reads it as the text `red-run` runs in its own copy: a relative path that stays inside it passes."""
     if depth > READONLY_WRITE_DEPTH:
         return ""
+    from guard_merge import dir_the_call_names   # loads after this family
     ends = []
     masked = _mask_comparisons(_resolve_vars(strip_heredoc_bodies(command, shells_only=True, per_body=True)))
     segments = split_segments(masked, ends)
@@ -205,12 +225,20 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
         if remote or not path:
             return True
         full = shell_abs(path, where)
-        return not full or not under_session_scratchpad(full, session)
+        if not full:
+            return True
+        # An unread variable may hold an absolute path, so it never counts as a path inside the copy.
+        if copy and "$" not in path and "`" not in path and os.path.normpath(full).startswith(RED_RUN_COPY + os.sep):
+            return False
+        return not under_session_scratchpad(full, session)
 
     for number, segment in enumerate(segments):
         if not segment.strip():
             continue
-        where = dir_before_segment(segments, number, cwd, ends) or cwd
+        # A folder this call makes counts when `&&` joins the `cd` to the write. In the copy an unknown folder
+        # has no fallback: the shell may have left the copy.
+        where = (dir_before_segment(segments, number, cwd, ends) or dir_the_call_names(segments, number, cwd, ends)
+                 or (None if copy else cwd))
         for target in _redirect_targets(segment):
             if outside(target, where):
                 return target
@@ -223,8 +251,11 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
                 if outside(path, where):
                     return path or verb
         remote_text = ssh_remote_script(tokens)
+        copied = _red_run_texts(tokens)
         for text in inner_commands(tokens):
-            hit = readonly_write_hit(text, where, session, remote or text == remote_text, depth + 1)
+            fresh = text in copied
+            hit = readonly_write_hit(text, RED_RUN_COPY if fresh else where, session,
+                                     remote or text == remote_text, depth + 1, copy or fresh)
             if hit:
                 return hit
     return ""
@@ -337,7 +368,8 @@ def shell_hit(call) -> None:
     where = drive_form_cwd(call.cwd)
     foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
     # `$(( ))` arithmetic runs no command, so its text is left out.
-    for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
+    data = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
+    for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
         hit = _git_move_hit(text, where, foreign)
         if hit:
             guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, hit)
