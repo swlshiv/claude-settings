@@ -19814,6 +19814,8 @@ for (const viewport of SIZES_REPO) {
     const store = make({ viewMarked: false, oldWorker: true });
     const page = await openRepo(t, store, { viewport }); if (!page) return;
     await takesAnswer(page, store, HERE_ADDR);
+    const all = await openRepo(t, full({ viewMarked: false, oldWorker: true }), { viewport }); if (!all) return;
+    assert.deepEqual(await missing(all), [], "with no takesSends field these controls are gone");
   });
 
   test("not hosted: no Mark read or Close is offered, and opening a reply or an answer sends nothing to the Worker" + at, async (t) => {
@@ -19855,7 +19857,188 @@ for (const viewport of SIZES_REPO) {
     assert.equal(await row.getAttribute("aria-expanded"), "false", "a New replies row does not fold where no send is taken");
     assert.deepEqual(store.writes.map((w) => w.path + " " + w.input.kind), [], "a repo that takes no sends was sent these");
   });
+
+  // make()'s store plus one of every other kind of row: a kept pick that waits, a sent answer, a task, a parked line with no answer and one
+  // with its Drop sent, and a second replied ask that is already read.
+  const keptWait = mk("kept-wait", 30), answered = mk("answered", 31), task = { ...TASK, id: "full-task", n: 32 };
+  const full = (opts = {}) => {
+    const store = make({ parked: [PARK_A, PARK_B], asks: { ...REPLIED_ASK, q2: { ...askSent("q2"), reply: "Read before.", replied: WAIT_READ, dismissed: WAIT_READ } }, ...opts });
+    const view = store.views[HERE_ADDR];
+    for (const it of [keptWait, answered, task]) view.items[it.id] = it;
+    view.answers[keptWait.id] = { ...held(keptWait, "a", WAIT_SENT), note: "Why that one?", followup: true };
+    view.answers[answered.id] = held(answered, "a", WAIT_SENT);
+    view.answers[parkKey(PARK_B)] = { item: parkKey(PARK_B), at: WAIT_SENT, act: "drop", note: "" };
+    return store;
+  };
+  const NO_SEND = { viewMarked: false, marked: false };
+  const AREAS = "#rstrip, #list, #parked, #asks";
+  // Every control a repo that takes no sends may still offer, each with why it needs no send. A control added later is in none of these.
+  const SENDLESS = {
+    ".wlh": "opens and closes a waiting line",
+    ".rs-btn": "opens and closes a New replies row",
+    ".frow": "opens a folded ask",
+    ".morebtn": "folds and unfolds words already drawn",
+    "[id^='rsgo-']": "scrolls to the row's card",
+    ".opt input": "picks an option, which stays on this device",
+    "[id^='b-none-']": "picks None of these, which stays on this device as an option does",
+    "[id^='age-']": "shows the time a question was added",
+    "[id^='at-']": "shows the time a message was sent",
+    "[id^='fb-']": "filters what is shown",
+    "#b-answered": "opens and closes the Sent section",
+  };
+  // Each control found is kept as [id, class, label, matches], `matches` being the given selectors it answers to when it is seen.
+  // It is read at rest, after each row is opened (every control with aria-expanded="false" is pressed once), and after an option is picked.
+  const offeredIn = async (page, selectors) => {
+    const found = new Map(), pressed = [];
+    const look = async () => (await page.evaluate(([areas, selectors]) => [...document.querySelectorAll(areas)].flatMap((a) => [...a.querySelectorAll("button, input, textarea, select")])
+      .filter((e) => e.checkVisibility() && !e.disabled)
+      .map((e) => [e.id, e.className, (e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60), selectors.filter((s) => e.matches(s))]), [AREAS, selectors]))
+      .forEach((c) => found.set(JSON.stringify(c), c));
+    await page.locator("#rstrip .rs-btn").first().waitFor();
+    await look();
+    for (let i = 0; i < 40; i++) {
+      const key = await page.evaluate(([areas, done]) => {
+        const name = (e) => e.id || e.getAttribute("data-ask") || e.textContent;
+        const at = [...document.querySelectorAll(areas)].flatMap((a) => [...a.querySelectorAll('[aria-expanded="false"]')]).find((e) => e.checkVisibility() && !done.includes(name(e)));
+        if (!at) return null;
+        const key = name(at);
+        at.click();
+        return key;
+      }, [AREAS, pressed]);
+      if (key === null) break;
+      pressed.push(key);
+      await waitFrames(page);
+      await look();
+    }
+    await choose(page, DECISION, "b");
+    await look();
+    return [...found.values()];
+  };
+  const SEND_CONTROLS = {
+    "Change on a sent answer": "#item-answered .receipt .changebtn", "Change on a kept pick": "[id^='keptchange-']", "Change on a parked line": "[id^='pk-change-']",
+    Park: ".parkbtn", Unpark: "[id^='pk-unpark-']", Drop: "[id^='pk-drop-']", "Close on a reply row": "[id^='rsx-']", "Reply on a reply row": "[id^='rsreply-']",
+    "Reply on a kept pick": "[id^='keptreply-']", "Reply on an ask": ".replybtn", "the add box": "textarea[id^='add-']",
+  };
+  // The send controls the page does not offer. New ask floats outside the areas swept.
+  const missing = async (page) => {
+    const offered = await offeredIn(page, Object.values(SEND_CONTROLS));
+    const gone = Object.entries(SEND_CONTROLS).filter(([, sel]) => !offered.some((c) => c[3].includes(sel))).map(([name]) => name);
+    return (await page.locator("#askNew:visible, #askFab:visible").count()) ? gone : [...gone, "New ask"];
+  };
+
+  test("not hosted: every control offered, at rest and with each row open, needs no send" + at, async (t) => {
+    const on = await openRepo(t, full(), { viewport }); if (!on) return;
+    assert.deepEqual(await missing(on), [], "setup: a repo that takes sends draws no such control, so the sweep would not see it");
+    const page = await openRepo(t, full(NO_SEND), { viewport }); if (!page) return;
+    const extra = (await offeredIn(page, Object.keys(SENDLESS))).filter((c) => !c[3].length).map(([id, cls, label]) => (id || cls) + " (" + label + ")");
+    assert.deepEqual([...new Set(extra)].sort(), [], "a repo that takes no sends offers these controls, and none is listed as needing no send");
+  });
+
+  test("takes sends: after takesSends turns false and then true again, each send control and the typed words come back" + at, async (t) => {
+    const store = full({ marked: false });
+    const page = await openRepo(t, store, { viewport, timers: true }); if (!page) return;
+    const TYPED = { add: "Typed under a waiting line", ask: "A half typed new ask" };
+    await page.locator("#wl-" + waiting.id).click();
+    await page.fill("#add-" + waiting.id, TYPED.add);
+    await openSheetAny(page);
+    await page.fill("#askText", TYPED.ask);
+    await page.keyboard.press("Escape");
+    const flip = async (hosted) => {
+      store.views[HERE_ADDR].meta.page.hosted = hosted;
+      assert.ok(await poll(page), "setup: no poll after 30 s");
+      assert.ok(await holds(page, (no) => noSends() === no, !hosted), "setup: the page did not read the new takesSends");
+      await waitFrames(page);
+    };
+    await flip(false);
+    assert.equal(await page.locator("#add-" + waiting.id).count(), 0, "setup: the add box is still there with takesSends false");
+    await flip(true);
+    assert.equal(await page.locator("#add-" + waiting.id).inputValue(), TYPED.add, "the words in the add box are gone after false turned true");
+    assert.equal(await page.locator("#askText").inputValue(), TYPED.ask, "the half typed ask is gone after false turned true");
+    assert.deepEqual(await missing(page), [], "after false turned true these controls did not come back");
+  });
+
+  // Words he typed before the repo stopped taking sends, seeded where the page keeps them.
+  const stored = (name) => "waiting." + name + "." + HERE_ADDR;
+  const longWords = (what) => what + " draft that he typed before the repo stopped taking sends, long enough to run past one line of a phone and past one line of a wide window too, so that any cut with three dots loses its end: " + what + " END";
+  // Whether some drawn copy of the words lies wholly inside every box that cuts its content.
+  const shownWhole = (page, words) => page.evaluate((words) => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const i = n.data.indexOf(words);
+      if (i < 0 || !n.parentElement.checkVisibility()) continue;
+      const range = document.createRange();
+      range.setStart(n, i);
+      range.setEnd(n, i + words.length);
+      const rects = [...range.getClientRects()];
+      let cut = false;
+      for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) {
+        const cs = getComputedStyle(e), box = e.getBoundingClientRect();
+        if (cs.overflowX !== "visible" && rects.some((r) => r.right > box.right + 1)) cut = true;
+        if (cs.overflowY !== "visible" && rects.some((r) => r.bottom > box.bottom + 1)) cut = true;
+      }
+      if (!cut && rects.length) return true;
+    }
+    return false;
+  }, words);
+  for (const font of ["", '"DejaVu Sans", Verdana']) {
+    const inFont = font ? ", in a wider font" : "";
+    const openFull = async (t, storage) => {
+      const page = await openRepo(t, full(NO_SEND), { viewport, storage }); if (!page) return null;
+      if (font) await page.addStyleTag({ content: `:root { --body: ${font} !important; }` });
+      await page.locator("#rstrip .rs-btn").first().waitFor();
+      return page;
+    };
+
+    test("not hosted: a reply typed to an ask shows whole in New replies" + at + inFont, async (t) => {
+      const words = longWords("Ask reply");
+      const page = await openFull(t, { [stored("replyDraft.q1")]: words, [stored("rowTyped")]: JSON.stringify({ "a-q1": 1 }) }); if (!page) return;
+      assert.match(await page.locator("#rsb-a-q1").textContent(), /Not sent:/, "setup: the New replies row does not hold the typed reply");
+      const shut = await shownWhole(page, words);
+      if (!shut) await page.locator("#rsb-a-q1").click();
+      await waitFrames(page);
+      assert.ok(shut || await shownWhole(page, words), "the reply he typed is cut, with its New replies row shut and open");
+    });
+
+    test("not hosted: words typed on a kept pick and on a waiting line show whole" + at + inFont, async (t) => {
+      const words = { [kept.id]: longWords("Kept card"), [keptWait.id]: longWords("Kept line"), [waiting.id]: longWords("Waiting line") };
+      const page = await openFull(t, { [stored("add")]: JSON.stringify(words) }); if (!page) return;
+      for (const id of [keptWait.id, waiting.id]) await page.locator("#wl-" + id).click();
+      await waitFrames(page);
+      for (const [id, w] of Object.entries(words)) {
+        assert.ok((await page.locator("#item-" + id).textContent()).includes("Not sent: " + w), "the card of " + id + " does not show the typed words as not sent");
+        assert.ok(await shownWhole(page, w), "the words typed on " + id + " are cut");
+      }
+    });
+  }
+
+  test("not hosted: a half typed new ask and a reply left in a shut box are still shown" + at, async (t) => {
+    const words = { ask: "Half typed new ask, not yet sent", reply: "Reply left in a box that is shut", comment: "Comment typed on an open question" };
+    const storage = { [stored("askDraft")]: words.ask, [stored("replyDraft.q1")]: words.reply, [stored("draft")]: JSON.stringify({ [DECISION.id]: { note: words.comment } }) };
+    const page = await openRepo(t, full(NO_SEND), { viewport, storage }); if (!page) return;
+    await offeredIn(page, []);
+    const unseen = await page.evaluate((words) => {
+      const boxes = [...document.querySelectorAll("textarea, input")].filter((e) => e.checkVisibility()).map((e) => e.value);
+      const text = [...boxes, document.body.innerText].join("\n");
+      return words.filter((w) => !text.includes(w));
+    }, Object.values(words));
+    assert.deepEqual(unseen, [], "these typed words show nowhere on a repo that takes no sends");
+  });
 }
+
+for (const font of ["", '"DejaVu Sans", Verdana']) test("not hosted: at 390 px a parked line with no controls keeps no empty row for them" + (font ? ", in a wider font" : ""), async (t) => {
+  const store = repoStore({ asks: {}, hosted: false, marked: false });
+  store.views[HERE_ADDR].meta.page.parked = [PARK_A];
+  const page = await openRepo(t, store, { viewport: { width: 390, height: 844 } }); if (!page) return;
+  if (font) await page.addStyleTag({ content: `:root { --body: ${font} !important; }` });
+  await parkLine(page, PARK_A).waitFor();
+  assert.ok(await holds(page, () => noSends()), "setup: the repo takes sends");
+  const acts = await parkLine(page, PARK_A).evaluate((li) => {
+    const a = li.querySelector(".pk-acts");
+    return { controls: a ? [...a.querySelectorAll("*")].filter((e) => e.checkVisibility()).length : 0, height: a ? a.getBoundingClientRect().height : 0 };
+  });
+  assert.equal(acts.controls, 0, "setup: the parked line still draws something where its acts were");
+  assert.equal(acts.height, 0, "the parked line keeps an empty row where Unpark and Drop were");
+});
 
 test("claude.ai page: with no host config the name is no button, and stored items keep their names", async (t) => {
   const page = await open(t); if (!page) return;
