@@ -90,7 +90,9 @@ background one when a group run shows or it wakes on a drop). On that base a PR 
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read), and neither does a merge commit that starts no
-watched push run (`no_run_can_start`, after the config read). The merge commit's sha holds one per-sha lock, so a
+watched push run (`no_run_can_start`, after the config read): its own files start none, and either the base's tip starts none or
+the head of the push that covers it does (`main_run_covering`, asked only when the tip does start one; no head listed yet
+keeps the watch). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
 merge tool leaves it out of its verdict, so a hung one holds no wake). A failed job in a run that goes on ends nothing: the merge tool
@@ -100,7 +102,7 @@ this watch. Before the wait it reads merge.ignoreChecks from the merge config on
 so a green pages run never stands in for the checks run) in this process and exits 2 with its
 line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, carried and superseded, which exit
 0 with no output. A green verdict wakes once, with its line. No `CI` line starts it, so the Stop check's CI wait is neither
-closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
+closed nor opened by it. An unknown that says a run is still going (a run of the push, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
@@ -1349,8 +1351,15 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
-        if no_run_can_start(sha, cwd, pr.get("baseRefName") or MERGE_BASE_DEFAULT, merged=True, ignore=set(ignore)):
-            return None   # no push to the base starts a run that the verdict reads
+        base = pr.get("baseRefName") or MERGE_BASE_DEFAULT
+        starts_none = lambda rev: no_run_can_start(rev, cwd, base, merged=True, ignore=set(ignore))
+        if starts_none(sha):
+            # a later merge of the same push may start the run that covers this one; the base's tip (fetched above) is read first, so a repo with no push run costs no API read
+            if starts_none("refs/remotes/origin/" + base):
+                return None   # no push to the base starts a run that the verdict reads
+            head = merge.main_run_covering(sha, cwd, ignore)[0]
+            if head and starts_none(head):
+                return None
         wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore), cover=lambda: merge.main_run_covering(sha, cwd, ignore))
         gaps = pauses()
         while True:

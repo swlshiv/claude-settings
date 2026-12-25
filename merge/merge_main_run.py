@@ -18,6 +18,7 @@ MAIN_RUNS_READ = 100  # the runs of one event one read of the base holds: base_r
 MAIN_RUN_BASE = "main"  # the branch `merge --main-run` judges
 RUN_OUTCOMES = RUN_GREEN, RUN_NO_VERDICT, RUN_CARRIED, RUN_FIRST_RED, RUN_NEW_BREAK, RUN_UNKNOWN, RUN_CLEARED, RUN_DID_NOT_CLEAR, RUN_SUPERSEDED = (
     "green", "no verdict", "carried", "first red", "new break", "unknown", "cleared", "did not clear", "superseded")  # the outcome words of a main run's verdict line; one spelling each
+RUN_WORST = (RUN_NEW_BREAK, RUN_FIRST_RED, RUN_DID_NOT_CLEAR, RUN_UNKNOWN, RUN_CARRIED, RUN_CLEARED, RUN_GREEN, RUN_SUPERSEDED, RUN_NO_VERDICT)  # the outcomes, worst first: of the runs of one push, the first here is the commit's (main_run_verdict)
 CLEAR_RULE_NO_EVIDENCE = "workflow_dispatch"  # an event that carries no push-skip evidence: clear_rule.empty_without_evidence then asks only whether a suite ran
 
 def replaced_note(replaced):
@@ -194,81 +195,110 @@ def base_runs(host, base):
         rows.setdefault(r["id"], r)
     return 0, load_clear_rule().within_full_lists(list(rows.values()), lambda r: r["id"], lambda r: r["path"].split("@")[0], MAIN_RUNS_READ)
 
+def first_parent(commit):
+    """-> the sha of the first parent of a commit row of a compare read, or "" for a commit with none."""
+    return commit["parents"][0]["sha"] if commit["parents"] else ""
+
 def covering_run(host, sha, runs):
-    """-> (run, why): the push run of `runs` (newest first) that covers `sha`, a commit with no push run of its own there: the merge queue can push several merges at once, and one run, on the last of them, stands for all. It is the oldest push run whose head holds `sha`. (None, "") when no push run holds it.
-    (None, why) when the answer cannot be read: a failed compare, a list GitHub cut (250 commits), a head that does not contain `sha`'s history, or no push run of that workflow from before `sha` (its own run may have left the page).
+    """-> (head, commits, why): `head` is the head of the push that covers `sha`, a commit with no push run of its own in `runs` (newest first): the merge queue can push several merges at once, and the runs of that push, on the last of them, stand for all. It is the head of the oldest push run whose head holds `sha`, and `sha` is on its first-parent line, main's own. `commits` is {sha: row} of the compare list, the commits after `sha`. (None, {}, "") when no push run holds it.
+    (None, {}, why) when the answer cannot be read: a failed compare, a list GitHub cut (250 commits), a diverged head, or a head that holds `sha` only off its first-parent line.
     Cost: one compare read, of `sha` to the newest push run's head."""
     pushes = [r for r in runs if r["event"] == "push"]
     if not pushes:
-        return None, ""
+        return None, {}, ""
     c, out = host.api(f"compare/{sha}...{pushes[0]['head_sha']}")
     if c:
-        return None, f"the compare read that finds the run that covers it failed: {out}"
+        return None, {}, f"the compare read that finds the run that covers it failed: {out}"
     read = _m.json.loads(out)
     if read["status"] == "diverged":
-        return None, f"the head of run {pushes[0]['id']} and that commit have diverged, so no run can be said to cover it"
+        return None, {}, f"the head of run {pushes[0]['id']} and that commit have diverged, so no run can be said to cover it"
     if read["status"] != "ahead":
-        return None, ""  # behind: the newest push run is older than the commit
+        return None, {}, ""  # behind: the newest push run is older than the commit
     if read["total_commits"] > len(read["commits"]):
-        return None, f"GitHub cut the list of the {read['total_commits']} commits after it to {len(read['commits'])}, so the run that covers it cannot be told"
-    after = {x["sha"] for x in read["commits"]}
-    oldest = next((r for r in reversed(pushes) if r["head_sha"] in after), None)
-    if oldest is None:
-        return None, ""
-    cover = next(r for r in pushes if r["head_sha"] == oldest["head_sha"] and r["path"] == oldest["path"])
-    if not any(r["path"] == cover["path"] and r["head_sha"] not in after for r in pushes):
-        return None, "no push run from before that commit is among the runs read, so its own run may have left the list"
-    return cover, ""
+        return None, {}, f"GitHub cut the list of the {read['total_commits']} commits after it to {len(read['commits'])}, so the run that covers it cannot be told"
+    commits = {x["sha"]: x for x in read["commits"]}
+    head = next((r["head_sha"] for r in reversed(pushes) if r["head_sha"] in commits), None)
+    if head is None:
+        return None, {}, ""
+    at = head
+    while at in commits:
+        at = first_parent(commits[at])
+    if not at.startswith(sha):
+        return None, {}, f"that commit is not on the first-parent line of {head[:9]}, the head of the push that holds it, so no run of that push can be said to cover it"
+    return head, commits, ""
 
-def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None, shared=False):
-    """-> (outcome, line): the verdict on the push run of commit `sha` on `base`, judged against the push run before it. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
+def push_messages(commits, head):
+    """-> the message of each commit of `commits` (covering_run's) that `head` holds, by any parent: the commits after the covered one that its push brought."""
+    seen, todo = [], [head]
+    while todo:
+        at = todo.pop()
+        if at in commits and at not in seen:
+            seen.append(at)
+            todo += [p["sha"] for p in commits[at]["parents"]]
+    return [commits[x]["commit"]["message"] for x in seen]
+
+def push_merges(host, before, head):
+    """-> (merges, why): the commits of main's first-parent line that the push to `head` added, newest first, `before` being the head of the push before it. ([], why) when that cannot be read. Cost: one compare read."""
+    c, out = host.api(f"compare/{before}...{head}")
+    if c:
+        return [], f"the compare read failed: {' '.join(str(out).split())}"
+    read = _m.json.loads(out)
+    if read["status"] != "ahead" or read["total_commits"] > len(read["commits"]):
+        return [], "the compare list of that push is cut or does not run forward"
+    commits = {x["sha"]: x for x in read["commits"]}
+    merges, at = [], head
+    while at in commits:
+        merges.append(at)
+        at = first_parent(commits[at])
+    if at != before:
+        return [], f"{before[:9]} is not on the first-parent line of {head[:9]}"
+    return merges, ""
+
+def main_run_verdict(host, sha, base=MAIN_RUN_BASE):
+    """-> (outcome, line): the verdict on the push of `base` that brought commit `sha`. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
     It reads and writes nothing else: no merge, no re-run, no API write. The one home of that verdict (decision no-merge-onto-red-main, the red-main check); no git read. Host.api reads the repo from the working directory, so run it inside the repo's checkout: elsewhere every read fails and the verdict is unknown.
+    The push head is `sha` when it has a push run of its own, else the head of the push that covers it (covering_run). Every push run of the head whose name is not ignored is judged, one per workflow file, each against the push run before it of that workflow. The line is the worst of them, in the order of RUN_WORST (new break, first red, did not clear, unknown, carried, cleared, green, superseded, no verdict), and it names the run that decided. Among unknowns, a run still going goes first, so the watch waits for it.
     - green: the run ran a suite and every red job of the run before passed or never was red.
     - no verdict: a run that ran no suite (push-skip or scope skipped every check) says nothing about the base, so it is neither green nor carried. This reads emptiness alone, with no push-skip evidence (ruling own-812-a-judge-suite-runs; clear_rule.empty_without_evidence with an event that carries none).
     - carried: red with no red job and no failing test the run before did not have; or a run that skipped a job red before, which the line marks `not re-run`.
     - first red: a new red job or test on a first attempt, or a red job that names no test (a step timeout). The line names `gh run rerun <id> --failed`; nothing is blamed.
-    - new break: a new name red again on the re-run (`blames`, the one home of when a merge is blamed). The line names this run's commit, never an earlier one.
-    - cleared or did not clear: the run is a revert (a line of its commit message says `This reverts commit`, REVERT_OF_LINE) of a red base, and it is green with every red job re-run, or it is not.
-    - covered: a commit with no push run of its own is judged by the run that covers it (covering_run), with the covering run's own verdict. A green, no verdict or superseded covering run reads superseded, exit 0.
-      Any other verdict is the line's outcome, and the line says that the run covers several merges. Its new break names no commit and no pull request as the breaker (`shared`, set for that run's verdict).
+    - new break: a new name red again on the re-run (`blames`, the one home of when a merge is blamed). A push of one merge names that commit as the breaker. A push of several merges (the push run before it is not on the head's first parent) names each as a candidate and none as the breaker, and so does a push whose merges cannot be read.
+    - cleared or did not clear: the run is a revert (a line of its commit message, or for a covered commit of the message of a commit after it in the same push, says `This reverts commit`, REVERT_OF_LINE) of a red base, and it is green with every red job re-run, or it is not.
+    - covered: a commit with no push run of its own reads the outcome of the covering push, a green one too, and the line says that the run covers several merges.
     - superseded: a cancelled push run with no job started that a newer run of its group replaced (clear_rule.superseded_run, the one home of that test), and the newest run of the group, which covers it, is green or ran no suite. Exit 0.
       Its commit has no verdict of its own; the covering run decides. Any other verdict of the covering run (unknown, first red, carried, new break, cleared, did not clear) is the line's outcome, with the covering run's own words, and exits as that outcome does.
-      A new break names each run replaced inside its span (replaced_note). `run_id` picks the run by id, for the covering run's own verdict; with it, `sha` is that run's head.
-    - unknown: a failed read, the run or the run before still going, a cancelled run that is not superseded, no run of `sha` on the page and none that covers it, a covering run that cannot be told, or no earlier run to tell new from carried. Unknown never reads green, first red or carried.
+      A new break names each run replaced inside its span (replaced_note).
+    - unknown: a failed read, a run or the run before still going, a cancelled run that is not superseded, no run of `sha` on the page and none that covers it, a covering run that cannot be told, a covered commit whose workflow has no push run from before it on the page (its own run may have left), or no earlier run to tell new from carried. Unknown never reads green, first red or carried.
     Job rules: Host.red_jobs (what makes a job red) and clear_rule (what a suite is). Failing names: Host.failed_lines and failing_names, as red_line prints them.
-    Cost: one runs read (one page) for each event of events.json (base_runs) and one jobs read for the run (a cancelled run with a newer run of its group costs that one read to tell it superseded, then the covering run's verdict: the runs reads again and its own reads); on a red run one log read per failed job.
-    A new break also reads the jobs of each cancelled run it stepped over that a newer run is above. The run before costs one jobs read, and a run stepped over (cancelled, or with no suite) one more each; when it was red and the run is not a revert,
-    one log read per failed job of it. A commit with no push run of its own costs one compare read and then the covering run's verdict (the runs reads again and its own reads). Nothing else."""
+    Cost: one runs read (one page) for each event of events.json (base_runs) and, for each run of the push head, one jobs read (a cancelled run with a newer run of its group costs that one read to tell it superseded, then the covering run's own reads); on a red run one log read per failed job.
+    A new break also reads the jobs of each cancelled run it stepped over that a newer run is above, and costs one compare read for the merges of its push. The run before costs one jobs read, and a run stepped over (cancelled, or with no suite) one more each; when it was red and the run is not a revert,
+    one log read per failed job of it. A commit with no push run of its own costs one compare read. Nothing else."""
     sha9 = sha[:9]
 
     def line(outcome, detail):
         return outcome, f"main run {sha9}: {outcome}. {detail}"
 
-    def unknown(why):  # a failed read is a verdict line, never a refusal: no Stop leaves this function
-        return line(RUN_UNKNOWN, f"{' '.join(str(why).split()) or type(why).__name__} {_m.UNKNOWN_CITE}")
-    try:
+    def why_of(e):
+        return f"{' '.join(str(e).split()) or type(e).__name__} {_m.UNKNOWN_CITE}"
+    failures = (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError)
+    try:  # a failed read is a verdict line, never a refusal: no Stop leaves this function
         clear_rule = load_clear_rule()
         c, out = base_runs(host, base)
         if c:
-            return unknown(out or "Stop")
+            return line(RUN_UNKNOWN, why_of(out or "Stop"))
         runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
-        at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
-        if at is None:
-            cover, why = (None, "") if run_id else covering_run(host, sha, runs)
+        pushes = [r for r in runs if r["event"] == "push"]
+        own = next((r for r in pushes if str(r.get("head_sha")).startswith(sha)), None)
+        commits = {}  # of a covered commit only
+        if own:
+            head = own["head_sha"]
+            sha9 = head[:9]
+        else:
+            head, commits, why = covering_run(host, sha, runs)
             if why:
-                return unknown(why)
-            if cover is None:
+                return line(RUN_UNKNOWN, why_of(why))
+            if head is None:
                 return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
-            got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"], shared=True)
-            cover_says = said[len(f"main run {cover['head_sha'][:9]}: {got}. "):]
-            told = (f"that commit has no push run of its own, and run {cover['id']} at {cover['head_sha'][:9]} (now {cover['conclusion'] or cover['status']}) "
-                    "covers several merges, this one among them")
-            if got in (RUN_GREEN, RUN_NO_VERDICT, RUN_SUPERSEDED):
-                return line(RUN_SUPERSEDED, f"{told}: {cover_says}")
-            return line(got, f"{told}, so a new break may be another pull request's. It reads: {cover_says}")
-        now = runs[at]
-        sha9 = now["head_sha"][:9]
-        attempt = now.get("run_attempt") or 1
         read = {}
 
         def jobs_of(r):  # a run's jobs, read once per call
@@ -284,76 +314,107 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None, shared=False):
                 return failing_names(host.failed_lines(r["id"], jobs_of(r))), False
             except _m.UnreadJobs as e:
                 return failing_names(e.lines), True
-        if now["status"] != "completed":
-            return line(RUN_UNKNOWN, f"run {now['id']} (attempt {attempt}) is still {now['status']}, so it has no verdict yet")
+
         def group(r):
             return (r["path"], host.BASE_EVENTS[r["event"]])
-        if now["conclusion"] == "cancelled":
-            if clear_rule.superseded_run(now, runs, jobs_of, group):
-                # The newest run of the group covers this commit (ruling of 12:38 CST Nov 25 2026): its verdict is the one that decides. A covering run is never itself replaced, so this recurses once.
-                cover = max((r for r in runs if r["id"] > now["id"] and group(r) == group(now)), key=lambda r: r["id"])
-                got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"], shared)
-                cover_says = said[len(f"main run {cover['head_sha'][:9]}: {got}. "):]
-                told = f"run {now['id']} was cancelled before any job started, and run {cover['id']} (now {cover['conclusion'] or cover['status']}) replaced it, so this commit has no verdict of its own"
-                if got in (RUN_GREEN, RUN_NO_VERDICT):
-                    return line(RUN_SUPERSEDED, f"{told}; run {cover['id']} covers it: {cover_says}")
-                return line(got, f"{told}; run {cover['id']} covers it, and reads: {cover_says}")
-            return line(RUN_UNKNOWN, f"run {now['id']} was cancelled, so it has no verdict")
-        jobs = jobs_of(now)
-        passed = now["conclusion"] in ("success", "skipped", "neutral")
-        if passed and ran_no_suite(now):
-            return line(RUN_NO_VERDICT, f"run {now['id']} ran no suite (push-skip or scope skipped every check), so it says nothing about {base}")
-        key = (now["path"], host.BASE_EVENTS["push"])
-        before_state, before = "none", None  # the newest earlier run of this file and group that is a verdict: green with a suite, or red
-        stepped = []  # the cancelled runs between this run and that verdict: its span, when it breaks main
-        for r in runs[at + 1:]:
-            if (r["path"], host.BASE_EVENTS[r["event"]]) != key:
-                continue
-            if r["status"] != "completed":
-                before_state, before = "unfinished", r
-            elif r["conclusion"] in ("cancelled", "skipped", "neutral") or (r["conclusion"] == "success" and ran_no_suite(r)):
-                if r["conclusion"] == "cancelled":
-                    stepped.append(r)
-                continue
-            else:
-                before_state, before = ("green" if r["conclusion"] == "success" else "red"), r
-            break
-        if before_state == "unfinished":
-            return line(RUN_UNKNOWN, f"the push run before it, run {before['id']}, is still {before['status']}, so a new red cannot be told from a carried one")
-        message = (now.get("head_commit") or {}).get("message") or now.get("display_title") or ""
-        revert = before_state == "red" and bool(REVERT_OF_LINE.search(message))
-        before_names = host.red_jobs(jobs_of(before))[2] if before_state == "red" else []
-        skipped = [n for n in before_names if not any(j["name"] == n and j.get("status") == "completed" and j.get("conclusion") not in ("skipped", "cancelled") for j in jobs)]
-        not_re_run = f"; not re-run here, although red in run {before['id']}: {', '.join(skipped)}" if skipped else ""
-        if passed:
+
+        def judge(now):  # -> (outcome, detail) of one run against the run before it of its workflow
+            at = runs.index(now)
+            attempt = now.get("run_attempt") or 1
+            if now["status"] != "completed":
+                return RUN_UNKNOWN, f"run {now['id']} (attempt {attempt}) is still {now['status']}, so it has no verdict yet"
+            if commits and not any(r["path"] == now["path"] and r["head_sha"] not in commits for r in pushes):
+                return RUN_UNKNOWN, f"run {now['id']}: no push run of its workflow from before that commit is among the runs read, so its own run may have left the list"
+            if now["conclusion"] == "cancelled":
+                if clear_rule.superseded_run(now, runs, jobs_of, group):
+                    # The newest run of the group covers this commit (ruling of 12:38 CST Nov 25 2026): its verdict is the one that decides. A covering run is never itself replaced, so this recurses once.
+                    cover = max((r for r in runs if r["id"] > now["id"] and group(r) == group(now)), key=lambda r: r["id"])
+                    got, said = judge(cover)
+                    told = f"run {now['id']} was cancelled before any job started, and run {cover['id']} (now {cover['conclusion'] or cover['status']}) replaced it, so this commit has no verdict of its own"
+                    if got in (RUN_GREEN, RUN_NO_VERDICT):
+                        return RUN_SUPERSEDED, f"{told}; run {cover['id']} covers it: {said}"
+                    return got, f"{told}; run {cover['id']} covers it, and reads: {said}"
+                return RUN_UNKNOWN, f"run {now['id']} was cancelled, so it has no verdict"
+            jobs = jobs_of(now)
+            passed = now["conclusion"] in ("success", "skipped", "neutral")
+            if passed and ran_no_suite(now):
+                return RUN_NO_VERDICT, f"run {now['id']} ran no suite (push-skip or scope skipped every check), so it says nothing about {base}"
+            key = (now["path"], host.BASE_EVENTS["push"])
+            before_state, before = "none", None  # the newest earlier run of this file and group that is a verdict: green with a suite, or red
+            stepped = []  # the cancelled runs between this run and that verdict: its span, when it breaks main
+            for r in runs[at + 1:]:
+                if (r["path"], host.BASE_EVENTS[r["event"]]) != key:
+                    continue
+                if r["status"] != "completed":
+                    before_state, before = "unfinished", r
+                elif r["conclusion"] in ("cancelled", "skipped", "neutral") or (r["conclusion"] == "success" and ran_no_suite(r)):
+                    if r["conclusion"] == "cancelled":
+                        stepped.append(r)
+                    continue
+                else:
+                    before_state, before = ("green" if r["conclusion"] == "success" else "red"), r
+                break
+            if before_state == "unfinished":
+                return RUN_UNKNOWN, f"the push run before it, run {before['id']}, is still {before['status']}, so a new red cannot be told from a carried one"
+            message = (now.get("head_commit") or {}).get("message") or now.get("display_title") or ""
+            revert = before_state == "red" and any(REVERT_OF_LINE.search(m) for m in [message, *push_messages(commits, now["head_sha"])])
+            before_names = host.red_jobs(jobs_of(before))[2] if before_state == "red" else []
+            skipped = [n for n in before_names if not any(j["name"] == n and j.get("status") == "completed" and j.get("conclusion") not in ("skipped", "cancelled") for j in jobs)]
+            not_re_run = f"; not re-run here, although red in run {before['id']}: {', '.join(skipped)}" if skipped else ""
+            if passed:
+                if revert:
+                    return (RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is green{not_re_run}") if skipped else (RUN_CLEARED, f"the revert's run {now['id']} is green and re-ran every job that was red in run {before['id']}")
+                if skipped:
+                    return RUN_CARRIED, f"run {now['id']} is green{not_re_run}, so its red is still carried"
+                return RUN_GREEN, f"run {now['id']} ran its suite and passed"
+            names = host.red_jobs(jobs)[2]
+            tests, unread = tests_of(now)
+            why = "; some failing tests could not be read" if unread else ""
+            shown = ", ".join(tests[:RED_TESTS_SHOWN]) + (f" and {len(tests) - RED_TESTS_SHOWN} more" if len(tests) > RED_TESTS_SHOWN else "")  # cut-ok: the line ends with "and N more" for the tests it leaves out; hooks/cut_list.py would change the printed text (debt cut-lists-lack-totals)
             if revert:
-                return line(RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is green{not_re_run}") if skipped else line(RUN_CLEARED, f"the revert's run {now['id']} is green and re-ran every job that was red in run {before['id']}")
-            if skipped:
-                return line(RUN_CARRIED, f"run {now['id']} is green{not_re_run}, so its red is still carried")
-            return line(RUN_GREEN, f"run {now['id']} ran its suite and passed")
-        names = host.red_jobs(jobs)[2]
-        tests, unread = tests_of(now)
-        why = "; some failing tests could not be read" if unread else ""
-        shown = ", ".join(tests[:RED_TESTS_SHOWN]) + (f" and {len(tests) - RED_TESTS_SHOWN} more" if len(tests) > RED_TESTS_SHOWN else "")  # cut-ok: the line ends with "and N more" for the tests it leaves out; hooks/cut_list.py would change the printed text (debt cut-lists-lack-totals)
-        if revert:
-            return line(RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is red: checks {', '.join(names) or 'none named'}; failing tests {shown or 'none named'}{why}")
-        if before_state == "none":
-            return line(RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the runs read of {base}, so a new red cannot be told from a carried one")
-        before_tests = tests_of(before)[0] if before_state == "red" else []
-        new_names, new_tests = [n for n in names if n not in before_names], [t for t in tests if t not in before_tests]
-        if before_state == "red" and not new_names and not new_tests:
-            return line(RUN_CARRIED, f"run {now['id']} is red with the checks and tests run {before['id']} already had (checks {', '.join(names) or 'none named'}), so it adds no new red{not_re_run}{why}")
-        new_shown = ", ".join(new_tests[:RED_TESTS_SHOWN]) + (f" and {len(new_tests) - RED_TESTS_SHOWN} more" if len(new_tests) > RED_TESTS_SHOWN else "")  # cut-ok: the line ends with "and N more" for the tests it leaves out; hooks/cut_list.py would change the printed text (debt cut-lists-lack-totals)
-        fresh = f"new red checks {', '.join(new_names) or 'none named (the run ended red with no red job)'}; new failing tests {new_shown or 'none named'}{why}"
-        if not clear_rule.blames(now):
-            return line(RUN_FIRST_RED, f"run {now['id']}: {fresh}. Nothing is blamed until it is red again on a re-run: `{RERUN_REMEDY} {now['id']} {RERUN_FAILED_ONLY}` re-runs its failed jobs")
-        number = pull_number_in_title(message.splitlines()[0] if message else "")
-        replaced = [r for r in stepped if clear_rule.superseded_run(r, runs, jobs_of, group)]
-        breaker = ("The break is in one of the merges it covers, so no pull request is named" if shared else
-                   f"{BREAKING_MERGE} commit {sha9}, " + (f"pull request #{number}" if number else "no pull request number in its message"))
-        return line(RUN_NEW_BREAK, f"run {now['id']}: {fresh}, red again on its re-run (attempt {attempt}). {breaker}" + replaced_note(replaced))
-    except (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
-        return unknown(e)
+                return RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is red: checks {', '.join(names) or 'none named'}; failing tests {shown or 'none named'}{why}"
+            if before_state == "none":
+                return RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the runs read of {base}, so a new red cannot be told from a carried one"
+            before_tests = tests_of(before)[0] if before_state == "red" else []
+            new_names, new_tests = [n for n in names if n not in before_names], [t for t in tests if t not in before_tests]
+            if before_state == "red" and not new_names and not new_tests:
+                return RUN_CARRIED, f"run {now['id']} is red with the checks and tests run {before['id']} already had (checks {', '.join(names) or 'none named'}), so it adds no new red{not_re_run}{why}"
+            new_shown = ", ".join(new_tests[:RED_TESTS_SHOWN]) + (f" and {len(new_tests) - RED_TESTS_SHOWN} more" if len(new_tests) > RED_TESTS_SHOWN else "")  # cut-ok: the line ends with "and N more" for the tests it leaves out; hooks/cut_list.py would change the printed text (debt cut-lists-lack-totals)
+            fresh = f"new red checks {', '.join(new_names) or 'none named (the run ended red with no red job)'}; new failing tests {new_shown or 'none named'}{why}"
+            if not clear_rule.blames(now):
+                return RUN_FIRST_RED, f"run {now['id']}: {fresh}. Nothing is blamed until it is red again on a re-run: `{RERUN_REMEDY} {now['id']} {RERUN_FAILED_ONLY}` re-runs its failed jobs"
+            previous = next((r["head_sha"] for r in runs[at + 1:] if r["event"] == "push" and r["path"] == now["path"] and r["head_sha"] != now["head_sha"]), None)
+            merges, unsure = push_merges(host, previous, now["head_sha"]) if previous else ([], "no push run from before it is among the runs read")
+            number = pull_number_in_title(message.splitlines()[0] if message else "")
+            replaced = [r for r in stepped if clear_rule.superseded_run(r, runs, jobs_of, group)]
+            if unsure:
+                breaker = f"Whether its push held more than one merge could not be read ({unsure}), so no pull request is named"
+            elif len(merges) > 1:
+                breaker = f"Its push held {len(merges)} merges, so each is a candidate and none is named as the breaker: {', '.join(x[:9] for x in merges)}"
+            else:
+                breaker = f"{BREAKING_MERGE} commit {now['head_sha'][:9]}, " + (f"pull request #{number}" if number else "no pull request number in its message")
+            return RUN_NEW_BREAK, f"run {now['id']}: {fresh}, red again on its re-run (attempt {attempt}). {breaker}" + replaced_note(replaced)
+
+        judged, paths = [], set()
+        for now in (r for r in pushes if r["head_sha"] == head):
+            if now["path"] in paths:
+                continue
+            paths.add(now["path"])
+            try:  # one workflow's failed read is its own unknown: it never hides another's red
+                got, said = judge(now)
+            except failures as e:
+                got, said = RUN_UNKNOWN, f"run {now['id']}: {why_of(e)}"
+            judged.append((RUN_WORST.index(got), "is still " not in said, len(judged), got, said, now))
+        *_, outcome, detail, decided = min(judged)
+        if not commits:
+            return line(outcome, detail)
+        told = (f"that commit has no push run of its own, and run {decided['id']} at {head[:9]} (now {decided['conclusion'] or decided['status']}) "
+                "covers several merges, this one among them")
+        if outcome in (RUN_GREEN, RUN_NO_VERDICT, RUN_SUPERSEDED):
+            return line(outcome, f"{told}: {detail}")
+        return line(outcome, f"{told}, so a new break may be another pull request's. It reads: {detail}")
+    except failures as e:
+        return line(RUN_UNKNOWN, why_of(e))
 
 def main_run_ignored(sha, cwd):
     """-> ({name: reason}, None) of merge.ignoreChecks read from the merge config on origin's MAIN_RUN_BASE, or (None, the unknown line) when it cannot be read: no run can then be left out
@@ -382,7 +443,7 @@ def main_run_judged(sha, cwd, host=None, ignore=None):
         return main_run_verdict(host, sha)
 
 def main_run_covering(sha, cwd, ignore):
-    """-> (head sha, why) for the merge watch (hooks/ci_wake.py), whose wait lists one commit's runs: the head of the run that covers `sha` (covering_run), or None when `sha` has its own push run or no run holds it yet. `why` is the cause when a read failed, else "".
+    """-> (head sha, why) for the merge watch (hooks/ci_wake.py), whose wait lists one commit's runs: the head of the push that covers `sha` (covering_run), or None when `sha` has its own push run or no run holds it yet. `why` is the cause when a read failed, else "".
     `ignore` is merge.ignoreChecks, as main_run_ignored read it. Cost: one runs read for each event of events.json, and one compare read when `sha` has no push run of its own."""
     try:
         with _m.patient_reads():
@@ -394,8 +455,8 @@ def main_run_covering(sha, cwd, ignore):
             runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in ignore]
             if any(r["event"] == "push" and str(r.get("head_sha")).startswith(sha) for r in runs):
                 return None, ""
-            cover, why = covering_run(host, sha, runs)
-            return (cover["head_sha"] if cover else None), why
+            head, _commits, why = covering_run(host, sha, runs)
+            return head, why
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
         return None, " ".join(str(e).split()) or type(e).__name__
 
