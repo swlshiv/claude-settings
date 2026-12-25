@@ -75,6 +75,8 @@ the CPU is over: commit, push, read the draft run (decision machine-load-brake, 
 `red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
 `Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
+Gentle: on a Mac, outside CI and cloud, CMD starts as given with hooks/compile-shims first on its PATH, so each `xcodebuild` or `swift`
+it starts by name reads the brake mode then and puts its compile behind `taskpolicy` (that program; decision machine-load-brake, Modes).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|ci|stopped|error> exit=<code>
@@ -133,6 +135,9 @@ DEFAULT_WAIT_S = float("inf")  # no cap: a queued run waits as long as it needs 
 GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
+TASKPOLICY = "/usr/sbin/taskpolicy"
+BUILD_PRIORITY = {"light": ("-b",), "normal": ("-c", "utility"), "turbo": ()}  # brake mode -> taskpolicy's words; () is none
+SHIM_DIR = os.path.join(HERE, "compile-shims")  # holds `xcodebuild` and `swift`; on PATH only inside a queued run
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
 
 Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None when free; token: what a take must still find
@@ -449,7 +454,11 @@ def _prog_one(guard_core, words):
     elif program in ("npm", "pnpm", "yarn", "bun"):
         operand = _prog_package(args)
     elif program in ("xcodebuild", "swift", "cargo", "go"):
-        operand = _prog_action(args, XCODEBUILD_VALUE_FLAGS if program == "xcodebuild" else frozenset())
+        value_flags = frozenset()
+        if program == "xcodebuild":
+            import guard_simulator
+            value_flags = guard_simulator.SIM_ROUTE_VALUE_FLAGS
+        operand = _prog_action(args, value_flags)
     else:
         operand = ""
     return _prog_clean(program) + (":" + operand if operand else "")
@@ -1239,6 +1248,30 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
+def gentle_tool():
+    """The taskpolicy that a compile on this host may be put behind, else None: not a Mac, CI, a cloud session, or no such tool.
+    COMPILE_QUEUE_TASKPOLICY stands in for the tool. A fault gives None."""
+    try:
+        tool = os.environ.get("COMPILE_QUEUE_TASKPOLICY") or TASKPOLICY
+        if (cpu_stand_ins()[1] or sys.platform) != "darwin" or not (os.path.isfile(tool) and os.access(tool, os.X_OK)):
+            return None
+        import guard_core
+        if guard_core.is_cloud() or "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+            return None
+        return tool
+    except Exception:  # the brake's rule: a fault in the brake never stops a build
+        return None
+
+
+def shim_first(env):
+    """Put SHIM_DIR first on env's PATH when this host slows compiles. A nested run whose PATH holds it later adds it again."""
+    if gentle_tool() is None:
+        return
+    path = env.get("PATH", os.defpath)
+    if path.split(os.pathsep)[0] != SHIM_DIR:
+        env["PATH"] = SHIM_DIR + os.pathsep + path
+
+
 def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
     `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
@@ -1250,6 +1283,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
+    shim_first(env)
     quiet = HangWatch.open(hang, verdict)
     out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
@@ -1377,9 +1411,6 @@ def disk_refusal(watch=None):
 
 SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"  # set by bin/sim-test on its own `compile-queue run`, which holds the Mac lock and the sim lease
 SIM_BOOTED_MARKER = "COMPILE_QUEUE_SIM_BOOTED"  # bin/sim-test sets it to 1 when it booted the simulator itself
-XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -configuration -derivedDataPath -sdk -testPlan -only-testing "
-                                   "-skip-testing -resultBundlePath -xctestrun -arch -toolchain -jobs -test-iterations "
-                                   "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
 
 
 def sim_commands(cmd):
@@ -1396,6 +1427,7 @@ def sim_commands(cmd):
 def tests_on_a_simulator(args):
     """True when the arguments of an `xcodebuild` run a `test` or `test-without-building` action against an iOS Simulator destination.
     A generic destination only builds, so it does not count."""
+    import guard_simulator
     action, destinations = False, []
     for at, word in enumerate(args):
         before = args[at - 1] if at else ""
@@ -1403,7 +1435,7 @@ def tests_on_a_simulator(args):
             destinations.append(word)
         elif word.startswith("-destination="):
             destinations.append(word.split("=", 1)[1])
-        elif before not in XCODEBUILD_VALUE_FLAGS and word in ("test", "test-without-building"):
+        elif before not in guard_simulator.SIM_ROUTE_VALUE_FLAGS and word in ("test", "test-without-building"):
             action = True
     # a shell operator glued after a closing quote reads into the value (`'id=X'&`): cut it, as the guard's `_xcodebuild_boot_names` does
     destinations = [re.split(r"[&<>|;]", value, maxsplit=1)[0] for value in destinations]
