@@ -351,7 +351,7 @@ def _tell(say, text, mode, cpu, memory):
             swap = _read_swap_used()
         except Exception:
             swap = None
-    _wait_row(text if swap is None else "swap used %.1f GB; %s" % (swap, text))
+    _wait_row(text if swap is None else "swap %.1f GB used; %s" % (swap, text))
     say(text)
 
 
