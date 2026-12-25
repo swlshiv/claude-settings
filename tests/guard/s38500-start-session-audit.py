@@ -1016,6 +1016,7 @@ def audit_proposal_read_bound_silent():
 # note after the call. The note has its own words and is no reason to stop the new session.
 AUDIT_NOTE_STARTED = "run the search and send the hits to the new session"
 AUDIT_NOTE_CARD = "fix the brief before the card runs"
+AUDIT_NOTE_FLAGGED = "put the hits in the brief of the new start"  # a flagged start is to be stopped, so nothing goes to it
 AUDIT_BAD_START = "bad start"
 
 
@@ -1092,14 +1093,19 @@ def audit_note_once_per_start():
 
 
 def audit_note_with_flag():
-    context, reason = note_run("with-flag", model="opus")
-    if reason:
-        return False, reason
-    for part in (AUDIT_BAD_START, "no owner grant for Opus", AUDIT_NOTE_STARTED):
-        if part.lower() not in context.lower():
-            return False, "a flagged lane start with no backed line lacks %r" % part
-    if any(line.startswith("- ") and AUDIT_NOTE_STARTED in line.lower() for line in context.splitlines()):
-        return False, "the prior-work note is listed as a reason of the bad start"
+    for index, (response, want) in enumerate(((AUDIT_SESSION_ID + " started", AUDIT_NOTE_FLAGGED),
+                                              (AUDIT_PROPOSAL_TEXT, AUDIT_NOTE_CARD))):
+        context, reason = note_run("with-flag-%d" % index, response=response, model="opus")
+        if reason:
+            return False, reason
+        low = context.lower()
+        for part in (AUDIT_BAD_START, "no owner grant for Opus", want):
+            if part.lower() not in low:
+                return False, "a flagged lane start with no backed line, result %d, lacks %r" % (index, part)
+        if AUDIT_NOTE_STARTED in low:
+            return False, "a flagged start is told both to stop the session and to send the hits to it"
+        if any(line.startswith("- ") and want in line.lower() for line in context.splitlines()):
+            return False, "the prior-work note is listed as a reason of the bad start"
     return True, "the flag and the note print together, the note as no reason of the flag"
 
 
@@ -1111,7 +1117,7 @@ def note_silent(name, **run):
     context, reason = note_run(name + "-unread", unread=True, **run)
     if reason or "handoff" not in context:
         return False, "the scope: " + (reason or "the audit is silent on an unread handoff")
-    if not failed and (AUDIT_NOTE_STARTED in context.lower() or AUDIT_NOTE_CARD in context.lower()):
+    if not failed and any(n in context.lower() for n in (AUDIT_NOTE_STARTED, AUDIT_NOTE_CARD, AUDIT_NOTE_FLAGGED)):
         return False, "the flagged start also prints the note"
     context, reason = note_run(name + "-read", response=response, **run)
     if reason or context:

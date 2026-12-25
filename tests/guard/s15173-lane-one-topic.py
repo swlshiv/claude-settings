@@ -316,13 +316,13 @@ LEASE_BRIEF_FREE = lt_lease_clone("brief-free", lease=LEASE_BRIEF_STEP)
 
 
 def desktop_brief(name, expected, topic, cwd, target=LEASE_BRIEF_DESK, tool=DESKTOP_SEND_MESSAGE,
-                  env_path=LEASE_BRIEF_PATH, stderr_carries=(), carries=(), lacks=()):
+                  env_path=LEASE_BRIEF_PATH, stderr_carries=(), carries=(), lacks=(), grant=None, **kw):
     """A brief for icon-a on `topic` from the desktop app, refused under lane-one-topic when `expected` is deny. The
     transcript holds no start call of any target."""
     add("lane-one-topic: " + name, expected, rule=LANE_ONE_TOPIC if expected == "deny" else None, tool=tool, cwd=cwd,
         silent=expected == "allow", transcript=role_path("no-record"), env=ROLE_ENV, env_path=env_path,
-        message="Lane brief: icon-a. Topic: %s." % topic, carries=carries, lacks=lacks, stderr_carries=stderr_carries,
-        **{"to" if tool == "SendMessage" else "session_id": target})
+        message=("" if grant is None else grant + "\n") + "Lane brief: icon-a. Topic: %s." % topic, carries=carries,
+        lacks=lacks, stderr_carries=stderr_carries, **kw, **{"to" if tool == "SendMessage" else "session_id": target})
 
 
 desktop_brief("a desktop brief for topic colors to a lane whose step lease holds topic icons is refused, and names start_session",
@@ -342,6 +342,17 @@ desktop_brief("a desktop brief to a target with no lease and no start call passe
               stderr_carries=DESKTOP_UNREAD_LINE)
 desktop_brief("a SendMessage lane brief on another topic than the lane's lease is allowed: SendMessage is outside this rule",
               "allow", "colors", LEASE_BRIEF_DESK_HELD, tool="SendMessage")
+# The Grant line is text, so the desktop send judges it as the cloud send does, whatever the lease read would give. The
+# brief's topic is the lease's, or the lease cannot be read, so only the Grant line can refuse.
+desktop_brief("a desktop brief under a placeholder Grant line is refused, though its topic is the lease's",
+              "deny", "icons", LEASE_BRIEF_DESK_HELD, grant="Grant: <owner words>, <time>",
+              carries=("empty or a placeholder",))
+desktop_brief("a desktop brief under an empty Grant line is refused before the lease read, which cannot finish here",
+              "deny", "icons", LEASE_BRIEF_UNREACHABLE, target=LEASE_BRIEF_LANE, grant="Grant:",
+              carries=("empty or a placeholder",))
+desktop_brief("a desktop brief under a Grant line that holds the owner's words is allowed", "allow", "icons",
+              LEASE_BRIEF_DESK_HELD, grant='Grant: "%s" (owner, 13:19 CST Nov 10) covers merging PR 12.' % OWNER_GO,
+              session=RELAY_SENDER, config=RELAY_CFG)
 
 
 # The start arm. A start's Topic is one slug, ended by `.` or the line's end: a longer Topic is never read as its first
