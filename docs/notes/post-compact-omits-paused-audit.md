@@ -1,1 +1,0 @@
-- post-compact-omits-paused-audit: The Clears column of the `--post-compact` row in decision precompact-handoff says PostCompact removes `.rewrite` and `.gone`. It omits that a paused `.audit` flag is kept. hooks/reread_check.py `main` keeps it (`audit_flag_state(sid) != ph.AUDIT_PAUSED`), and case `_ah_post_compact_keeps_pause` pins it. Seen: 2026-12-13 x1

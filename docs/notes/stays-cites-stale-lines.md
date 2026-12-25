@@ -1,1 +1,0 @@
-- stays-cites-stale-lines: records cite merge/merge.py line numbers for names that stayed in merge.py (open_named, reopen_dropped, replaced_names). The ready pass cut shifted the lines of merge.py after line 5012, so those numbers are off. Unmeasured by how many. Seen: 2026-12-20 x1

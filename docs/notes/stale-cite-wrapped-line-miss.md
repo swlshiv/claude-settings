@@ -1,1 +1,0 @@
-- stale-cite-wrapped-line-miss: A dead cite wrapped over two lines is not found. Found in the round 3 review of the design-notes cite check (pull request 5272). Seen: 2026-12-21 x1

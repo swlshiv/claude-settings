@@ -1,1 +1,0 @@
-- pass-line-mid-line-read: hooks/guard_merge.py reads a pass line quoted in mid-line (#4740 review). Seen: 2026-12-12 x1

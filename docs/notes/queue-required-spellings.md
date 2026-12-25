@@ -1,1 +1,0 @@
-- queue-required-spellings: `red-run.cmd <sha> -- <test>`, `python3 bin/red-run <sha> -- <test>`, `stdbuf -oL <test>` and `unbuffer <test>` give no hit from `queue_required_hits` in `hooks/guard_stream.py`, so they skip the required compile queue (decision `machine-load-brake`). No doc, agent or skill writes the two `red-run` spellings. Seen: 2026-12-22 x1

@@ -1,1 +1,0 @@
-- late-log-remedy-edges: (decision pr-review-record, #4820 fix verifier) the record says "A late log can still post" but a force-pushed head or one main already holds is refused too; the refusal's "a head still on the branch's line" is wider than pr_had_head (first parents only, 50 commits); no case asserts the force-pushed or --kind/--guard sentences. Seen: 2026-12-13 x1
