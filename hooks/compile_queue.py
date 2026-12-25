@@ -70,13 +70,19 @@ the CPU is over: commit, push, read the draft run (decision machine-load-brake, 
 `red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
 `Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
+Gentle: on a Mac with the brake on light (hooks/guard_load_brake.py brake_mode, read once when the run starts), CMD starts as
+`/usr/sbin/taskpolicy -b CMD`, a few cores and low priority, and the run says one stderr line (decision machine-load-brake, Modes).
+taskpolicy execs CMD, so the pid and exit code are CMD's. CMD gets COMPILE_QUEUE_GENTLE=1: a run inside it inherits the priority and
+adds no second wrapper. A run that takes no slot is never gentle. A fault, a missing tool or an unfound CMD starts CMD as given.
+COMPILE_QUEUE_PLATFORM stands in for the platform here too, and COMPILE_QUEUE_TASKPOLICY for the tool's path.
 
-Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
+Log:${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|ci|stopped|error> exit=<code>
 work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total,
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
 saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
+A gentle run's line holds `gentle=1`, and `waits` counts those runs on their own line.
 Every line ends with `prog=<name>`, what CMD was (`prog_name`): each program's file name, with the script, module, target or action word it
 ran (`make:test,pytest`), at most 3 of a chain and then `,+N`, at most 120 bytes, `-` when none can be named. No other argument is recorded,
 because an argument can hold a secret.
@@ -109,6 +115,7 @@ import os
 import re
 import select
 import shlex
+import shutil
 import signal
 import socket
 import statistics
@@ -128,6 +135,8 @@ DEFAULT_WAIT_S = float("inf")  # no cap: a queued run waits as long as it needs 
 GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
+TASKPOLICY = "/usr/sbin/taskpolicy"
+GENTLE_MARKER = "COMPILE_QUEUE_GENTLE"  # set in a gentle CMD's environment, so a run inside it adds no second wrapper
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
 
 Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None when free; token: what a take must still find
@@ -503,9 +512,9 @@ def prog_name(cmd):
 
 def log_line(slot, waited, kind, code, work, cost, cmd=()):
     cpu = "-" if cost["cpu"] is None else "%.2f" % cost["cpu"]
-    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s prog=%s\n" % (
+    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s%s prog=%s\n" % (
         now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "",
-        prog_name(cmd))
+        " gentle=1" if cost.get("gentle") else "", prog_name(cmd))
 
 
 def write_log(slot, waited, kind, code, work="compile", cost=NO_COST, cmd=()):
@@ -552,7 +561,7 @@ def totals_line(title, runs):
 
 
 def cmd_waits():
-    waited, skipped, no_slot, to_ci, work, progs = [], 0, 0, 0, {}, {}
+    waited, skipped, no_slot, to_ci, gentle, work, progs = [], 0, 0, 0, 0, {}, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
@@ -568,6 +577,7 @@ def cmd_waits():
                     no_slot += 1
                 else:
                     waited.append(int(found.group(1)))
+                gentle += " gentle=1 " in line
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
                 if label:
                     floor = re.search(r"\bcpu_src=floor\b", line) is not None
@@ -587,6 +597,8 @@ def cmd_waits():
         print("ran with no slot (no compile): %d" % no_slot)
     if to_ci:
         print("refused to CI (busy CPU): %d" % to_ci)
+    if gentle:
+        print("ran gently (brake on light): %d" % gentle)
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))
@@ -1211,17 +1223,37 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
-def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
+def gentle_prefix():
+    """What a run that starts now puts before CMD: None for a normal run, [] inside a gentle run (CMD inherits the priority), else
+    the taskpolicy words. A gentle run is a Mac with the tool there and the brake on light. A fault reads as normal."""
+    try:
+        if os.environ.get(GENTLE_MARKER) == "1":
+            return []
+        tool = os.environ.get("COMPILE_QUEUE_TASKPOLICY") or TASKPOLICY
+        if (cpu_stand_ins()[1] or sys.platform) != "darwin" or not (os.path.isfile(tool) and os.access(tool, os.X_OK)):
+            return None
+        import guard_load_brake
+        return [tool, "-b"] if guard_load_brake.brake_mode() == "light" else None
+    except Exception:  # the brake's rule: a fault in the brake never stops a build
+        return None
+
+
+def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None, gentle=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
     `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
     DiskWatch), else one is made: a stop by it kills CMD's tree at once, prints its DISK line on stdout and returns DISK_EXIT.
     `hang` above 0 is the hang stop's window in seconds (HangWatch): a stop by it prints one HANG line and returns HANG_EXIT.
-    `verdict` is the bin/verdict that HangWatch.early loaded, else it is loaded here."""
+    `verdict` is the bin/verdict that HangWatch.early loaded, else it is loaded here. `gentle` is gentle_prefix's answer."""
     watch = watch or _nowindow.DiskWatch(cmd)
     disk = None
     env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
+    # A CMD that is not found starts as given, so it still ends 127 with its own "cannot start" line.
+    if gentle and not shutil.which(cmd[0], path=env.get("PATH")):
+        gentle = None
+    if gentle is not None:
+        env[GENTLE_MARKER] = "1"
     quiet = HangWatch.open(hang, verdict)
     out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
@@ -1230,7 +1262,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     _child["starting"] = True  # a stop from here until the child is held is recorded, not raised: a raise would leave a started child unwaited
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
-        proc = subprocess.Popen(cmd, env=env, **out)
+        proc = subprocess.Popen([*(gentle or []), *cmd], env=env, **out)
     except OSError as err:
         _child["starting"] = False
         if quiet:
@@ -1241,6 +1273,10 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
             raise Stopped(_child["got"])
         return 127
     meter.started(proc)
+    if gentle:
+        say("low priority, a few cores: the brake is on light")
+    if gentle is not None and cost is not None:
+        cost["gentle"] = True
     if quiet:
         quiet.started(proc)
     _child["proc"] = proc
@@ -1622,6 +1658,8 @@ def cmd_run(args):
         noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
         no_slot = kind != "nested" and needs_no_slot(cmd)
+        # Read once, before any wait. A nested run takes no slot either way, so its CMD is asked the same question.
+        gentle = None if no_slot or (kind == "nested" and needs_no_slot(cmd)) else gentle_prefix()
         if kind == "skip" and not no_slot and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
             # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
@@ -1635,7 +1673,7 @@ def cmd_run(args):
         watch = _nowindow.DiskWatch(cmd)
         if kind:
             cost = dict(NO_COST)
-            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch, gentle=gentle)
             write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost, cmd)
             return code
         full = disk_refusal(watch)
@@ -1657,10 +1695,10 @@ def cmd_run(args):
                 say(refusal)
                 write_log("", 0, "ci", 2, args.work, cmd=cmd)
                 return 2
-        return queued(args, cmd, wait_s, watch, lifted)
+        return queued(args, cmd, wait_s, watch, lifted, gentle)
 
 
-def queued(args, cmd, wait_s, watch=None, lifted=False):
+def queued(args, cmd, wait_s, watch=None, lifted=False, gentle=None):
     """Run CMD in a slot. `lifted`: the owner's grant lifted the CPU's hold on this run, so it waits for no CPU."""
     try:
         host = host_hash()
@@ -1699,7 +1737,7 @@ def queued(args, cmd, wait_s, watch=None, lifted=False):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot, cost, watch, hang, verdict)
+            code = run_cmd(cmd, slot, cost, watch, hang, verdict, gentle)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
