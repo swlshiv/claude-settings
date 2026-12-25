@@ -172,10 +172,9 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_language_with_no_row_is_red(self):
-        # .j2 too: a Jinja template can hold logic, so the shared table gives it no row.
-        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n", "a.conf.j2": "{% if a %}b{% endif %}\n"})
+        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n", "infra/main.tf": "locals {}\n"})
         self.assertNotEqual(rc, 0, out)
-        for name in ("main.rs", "a.conf.j2"):
+        for name in ("main.rs", "infra/main.tf"):
             with self.subTest(file=name):
                 self.assertTrue(one_line_with(out, name, "no row"), "%s does not read as a gap:\n%s" % (name, out))
 
@@ -198,6 +197,13 @@ class CodeCheck(unittest.TestCase):
         for name in files:
             with self.subTest(file=name):
                 self.assertFalse(one_line_with(out, name, "no row"), "%s reads as a gap:\n%s" % (name, out))
+        self.assertEqual(rc, 0, out)
+
+    def test_jinja_template_reads_as_skipped_with_its_reason(self):
+        rc, out = check({".code-check.json": config([]), "deploy/a.conf.j2": "{% if a %}b{% endif %}\n"})
+        for layer in ("typecheck", "lint", "format"):
+            with self.subTest(layer=layer):
+                self.assertIn("jinja %s: skipped, no template linter adopted" % layer, out)
         self.assertEqual(rc, 0, out)
 
     def test_unknown_shebang_with_no_row_is_red(self):
