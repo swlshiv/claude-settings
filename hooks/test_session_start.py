@@ -429,9 +429,9 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
     lines before each command, in the same shell (Claude Code docs, env-vars), so the case sources that file in a
     fresh non-interactive bash. The shell reads no rc file, so only the env file can put the tool on PATH."""
 
-    def start(self, remote, starts=1):
-        """Runs the hook `starts` times with a throwaway HOME that holds an installed wait-pid. Returns (the bin
-        folder, the env file)."""
+    def start(self, remote, session_cwd=None, marker="checkout "):
+        """Runs the hook once with a throwaway HOME that holds an installed wait-pid. Returns (the bin folder, the
+        env file). marker: the start of a line that shows the hook ran to its report."""
         home = os.path.join(self.root, "cloud-home")
         bin_dir = os.path.join(home, ".claude", "bin")
         os.makedirs(bin_dir)
@@ -442,12 +442,14 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         env_file = os.path.join(self.root, "session-env.sh")
         self.pinned_env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
                            "CLAUDE_ENV_FILE": env_file}
-        for _ in range(starts):
-            lines = self.run_hook(remote=remote, source="startup")
-            # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
-            self.assertTrue(any(line.startswith("checkout ") for line in lines),
-                            "the hook printed no checkout line: %r" % lines)
+        self.run_start(remote, session_cwd, marker)
         return bin_dir, env_file
+
+    def run_start(self, remote, session_cwd=None, marker="checkout "):
+        lines = self.run_hook(remote=remote, source="startup", session_cwd=session_cwd)
+        # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
+        self.assertTrue(any(line.startswith(marker) for line in lines),
+                        "the hook printed no %r line: %r" % (marker, lines))
 
     def env_lines(self, env_file):
         if not os.path.exists(env_file):
@@ -455,8 +457,7 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         with open(env_file, encoding="utf-8") as src:
             return [line for line in src.read().splitlines() if line.strip()]
 
-    def test_cloud_start_puts_the_installed_tools_first_on_the_bash_tool_path(self):
-        bin_dir, env_file = self.start("true")
+    def assert_fresh_bash_finds_the_tools(self, bin_dir, env_file):
         shell = subprocess.run(
             ["bash", "--noprofile", "--norc", "-c",
              '[ ! -f "$1" ] || . "$1"; command -v wait-pid; printf "%s\\n" "${PATH%%:*}"', "bash", env_file],
@@ -464,6 +465,14 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
             env={"HOME": self.pinned_env["HOME"], "PATH": "/usr/bin:/bin"})
         self.assertEqual(shell.stdout.splitlines(), [os.path.join(bin_dir, "wait-pid"), bin_dir],
                          "after a cloud start a fresh bash does not find wait-pid first on PATH in the installed bin")
+
+    def test_cloud_start_puts_the_installed_tools_first_on_the_bash_tool_path(self):
+        self.assert_fresh_bash_finds_the_tools(*self.start("true"))
+
+    def test_cloud_start_outside_a_git_tree_puts_the_installed_tools_on_the_path(self):
+        # The hook leaves early outside a git tree, and a cloud session may start there.
+        self.assert_fresh_bash_finds_the_tools(
+            *self.start("true", session_cwd=self.outside_a_git_tree(), marker="session tier:"))
 
     def test_local_start_writes_no_env_line_and_no_rc_file(self):
         _, env_file = self.start(None)
@@ -473,9 +482,10 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(written, [], "a local start wrote an rc file")
 
     def test_second_cloud_start_adds_no_second_path_line(self):
-        _, env_file = self.start("true", starts=2)
-        path_lines = [line for line in self.env_lines(env_file) if ".claude/bin" in line]
-        self.assertLessEqual(len(path_lines), 1, "two cloud starts wrote two PATH lines: %r" % path_lines)
+        _, env_file = self.start("true")
+        first = self.env_lines(env_file)
+        self.run_start("true")
+        self.assertEqual(self.env_lines(env_file), first, "a second cloud start changed the env file")
 
 
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):

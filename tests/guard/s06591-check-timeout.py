@@ -194,8 +194,10 @@ def check_timeout_hygiene_case():
             problems.append("%s: the refusal does not say to run in the background" % label)
         if "no time limit" not in reason:
             problems.append("%s: the refusal does not say to run with no time limit" % label)
-        if "~/.claude/bin/verdict" not in reason:
-            problems.append("%s: the refusal does not name verdict by its installed path" % label)
+        if "`~/.claude/bin/verdict <cmd>`" not in reason:
+            problems.append("%s: the command to run does not name verdict by its installed path" % label)
+        if re.search(r"(?<!\.claude/)bin/verdict", reason):
+            problems.append("%s: the refusal names verdict by a bin/ path that only this repo has" % label)
         for fragment in CHECK_TIMEOUT_REFUSED_NAMES + CHECK_TIMEOUT_HYGIENE_NAMED_BOUND:
             if fragment in reason:
                 problems.append("%s: the refusal names %r, part of the refused call or the bound" % (label, fragment))
