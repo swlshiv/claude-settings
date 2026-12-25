@@ -58,7 +58,8 @@ See decision `default-branch-read-order` (the default-branch read order).
 
 A full run with no deadline takes a branch with no worktree that holds the only
 copy, unless the run has `--no-archive-branches`. It pushes the branch to
-`archive/<branch>` on origin, reads the ref back, then deletes the local branch. A preview names what would go and pushes nothing.
+`archive/<branch>` on origin, reads the ref back, then deletes the local branch.
+A preview names what would go and pushes nothing.
 It takes at most 50 branches a repository a run, longest idle first. `noArchive`
 or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
 primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
@@ -441,6 +442,10 @@ do your own work:
 
 Preview first. The sweep deletes nothing without `--confirm`, and the preview
 names every decision with its reason.
+
+This run also pushes: an only-copy branch goes to `archive/<branch>` on origin
+before it is deleted here ("Only-copy branches"). From a session-end hook, add
+`--session-end`. To keep such branches here, add `--no-archive-branches`.
 
 Three rules your own tier must meet, because the generic half already meets
 them:
