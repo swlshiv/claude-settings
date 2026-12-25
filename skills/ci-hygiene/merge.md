@@ -112,7 +112,8 @@ Each PR merges alone, on its own proof and the review its risk needs, or joins a
   23:31 CST Nov 28, 2026, question 20, option 20a, "approved"). The `--ready` step merges main into no head: a clean head
   is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a).
 
-**Run a lint.** Start each run with no load read of your own. Each `merge --lane-lint` and each `merge --ready` waits inside itself on the load brake (decision
+**Run a lint.** Start each run with no load read of your own. Each `merge --lane-lint`, each `merge --ready`, each
+`bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake (decision
 `machine-load-brake`), and refuses at a full disk. `bin/cheap-lints --diff` never waits: over the CPU limit it runs no
 row and reads unknown, and it refuses at a full disk. When the disk refuses one, free space first, then retry (decision
 `lanes-run-no-full-ci-job`). Each `merge --lane-lint` run goes through `verdict` in the background, in its own command,
