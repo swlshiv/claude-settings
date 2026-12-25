@@ -10,7 +10,10 @@ The command opens a pane. The pane lists each changed file. Each file has a shor
 - Per file: the path, the note, and the diff.
 - A diff longer than 40 lines stays closed. Press the button to open it.
 - The pane shows 30 files at most. It says so when there are more.
-- The diff is `git diff HEAD`: the working tree and the staged changes, against HEAD. New files that git does not track yet are not shown.
+- The diff is `git diff HEAD`: the working tree and the staged changes, against HEAD.
+- New files that git does not track yet are shown too, after the other files. The secret check and the limits are the same. Ignored files are not shown. A folder that is its own git repository is not shown.
+- A new file past the 30 file cap is counted but not read. The header says that its lines are not counted.
+- A new file whose diff git cut short is not sent to a model.
 - In a repo with no commit yet, the diff is against the empty tree. Every staged file shows as new.
 - If git output is cut, the header says "Diff truncated: some files are not shown". The count is then not complete.
 

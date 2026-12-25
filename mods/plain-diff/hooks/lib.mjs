@@ -273,11 +273,27 @@ export const gitArgs = (...rest) => ['-c', 'core.fsmonitor=false', ...rest]
 
 // The argv after git. The prefixes are fixed, so diff.noprefix and diff.mnemonicPrefix cannot change a path.
 // No textconv and no external diff: a repo's own driver commands must not run.
-export const gitDiffArgs = base =>
-  gitArgs('-c', 'core.quotepath=off', 'diff', base, '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/')
+const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/']
+export const gitDiffArgs = base => gitArgs('-c', 'core.quotepath=off', 'diff', base, ...DIFF_FLAGS)
+
+// New files git does not track yet. Ignored files stay out. -C root: the whole repo, root-relative paths.
+export const gitNewFilesArgs = root => gitArgs('-C', root, 'ls-files', '--others', '--exclude-standard', '-z')
+
+// git ls-files -z output. A name cut off by a truncated result is dropped. A name ending in "/" is a
+// nested repository: it is never read, as a diff of the folder would reach the files inside it.
+export function parseNewFiles(stdout, isCut) {
+  const names = String(stdout).split('\0')
+  if (isCut) names.pop()
+  return names.filter(n => n && !n.endsWith('/'))
+}
+
+// The diff of one new file against nothing. git reads "-" as stdin, so that name gets a "./".
+export const gitNewDiffArgs = (root, name) =>
+  gitArgs('-C', root, '-c', 'core.quotepath=off', 'diff', '--no-index', ...DIFF_FLAGS, '--', '/dev/null', name === '-' ? './-' : name)
 
 // The one-line header. A cut git result is never shown as a complete count.
-export const headerLine = ({ files, add, del, truncated }) =>
-  truncated
-    ? `Diff truncated: some files are not shown. Read so far: ${files} files, +${add} -${del}.`
-    : `${files} files changed, +${add} -${del}`
+export const headerLine = ({ files, add, del, truncated, unread }) => {
+  if (truncated) return `Diff truncated: some files are not shown. Read so far: ${files} files, +${add} -${del}.`
+  const line = `${files} files changed, +${add} -${del}`
+  return unread ? `${line}. Lines in ${unread} new files not shown are not counted.` : line
+}

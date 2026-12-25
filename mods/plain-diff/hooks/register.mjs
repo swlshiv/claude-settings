@@ -20,6 +20,8 @@ import {
   diffBase,
   gitArgs,
   gitDiffArgs,
+  gitNewDiffArgs,
+  gitNewFilesArgs,
   headerLine,
   isSecretPath,
   isTooLargeForModel,
@@ -30,12 +32,13 @@ import {
   modelText,
   noteFromMessages,
   parseDiff,
+  parseNewFiles,
   sanitizeForCode,
   trimNote,
 } from './lib.mjs'
 
 const PANE = 'plain-diff'
-const EMPTY = { entries: [], files: 0, add: 0, del: 0, hiddenFiles: 0, truncated: false, error: '' }
+const EMPTY = { entries: [], files: 0, add: 0, del: 0, hiddenFiles: 0, unread: 0, truncated: false, error: '' }
 const report = atom({ plugin: 'plain-diff', key: 'report' }, EMPTY)
 const open = atom({ plugin: 'plain-diff', key: 'open' }, [])
 
@@ -109,22 +112,50 @@ export function register(on) {
 
 const failed = text => ({ report: { ...EMPTY, error: text }, todo: [] })
 
+// The new files, as parseDiff entries. Only the first `room` are read; `unread` counts the rest.
+// `cut` holds the paths whose diff git cut short.
+async function newFiles($, root, room) {
+  const list = await $.process.run(['git', ...gitNewFilesArgs(root)])
+  if (list.exitCode !== 0) throw new Error(list.stderr.trim().split('\n')[0])
+  const truncated = list.isStdoutTruncated === true
+  const names = parseNewFiles(list.stdout, truncated)
+  const files = []
+  const cut = new Set()
+  // One at a time: at most MAX_FILES git calls.
+  for (const name of names.slice(0, room)) {
+    const out = await $.process.run(['git', ...gitNewDiffArgs(root, name)])
+    // --no-index exits 1 when the two sides differ.
+    if (out.exitCode > 1) throw new Error(out.stderr.trim().split('\n')[0])
+    // A file git could not read gives no output. It is still listed, with no diff.
+    const parsed = parseDiff(out.stdout)[0] ?? { add: 0, del: 0, diff: '' }
+    files.push({ ...parsed, path: name, oldPath: name, label: name })
+    if (out.isStdoutTruncated === true) cut.add(name)
+  }
+  return { files, cut, unread: names.length - files.length, truncated }
+}
+
 // Read git, pair each file with a note from Claude's own turn text or the cache.
 async function build($) {
   let hasHead = false
   let root = ''
   let out
+  let all
+  let fresh = { files: [], cut: new Set(), unread: 0, truncated: false }
   try {
     hasHead = (await $.process.run(['git', ...gitArgs('rev-parse', '--verify', '--quiet', 'HEAD')])).exitCode === 0
     const top = await $.process.run(['git', ...gitArgs('rev-parse', '--show-toplevel')])
     if (top.exitCode === 0) root = top.stdout.trim()
     out = await $.process.run(['git', ...gitDiffArgs(diffBase(hasHead))])
+    if (out.exitCode === 0) {
+      all = parseDiff(out.stdout)
+      if (root) fresh = await newFiles($, root, Math.max(0, MAX_FILES - all.length))
+    }
   } catch (err) {
     return failed(`Could not run git: ${String(err && err.message ? err.message : err)}`)
   }
   if (out.exitCode !== 0) return failed(`git diff failed: ${out.stderr.trim().split('\n')[0]}`)
+  all.push(...fresh.files)
 
-  const all = parseDiff(out.stdout)
   let messages = []
   try {
     messages = await $.session.messages()
@@ -152,7 +183,8 @@ async function build($) {
     } else if (cache.has(entry.key)) {
       entry.note = cache.get(entry.key)
       entry.source = 'model'
-    } else if (clean && isTooLargeForModel(clean)) {
+    } else if (clean && (fresh.cut.has(f.path) || isTooLargeForModel(clean))) {
+      // A cut new file is not sent: the secret check did not see all of it.
       entry.note = TOO_LARGE_NOTE
       entry.source = 'large'
     } else if (clean && todo.length < MAX_MODEL_CALLS) {
@@ -165,11 +197,12 @@ async function build($) {
   })
   const rep = {
     entries,
-    files: all.length,
+    files: all.length + fresh.unread,
     add: all.reduce((n, f) => n + f.add, 0),
     del: all.reduce((n, f) => n + f.del, 0),
-    hiddenFiles: Math.max(0, all.length - MAX_FILES),
-    truncated: out.isStdoutTruncated === true,
+    hiddenFiles: Math.max(0, all.length - MAX_FILES) + fresh.unread,
+    unread: fresh.unread,
+    truncated: out.isStdoutTruncated === true || fresh.truncated || fresh.cut.size > 0,
     error: '',
   }
   return { report: rep, todo }
