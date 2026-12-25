@@ -34,7 +34,6 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)  # guard_core, loaded by path below, imports its sibling modules
 import ste_lint  # noqa: E402
 import report_guard as RG  # noqa: E402  session_wording, the one detector for an order to the session (lint/report_guard.py)
-import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
 import store_proof_test as SP  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
@@ -7918,7 +7917,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         read = sorted(p for p in opened if p.startswith(roots) and p != allowed)
         self.assertEqual(read[:3], [], "the child opened %d records of the checkout" % len(read))
 
-    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
+    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after one hang stop and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
     # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
     def past_ruling_calls(self, step):
@@ -7934,10 +7933,9 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertEqual(fast[0]["timeout"] - slow[0]["timeout"], spent_slow - spent_fast,
                          "the past-ruling call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, "
                          "not the time left of the 600 s row" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
-        margin = limits.limit("judge-margin-past-ruling")  # the row holds what the Stop checks after the call take
-        self.assertEqual(fast[0]["timeout"], limits.limit("command-hook-timeout") - margin - spent_fast,
-                         "the past-ruling call waits %r s, want the 600 s row less the margin %r s less the time spent %r s"
-                         % (fast[0]["timeout"], margin, spent_fast))
+        self.assertEqual(fast[0]["timeout"], cost_probe.judge_room() - spent_fast,
+                         "the past-ruling call waits %r s, want the 600 s row less one hang stop %r s less the time spent %r s"
+                         % (fast[0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
     def test_the_clocked_past_ruling_refusal_still_blocks(self):
         # Control: the clocked hook run refuses as the run_guard path does, so the timing case above reads a real call.

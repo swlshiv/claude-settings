@@ -68,10 +68,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
-import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
+import cost_probe  # noqa: E402  the shared judge time (testing/cost_probe.py)
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 
 REQUIRED = "case: the rule under test"
@@ -349,7 +349,7 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
-        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # call_judge's spawn check reads the command-hook-timeout row less one hang stop through limits.json beside it. A copy
         # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
         # The child pins its clock, so no time has elapsed when the limit is read.
         result = subprocess.run(
@@ -358,7 +358,7 @@ class GuardTreeImportsTests(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0,
                          "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
-        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        expected = float(cost_probe.judge_room())
         self.assertEqual(float(result.stdout), expected,
                          "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
