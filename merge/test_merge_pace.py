@@ -11,6 +11,8 @@ THE CONTRACT THE CASES PIN (decision pace-numbers-reader):
 - A number that cannot be read prints `unknown: <reason>`. No base tip gives one unknown line for all four. A reader fault never raises.
 - after_lock prints the lines once per landed merge, and prints none when it is given no pace.
 """
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -26,6 +29,7 @@ sys.path.insert(0, str(HERE))
 import merge  # noqa: E402  merge/merge.py, which loads the pace family as merge._pc
 sys.path.insert(1, str(HERE.parent / "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _transcript  # noqa: E402  lint/_transcript.py, the reader pace_numbers calls
 
 SID = "0f5c2d1e-aaaa-bbbb-cccc-000000000001"
 # The lane: first commit 10:00 CST, a merge of main into it at 11:00, its last commit 12:00; the merge commit 13:30 CST.
@@ -203,11 +207,48 @@ class Brake(PaceEnv):
 class AfterLock(PaceEnv):
     def test_prints_pace_once(self):
         # Catches: a landed merge that prints no pace lines, so the session writes "unknown".
-        self.write_transcript([])
+        self.write_transcript([{"type": "user", "timestamp": "2026-12-01T16:00:00Z", "message": {"content": "go"}},
+                               {"type": "user", "timestamp": "2026-12-01T19:30:00Z", "message": {"content": "end"}}])
         self.write_log([])
-        code, said = self.run_after_lock((self.sha, self.plan_base, LANDED_AT))
+        pace = (self.sha, self.plan_base, LANDED_AT)
+        code, said = self.run_after_lock(pace)
         self.assertEqual(code, 0)
-        self.assertEqual(sum(1 for x in said if x.startswith("pace: wall-clock:")), 1, said)
+        alone = [x for x in said if x.startswith("pace: ")]
+        self.assertEqual(len(alone), 4, said)
+        self.assertTrue(alone[0].startswith("pace: wall-clock:"), said)
+        # A judge's check ends while the pace reader is inside its transcript read: the check's line goes to stdout, never into the
+        # pace lines. Events order the two threads; each wait's bound is only a hang guard.
+        reading, printed, missed = threading.Event(), threading.Event(), []
+        real_read, real_say = _transcript.read_transcript, merge.say
+
+        def held_read(path):
+            reading.set()
+            if not printed.wait(10):
+                missed.append("the check's done line did not print while the transcript read was open")
+            return real_read(path)
+
+        def check(plan, n):
+            if not reading.wait(10):
+                missed.append("the pace reader did not reach its transcript read")
+            return []
+
+        def say(*lines):
+            real_say(*lines)
+            if lines[0].startswith("merge: phase where-else: done"):
+                printed.set()
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(_transcript, "read_transcript", held_read), \
+                mock.patch.object(merge, "where_else_run", check), mock.patch.object(merge, "say", say), \
+                mock.patch.object(merge, "run_safe_sweep"):
+            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, None, ["plan"], 0, pace=pace)
+        printed_lines = out.getvalue().splitlines()
+        self.assertEqual(missed, [], "the check's print and the transcript read did not overlap: %s" % printed_lines)
+        self.assertEqual(code, 0)
+        self.assertEqual([x for x in printed_lines if "merge: phase" in x and not x.startswith("merge: phase ")], [],
+                         "a phase line was printed inside another line")
+        self.assertEqual([x for x in printed_lines if x.startswith("pace: ")], alone,
+                         "the pace lines differ from those of a run with no check beside them")
 
     def test_no_pace_prints_none(self):
         code, said = self.run_after_lock(None)
