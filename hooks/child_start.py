@@ -92,9 +92,10 @@ def lag_line(root):
     rows = [line.strip() for line in lines[1:]]
     names = [row.split(": ")[0] for row in rows if not row.startswith(("pinned on purpose", "unknown:"))]
     names += ["%s (unknown)" % row.split(": ")[1] for row in rows if row.startswith("unknown:")]
-    return "child repo: %s setup item(s) missing: %s; details: python3 %s lag ." % (
+    return "child repo: %s setup item(s) missing: %s; details: python3 %s lag %s" % (
         lines[0][len(LAG_PREFIX):].split()[0], ", ".join(dict.fromkeys(names)),
-        shlex.quote(os.path.join(LINT, "compliance_probes.py").replace("\\", "/")))
+        shlex.quote(os.path.join(LINT, "compliance_probes.py").replace("\\", "/")),
+        shlex.quote(root.replace("\\", "/")))  # the checkout's top folder: the probe reads no subfolder
 
 
 def main(argv):
