@@ -332,13 +332,15 @@ fresh() {
 # a 2 s lock wait, a 1 s lease poll, CI and GITHUB_ACTIONS unset (sim-lease does nothing under them), and reports that
 # name DUO1, the Duo of slot 1. SIM_TEST_DEVICES_DIR is devdir, unless no_devices_seam is set (then it is unset, so the
 # tool uses its default root). Sets tool_pid and wd_pid. ARGS holds the tool's own arguments.
+# COMPILE_QUEUE_TASKPOLICY names no file, so no build is slowed: with CI unset, a Mac runs a slowed test as two xcodebuild
+# calls, the compile and then the test (hooks/compile-shims, tested in hooks/test_compile_queue_cpu.py).
 start_tool() {
   : > "$work/${tool_out:-run}.std"; : > "$work/${tool_out:-run}.err"
   set -m
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
   env -u CLAUDE_CONFIG_DIR -u CI -u GITHUB_ACTIONS -u SIM_TEST_NOISE_WAIT "${devices_env[@]}" HOME="$work/home" SIM_TEST_CRASH_DIR="$crashdir" SIM_TEST_POLL=1 \
-    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 \
+    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 COMPILE_QUEUE_TASKPOLICY="$work/no-taskpolicy" \
     STUB_CRASH_UDID="$DUO1" "$@" \
     "$script" "${ARGS[@]}" > "$work/${tool_out:-run}.std" 2> "$work/${tool_out:-run}.err" &
   tool_pid=$!
