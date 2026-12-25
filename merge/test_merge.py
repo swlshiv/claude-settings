@@ -2470,12 +2470,12 @@ class AfterCutSteps(Env):
         real.post_comment(n, body)
 
     def lane_tree(self):
-        """A linked worktree of the clone on local feat, at origin/feat, which the run's host stands in."""
+        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in."""
         tree = os.path.join(self.t, "wt-feat")
         sh(self.co, "git", "fetch", "-q", "origin")
         sh(self.co, "git", "branch", "feat", "origin/feat")
         sh(self.co, "git", "worktree", "add", "-q", tree, "feat")
-        self.host.cwd = tree
+        self.host.cwd = self.lock.root = tree
         return tree
 
     def put_merge_ready(self):
@@ -2504,6 +2504,8 @@ class AfterCutSteps(Env):
         self.assertEqual(rc, 0, out)  # scope first: the merge landed and ran its steps
         self.assertFalse(os.path.exists(tree), "subject: the branch cut did not remove the lane's worktree\n" + out)
         self.assert_after_merge_steps(out)
+        with self.subTest("merge lock released"):
+            self.assertFalse(self.lock_ref(), "the merge lock is still held after the run\n" + out)
 
     def test_own_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
         self.put_merge_ready()
