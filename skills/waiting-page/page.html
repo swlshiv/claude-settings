@@ -1539,6 +1539,8 @@ body.sheet-open { overflow: hidden; }
 .movedgo .ma { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
 .movedgo .mx { font-size: 20px; line-height: 1; }
 .bar .brow:has(> .movedgo:not([hidden])) > .st { font-size: 16px; color: var(--ink); text-wrap: balance; }
+/* Then the bar holds that line and the link only: the receipts of a Send and the copy box go. */
+.bar:has(.movedgo:not([hidden])) :is(.askrcpt, .sent, #copyBox) { display: none; }
 @media (hover: hover) { .btn.movedgo:hover { filter: brightness(1.08); } }
 @media (max-width: 640px) { .bar .brow:has(> .movedgo:not([hidden])) > .st { flex-basis: 100%; } .btn.movedgo { flex: 1 1 100%; } }
 /* A read-only option keeps its full colours: it is there to read. */
@@ -2965,7 +2967,7 @@ function buildRuling(it) {
   if (saved) { card.append(receipt(it)); return card; }
   card.append(h("p", { class: "ruledline" }, h("span", { class: "sr" }, "The arbiter ruled "), r.letters ? h("span", { class: "key" }, r.letters) : null, h("b", {}, r.label)),
     h("p", { class: "rwhy" }, it.why || ""),
-    moved() ? heldPick(it, d) : h("p", { class: "ready" + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it)),
+    moved() ? heldPick(it, d) || "" : h("p", { class: "ready" + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it)),
     h("div", { class: "rfoot" }, h("p", { class: "dest" }, "Recorded in " + it.home + "."),
       h("button", { class: "btn dash overturn", type: "button", id: "b-over-" + it.id, disabled: blocked(it), "aria-pressed": String(armed), "aria-label": "Overturn the ruling on No. " + it.n, onclick: () => { edited(); setDraft(it, { choice: armed ? null : OVERTURN }); repaint(it); } }, "Overturn")));
   return card;
@@ -4005,7 +4007,7 @@ function pkLine(p, it, routed, index) {
   else if (sv) acts = [h("span", { class: "ans", title: "Sent " + fmt(sv.at) + ". Goes to " + it.owner + "." }, ACT_SENT[sv.act] || "Sent", " ", h("span", { class: "t" }, fmt(sv.at, false))),
     h("button", { class: "btn quiet changebtn", type: "button", id: "pk-change-" + key, "aria-label": "Change " + p.ref, onclick: () => changePark(it, sv) }, "Change")];
   else { why = it ? "" : WHY_NOID; acts = ACTS.map((a) => pkToggle(p, it, a, why, key)); }
-  return h("li", { class: "pk" + (act === "drop" ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
+  return h("li", { class: "pk" + (act === "drop" && (!moved() || sv || routed) ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
     h("div", { class: "pk-body" }, h("p", { class: "pk-txt" }, h("span", { class: "ref" }, p.ref + ":"), " ", h("span", { class: "nt" }, p.note)), pkMeta(p)),
     h("div", { class: "pk-acts", id: "pk-acts-" + key }, acts),
     moved() && it && !sv && !routed && act ? heldWords(ACT_NAME[act]) : null,
@@ -4114,10 +4116,10 @@ function replyRows() {
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
-function stripMark(r, to) {
+function stripMark(r, to, opened) {
   const head = () => "rsb-" + r.key;
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
-    () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
+    () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); }, opened);
 }
 /* The row's reply box. An item's reply takes one of three routes. "add": a message on its saved answer. "draft": the card's own comment. "about": an ask about
    the item, for one that waits on a run or a PR, or that he parked, since no reply brings those back. A reply sends his words alone: a press staged on the card stays there, unsent. */
@@ -4215,7 +4217,7 @@ function replyRow(r, named) {
     if (open) delete strip.open[key]; else strip.open[key] = strip.kept[key] = true;
     if (strip.nudge && strip.nudge.key === key) strip.nudge = null;
     render();
-    if (!open && r.unread) stripMark(r, new Date().toISOString());
+    if (!open && r.unread) stripMark(r, new Date().toISOString(), true);
   };
   const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); focusRow("rsb-" + key); };
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
@@ -4310,7 +4312,7 @@ function renderRail() {
   // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
   // A kept pick is sent though its question is open, unless a change of it is ready to go.
   const keptSent = (i) => !!keptOf(i) && !(state.changing[i.id] && draftReady(i));
-  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = moved() ? 0 : staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
@@ -5442,7 +5444,7 @@ function paintAskLines() {
   });
 }
 // Opening an answered ask reads it: the same `dismissed` write on the root. A thread with a reply waiting is not read.
-function markAskRead(k) { const t = threadOf(k); if (t && askLatest(t) && !askDismissed(t)) writeDismissed(k, new Date().toISOString()); }
+function markAskRead(k) { const t = threadOf(k); if (t && askLatest(t) && !askDismissed(t)) writeDismissed(k, new Date().toISOString(), true); }
 function openAsk(k) {
   askState.open[k] = true; delete askState.gone[k]; renderAskList();
   const li = $("row-" + k); if (li) li.scrollIntoView({ block: "center" });
@@ -5502,13 +5504,15 @@ function markView(g, isReadNow, dl) {
 }
 // One write for the read mark of an ask or an item: `dismissed` on its record, with update, never set or delete. gone: the visit's marks by id.
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
-async function writeRead(coll, k, to, gone, ids, patch, redraw) {
+async function writeRead(coll, k, to, gone, ids, patch, redraw, opened) {
   const g = gone[k], kind = to ? "dismiss" : "restore";
   if (!state.db || noSends() || (g && g.state === "busy")) return; // opening a reply marks it read with no press
   const back = !!g && (g.back || (g.kind === "restore" && g.state === "done"));
   gone[k] = { kind, state: "busy", back }; redraw();
   let code = "";
-  if (!markUnread()) try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
+  // With the mark unread nothing is written. Opening a reply still shows it read; a press says it was not saved.
+  if (markUnread()) code = opened ? "" : "unavailable";
+  else try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
   if (code) gone[k] = { kind, state: "fail", code, back };
   else { gone[k] = { kind, state: "done", back }; patch(); }
   redraw();
@@ -5516,11 +5520,11 @@ async function writeRead(coll, k, to, gone, ids, patch, redraw) {
   const f = $(code ? (to ? ids.read : ids.undo)(k) : to ? ids.row(k) : ids.read(k));
   if (f) f.focus({ preventScroll: true });
 }
-function writeDismissed(k, to) {
+function writeDismissed(k, to, opened) {
   const s = askState;
   if (to) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
   return writeRead("asks", k, to, s.gone, { read: (x) => "reply-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
-    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); });
+    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); }, opened);
 }
 const restoreAsk = (k) => writeDismissed(k, null);
 // The thread's end: Reply, and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
