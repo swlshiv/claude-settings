@@ -2882,12 +2882,20 @@ class StrayTestProcessKeepTests(unittest.TestCase):
     PID = 4194301
     START = 1000
 
-    def signalled(self, start=lambda pid: StrayTestProcessKeepTests.START, stat_error=None, **reads):
+    def signalled(self, start=lambda pid: StrayTestProcessKeepTests.START, stat_error=None, moved_to=None,
+                  **reads):
         """The pids one confirm pass signals for one orphan in a deleted test folder. START answers each
-        start-time read, STAT_ERROR is raised for the folder, and READS replace `sweep`'s other reads."""
+        start-time read, STAT_ERROR is raised for the folder, MOVED_TO answers every folder read after the
+        first, and READS replace `sweep`'s other reads."""
         cwd = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp",
                            "1-%s" % uuid.uuid4().hex)
         real_stat = os.stat
+
+        folder_reads = []
+
+        def folder(pid):
+            folder_reads.append(pid)
+            return moved_to if moved_to and len(folder_reads) > 1 else cwd
 
         def stat(path, *args, **kwargs):
             if path == cwd and stat_error:
@@ -2896,8 +2904,8 @@ class StrayTestProcessKeepTests(unittest.TestCase):
 
         with fake_process_table({self.PID: "sh"}) as table, contextlib.ExitStack() as stack:
             for target, name, value in (
-                    (sweep, "process_cwd", lambda pid: cwd),
-                    (sweep, "_all_cwds_macos", lambda: [(self.PID, cwd)]),
+                    (sweep, "process_cwd", folder),
+                    (sweep, "_all_cwds_macos", lambda: [(self.PID, folder(self.PID))]),
                     (sweep, "_proc_start_ticks", start),
                     (sweep.git_reads, "_process_start_ms", start),
                     (os, "stat", stat),
@@ -2927,6 +2935,10 @@ class StrayTestProcessKeepTests(unittest.TestCase):
         starts = iter([self.START, self.START + 1])
         self.assertEqual(self.signalled(start=lambda pid: next(starts)), [],
                          "the pid was signalled though its start time changed after the read")
+
+    def test_a_pid_whose_folder_changed_before_the_end_is_kept(self):
+        self.assertEqual(self.signalled(moved_to=os.path.realpath(tempfile.gettempdir())), [],
+                         "the pid was signalled though its folder changed after the first read")
 
 
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
