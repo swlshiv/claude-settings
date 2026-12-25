@@ -19932,6 +19932,14 @@ for (const viewport of SIZES_REPO) {
     assert.deepEqual(["Old comment", "Old half typed", "New comment", "New half typed"].filter((w) => !stored.includes(w)), [], "these typed words are gone from storage after the bare visit");
   });
 
+  test("repo storage: a bare link whose remembered address the server no longer allows opens the default address" + at, async (t) => {
+    const titles = (page) => page.locator("#list").textContent();
+    const beta = await openRepo(t, repoStore(), { viewport, storage: { "waiting.repo": BETA_ADDR } }); if (!beta) return;
+    assert.ok((await titles(beta)).includes("Question of beta"), "setup: a bare link does not open the remembered address the server allows");
+    const page = await open(t, { host: repoStore(), viewport, keepStorage: true, storage: { "waiting.key": HOST_KEY, "waiting.repo": "repo/acme-gone" } }); if (!page) return;
+    assert.ok(await holds(page, () => document.getElementById("list").textContent.includes("Question of claude-settings")), "the bare link does not open the server's default address");
+  });
+
   const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
   // A comment with no pick: the question waits on triage, as one line that opens to its Add to your question box.
   const waiting = mk("waiting", 29);
@@ -20087,7 +20095,7 @@ for (const viewport of SIZES_REPO) {
   };
   // Each control found is kept as [id, class, label, matches], `matches` being the given selectors it answers to when it is seen.
   // It is read at rest, after each row is opened (every control with aria-expanded="false" is pressed once), and after an option is picked.
-  const offeredIn = async (page, selectors) => {
+  const offeredIn = async (page, selectors, { pick = true } = {}) => {
     const found = new Map(), pressed = [];
     const look = async () => (await page.evaluate(([areas, selectors]) => [...document.querySelectorAll(areas)].flatMap((a) => [...a.querySelectorAll("button, input, textarea, select")])
       .filter((e) => e.checkVisibility() && !e.disabled)
@@ -20109,8 +20117,10 @@ for (const viewport of SIZES_REPO) {
       await waitFrames(page);
       await look();
     }
-    await choose(page, DECISION, "b");
-    await look();
+    if (pick) {
+      await choose(page, DECISION, "b");
+      await look();
+    }
     return [...found.values()];
   };
   const SEND_CONTROLS = {
@@ -20155,6 +20165,128 @@ for (const viewport of SIZES_REPO) {
     assert.equal(await page.locator("#askText").inputValue(), TYPED.ask, "the half typed ask is gone after false turned true");
     assert.deepEqual(await missing(page), [], "after false turned true these controls did not come back");
   });
+
+  // The claude.ai page over full()'s rows. Its own page mark says hosted once the repo moved to the hosted page.
+  const onClaude = (t, mark = {}, { repo = "swlshiv/claude-settings", ...opts } = {}) => {
+    const view = full().views[HERE_ADDR], { hosted, ...page } = view.meta.page;
+    return open(t, { items: Object.values(view.items), answers: view.answers, meta: { ...page, repo, ...mark }, dbExtra: { asks: view.asks }, viewport, ...opts });
+  };
+  const MOVED = { hosted: true };
+  const MOVED_LINE = /This page has moved\. You can only read it\./;
+  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "[id^='undo-']", "[id^='keptclose-']", ".donebtn"];
+  const seenWriters = async (page) => {
+    const found = [];
+    for (const sel of WRITERS) if (await page.locator(sel + " >> visible=true").count()) found.push(sel);
+    return found;
+  };
+  const writes = (page) => page.evaluate(() => window.__log.filter((l) => l[1] === "answers" || l[1] === "asks").map((l) => l[0] + " " + l[1] + "/" + l[2]));
+  const ctrlEnter = async (page) => { await page.keyboard.press("Control+Enter"); await waitFrames(page, 4); };
+  const picked = JSON.stringify({ [DECISION.id]: { choice: "b", note: "" } });
+
+  test("moved: the claude.ai page whose mark says hosted offers no Send, Ask, Undo, Change or Reply, and with no mark or hosted false it does" + at, async (t) => {
+    for (const mark of [{}, { hosted: false }]) {
+      const on = await onClaude(t, mark); if (!on) return;
+      assert.deepEqual(await missing(on), [], "setup: with the mark " + JSON.stringify(mark) + " the page draws no such control");
+    }
+    const page = await onClaude(t, MOVED); if (!page) return;
+    const offered = await offeredIn(page, WRITERS, { pick: false });
+    assert.deepEqual([...new Set([...offered.flatMap((c) => c[3]), ...await seenWriters(page)])].sort(), [], "the moved page still offers these controls");
+  });
+
+  test("moved: Ctrl+Enter on the claude.ai page writes nothing, and with no mark it sends" + at, async (t) => {
+    const storage = { "waiting.draft": picked };
+    const on = await onClaude(t, {}, { storage }); if (!on) return;
+    await ctrlEnter(on);
+    assert.deepEqual(await writes(on), ["set answers/" + DECISION.id], "setup: with no mark Ctrl+Enter does not send the stored pick");
+    const page = await onClaude(t, MOVED, { storage }); if (!page) return;
+    await ctrlEnter(page);
+    assert.deepEqual(await writes(page), [], "Ctrl+Enter on the moved page wrote to the old store");
+  });
+
+  test("moved: an option on the claude.ai page takes no press and no letter key, and with no mark it takes both" + at, async (t) => {
+    const pickedAfter = async (mark, act) => {
+      const page = await onClaude(t, mark); if (!page) return null;
+      await act(page);
+      return page.isChecked(`#o-${DECISION.id}-b`);
+    };
+    const press = (page) => page.locator(`label[for="o-${DECISION.id}-b"] .lab`).click({ force: true });
+    const letter = async (page) => { await card(page, DECISION).locator(".title").click(); await page.keyboard.press("b"); };
+    const on = await pickedAfter({}, press); if (on === null) return;
+    assert.deepEqual([on, await pickedAfter({}, letter)], [true, true], "setup: with no mark a press or the letter does not pick");
+    assert.equal(await pickedAfter(MOVED, press), false, "a press picked an option on the moved page");
+    assert.equal(await pickedAfter(MOVED, letter), false, "a letter key picked an option on the moved page");
+  });
+
+  test("moved: the bar says the page moved and links to this repo's mailbox on the hosted page, and with no mark it does not" + at, async (t) => {
+    const link = (page) => page.getByRole("link", { name: /^Open the new page/ });
+    const on = await onClaude(t); if (!on) return;
+    assert.equal(await link(on).count(), 0, "a page that has not moved links to the new page");
+    for (const [repo, addr] of [["swlshiv/claude-settings", HERE_ADDR], ["swlshiv/alpha", ALPHA_ADDR]]) {
+      const page = await onClaude(t, MOVED, { repo }); if (!page) return;
+      assert.match(await page.locator("#barStatus").textContent(), MOVED_LINE, "the bar does not say the page moved");
+      assert.equal(await link(page).count(), 1, "the moved page shows no one link to the new page");
+      const to = new URL(await link(page).getAttribute("href"));
+      assert.deepEqual([to.origin, to.pathname, to.searchParams.get("addr")], ["https://waiting-page.shivamsemwal01.workers.dev", "/", addr], "the link does not open the mailbox of " + repo);
+    }
+  });
+
+  test("moved: words typed and never sent show as Not sent on the claude.ai page" + at, async (t) => {
+    const words = { comment: "Comment typed before the move", add: "Added line typed before the move", ask: "Ask typed before the move", reply: "Reply typed before the move" };
+    const storage = { "waiting.draft": JSON.stringify({ [DECISION.id]: { note: words.comment } }), "waiting.add": JSON.stringify({ [waiting.id]: words.add }),
+      "waiting.askDraft": words.ask, "waiting.replyDraft.q1": words.reply };
+    const page = await onClaude(t, MOVED, { storage }); if (!page) return;
+    await page.locator("#wl-" + waiting.id).click();
+    await waitFrames(page);
+    const said = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+    assert.deepEqual(Object.values(words).filter((w) => !said.includes("Not sent: " + w)), [], "the moved page does not show these words as not sent");
+  });
+
+  test("not hosted: an option picked and never sent shows as Not sent with its name, on a moved page and on a repo that takes no sends" + at, async (t) => {
+    const line = "Not sent: Blue";
+    const textOf = async (page) => (await card(page, DECISION).innerText()).replace(/\s+/g, " ");
+    const on = await openRepo(t, full(), { viewport, storage: { ["waiting.draft." + HERE_ADDR]: picked } }); if (!on) return;
+    assert.ok(!(await textOf(on)).includes("Not sent:"), "a repo that takes sends calls a pick not sent");
+    const none = await openRepo(t, full(NO_SEND), { viewport, storage: { ["waiting.draft." + HERE_ADDR]: picked } }); if (!none) return;
+    assert.ok((await textOf(none)).includes(line), "a repo that takes no sends does not say the pick was not sent");
+    const moved = await onClaude(t, MOVED, { storage: { "waiting.draft": picked } }); if (!moved) return;
+    assert.ok((await textOf(moved)).includes(line), "the moved page does not say the pick was not sent");
+  });
+
+  test("moved: a mark that arrives while the claude.ai page is open freezes it with no reload" + at, async (t) => {
+    const page = await onClaude(t); if (!page) return;
+    await page.evaluate(() => { window.__sameLoad = true; });
+    await choose(page, DECISION, "b");
+    await send(page);
+    await page.locator(".undo >> visible=true").first().waitFor();
+    await page.evaluate(() => window.__putDoc("meta", "page", { writer: "triage", repo: "swlshiv/claude-settings", identity: { name: "claude-settings" }, hosted: true }));
+    await waitFrames(page, 4);
+    assert.deepEqual(await seenWriters(page), [], "after the mark arrived the page still offers these controls");
+    assert.match(await page.locator("#barStatus").textContent(), MOVED_LINE, "after the mark arrived the bar does not say the page moved");
+    assert.equal(await page.evaluate(() => window.__sameLoad), true, "the page reloaded");
+  });
+
+  // Until the mark is read the page cannot know whether it moved, so nothing goes to the old store.
+  for (const [state, down] of [["has failed", { failRead: ["meta"] }], ["has not come yet", { holdRead: ["meta"], timers: true }]]) {
+    test("moved: while the read of the mark " + state + ", Send writes nothing and keeps the words, and it sends once the read finds no mark" + at, async (t) => {
+      const note = "Kept until the mark is read", storage = { "waiting.draft": JSON.stringify({ [DECISION.id]: { choice: "b", note } }) };
+      const page = await onClaude(t, {}, { storage, ...down }); if (!page) return;
+      await ctrlEnter(page);
+      assert.deepEqual(await writes(page), [], "with the mark unread Send wrote to the old store");
+      if (down.timers) {
+        await page.clock.runFor(11000);
+        await card(page, DECISION).waitFor();
+        await page.keyboard.press("Control+Enter");
+        await page.clock.runFor(100);
+        assert.deepEqual(await writes(page), [], "after the page stopped waiting for the mark Send wrote to the old store");
+      }
+      assert.match(await page.locator("#barStatus").innerText(), /not sent|could not|couldn.t|cannot|can.t/i, "the page does not tell him that nothing was sent");
+      assert.equal(await page.inputValue("#n-" + DECISION.id), note, "the typed words are gone");
+      await page.evaluate(() => window.__recoverRead("meta"));
+      if (down.timers) await page.clock.runFor(100); else await waitFrames(page, 4);
+      await send(page);
+      assert.ok(await holds(page, (id) => !!window.__answers()[id], DECISION.id), "once the read found no mark Send does not send");
+    });
+  }
 
   // Words he typed before the repo stopped taking sends, seeded where the page keeps them.
   const stored = (name) => "waiting." + name + "." + HERE_ADDR;
