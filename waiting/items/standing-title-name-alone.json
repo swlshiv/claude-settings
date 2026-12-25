@@ -1,7 +1,8 @@
 {
   "added": "2026-12-25T09:55:30Z",
   "alone": true,
-  "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): your \"just be their name in full\" can mean two different titles, and only you know which\nBased on (ruling): you said theirs should just be their name in full, 03:46 CST Dec 25\nDeparts from: main titles read repo, short role and words \u2014 a standing session shows its full role name, alone or with words\nWaiting on: the title build; the title lane acts next",
+  "closed": "2026-12-25T10:04:40Z",
+  "context": "Answered in the title lane's chat at 04:04 CST Dec 25, relayed by that lane: \"agreed\", to Name alone, as in [cs-c] Coordinator.",
   "home": "session-title-shape",
   "kind": "decision",
   "n": 1399,
@@ -43,7 +44,7 @@
       "label": "Name, then words"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Triage, coordinator and consultant titles: the name alone?",
   "why": "The title lane recommends it, and it stays readable."
 }

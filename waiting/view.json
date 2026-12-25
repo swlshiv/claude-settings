@@ -1243,55 +1243,6 @@
       ],
       "title": "Add the checks key on the Windows PC and in your cloud settings"
     },
-    "standing-title-name-alone": {
-      "added": "2026-12-25T09:55:30Z",
-      "alone": true,
-      "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): your \"just be their name in full\" can mean two different titles, and only you know which\nBased on (ruling): you said theirs should just be their name in full, 03:46 CST Dec 25\nDeparts from: main titles read repo, short role and words \u2014 a standing session shows its full role name, alone or with words\nWaiting on: the title build; the title lane acts next",
-      "home": "session-title-shape",
-      "kind": "decision",
-      "n": 1399,
-      "options": [
-        {
-          "gain": "It fits easily and almost never changes.",
-          "how": "The title reads like [cs-c] Coordinator.",
-          "id": "name-alone",
-          "key": "a",
-          "label": "Name alone",
-          "lose": "You cannot see what that session is working on."
-        },
-        {
-          "gain": "It shows the current work.",
-          "how": "The title reads like [cs-c] Triage: Debt Filing.",
-          "id": "name-then-words",
-          "key": "b",
-          "label": "Name, then words",
-          "lose": "As few as 12 characters are left for words, and the title changes more often."
-        }
-      ],
-      "port": false,
-      "rank": 32,
-      "rankAt": "2026-12-25T09:55:30Z",
-      "rankWhy": "You asked about these titles tonight and the lane waits to build.",
-      "recommended": "a",
-      "ref": "step:session-title-shape, the new session title shape",
-      "repo": "swlshiv/claude-settings",
-      "short": "Standing titles",
-      "shown": [
-        {
-          "id": "name-alone",
-          "key": "a",
-          "label": "Name alone"
-        },
-        {
-          "id": "name-then-words",
-          "key": "b",
-          "label": "Name, then words"
-        }
-      ],
-      "status": "open",
-      "title": "Triage, coordinator and consultant titles: the name alone?",
-      "why": "The title lane recommends it, and it stays readable."
-    },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
