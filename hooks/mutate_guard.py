@@ -87,6 +87,7 @@ CALL_JUDGE_SUITE = os.path.join(HERE, "test_call_judge.py")
 STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
+TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -105,6 +106,9 @@ TARGETS = {
     # The guard family's compaction-audit and handoff-unread rules, judged by test_handoff_wave2.py (test_guard.py has no
     # section for them). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
     "audit": (GUARD, WAVE2_SUITE, "GUARD_UNDER_TEST", "guard"),
+    # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
+    # and the mutated file replaces the copy's lint/_transcript.py.
+    "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -120,10 +124,10 @@ TARGETS = {
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
     # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
-    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
-    ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no page.html and allows a field the page does not draw.
+    ("question-form: the copy is not told its install folder, so its waiting-page checks read no page.html",
      '    question_form.use_hooks_home(_HERE)',
-     '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+     '    pass', "guard", "port question: a copy install finds the page's own field list and refuses a field outside it"),
     # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
     # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
     ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
@@ -4269,7 +4273,7 @@ GUARD_MODULE_FAMILIES = {
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
-    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design", "page-call-unread"],
     "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
@@ -5924,7 +5928,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
     A mutant and its clean-layout control both go through here, so they differ only in the text:
     `old == new` is the control, the same layout with nothing mutated (see `run_controls`)."""
     stem = TARGETS[target][3]
-    if target in ("guard", "simlease", "audit"):
+    if target in ("guard", "simlease", "audit", "transcript"):
         # The whole guard family goes in the mutant's own hooks folder, and the anchor lands in the one
         # module that holds it. The suite loads the copied guard.py, which finds its siblings.
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
@@ -5934,7 +5938,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "simlease":
             with open(os.path.join(root, "bin", "sim-lease"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
-        elif old != new:  # old == new is the clean-layout control: no anchor to find
+        elif old != new and target != "transcript":  # old == new is the clean-layout control: no anchor to find
             mutate_shared.apply_mutant(tree, old, new)
         copy_path = os.path.join(tree, "guard.py")
         # The guard family reads the folders beside its hooks folder as a checkout has them: ../lint (layout.py,
@@ -5943,6 +5947,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         # folder fills them, so a file the guard starts to read cannot be left out. git is read from the source
         # checkout, never from this scaffold.
         tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        if target == "transcript":
+            with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(sources[target].replace(old, new, 1))
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)
@@ -5993,7 +6000,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
-    elif target not in ("guard", "simlease", "audit"):
+    elif target not in ("guard", "simlease", "audit", "transcript"):
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
     return copy_path

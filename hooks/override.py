@@ -927,7 +927,7 @@ def session_wrote(prompt, transcript):
     prompt's own transcript record is not on disk when the hook runs (measured, Claude Code 2.1.345), and the payload holds
     no source, so the record's isMeta, promptSource and wakeupSource cannot decide. What is on disk is the text the session
     scheduled: the text of an earlier CronCreate, ScheduleWakeup or send_later call (CHECKIN_TEXT_FIELDS), which a fire
-    hands back unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
+    is assumed to hand back unchanged (not measured). Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
     env is unmeasured); (2) a child session's header or the loop frame (SESSION_TEXT_FRAME); (3) a prompt, whitespace
     folded, at least SCHEDULED_MIN long, that equals one such text. Test 3 reads the transcript backward through
     _records_backward, which parses only a line that names one of those tools, and stops at the first match: it reaches a

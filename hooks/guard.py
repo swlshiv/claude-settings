@@ -1199,7 +1199,7 @@ while True:
         from guard_pages import (
             PAGE_EMPTY_REASON,  # noqa: F401  re-export: guard.PAGE_EMPTY_REASON and the notes that cite hooks/guard.py keep binding
             PAGE_THREAD_REPLY_REASON,
-            PAGE_TOOL,
+            PAGE_TOOLS,
             page_stale_hit,
         )
         guard_pages.use_guard_home(_HERE)
@@ -2148,7 +2148,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
 
 # judge() reads the first two tool names; DATA_TOOL is re-exported, and the page rules that read it live in hooks/guard_pages.py.
-from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402, F401  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL, is_page_call  # noqa: E402, F401  the one home of the tool names, shared with hooks/call_judge.py
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session
@@ -2281,7 +2281,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
-    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+    sent_tool = tool
+    if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
@@ -2430,6 +2431,10 @@ def judge(payload) -> None:
     if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
             and not mcp_allow_covers(tool, mcp_allow_entries())):
         refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
+    if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
+            and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
+        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
 
     # 9. The agent model floor. A spawn that names a Haiku model is refused. The reason names no
     # model; the log holds what the call asked for. A lane start's floor is judged with the lane-start rules (8a).
@@ -2464,7 +2469,7 @@ def judge(payload) -> None:
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
-        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input, payload.get("agent_id"))
     brake_lifted = False
     if load_reason:
         try:
@@ -2603,8 +2608,8 @@ def judge(payload) -> None:
             refuse(tool, "deny", "page-thread-reply", PAGE_THREAD_REPLY_REASON, str(tool_input.get("thread_id") or "?")[:120])
         return
 
-    if tool == PAGE_TOOL:
-        behind = page_stale_hit(tool_input, cwd)
+    if tool in PAGE_TOOLS:
+        behind = page_stale_hit(tool_input, cwd, tool)
         if behind:
             refuse(tool, "deny", "page-stale", behind[0], behind[1])
         return

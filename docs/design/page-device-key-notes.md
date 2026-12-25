@@ -1,5 +1,8 @@
 # Waiting page: the device key and the sent words (design notes)
 
+The key's placement is settled: one form at the top of the list (item 1263). `page-device-key-box-notes.md` holds that design, and it
+replaces items 1 to 9 here, the key panel in the bar included. The sent words (item 10) stand.
+
 Mockup: `docs/design/page-device-key.html`. Designer kind: informed (the brief named none).
 Screen: `skills/waiting-page/page.html` at origin/main a5a6cb8f9a2. The mockup holds that page whole, as a JSON string,
 without its Google Fonts links. Each frame runs the page itself with a store and a Worker in memory, and makes the
