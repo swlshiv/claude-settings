@@ -54,10 +54,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from answered_claims import TEXT_FIELDS  # noqa: E402  the send tools and their text fields (the one home)
-from shared_names import CREATE_SESSION_TOOL  # noqa: E402  the one home of the create_session tool name
+from shared_names import CREATE_SESSION_TOOL, SHELL_TOOLS  # noqa: E402  the one home of these tool names
 
 SEND_FIELDS = {tool: field for tool, field in TEXT_FIELDS.items() if tool != CREATE_SESSION_TOOL}
-SHELL_TOOLS = ("Bash", "PowerShell")
 BODY_LIMIT = 64 * 1024  # time-pinned-ok: our own read bound on a message body's size, no outside system sets it
 MAIL_COMMANDS = ("mail", "mail.cmd")
 # Commands that print or search their words and run none of them: `echo mail send` is no send.

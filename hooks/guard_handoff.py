@@ -202,7 +202,7 @@ def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
     (reread_check.audit_helper_allows). Nothing chained,
     piped, substituted or added."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
+    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)   # bash-only: the remedy is a bash line; fails closed
 
 
 # `%s`: the remedy commands, one per unread plan.

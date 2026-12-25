@@ -117,6 +117,10 @@ except ImportError:  # a copy by need: the hook lands before its sibling in an i
     def _config_dir_fallback():
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     config_dir = _config_dir_fallback
+try:
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # the same copy by need
+    SHELL_TOOLS = ("Bash", "PowerShell")
 
 # This script's own file name, the one home of it. reread_check builds the audit helper's command from it.
 SCRIPT_NAME = "swlshiv_precompaction.py"
@@ -1425,7 +1429,6 @@ _TOKEN_RECORD = re.compile(r"\b(?:decision|debt|record|step|rule|lane|roadmap st
                            r"|\b(?:PR|pull request|issue)[ \t]+#?(\d+)\b"
                            r"|\b(?:run|job)[ \t]+#?(\d{6,})\b", re.I)
 # A shell call that reads backs a premise; one that writes does not.
-SHELL_TOOLS = ("Bash", "PowerShell")
 READ_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch") + SHELL_TOOLS
 READ_MCP_WORDS = ("get", "list", "read", "query", "search", "view")
 # A whole name segment that makes an MCP tool a writer or a sender, whatever else its name says.

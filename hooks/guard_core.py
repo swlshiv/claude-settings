@@ -49,7 +49,7 @@ def is_cloud() -> bool:
 from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
-SHELL_TOOLS = ("Bash", "PowerShell")
+from shared_names import SHELL_TOOLS  # noqa: E402,F401  re-exported: the guard families read it here
 READ_ONLY_TOOLS = ("Read", "Grep")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 
