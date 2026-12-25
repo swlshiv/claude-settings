@@ -150,6 +150,8 @@ if [ -n "$hold" ]; then
   hold_for=$((10#$hold_for))
   if [ $# -gt 0 ] && [ -z "$dashdash" ]; then usage "a hold takes its command after --"; fi
 fi
+# A screen test hidden in `make` or a script runs inside a wrapped build, and it cannot lift its own priority.
+[ -z "${COMPILE_QUEUE_GENTLE:-}" ] || echo "sim-test: low priority (brake on $COMPILE_QUEUE_GENTLE), so screen tests are slow and can miss their time limits; start the outer run as: compile-queue run --screen-tests -- CMD" >&2
 booted_by_me= # the UDID this run booted
 have_lease=
 have_lock=

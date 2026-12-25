@@ -2,7 +2,7 @@
 """compile-queue: the one queue per machine for compiles (a build or a test run that fills the CPUs).
 
 Usage:
-  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD...
+  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] [--screen-tests] -- CMD...
   compile-queue waits
 
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
@@ -74,7 +74,8 @@ Gentle: on a Mac the brake mode sets how hard CMD runs (hooks/guard_load_brake.p
 starts as `/usr/sbin/taskpolicy <BUILD_PRIORITY words> CMD` and the run says one stderr line that names the mode; turbo has no words,
 so CMD starts as given (decision machine-load-brake, Modes). taskpolicy execs CMD, so the pid and exit code are CMD's. CMD gets
 COMPILE_QUEUE_GENTLE=<mode>: a run inside it inherits the priority and adds no second wrapper. Never wrapped: a run that takes no
-slot, a command that shows a simulator test (`shows_a_simulator_test`), CI and a cloud session. A brake fault is no mode: that, a
+slot, a command that shows a simulator test (`shows_a_simulator_test`), a run with --screen-tests (for a screen test hidden in
+`make` or a script), CI and a cloud session. A brake fault is no mode: that, a
 missing tool or an unfound CMD starts CMD as given. COMPILE_QUEUE_PLATFORM stands in for the platform here too, and
 COMPILE_QUEUE_TASKPOLICY for the tool's path.
 
@@ -1228,7 +1229,7 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
-def gentle_prefix(cmd):
+def gentle_prefix(cmd, screen_tests=False):
     """How a run that starts now wraps CMD: None for none, else (the words to put before CMD, the brake mode). Inside a wrapped run
     the words are empty, since CMD inherits the priority. A fault gives None."""
     try:
@@ -1241,7 +1242,7 @@ def gentle_prefix(cmd):
         import guard_core
         if guard_core.is_cloud() or "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             return None
-        if shows_a_simulator_test(cmd):
+        if screen_tests or shows_a_simulator_test(cmd):
             return None
         import guard_load_brake
         mode = guard_load_brake.brake_mode()
@@ -1694,7 +1695,7 @@ def cmd_run(args):
         kind = "skip" if noop else "nested" if held else None
         no_slot = kind != "nested" and needs_no_slot(cmd)
         # Read once, before any wait. A nested run takes no slot either way, so its CMD is asked the same question.
-        gentle = None if no_slot or (kind == "nested" and needs_no_slot(cmd)) else gentle_prefix(cmd)
+        gentle = None if no_slot or (kind == "nested" and needs_no_slot(cmd)) else gentle_prefix(cmd, getattr(args, "screen_tests", False))  # optional: a caller may build args by hand
         if kind == "skip" and not no_slot and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
             # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
@@ -1796,7 +1797,8 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2."""
 
     def error(self, message):
-        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD... | waits; " + message.replace("\n", " "),
+        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] [--screen-tests] -- CMD... | waits; "
+              + message.replace("\n", " "),
               file=sys.stderr)
         sys.exit(2)
 
@@ -1820,6 +1822,7 @@ def main(argv=None):
     run.add_argument("--remote")
     run.add_argument("--wait", type=float)
     run.add_argument("--work", default="compile", type=work_label)
+    run.add_argument("--screen-tests", action="store_true")
     sub.add_parser("waits")
     args = p.parse_args(argv)
     if args.verb == "waits":
