@@ -1,0 +1,11 @@
+{
+ "id": "own-handoff-audit-hold-less",
+ "at": "2026-12-25T03:54:00-06:00",
+ "title": "The handoff audit holds only writes, sends and merges",
+ "ruling": "Reading stays allowed while the audit runs; only writes, sends and merges wait. Approved to build now.",
+ "quote": "this ill approve right now",
+ "source": "chat, 03:54 CST Dec 25, on the ideas for waiting page card 1398",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "handoff-audit-holds-only-writes"
+}

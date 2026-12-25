@@ -1,0 +1,11 @@
+{
+ "id": "own-handoff-audit-read-less-needs-plan",
+ "at": "2026-12-25T03:54:00-06:00",
+ "title": "Reading less in the audit needs a foolproof plan first",
+ "ruling": "The idea that the audit reads only what happened since the last check is not approved; it needs a foolproof plan.",
+ "quote": "this makes me the most owrrisome of ur suggestions so id need a foolproof plan on it",
+ "source": "chat, 03:54 CST Dec 25, on the ideas for waiting page card 1398",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "handoff-audit-reads-since-last"
+}

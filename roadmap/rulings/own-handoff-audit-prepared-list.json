@@ -1,0 +1,11 @@
+{
+ "id": "own-handoff-audit-prepared-list",
+ "at": "2026-12-25T03:54:00-06:00",
+ "title": "The audit's list may be prepared before compaction, after planning and refuting",
+ "ruling": "A script lists messages, open pull requests, jobs and unfiled asks and the agent checks that list, after a plan and a refute round.",
+ "quote": "preparation i can get behind after some planning and refuting goes into it",
+ "source": "chat, 03:54 CST Dec 25, on the ideas for waiting page card 1398",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "handoff-audit-prepared-list"
+}

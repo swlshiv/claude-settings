@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T03:56:00-06:00",
+ "id": "handoff-audit-prepared-list",
+ "title": "A script prepares the list the handoff audit checks",
+ "why": "The audit reads the transcript from scratch.",
+ "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
+ "note": "Plan and refute first, then build."
+}

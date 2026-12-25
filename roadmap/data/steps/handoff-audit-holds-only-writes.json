@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-25T03:56:00-06:00",
+ "id": "handoff-audit-holds-only-writes",
+ "title": "While the handoff audit runs, hold only writes, sends and merges",
+ "why": "Every command waits on the audit today, several minutes each compaction.",
+ "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
+ "note": "Approved for build now."
+}
