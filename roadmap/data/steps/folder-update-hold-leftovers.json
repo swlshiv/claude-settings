@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-24T23:30:40-06:00",
+ "id": "folder-update-hold-leftovers",
+ "title": "The folder update can hold a clean checkout for another session's job, and releases a job older than a day",
+ "why": "A false hold leaves the folder old for up to a day with no line; a release can move the folder under a long job.",
+ "source": "Review round 3 of PR 5808, 23:30 CST Dec 24.",
+ "note": "hooks/clean_forward.py _earlier_transcripts reads every transcript written since the process started, other sessions' too. The sentence in docs/decisions/fast-forward-clean-start.md saying each transcript the session's process wrote is wrong. A running job past the 24 hour cap is released."
+}
