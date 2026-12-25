@@ -86,15 +86,15 @@ class LockRetake(tm.Env):
 
     NET_DROP = "fatal: unable to access 'https://example.invalid/origin.git/': Failed to connect to example.invalid port 443 after 21 ms"
 
-    def drop_lock_pushes(self, times=None, match=lambda args: True):
+    def drop_lock_pushes(self, times=None, match=lambda args: True, reply=None):
         """A push of the lock ref that `match` picks fails as a dropped network call: the origin never sees it, so the ref stays as it was.
-        `times` caps the drops; None drops every one. Other git calls run for real. -> (the patch, the list that receives each faked push)."""
+        `times` caps the drops; None drops every one. `reply` is the text the faked push prints in place of NET_DROP. Other git calls run for real. -> (the patch, the list that receives each faked push)."""
         self.assertTrue(merge.is_net(128, self.NET_DROP), "scope: the faked push output is no network error line")
         real, pushes = merge.git, []
         def git(cwd, *args, input=None):
             if args[:1] == ("push",) and match(args) and (times is None or len(pushes) < times):
                 pushes.append(args)
-                return 128, self.NET_DROP
+                return 128, reply or self.NET_DROP
             return real(cwd, *args, input=input)
         return unittest.mock.patch.object(merge, "git", side_effect=git), pushes
 
@@ -762,6 +762,12 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotRegex(out, r"lock on main removed")
         self.assertRegex(out, r"(?i)no (merge )?lock|not found|does not exist|nothing to remove")
+        # the holder releases between the two reads of the ref: there is nothing to remove, and no other run took it
+        self.reply("lock-read", (0, self.OLD), (1, "gh: Not Found (HTTP 404)"))
+        rc, out = self.run_unlock(self.lock())
+        self.assertNotIn("another run took", out, "a lock its holder released reads as another run's take")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("nothing to remove", out)
 
     def test_a_rate_limit_outlasting_the_retries_on_the_lock_commit_read_is_a_net_stop(self):
         self.reply("lock-read", (0, self.OLD))
@@ -1608,6 +1614,9 @@ class CloudProxy(tm.Env):
     """The cloud proxy, measured on throwaway branches (c53): a push to refs/heads/* passes, any other ref and any ref delete get
     HTTP 403, and every REST write under git/ is refused. A pre-receive hook on the origin refuses the same pushes."""
     NET_DROP = LockRetake.NET_DROP
+    # git's text for a ref delete the proxy refuses (measured, decision archive-then-delete-join). It reads as a network error too.
+    DELETE_REFUSED = ("error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\n"
+                      "send-pack: unexpected disconnect while reading sideband packet\nfatal: the remote end hung up unexpectedly")
 
     def setUp(self):
         super().setUp()
@@ -1639,7 +1648,14 @@ class CloudProxy(tm.Env):
         token = self.lock.acquire("main", 600)
         with self.assertRaises(merge.Held):
             lock2.acquire("main", 600)
-        self.lock.release("main", token)
+        pauses = []
+        self.lock.pause = pauses.append
+        patch, deletes = LockRetake.drop_lock_pushes(self, match=lambda args: args[-1].startswith(":"), reply=self.DELETE_REFUSED)
+        with patch:
+            out = release_out(self, self.lock, token)
+        self.assertTrue(deletes, "scope: the release sent no delete push")
+        self.assertEqual((len(deletes), pauses), (1, []), "the proxy's refusal of the delete was retried as a network error: " + out)
+        self.assertEqual(out, "")
         self.assertTrue(lock2.acquire("main", 600))
 
     def test_unlock_through_the_proxy_leaves_a_lock_anyone_may_take(self):
