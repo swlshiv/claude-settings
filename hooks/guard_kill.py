@@ -104,7 +104,8 @@ def _kill_windows(tool: str, rest, powershell: bool):
     """(tool, args) of `taskkill`, `Stop-Process`, `Get-Process` or a `Where-Object` filter in one plain form: by name
     is `/im` or `-name`, by pid is `-id` or taskkill's own args, and `[]` is a PowerShell command that names no process
     itself. Any other command comes back as it is.
-    Quirk: Git Bash doubles a leading slash (`//IM`), and PowerShell names a process in several ways and by alias."""
+    Quirk: Git Bash doubles a leading slash (`//IM`). PowerShell names a process in several ways and by alias, takes a
+    flag cut short, and reads `-PID` as `-Id`."""
     if tool in ("taskkill", "taskkill.exe"):
         flags = [arg[1:].lower() if arg.startswith("//") else arg.lower() for arg in rest]
         by_name = any(flag in TASKKILL_IMAGE_FLAGS for flag in flags) or any(
@@ -116,14 +117,16 @@ def _kill_windows(tool: str, rest, powershell: bool):
         tool = POWERSHELL_PROCESS_ALIASES.get(tool, tool)
     if tool not in ("stop-process", "get-process"):
         return tool, rest
-    flags = [arg.lower() for arg in rest]
-    if any(flag in POWERSHELL_PROCESS_NAME_FLAGS for flag in flags):
+    flags = ["-id" if arg.lower() == "-pid" else arg.lower() for arg in rest]
+    if any(flag in POWERSHELL_PROCESS_NAME_FLAGS   # or cut short, two letters at least
+           or (len(flag) > 2 and any(name.startswith(flag) for name in POWERSHELL_PROCESS_NAME_FLAGS))
+           for flag in flags):
         return tool, ["-name"]
     if tool == "stop-process":
         # `-Id (Get-Process node).Id`: the ids come from a listing, so the listing says how the process is named
         for at, arg in enumerate(flags):
-            opened = arg.lstrip("$@&.")
-            listing = POWERSHELL_PROCESS_ALIASES.get(opened[1:], opened[1:]) if opened.startswith("(") else ""
+            word = arg.lstrip("$@&.(")   # behind one bracket or more
+            listing = POWERSHELL_PROCESS_ALIASES.get(word, word) if "(" in arg[:len(arg) - len(word)] else ""
             if listing == "get-process":
                 inner = " ".join(rest[at + 1:]).split(")")[0].split()
                 if _kill_windows(listing, inner, powershell)[1] == ["-name"]:
@@ -551,7 +554,7 @@ def _kill_fed_by_pipe_windows(call, piped, powershell: bool) -> bool:
         if at is None:
             continue
         tool, args = _kill_windows(basename(stage[at]), stage[at + 1:], powershell)
-        listed = listed or tool == "get-process"
+        listed = listed or (tool == "get-process" and args != ["-id"])   # no name filter widens a listing by id
         if listed and tool in ("get-process", "where-object") and args == ["-name"]:
             return True
     return False
