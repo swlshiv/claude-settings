@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-24T22:12:38-06:00",
+ "updatedAt": "2026-12-24T22:57:23-06:00",
  "id": "after-merge-unbacked-prose-dec24",
  "title": "Uncited lines the after-merge wording check flagged in three records",
  "why": "Claims with no cite read as fact. No behaviour is wrong.",
  "source": "Title lane mail 37f9873fd4a5 (22:08 CST Dec 24); after-merge logs of PRs 5796 and 5816.",
- "note": "PR 5815: docs/decisions/session-title-status.md lines 69, 77, 140, 142. PR 5816: docs/debts/repointed-merged-cases.md lines 3, 7, 9, 11. PR 5796: docs/notes/README.md:20 says the 32-character refusal covers any note file; the code refuses only an added one."
+ "note": "PR 5815: docs/decisions/session-title-status.md lines 69, 77, 140, 142. PR 5816: docs/debts/repointed-merged-cases.md lines 3, 7, 9, 11. PR 5796: docs/notes/README.md:20 says the 32-character refusal covers any note file; the code refuses only an added one. PR 5798: docs/decisions/pr-ledger.md lines 67, 76."
 }
