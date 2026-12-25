@@ -2757,13 +2757,13 @@ def _merge_tool_call(tokens, index: int, in_merge_dir: bool = False):
         return basename(script), rest[at + 1:]
     if word == "merge.py" and in_merge_folder(tokens[index]):   # the script run directly, not through an interpreter
         return word, rest
-    return ("", rest) if word == "merge" else None
+    return ("", rest) if word in ("merge", "merge.cmd") else None   # merge.cmd: the shim as Windows runs it
 
 
 def merge_tool_args(segment: str):
     """The arguments after the merge tool in a segment that runs it, else None. The one reader of which segment runs the merge tool.
 
-    The command word is the shim (`merge`, `~/.claude/bin/merge`, `bin/merge`) or python on
+    The command word is the shim (`merge`, `merge.cmd`, `~/.claude/bin/merge`, `bin/merge`) or python on
     `merge/merge.py` or `merge/launch.py`.
     """
     tokens = segment_tokens(segment)
@@ -3460,7 +3460,7 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             command = tool_input.get("command")
             if not isinstance(use.get("id"), str):
                 continue
-            shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
+            shell = use.get("name") in SHELL_TOOLS and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
                 ready_calls[use["id"]] = tool_input
             elif shell and scripts and READY_FAST_FLAG not in command and not any(path in command for path in outputs) and not _ready_stood_shas(command, merge):

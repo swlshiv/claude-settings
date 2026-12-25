@@ -129,7 +129,7 @@ def read_payload(args):
         if args.cwd is not None:
             payload["cwd"] = args.cwd
         return payload
-    if args.cwd is not None or args.tool != "Bash":
+    if args.cwd is not None or args.tool != "Bash":   # bash-only: the --tool default, so this asks if --tool was given
         raise BadInput("--command or --command-file is required with --tool or --cwd")
     if sys.stdin is None or sys.stdin.isatty():
         raise BadInput("give --command, --command-file, or a JSON payload on stdin")

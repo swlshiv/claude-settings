@@ -728,7 +728,7 @@ while True:
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
+            is_powershell, segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
@@ -1784,17 +1784,22 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         yield from nested_kill_texts(texts)
 
     for text in kill_texts():
-        previous = None   # a pipe never reaches across a substitution's edge
-        for segment in split_segments(text):
+        previous, piped = None, []   # a pipe never reaches across a substitution's edge
+        closers = []
+        parts = split_segments(text, closers)
+        for segment, closer in zip(parts, closers if len(closers) == len(parts) else [""] * len(parts)):
             if not segment.strip():
                 continue
             tokens = segment_tokens(segment)
             if tokens is None:
-                previous = None
+                previous, piped = None, []
                 continue
             call_tokens.append(tokens)
-            matched = kill_hit(tokens) or kill_fed_by_name(tokens) or kill_fed_by_pipe(tokens, previous)
+            powershell = is_powershell(segment)
+            matched = (kill_hit(tokens, powershell) or kill_fed_by_name(tokens)
+                       or kill_fed_by_pipe(tokens, previous, piped, powershell))
             previous = tokens
+            piped = piped + [tokens] if closer == "|" else []
             if matched:
                 refuse(tool, "deny", "machine-wide-kill", KILL_REASON, matched)
             # Every agent shares the main session's id, so only the main session may own by tag.

@@ -130,7 +130,7 @@ def answer(data: dict):
         return refuse(FALLBACK_MCP_REASON) if is_mcp and data.get("agent_id") else None
     if is_mcp:
         return refuse(AGENT_NO_MCP_REASON) if mcp_refused(data) else None
-    if tool != "Bash" or data.get("permission_mode") != "bypassPermissions":
+    if tool != "Bash" or data.get("permission_mode") != "bypassPermissions":   # bash-only: reads bash's rm
         return None
     command, cwd = data["tool_input"]["command"], data["cwd"]
     if isinstance(command, str) and isinstance(cwd, str) and cwd and allowed(command, cwd):

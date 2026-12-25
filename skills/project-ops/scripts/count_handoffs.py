@@ -21,8 +21,8 @@ import _transcript  # noqa: E402  the shared transcript readers
 import pace_numbers  # noqa: E402  the record time, the window time and the spawn tools
 from ci_wake import shell_segments  # noqa: E402  the shell readers the hooks use
 from guard_merge import gh_call_of, git_call_of  # noqa: E402
+from shared_names import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names
 
-SHELL_TOOLS = ("Bash", "PowerShell")
 GITHUB_MCP = "mcp__github__"
 AGENT_TOOLS = pace_numbers.SPAWN_TOOLS + ("Workflow",)
 KINDS = ("commit or push", "GitHub", "page data", "file reads", "agent calls")
