@@ -8,7 +8,7 @@ def archive_override_call(config, seconds):
         "raw": None, "tool": ARCHIVE_TOOL, "cwd": NOGIT, "session": ARCHIVE_OWNER,
         "env_path": fake_gh_path(ARCHOPEN), "config": config, "agent_id": None, "agent_type": None,
         "temp": None, "load": None, "env": dict(ROLE_ENV, LOCAL_TIME_NOW=ov_clock(seconds)),
-        "tool_input": {"session_id": ROLE_OTHER}, "transcript": role_path("archive-lane"),
+        "tool_input": {"session_id": ROLE_OTHER}, "transcript": role_path("arch-lane"),
     })
 
 
@@ -42,8 +42,7 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a settings.json matcher rou
                          archive_matcher_case))
 
 
-# The cost of lane-closes-after-records, pinned: one archive of a lane makes one gh call, a non-lane archive makes
-# none, and an archive writes no file in the folders the session owns. Each check builds its own counted fake, so no
+# The cost of lane-closes-after-records, pinned: the gh calls of one archive, and an archive writes no file in the folders the session owns. Each check builds its own counted fake, so no
 # other fake logs a call.
 ARCHIVE_CALLS = "calls.log"  # the counted fake's log, beside its state: one line per gh call
 
@@ -62,11 +61,11 @@ def archive_judged(transcript, folder, agent_id=None):
 
 
 def archive_counted_gh(repos=None, name="archcount"):
-    """A counted pull request tool. Its one open pull request is on no slug, so an archive of a lane reads the open
+    """A counted pull request tool. It lists no open pull request on a slug, so an archive of a lane reads the open
     list and is allowed: a lane archive is allowed only after that read succeeds. `repos`, when given, holds each
-    repo's answers (make_fake_gh's `repos`), for a lane whose record names branches; then no `need` pins a repo."""
+    repo's answers (make_fake_gh's `repos`), for a lane whose record names branches; else the one repo o/r."""
     folder = os.path.join(ROOT, name)
-    make_fake_gh(folder, "main", need=["o/r"] if repos is None else [], repos=repos,
+    make_fake_gh(folder, "main", repos={"o/r": {}} if repos is None else repos,
                  count_file=os.path.join(folder, ARCHIVE_CALLS))
     return folder
 
@@ -101,12 +100,13 @@ def _gh_route(call):
 
 
 def archive_lane_one_read_case():
-    """An archive of a lane reads the open pull requests in one gh call, and its repo's branches under each slug form in one
-    call each (git/matching-refs/heads/<form>, the forms of lane_head_refs). Its open list names no slug: allowed."""
+    """An archive of a lane reads the open pull requests in one gh call, its repo's default branch in one, and its branches
+    under each slug form in one call each (git/matching-refs/heads/<form>, the forms of lane_head_refs). Its open list
+    names no slug: allowed."""
     from shared_names import lane_head_refs
     folder = archive_counted_gh()
     gh_calls_taken(folder)
-    decision, reason = archive_judged(role_path("archive-lane"), folder)
+    decision, reason = archive_judged(role_path("arch-lane"), folder)
     calls = gh_calls_taken(folder)
     if decision != "allow" or reason:
         return False, "a lane with no slug pull request on its open list: %s (%r)" % (decision, reason)
@@ -117,33 +117,19 @@ def archive_lane_one_read_case():
             prefixes.append(route.split("/git/matching-refs/heads/", 1)[1])
         elif route.endswith("/pulls"):
             opens += 1
-    if opens != 1 or sorted(prefixes) != sorted(lane_head_refs(ARCHIVE_SLUG)) or len(calls) != 3:
+    if opens != 1 or sorted(prefixes) != sorted(lane_head_refs(ARCHIVE_SLUG)) or len(calls) != 4:
         return False, "the open list once and one matching-refs read per slug form wanted, got %d open and refs %r (%d calls)" % (
             opens, prefixes, len(calls))
-    return True, "3 gh calls: the open list, and the branches under each slug form; the lane is allowed"
-
-
-def archive_non_lane_no_read_case():
-    """A target that is no lane is not judged: its archive is allowed and makes no gh call, though its record carries
-    a step slug that an open-list read would find."""
-    folder = archive_counted_gh()
-    gh_calls_taken(folder)
-    decision, reason = archive_judged(role_path("archive-triage-slug"), folder)
-    calls = gh_calls_taken(folder)
-    if decision != "allow" or reason:
-        return False, "a non-lane target: %s (%r)" % (decision, reason)
-    if calls:
-        return False, "a non-lane target made %d gh call(s): %r" % (len(calls), calls)
-    return True, "allowed, and no gh call"
+    return True, "4 gh calls: the open list, the default branch, and the branches under each slug form; the lane is allowed"
 
 
 def archive_writes_nothing_case():
     """An archive of a lane writes no file in its working folder, its transcript folder or the config folder."""
     folder = archive_counted_gh()
-    materialize(role_path("archive-lane"))  # the transcripts are written on first use: before the snapshot
+    materialize(role_path("arch-lane"))  # the transcripts are written on first use: before the snapshot
     trees = (NOGIT, ROLE_DIR, MERGECFG)
     before = tree_files(*trees)
-    decision, _ = archive_judged(role_path("archive-lane"), folder)
+    decision, _ = archive_judged(role_path("arch-lane"), folder)
     after = tree_files(*trees)
     gh_calls_taken(folder)
     if decision != "allow":
@@ -156,41 +142,23 @@ def archive_writes_nothing_case():
 
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a lane archive reads the open pull requests in one gh call",
                          archive_lane_one_read_case))
-LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a non-lane archive makes no gh call",
-                         archive_non_lane_no_read_case))
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a lane archive writes no file in the session's folders",
                          archive_writes_nothing_case))
-
-
-def archive_agent_non_lane_no_read_case():
-    """An agent's archive of a target that is no lane is refused by agent-no-remote-tools, and makes no gh call, though
-    its own record carries a step slug that an open-list read would find. lane-closes-after-records allows it first."""
-    folder = archive_counted_gh()
-    gh_calls_taken(folder)
-    decision, reason = archive_judged(role_path("agent-own-triage-slug"), folder, agent_id=AGENT_OWN_ID)
-    calls = gh_calls_taken(folder)
-    if decision != "deny" or AGENT_NO_REMOTE not in reason:
-        return False, "an agent's non-lane target: %s (%r)" % (decision, reason)
-    if calls:
-        return False, "an agent's non-lane target made %d gh call(s): %r" % (len(calls), calls)
-    return True, "refused by %s, and no gh call" % AGENT_NO_REMOTE
-
-
-LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an agent's non-lane archive is refused by agent-no-remote-tools, and makes no gh call",
-                         archive_agent_non_lane_no_read_case))
 
 
 def archive_branch_reads_case():
     """A lane whose record names one branch, checked in each of its two repos, reads in one archive: one open list per
     repo, one matching-refs read per repo and slug form, one repo read per repo, one compare per repo x branch, and one
-    pulls read for the branch that is ahead. The branch is ahead in q_max on an open pull request, so the archive is
+    pulls read for the branch that is ahead. The branch is ahead in q_max on a merged pull request at its tip, so the archive is
     allowed, on 2 + 4 + 2 + 2 + 1 = 11 gh calls, not counting a tip read."""
-    folder = archive_counted_gh(repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH, 24)]}), name="archcount-branch")
+    folder = archive_counted_gh(repos=arch_pair(qmax={
+        "others": [arch_row(ARCH_BRANCH, 22, state="closed", merged=True)], "tips": {ARCH_BRANCH: "%040d" % 22}}),
+                                name="archcount-branch")
     gh_calls_taken(folder)
     decision, reason = archive_judged(role_path("archive-inc"), folder)
     calls = gh_calls_taken(folder)
     if decision != "allow" or reason:
-        return False, "a lane whose branch is ahead on an open pull request: %s (%r)" % (decision, reason)
+        return False, "a lane whose branch is ahead on a merged pull request: %s (%r)" % (decision, reason)
     kinds = {"open list": 0, "repo read": 0, "compare": 0, "branch pulls": 0, "matching refs": 0}
     tips = 0  # a branch's tip read is not pinned here: the tip is read only where a pull request needs it
     for call in calls:
@@ -223,8 +191,8 @@ def archive_copy_reads_case():
     """The archive copies of a stranded branch are listed once, and only the counted ones are compared with the tip. The
     listing is one matching-refs read of archive/<branch>. It holds four refs: the exact copy and archive/<branch>-2 are
     counted, each compared once; archive/<branch>y, which holds the tip, and archive/<branch>-r2 are listed and never
-    compared. The branch is ahead on no pull request, so the refusal stands. A branch on an open pull request reads no
-    copy at all, because that pull request covers it before any copy is read. Each run takes its own call log, and a copy
+    compared. The branch is ahead on no pull request, so the refusal stands. A branch on a merged pull request at its tip
+    reads no copy at all, because that pull request covers it before any copy is read. Each run takes its own call log, and a copy
     read is a call whose route names archive/."""
     stranded = archive_counted_gh(repos={"o/r": arch_copies({
         ARCH_COPY_REF: "diverged", ARCH_COPY_REF + "-2": "ahead",
@@ -242,20 +210,20 @@ def archive_copy_reads_case():
     if compared != want:
         return False, "the archive copies compared were %r, want the exact copy and the -2 copy only, each once: %r" % (
             compared, want)
-    covered = archive_counted_gh(repos={"o/r": arch_copy("identical", others=[arch_row(ARCH_COPY_BRANCH, 41)])},
+    covered = archive_counted_gh(repos={"o/r": arch_copy("identical", others=[arch_row(ARCH_COPY_BRANCH, 31, state="closed", merged=True)])},
                                  name="archcount-copy-covered")
     gh_calls_taken(covered)
     decision, reason = archive_judged(role_path("archive-copy-lane"), covered)
     calls = gh_calls_taken(covered)
     if decision != "allow" or reason:
-        return False, "a branch on an open pull request: %s (%r), want allowed" % (decision, reason)
+        return False, "a branch on a merged pull request: %s (%r), want allowed" % (decision, reason)
     touched = [call for call in calls if "/compare/archive/" in _gh_route(call) or "/git/matching-refs/heads/archive/" in _gh_route(call)]
     if touched:
-        return False, "a branch on an open pull request read its archive copies %d times, want none: %r" % (len(touched), touched)
-    return True, "the refusal path lists the archive copies once and compares the two counted ones once each; a branch on an open pull request reads none"
+        return False, "a branch on a merged pull request read its archive copies %d times, want none: %r" % (len(touched), touched)
+    return True, "the refusal path lists the archive copies once and compares the two counted ones once each; a branch on a merged pull request reads none"
 
 
-LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an archive copy of a stranded branch is read once, and not on an open pull request",
+LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an archive copy of a stranded branch is read once, and not on a merged pull request",
                          archive_copy_reads_case))
 
 
@@ -272,6 +240,8 @@ class _EmptyPulls:
         return []
 
     def api(self, route):
+        if route == "":
+            return 0, json.dumps({"default_branch": "main"})
         return (0, "[]") if "git/matching-refs/heads/" in route else (1, "HTTP 404")
 
 
@@ -346,7 +316,7 @@ def _archive_opens(transcript, agent_id, host=_EmptyPulls):
 def archive_one_read_per_transcript_case():
     """An archive of a lane reads its target's transcript once. The open list reads empty and the record names no
     branch, so that one open is the whole archive's read of the transcript."""
-    decision, opened = _archive_opens(role_path("archive-lane"), None)
+    decision, opened = _archive_opens(role_path("arch-lane"), None)
     if opened is None:
         return False, "fixture: the lane transcript is not written as the case needs"
     if decision is not None:
@@ -464,13 +434,13 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a closed pull request repla
 
 
 def archive_empty_branches_read_case():
-    """A lane whose current_branches is an empty list is allowed, and its archive makes no branch read: no repo read, no
-    compare, no pull request list of a branch and no tip read. Its open lists and slug-form reads are the only calls."""
+    """A lane whose current_branches is an empty list is refused as naming no branch, and its archive makes no branch read:
+    no repo read, no compare, no pull request list of a branch and no tip read. Its open lists are the only calls."""
     folder = archive_counted_gh(repos=arch_pair(qmax={"others": []}), name="archcount-empty")
     gh_calls_taken(folder)
     decision, reason = archive_judged(role_path("archive-inc-list-empty"), folder)
     calls = gh_calls_taken(folder)
-    if decision != "allow" or reason:
+    if decision != "deny" or "names no branch" not in (reason or ""):
         return False, "a lane whose current_branches is an empty list: %s (%r)" % (decision, reason)
     branch_reads = []
     for call in calls:
@@ -481,7 +451,7 @@ def archive_empty_branches_read_case():
             branch_reads.append(call)
     if branch_reads:
         return False, "an empty current_branches made %d branch read(s): %r" % (len(branch_reads), branch_reads)
-    return True, "allowed, and the archive makes no branch read"
+    return True, "refused as naming no branch, and the archive makes no branch read"
 
 
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a current_branches that is an empty list makes no branch read",
@@ -501,16 +471,17 @@ def _load_own_session():
 
 
 def own_read_case(fixture, accept):
-    """A check: own_session_read, for the target ROLE_OTHER, reads the fixture's tags as one of `accept`. A raise
-    fails the check and names the raise, so one bad fixture never ends the run."""
+    """A check: own_session_ccr, for the target ROLE_OTHER, reads a record whose `tags` field is one of `accept` (None:
+    no record, or a record with none). The field is fixture data that tells which record was read. A raise fails the
+    check and names the raise, so one bad fixture never ends the run."""
     def check():
         try:
-            got = _load_own_session().own_session_read(role_path(fixture), ROLE_OTHER)[0]
+            got = (_load_own_session().own_session_ccr(role_path(fixture), ROLE_OTHER) or {}).get("tags")
         except Exception as error:
-            return False, "own_session_read(%s) raises %s: %s" % (fixture, type(error).__name__, error)
+            return False, "own_session_ccr(%s) raises %s: %s" % (fixture, type(error).__name__, error)
         if any(got == want for want in accept):
-            return True, "own_session_read reads %r" % (got,)
-        return False, "own_session_read reads %r from %s, want one of %r" % (got, fixture, accept)
+            return True, "own_session_ccr reads tags %r" % (got,)
+        return False, "own_session_ccr reads tags %r from %s, want one of %r" % (got, fixture, accept)
     return check
 
 

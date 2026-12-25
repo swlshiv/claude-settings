@@ -7,8 +7,8 @@ Modes:
   in the payload (17 lowercase hex), it puts the agent marker ahead of the wrapper. A call from a
   worktree agent (in_agent_worktree) gets `export CLAUDE_AGENT_ID=<id>; <command>` only: no wrapper, no stall report.
 - --stop: At Stop, lists each open background job whose output file did not change for
-  the quiet age, and blocks a Stop while a CI wait has no check-in. It also blocks once while the title still reads
-  `bz` and no own agent or workflow is open (title_status.busy_line).
+  the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter. It
+  also blocks once while the title still reads `bz` and no own agent or workflow is open (title_status.busy_line).
 
 Planned pause (pause_seconds, one parse for --hook and --stop): the one `sleep` that has a command after it,
   anywhere in a background command, is a known silent wait, so the quiet time starts after it. The length is
@@ -2642,6 +2642,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
+MAIL_WAIT_REMEDY = ("This cloud session has no live mail waiter, so no new mail wakes it (decision session-messages). "
+                    "Run `~/.claude/bin/mail wait` with run_in_background true and timeout 7200000, then stop. If it ended "
+                    "with exit 2, or ended twice with exit 3, do not start it again: stop.")
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The busy
 # check's lsof read and each gh read stop only on a hang (decision hang-stop).
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
@@ -2929,6 +2932,14 @@ def stop():
             if "| until: " in "".join(rows):
                 head += " Say whether each until condition is met."
             out["systemMessage"] = "\n".join([head] + rows)
+    except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
+        pass
+    try:
+        if is_cloud() and not call.get("agent_id") and os.environ.get("MAILBOX_REPO"):
+            import mail  # only this check needs it, and the --hook path runs on every tool call
+            if mail.lacks_waiter(os.environ, call.get("session_id"), call.get("cwd"), time.time()):
+                out["decision"] = "block"
+                out["reason"] = (out["reason"] + " " + MAIL_WAIT_REMEDY) if "reason" in out else MAIL_WAIT_REMEDY
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         pass
     try:  # the busy-title backstop (decision session-title-status)

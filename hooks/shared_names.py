@@ -146,13 +146,16 @@ NOTICE_FRAMES = tuple("<" + name + end
 # two heads. It is that session's words, not the owner's.
 SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
-# The event frames a cloud session is sent. No seen transcript holds them: the shapes come from a probe, so they mark a
-# prompt as not typed (BEHIND_BLOCK_HEADS) and are no notice frame that a grant or a relay check cuts.
+# The event frames a cloud session is sent, the one home (decision owner-override). The hook's payload has no `source` for one
+# (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word counts only with
+# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from
+# NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that list, and an event may ask for work
+# that a longer reply reports.
 CHILD_SESSION_EVENT_NAME = "child-session-event"
 EVENT_NAME = "event"
 CLOUD_EVENT_HEADS = tuple("<" + name + end
                           for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
-                          for end in "> \t\n\r") + ("<" + EVENT_NAME + " source=",)
+                          for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
 # started session's seed, and a cloud event frame. The inbox skip of these heads reads it only behind an app block; with
 # no block that skip reads MACHINE_TAGS, and local_time.capture also skips a bash-input echo and a session's own harness
@@ -227,19 +230,6 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session carries. The roadmap build reads them from live sessions.
-REPO_TAG = "cs-repo:"
-STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
-# session carries LANE_TAG.
-TOPIC_TAG = "cs-topic:"
-BUILD_TAG = "cs-build:"
-LANE_TAG = BUILD_TAG + "lane"
-# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
-# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
-ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant's tag. No hook reads this constant.
-CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -327,11 +317,6 @@ def opens_fence(stripped: str) -> bool:
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
 
 
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
-
-
 def lane_brief_line(slug: str, topic: str) -> str:
     """The line that follows the Grant line in a lane's prompt."""
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
@@ -371,12 +356,6 @@ def lane_head_refs(slug: str) -> tuple[str, str]:
 def step_lease_name(slug: str) -> str:
     """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
     return "step-" + slug
-
-
-def repo_tag_names(tag: object, slug: str) -> bool:
-    """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. The one
-    reading of a repo tag: no strip, the exact prefix, so a tag one reader accepts the other accepts."""
-    return isinstance(tag, str) and tag.startswith(REPO_TAG) and tag[len(REPO_TAG):].lower() == slug.lower()
 
 
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
