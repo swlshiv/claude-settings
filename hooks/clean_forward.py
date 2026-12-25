@@ -7,13 +7,15 @@ to the origin/main already fetched and makes no network call (decision stale-ins
 
 The checkout moves only when all of these hold: it is on a branch; that branch, its upstream and origin/<branch> have no
 commit that origin/main lacks (the two remote reads use the refs of the last fetch); it has no uncommitted or untracked file, no merge, am, rebase, cherry-pick or revert is in progress, it is no agent's worktree,
-no other live session stands in it, and the session's transcript shows no running agent,
-background command, Monitor or Workflow. The move is
+no other live session stands in it, and the session's process runs no agent, background
+command, Monitor or Workflow, those launched before a `/clear` included. The move is
 `git merge --ff-only --no-overwrite-ignore`, so an ignored file in the way stops it. A read that cannot answer holds the
 checkout. A move prints one "moved X to Y, N commits" line. At a start, a checkout that could move but is held says why.
 
 Cost: no timer, no file written but git's own, no long-lived process. At a start: one python start, and local git reads; no
-fetch of its own. At an owner prompt: no process start of its own, local git reads, and no network call. Each git call stops on a hang (decision hang-stop).
+fetch of its own. At an owner prompt: no process start of its own, local git reads, and no network call. A checkout
+that is behind and otherwise free also reads each transcript the session's process wrote. Each git call stops on a hang
+(decision hang-stop).
 """
 import json
 import os
@@ -61,15 +63,39 @@ def _shared(top, session_id):
     return False
 
 
-def _job_runs(transcript):
-    """True when the transcript shows an agent, a background command, a Monitor or a Workflow that has not ended."""
-    if not isinstance(transcript, str) or not transcript or not os.path.exists(transcript):
+def _earlier_transcripts(transcript, session_id):
+    """The other transcripts beside this one that were written since this session's process started, oldest first.
+    `/clear` keeps the process and its jobs, and starts a transcript with no launch record."""
+    starts = [record["startedAt"] for record in git_reads.session_records() or []
+              if isinstance(record, dict) and record.get("sessionId") == session_id
+              and git_reads.session_is_live(record) is not False]
+    folder = os.path.dirname(transcript)
+    if not starts or not os.path.isdir(folder):
+        return []
+    with os.scandir(folder) as entries:
+        found = [(entry.stat().st_mtime, entry.path) for entry in entries
+                 if entry.name.endswith(".jsonl") and entry.name != os.path.basename(transcript)]
+    return [path for written, path in sorted(found) if written * 1000 >= min(starts)]
+
+
+def _job_runs(transcript, session_id):
+    """True when an agent, a background command, a Monitor or a Workflow of this session's process has not ended. An
+    agent that waits on its own background work has not ended."""
+    if not isinstance(transcript, str) or not transcript:
         return False
     import stall_watch  # the one reader of a session's background jobs
-    extra = {}
-    jobs = stall_watch.scan_jobs(transcript, extra=extra, tasks=True)[0]
-    newest = extra.get("newest")
-    for path, _note, _logs, started, _agent, _pause in jobs.values():
+    paths = _earlier_transcripts(transcript, session_id) + ([transcript] if os.path.exists(transcript) else [])
+    running, newest = {}, None
+    for at in paths:
+        extra = {}
+        jobs = stall_watch.scan_jobs(at, keep_waiting=True, extra=extra, tasks=True)[0]
+        for job in extra["closed"]:  # a notice after a clear lands in the newer transcript
+            running.pop(job, None)
+        for job, (path, _note, _logs, started, *_rest) in jobs.items():
+            running[job] = (path, started)
+        if extra["newest"] is not None and (newest is None or extra["newest"] > newest):
+            newest = extra["newest"]
+    for path, started in running.values():
         if path is not None:
             if stall_watch.job_running(path, started, newest):
                 return True
@@ -114,7 +140,7 @@ def _hold(top, session_id, transcript):
         return reason
     if _shared(top, session_id):
         return "another live session uses this folder"
-    if _job_runs(transcript):
+    if _job_runs(transcript, session_id):
         return "an agent, background command, Monitor or Workflow is running"
     if _agent_tree(top):
         return "an agent's worktree"

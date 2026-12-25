@@ -970,7 +970,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     Stop run that this check ran in (see below); None when there is none or its timestamp is unreadable.
     A Stop that a hook blocked is followed by a run with stop_hook_active true, where stop() prints
     nothing: the summary of that run lists nothing, so it is not a Stop.
-    keep_waiting (the Stop check only) changes two things. A completed notice whose summary ends with the waiting text
+    keep_waiting (the Stop check and clean_forward) changes two things. A completed notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
     agent's description, the check-in calls of the session as (time, input text) pairs (read by ci_events,
     the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
@@ -979,6 +979,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
     never the wall clock. It adds one pattern search per line, only for a caller that passes it.
+    extra["closed"] is the ids that a notice or a TaskStop closed and no later resume reopened, launched here or not.
     prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
     part of extra, so its caller pays no timestamp search.
     tasks (True for clean_forward only) also counts a Monitor (toolUseResult taskId, timeoutMs and persistent) and an
@@ -1110,6 +1111,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     if extra is not None:
         extra["commands"] = {k: cmds.get(job_call.get(k)) for k in open_ids}
         extra["newest"] = newest
+        extra["closed"] = set(done) - open_ids
     return ({k: (v, notes.get(job_call.get(k)) or "", logs.get(job_call.get(k)) or ((), None, ()),
                  resumed[k][1] if k in agents and k in resumed else began.get(k),
                  k in agents, pauses.get(job_call.get(k), 0))
