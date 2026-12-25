@@ -215,22 +215,30 @@ class MethodSafeRetry(unittest.TestCase):
         with unittest.mock.patch.object(merge, "sh", sh):
             self.assertEqual(lock.acquire("main", 600), "c1")
 
-    def merge_lost_reply(self, pr_reads, head="a" * 40):
-        """Host.merge with every PUT answering a 502 and the PR reads `pr_reads` (one JSON dict per read, the last repeats). -> (puts, result or the stop raised)."""
-        puts, reads = [], []
+    def merge_lost_reply(self, pr_reads, head="a" * 40, put_replies=None, during_wait=None):
+        """Host.merge with every PUT answering a 502 and the PR reads `pr_reads` (one JSON dict per read, the last repeats). -> (puts, result or the stop raised).
+        `put_replies`: the (rc, out) of each PUT in place of the 502, the last repeats; after one with rc 0 the PR reads merged.
+        `during_wait`: the PR fields that change while the tool pauses."""
+        puts, reads, changed = [], [], {}
         def pr_json(d):
             base = {"number": 7, "head": {"sha": head, "ref": "feat"}, "base": {"ref": "main"}, "state": "open", "merged": False, "mergeable": True,
                     "mergeable_state": "clean", "merge_commit_sha": None}
-            return json.dumps({**base, **d})
+            return json.dumps({**base, **d, **changed})
         def sh(args, cwd=None, input=None, env=None, stdout_only=False, **_):  # canned replies carry no stderr text, so the keywords change nothing
             a = " ".join(args)
             if "-X PUT" in a:
                 puts.append(a)
-                return 1, self.ERR
+                c, out = put_replies[min(len(puts), len(put_replies)) - 1] if put_replies else (1, self.ERR)
+                if not c:
+                    changed.update(merged=True, state="closed", merge_commit_sha="m1")
+                return c, out
             reads.append(a)
             r = pr_reads[min(len(reads), len(pr_reads)) - 1]
             return (0, r) if isinstance(r, str) else (0, pr_json(r))  # a str is the raw reply
-        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=self.pauses.append)
+        def pause(seconds):
+            self.pauses.append(seconds)
+            changed.update(during_wait or {})
+        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=pause)
         with unittest.mock.patch.object(merge, "sh", sh):
             try:
                 got = host.merge(7, "squash", head)
@@ -267,6 +275,19 @@ class MethodSafeRetry(unittest.TestCase):
         puts, got = self.merge_lost_reply([{}, {"state": "weird"}])
         self.assertEqual(puts, 1)
         self.assertIsInstance(got, merge.NetStop)
+
+    def test_a_rate_limited_merge_is_resent_after_the_wait_when_base_and_head_hold(self):  # control: green on the old code
+        puts, got = self.merge_lost_reply([{}], put_replies=[(1, R429), (0, "{}")])
+        self.assertEqual((puts, got, self.pauses), (2, ("m1", ""), [60]))
+
+    def test_a_base_or_head_that_moves_in_the_rate_wait_stops_the_merge_before_the_resend(self):
+        for label, moved in (("base", {"base": {"ref": "integ"}}), ("head", {"head": {"sha": "b" * 40, "ref": "feat"}})):
+            with self.subTest(moved=label):
+                self.pauses = []
+                puts, got = self.merge_lost_reply([{}], put_replies=[(1, R429), (0, "{}")], during_wait=moved)
+                self.assertEqual(self.pauses, [60], "scope: the merge call did not wait once on the rate limit")
+                self.assertEqual(puts, 1, f"the {label} moved in the rate wait, and the merge call was sent again without a new read of pulls/7")
+                self.assertFalse(isinstance(got, tuple) and got[0], f"the {label} moved in the rate wait, and the merge reads as landed: {got}")
 
     def take_with_ref_reads(self, ref_reads):
         """GhLock.acquire where the ref POST answers a 502 and the ref reads `ref_reads` (each a (code, text), the last repeats). -> (ref POSTs, result or the stop raised)."""
