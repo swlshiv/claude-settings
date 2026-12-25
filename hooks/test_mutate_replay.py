@@ -1960,6 +1960,13 @@ class EarlyStopTests(unittest.TestCase):
 ALL_REASON = "cannot read x.toml"
 SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
 SELECTOR_SAYS_ALL_BESIDE_A = SELECTOR_SAYS_ALL + "console.log('test/a.test.mjs');\n"
+SELECTOR_SAYS_ALL_FOR_X = """\
+if (process.argv[2] === 'src/x.mjs') {
+  console.log('all: %s');
+} else {
+  console.log('test/b.test.mjs');
+}
+""" % ALL_REASON
 SELECTOR_SAYS_NOTHING = "console.log('tests for ' + process.argv[2]);\n"
 
 
@@ -2069,6 +2076,13 @@ class SelectTests(unittest.TestCase):
         self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
                          "a plain list no longer runs exactly the suites it names for each file")
 
+    def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
+        row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+                         "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
+
     def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
         row, runs, fixture = select_run("says-nothing", selector=SELECTOR_SAYS_NOTHING)
         self.assertEqual(row["not_run"], row["made"], "an empty list ran a suite on a mutant: %r" % row)
@@ -2076,13 +2090,13 @@ class SelectTests(unittest.TestCase):
 
     def test_a_suite_whose_name_begins_with_all_is_a_suite(self):
         dest = fresh()
-        put(dest, {"allow.test.py": "", "all.test.py": "", "other.test.py": ""})
-        profile = {"tests": r"\.test\.py$",
-                   "select": [sys.executable, "-c", "print('allow.test.py'); print('all.test.py')", "{path}"]}
-        for suites in (["all.test.py", "allow.test.py", "other.test.py"], None):
+        put(dest, {"all": "", "allow.test.py": "", "all.test.py": "", "other.test.py": ""})
+        said = "print('allow.test.py'); print('all.test.py'); print('all::fam')"  # the last: a family of the file `all`
+        profile = {"tests": r"\.test\.py$|^all$", "select": [sys.executable, "-c", said, "{path}"]}
+        for suites in (["all", "all.test.py", "allow.test.py", "other.test.py"], None):
             with self.subTest(suites=suites):
                 chosen, note = api("_select_suites")(profile, dest, "src/x.py", suites)
-                self.assertEqual((sorted(chosen or []), note), (["all.test.py", "allow.test.py"], ""),
+                self.assertEqual((sorted(chosen or []), note), (["all.test.py", "all::fam", "allow.test.py"], ""),
                                  "a suite that begins with `all` is not picked as a suite")
 
     def test_the_banchi_ts_part_names_the_per_file_selector(self):
