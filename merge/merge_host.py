@@ -1592,11 +1592,8 @@ class Host:
             except (_m.Stop, _m.NetStop, ValueError, KeyError, TypeError) as e:
                 unread.append(str(e))
                 return False
-            if p["state"] == "MERGED":
-                return False  # no resend: the read after the call reports the merge
             if p["state"] != "OPEN":
-                refused_late[:] = [f"#{n} is closed, and was not merged {_m.REFUSED_CITE}: {after_one}."]
-                return False
+                return False  # merged or closed: no resend, and the read after the call reports which. A closed one keeps the claim: only an open one is a refusal
             moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}: {after_one}."
             refused_late[:] = filter(None, [refusal(p, after_one) or moved])
             return not refused_late
