@@ -1603,7 +1603,8 @@ def git_processes():
         start = None if started is PROCESS_START_UNREADABLE else started / 1000.0
         cwd = _process_cwd(pid)
         rows.append((cwd, start))
-        rows.extend((named, start) for named in _named_git_dirs(pid, cwd))
+        for named in _named_git_dirs(pid, cwd):
+            rows.append((named, start))
     return rows
 
 
