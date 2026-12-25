@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5ee9c172ef189b672b07fe98fabd19c400e72dc9
+Built from commit 62715e2ef14dedbcecbf2430cadd86ff78fb563a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -523,6 +523,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `bookkeeping-phrase-gaps` | `BOOKKEEPING_PHRASE` strips `Lane: owner` and `waiting on (the) owner`. | [`docs/debts/bookkeeping-phrase-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bookkeeping-phrase-gaps.md) |
 | `both-lints-pass-claim-unbacked` | Claude wrote "both CI lints pass" with no source: no run, no verdict line, no cite. | [`docs/debts/both-lints-pass-claim-unbacked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/both-lints-pass-claim-unbacked.md) |
 | `brake-heredoc-commit-refused` | At the save line (92%), the main session's `git commit -m "$(cat <<'EOF' ... EOF)"` is refused as a chained command. | [`docs/debts/brake-heredoc-commit-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-heredoc-commit-refused.md) |
+| `brake-reads-test-word-in-data` | Status: open. | [`docs/debts/brake-reads-test-word-in-data.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-reads-test-word-in-data.md) |
 | `brief-names-wrong-test-file` | A brief told a test-author to put cases in `hooks/test_stall_watch.py` and to copy the shape of a helper that lives in `hooks/test_stall_watch_stop.py`. | [`docs/debts/brief-names-wrong-test-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-names-wrong-test-file.md) |
 | `brief-no-topic-wrong-steer` | Rule `lane-one-topic` (refuses a lane brief for another topic) refuses a marker brief whose `Topic:` it cannot read, such as a missing `Topic:`, a topic in backticks, or no dot after it. | [`docs/debts/brief-no-topic-wrong-steer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-no-topic-wrong-steer.md) |
 | `brief-routes-mutate-file` | A brief that edits `hooks/mutate_guard.py` is not routed to a test-author. | [`docs/debts/brief-routes-mutate-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-routes-mutate-file.md) |
