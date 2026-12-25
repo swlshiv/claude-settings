@@ -12,7 +12,7 @@ Limit: a squash merge writes one new patch id, so `git cherry` still prints `+`.
 
 The sweep pushes such a branch to `archive/<branch>` on its origin, reads the ref back, and only then deletes it, with its tombstone and restore log line. This rests on the rule `shared-trees-archive-then-delete` and on the owner's words of 14:45 CST Dec 23 2026, "mechanize the rule in code then so that it's not just prose?". It does not rest on his acceptance of 2026-11-29, which speaks of worktrees.
 
-It is on by default: the daily job already installed on a machine runs a fixed `sweep.py --confirm`, and loading a changed job is a separate act, so the default carries the switch. `--no-archive-branches` turns it off. Before the change that turns it on merges, a session previews it with the secret scan in every repository the daily job covers, and tells the owner first of any client's personal data bound for a public repository.
+It is on by default: the daily job already installed on a machine runs a fixed `sweep.py --confirm`, and loading a changed job is a separate act, so the default carries the switch. `--no-archive-branches` turns it off. Previewed first, 2026-12-25 07:11 CST, over the 19 repositories the daily job covers: 101 branches in six of them would go, each through the secret checks. The banchi and mailaudit branches were not read for personal data, and the owner was told so at 09:36 CST; decision `public-paths-no-scrub` holds back only secrets.
 
 A full run with no deadline only: not `--session-end`, `--fast`, `--branches` or `--tier1`. A preview judges, scans and prints, and pushes nothing.
 
