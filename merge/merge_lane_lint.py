@@ -302,7 +302,7 @@ def mutate_run_check(wt):
     each run come from the head's checks.yml, through the step parser: no copy of either. A workflow or step that cannot be read, and a shard
     that is absent, stop the lint before the first run."""
     _m.sys.path.insert(0, _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "lint"))
-    from workflow_steps import job_block, run_body, step_blocks, step_env, step_key  # the one home of the step parser
+    from workflow_steps import job_block, job_ids, run_body, step_blocks, step_env, step_key  # the one home of the step parser
     try:
         with open(_m.os.path.join(wt, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
             text = f.read()
@@ -310,7 +310,7 @@ def mutate_run_check(wt):
         raise _m.Stop(f"the head's checks.yml cannot be read ({type(e).__name__}), so its mutation test run cannot start. {_m.LANE_LINT_REMEDY}")
     shard_step = _m.re.compile(rf"{_m.re.escape(MUTATE_STEP)}, shard (\d+)/(\d+)")
     shards, counts = {}, set()  # shard number -> (job, step), and the shard counts M that the step names carry
-    for job in _m.re.findall(r"^  ([\w-]+):\s*$", text, _m.re.M):
+    for job in job_ids(text.split("\njobs:", 1)[-1]):
         for st in step_blocks(job_block(text, job)):
             m = shard_step.fullmatch(step_key(st, "name") or "")
             if m:
@@ -433,7 +433,7 @@ def pass_notes(notes):
 
 def touched_profile(wt):
     """-> (the REPLAY_PROFILES name the workflows of `wt` give a PROFILE_ACTION step, None), or (None, why there is no one name). Every workflow is read."""
-    from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
+    from workflow_steps import drop_comment, job_block, job_ids, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
     folder, names = _m.os.path.join(wt, ".github", "workflows"), set()
     try:
         for file in sorted(_m.os.listdir(folder) if _m.os.path.isdir(folder) else []):
@@ -441,7 +441,7 @@ def touched_profile(wt):
                 continue
             with open(_m.os.path.join(folder, file), encoding="utf-8") as f:
                 text = f.read()
-            for job in _m.re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], _m.re.M):
+            for job in job_ids(text.split("\njobs:", 1)[-1]):
                 for st in step_blocks(job_block(text, job)):
                     if PROFILE_ACTION.fullmatch(drop_comment(step_key(st, "uses") or "").strip().strip("'\"")):
                         names.add(drop_comment(step_with(st).get("profile", "")).strip().strip("'\""))

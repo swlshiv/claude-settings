@@ -585,4 +585,5 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     and name the job for each. One with no job is a no. <!-- hand:ci-coverage -->
 23. Where a scope output narrows a queue run: does an unread or empty diff, or a failed match command, turn everything
     on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
-    suite loads, both ways? <!-- hand:ci-queue-narrowing n/a -->
+    suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
+    <!-- hand:ci-queue-narrowing n/a -->

@@ -2918,7 +2918,7 @@ class CiWorkflow:
             return False
         key, op, literal = found.groups()
         lines = [line for line in matrix.group(1).split("\n") if line.strip()]
-        if not lines or any(line.strip().startswith("exclude:") for line in lines):
+        if not lines or any(re.match(r"""["']?exclude["']?:""", line.strip()) for line in lines):
             return False
         depth = len(lines[0]) - len(lines[0].lstrip())
         for at, line in enumerate(lines):
@@ -3019,8 +3019,8 @@ class CiWorkflow:
                     self.narrowings.add(narrowing)
                 if narrowing or self.matrix_leg_runs(job, step):
                     answer = True
-                elif self.push_only(job, step):
-                    continue
+            if answer is not True and self.push_only(job, step):
+                continue
             after_failure = re.fullmatch(r"(?:\$\{\{)? *(?:failure|cancelled)\(\)(?: *\|\| *(?:failure|cancelled)\(\))* *(?:&&[^|]*?)?(?:\}\})?",
                                          step_key(step, "if") or "")
             dropped = ("unknown", "a step may not run on merge_group")
