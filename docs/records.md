@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 20cae31aa3512434a9beafc91a7a548913debe99
+Built from commit 0920e476bdf9312fb86f1bc9766ef63bbb560e55
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -995,6 +995,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shared-test-picker` | One shared test picker for every repo | [`docs/plans/shared-test-picker.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-test-picker.md) |
 | `step-lease-readers` | Plan: find a session by lease or branch, not by tag | [`docs/plans/step-lease-readers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/step-lease-readers.md) |
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/stylisms-rules-table.md) |
+| `switch-this-repo-page` | Plan: switch claude-settings' waiting page to the hosted page | [`docs/plans/switch-this-repo-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/switch-this-repo-page.md) |
 | `test-ci-standard` | Plan: how good tests and CI are made, how far the repos are, and how to close the gap | [`docs/plans/test-ci-standard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/test-ci-standard.md) |
 | `time-pinned-tests-go` | Time-pinned tests go: the plan | [`docs/plans/time-pinned-tests-go.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/time-pinned-tests-go.md) |
 | `triage-hat-rework` | Triage hat rework: plan (lane triage-hat-rework; owner, 14:45 CST Dec 11, 2026, relayed: "yeah tell it to spawn a lane tackling the triage session in the same manner"; typed 15:08 CST Dec 11 in the coordinator-role lane chat: "do so") | [`docs/plans/triage-hat-rework.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/triage-hat-rework.md) |
