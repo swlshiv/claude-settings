@@ -207,13 +207,14 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   reads itself, rulesets, branch protection, a remote reusable workflow, a remote action's steps, and a local action
   that no job uses.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
-  of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
+  of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
+  the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
+  (class Exceptions). Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
   Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
   with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
   graded. A `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
-  lines and their total. pick_check.py prints them all. Under `strict` alone, the files of the child's
-  `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row (class Exceptions).
+  lines and their total. pick_check.py prints them all.
 lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, offline (roadmap step c-lag).
   hooks/child_start.py prints it at session start. Items: the repo is not in docs/children.txt; no layout extras file, or
   none with "rolled-out": true; an iOS or screen repo with no `kind` (a screen file under docs/, artifacts/, the
