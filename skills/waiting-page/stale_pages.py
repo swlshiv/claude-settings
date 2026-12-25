@@ -628,16 +628,15 @@ def session_line(root, main_checkout=None, blob=None, url=None):
     if url == "unknown":
         return ""
     stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
-    if stamps:
-        if blob is None:
-            blob = main_blob(main_checkout)
-        if not blob or blob in stamps:
-            return ""
+    if not stamps:
+        return "" if layout.hosted_page(root) else FRESHNESS_UNKNOWN_LINE % url
+    if blob is None:
+        blob = main_blob(main_checkout)
+    if not blob or blob in stamps:
+        return ""
     if layout.hosted_page(root):
         return ""
-    if not stamps:
-        return FRESHNESS_UNKNOWN_LINE % url
-    return("waiting page %s is behind main's page.html: it was last published from another version. "
+    return ("waiting page %s is behind main's page.html: it was last published from another version. "
             "The writer runs stale_pages.py --page <file> --write <out> and publishes <out> "
             "(skill waiting-page, \"Keep the page on main's code\")." % url)
 
