@@ -201,7 +201,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   CI_CHILD_WRAPPER, and for a job with a `run:` step and no CI_DOWNLOADS `uses:` in it. claude-settings runs
   CI_OWN_WRAPPER and needs no such `uses:`. A local action (`./` or `$/`) that a job uses is read, nested ones too:
   each composite `run:` step needs the line in its own `shell:`, a `timeout-minutes` on its step is a gap, and its
-  `run:` step needs the job's CI_DOWNLOADS `uses:`. A missing action file or a `uses:` expression is unknown. Unknown: a shell that is an expression or a block scalar, and a workflow
+  `run:` step needs the job's CI_DOWNLOADS `uses:`. A job with an `actions/checkout` step, a `run:` step or not, is a
+  gap unless git's silence stop is set for that step (ci_silence_stop). A checkout inside a local action is not read.
+  A missing action file or a `uses:` expression is unknown. Unknown: a shell that is an expression or a block scalar, and a workflow
   or job that is not read. Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets, branch protection, a remote reusable workflow, a remote action's steps, and a local action
@@ -3765,6 +3767,67 @@ def ci_jobs_text(text):
     return cleaned
 
 
+def ci_env(lines, key):
+    """The `env:` map at the first line that `key` (a regex) matches, {name: value as written}. {} with none. None when the map
+    is inline, such as a flow map or an expression."""
+    for at, line in enumerate(lines):
+        found = re.match(r"(%s)env:(.*)$" % key, line)
+        if found:
+            break
+    else:
+        return {}
+    inline = ci_scalar(found.group(2))
+    if inline:
+        return {} if inline == "{}" else None
+    depth = len(found.group(1))
+    under = list(itertools.takewhile(lambda line: not line or len(line) - len(line.lstrip(" ")) > depth, lines[at + 1:]))
+    pad = next((len(line) - len(line.lstrip(" ")) for line in under if line), 0)
+    pairs = (re.match(r" {%d}([\w-]+):(.*)$" % pad, line) for line in under)
+    return {pair.group(1): pair.group(2).strip() for pair in pairs if pair}
+
+
+def ci_silence_stop(levels):
+    """(grade, why) for a checkout step under `levels`, its `env:` maps from the workflow's to the step's, or None when git
+    ends a transfer that gets no data: both numbers above 0, as GIT_HTTP_LOW_SPEED_* or as http.lowSpeed* GIT_CONFIG pairs.
+    git reads the variable over the pair."""
+    env, opaque = {}, False
+    for level in levels:
+        if level is None:
+            env, opaque = {}, True  # what an earlier map set may be replaced
+        else:
+            env.update(level)
+
+    def value(name):
+        text = ci_scalar(env[name])
+        if "${{" in text or re.fullmatch(r"[|>][0-9+-]*", text):
+            raise ValueError(name)
+        return text
+
+    grades = set()
+    for variable, option in (("GIT_HTTP_LOW_SPEED_LIMIT", "http.lowspeedlimit"), ("GIT_HTTP_LOW_SPEED_TIME", "http.lowspeedtime")):
+        try:
+            number = value(variable) if variable in env else None
+            if number is None and "GIT_CONFIG_COUNT" in env:
+                count = value("GIT_CONFIG_COUNT")
+                for n in range(int(count) if count.isdigit() else 0):
+                    pair = ("GIT_CONFIG_KEY_%d" % n, "GIT_CONFIG_VALUE_%d" % n)
+                    if all(name in env for name in pair) and value(pair[0]).lower() == option:
+                        number = value(pair[1])
+        except ValueError:
+            grades.add("unknown")
+            continue
+        if number is None and opaque:
+            grades.add("unknown")
+        elif not (number or "").isdigit() or not int(number):
+            grades.add("gap")
+    lines = '`GIT_HTTP_LOW_SPEED_LIMIT: "1"` and `GIT_HTTP_LOW_SPEED_TIME: "%d"`' % _nowindow.HANG_SECONDS_DEFAULT
+    if "gap" in grades:
+        return "gap", "a checkout has no silence stop for git: add %s under `env:`" % lines
+    if grades:
+        return "unknown", "git's silence stop for a checkout cannot be read; the two lines are %s" % lines
+    return None
+
+
 def ci_hang_stop(root, files, rel, text, parent):
     """[(grade, why, where)] of one workflow for the `hang-stop` item, empty when it is in shape. `parent`: it is claude-settings."""
     from workflow_steps import job_block, step_value, workflow_parts
@@ -3773,6 +3836,7 @@ def ci_hang_stop(root, files, rel, text, parent):
         cleaned = ci_jobs_text(text)
         top, jobs = workflow_parts(cleaned)
         workflow_shell = ci_default_shell(top.split("\n"), "")
+        workflow_env = ci_env(top.split("\n"), "")
     except ValueError as err:
         return [("unknown", "cannot be read: %s" % err, rel)]
     found = []
@@ -3799,6 +3863,13 @@ def ci_hang_stop(root, files, rel, text, parent):
                 if shell is None:
                     shell = ci_default_shell(block.split("\n"), "    ")
                 fault = ci_shell_fault(workflow_shell if shell is None else shell, wrapper)
+                if fault:
+                    faults.append((*fault, None))
+            for step in steps:
+                if not ci_scalar(step_value(step, "uses")).lower().startswith("actions/checkout@"):
+                    continue
+                fault = ci_silence_stop((workflow_env, ci_env(block.split("\n"), "    "),
+                                         ci_env(step.split("\n"), "      - |        ")))
                 if fault:
                     faults.append((*fault, None))
             inner, action_runs = ci_local_actions(root, files, steps, parent, {})
@@ -4084,7 +4155,8 @@ def probe_ci(root):
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
-        lines.append("  hang-stop: pass - each `run:` step runs under hang-shell and no job or step caps its time")
+        lines.append("  hang-stop: pass - each `run:` step runs under hang-shell, each checkout has a silence stop for git, "
+                     "and no job or step caps its time")
     if "gap" in grades:
         return finish("ci", lines, "out", 1)
     if "unknown" in grades:
