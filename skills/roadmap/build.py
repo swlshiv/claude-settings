@@ -327,9 +327,7 @@ LINT = HERE.parent.parent / "lint"
 sys.path.insert(0, str(HERE.parent.parent / "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import git_reads  # noqa: E402  the one home of a checkout's GitHub repo, shared with the guard (hooks/git_reads.py)
-from shared_names import (  # noqa: E402,F401  REPO_TAG: test_build pins build.REPO_TAG to the shared object  the one home of the tag names and lane head refs, shared with the guard (hooks/shared_names.py)
-    ARCHIVE_READY_TAG, BUILD_TAG, LANE_TAG, REPO_TAG, STEP_TAG, TOPIC_TAG, lane_head_refs, repo_tag_names,
-)
+from shared_names import lane_head_refs  # noqa: E402  the one home of the lane head refs, shared with the guard (hooks/shared_names.py)
 sys.path.insert(0, str(LINT))
 try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
@@ -338,6 +336,25 @@ try:
     import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
+
+
+# The session tags the parked live-work and idle-lanes reads take (ruling own-live-file-park-and-stop-line). Nothing writes
+# them now (ruling own-1163-tags-removed-everywhere).
+REPO_TAG = "cs-repo:"
+STEP_TAG = "cs-step:"
+# TOPIC_TAG held a lane's topic, BUILD_TAG plus a role word a standing session's role, and LANE_TAG marked a lane.
+TOPIC_TAG = "cs-topic:"
+BUILD_TAG = "cs-build:"
+LANE_TAG = BUILD_TAG + "lane"
+# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
+# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
+ARCHIVE_READY_TAG = "cs-archive-ready:"
+
+
+def repo_tag_names(tag: object, slug: str) -> bool:
+    """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. No strip, the exact
+    prefix."""
+    return isinstance(tag, str) and tag.startswith(REPO_TAG) and tag[len(REPO_TAG):].lower() == slug.lower()
 
 
 def step_tag_ids(tags):
@@ -2468,7 +2485,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
             continue
         mine = sorted(step_tag_ids(tags))
         if not mine:
-            # The archive guard (hooks/guard_merge.py) refuses a lane with no cs-step tag, so archiving is not the act.
+            # This list knows a lane's steps from its tags only, so it cannot tell that this lane's step has landed.
             out.append("hold (no cs-step tag; lane %s)" % sid)
             continue
         absent = [k for k in mine if k not in steps]

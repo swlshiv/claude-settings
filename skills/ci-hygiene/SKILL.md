@@ -55,7 +55,7 @@ lint is owed.
    trigger, let it take an input that names the suites, with "everything" as the default, so a web check starts no Mac.
 1. **Measure first.** Rank the CI step times of a finished run. Optimize only a step on the longest
    `needs:` path (step 12).
-   Never guess which CI step is slow. Measure wall time on the slowest job, not runner minutes
+   Never guess which CI step is slow. Measure wall time on the job that ends last, not runner minutes
    alone. A cut to a job that is off the longest path saves money, not waiting. **(private repos)**
    Also read the billed minutes each week. Set a spending alarm in the billing settings. See
    `snippets.md`, section 1.
@@ -115,8 +115,8 @@ lint is owed.
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
-   cap only in a repo that sets one. When a job is slow, split its slowest suite by family into its own
-   job (step 15). Give the measured CI time before and after. Decision `test-strategy-reset` (a test
+   cap only in a repo that sets one. When the whole run waits on a job to end, split that job's tests by
+   family into jobs of their own (step 15). Give the measured CI time before and after. Decision `test-strategy-reset` (a test
    must not fail on runner speed) holds that split.
    Do not cure a hung test run with a flag such as `--test-force-exit`. It can turn a late error into a green run.
    Fail the hung file by name, so the leak gets fixed.
@@ -204,9 +204,10 @@ lint is owed.
 14. **Cache the install.** Cache the package install. For example, `actions/setup-node` with
     `cache: npm`. Measure the CI step before and after. A cache that only a PR run saves helps no other PR.
     `platforms.md`, Packages and caches, says who can read a cache, and covers browsers, apt and install scripts.
-15. **Split the slowest job for wall time.** Use it where minutes are free, as in a public repo.
-    Step 13 saves money, not time. Split the slowest serial job into parallel jobs. Try these in
-    order, and measure after each (step 1):
+15. **Split what the whole run waits on.** Use it where minutes are free, as in a public repo.
+    Step 13 saves money, not time. Find the serial job, or the group of jobs, that the run waits on to end, and split
+    it into parallel jobs. Keep a split only when a measure shows that the whole run ends sooner (decision `test-strategy-reset`).
+    Try these in order, and measure after each (step 1):
     (1) Fix a case that is slow for no reason. Read the case times from the runner, such as
     `pytest --durations=0`.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
@@ -234,8 +235,8 @@ lint is owed.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
-    own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
-    long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
+    own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When the run still
+    waits on one, balance by seconds where the runner can, else split the file that takes most of its time. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
     group that ends last saves no wait. After the merge, find the job that ends last again and read
     its time. Example, from claude-settings: its install suite went from three to four shards, and its slowest job fell from
     a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
@@ -561,11 +562,11 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     unknown. <!-- probe:test-pick -->
 18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
     that proves each case runs in exactly one shard (step 16)? n/a with no shards. <!-- hand:ci-shard-guard n/a -->
-19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
-    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? Read the times
+19. For each run kind (draft, ready, merge queue, daily), is the job that the run waits on to end measured over
+    several runs (step 1, `snippets.md`, section 1), and is it split where that ends the run sooner (step 15), or explained? Read the times
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
-    no clock. If a job's commands changed since those runs, say what the change adds. A longest job
-    with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
+    no clock. If a job's commands changed since those runs, say what the change adds. A job that the
+    run waits on, with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
 20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
     finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->

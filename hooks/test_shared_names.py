@@ -166,7 +166,7 @@ def case_old_owner_slug_is_no_shared_name():
 
 def _guard_merge_parse():
     """The parsed guard_merge.py: the names it imports from shared_names, and each module-level binding of one name
-    as (name, value node). One parse serves the lane repo case and the tag prefix case."""
+    as (name, value node), for the lane repo case."""
     with open(os.path.join(HERE, "guard_merge.py"), encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     imported = {alias.asname or alias.name for node in ast.walk(tree)
@@ -558,40 +558,17 @@ def case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper():
     return lines == [], "lines flagged %s, want none" % (lines,)
 
 
-def case_guard_lane_tag_is_the_shared_object():
-    """hooks/guard_load_brake.py holds LANE_TAG as shared_names.LANE_TAG, the one object. The lane-session brake reads
-    it there. A literal copy of the same string reads equal to it, so the case asks for identity."""
+def case_shared_names_holds_no_session_tag_name():
+    """hooks/shared_names.py binds no session tag name and no tag reader, and no value of it is a `cs-` tag
+    (ruling own-1163-tags-removed-everywhere). `cs-build:` is also a plugin prefix elsewhere, so only the bindings and
+    the string values of this module are read."""
     shared = _shared()
-    brake = importlib.import_module("guard_load_brake")
-    got = getattr(brake, "LANE_TAG", None)
-    if got is None:
-        return False, "guard_load_brake binds no LANE_TAG"
-    if got is not shared.LANE_TAG:
-        return False, "guard_load_brake.LANE_TAG=%r is a second home, not shared_names.LANE_TAG" % (got,)
-    return True, "guard_load_brake.LANE_TAG is shared_names.LANE_TAG"
-
-
-def case_report_guard_binds_no_session_tag():
-    """lint/report_guard.py binds neither LANE_TAG nor CONSULTANT_TAG: it tells a lane by its branch, and reads no
-    session tag."""
-    report_guard = importlib.import_module("report_guard")
-    bound = [name for name in ("LANE_TAG", "CONSULTANT_TAG") if hasattr(report_guard, name)]
-    return not bound, "report_guard still binds %s" % ", ".join(bound)
-
-
-def case_guard_merge_binds_tag_prefixes_to_shared_names():
-    """hooks/guard_merge.py binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to the shared_names tags, by an imported name,
-    not to a copied literal. TOPIC_TAG_PREFIX already reads TOPIC_TAG, so it is the green control beside ROLE_TAG_PREFIX."""
-    imported, bindings = _guard_merge_parse()
-    bound = dict(bindings)
-    problems = []
-    for name, tag in (("ROLE_TAG_PREFIX", "BUILD_TAG"), ("TOPIC_TAG_PREFIX", "TOPIC_TAG")):
-        value = bound.get(name)
-        if value is None:
-            problems.append("%s is not bound at module level" % name)
-        elif not (isinstance(value, ast.Name) and value.id == tag and tag in imported):
-            problems.append("%s is not %s from shared_names (line %d)" % (name, tag, value.lineno))
-    return not problems, "; ".join(problems) or "both prefixes read the shared tags"
+    names = ("REPO_TAG", "STEP_TAG", "TOPIC_TAG", "BUILD_TAG", "LANE_TAG", "ARCHIVE_READY_TAG", "CONSULTANT_TAG",
+             "repo_tag_names")
+    held = [name for name in names if hasattr(shared, name)]
+    held += sorted(name for name, value in vars(shared).items() if name not in held and isinstance(value, str)
+                   and value.startswith(("cs-build:", "cs-step:", "cs-repo:", "cs-topic:", "cs-archive-ready")))
+    return not held, "shared_names still binds: %s" % ", ".join(held)
 
 
 # The items roles-brief-contents asks every brief to carry, in the rule's order: the task, the files, the governing
@@ -685,7 +662,7 @@ def case_brief_line_marks_a_lane_start():
     start = "mcp__ccd_session__start_session"  # the tool guard_rule9.SESSION_TOOL names
     controls = (
         ("a lane tag with no brief line is no lane start", create,
-         {"tags": [shared.LANE_TAG], "prompt": "do the task"}, False),
+         {"tags": ["cs-build:lane"], "prompt": "do the task"}, False),
         ("a call with no lane tag and no brief line is no lane start", create,
          {"prompt": grant + "\nDo the task."}, False),
         ("a brief line past a preamble line is a lane start", create,
@@ -727,11 +704,7 @@ CASES = [
     ("(k) shared_names holds lane_head_refs: the bare step slug and lane/<slug>", case_lane_head_refs_pinned),
     ("(k2) build.py and the archive guard import lane_head_refs, with no copy of it or the lane/ prefix",
      case_one_home_for_lane_heads),
-    ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
-    ("(l2) lint/report_guard.py binds no session tag",
-     case_report_guard_binds_no_session_tag),
-    ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",
-     case_guard_merge_binds_tag_prefixes_to_shared_names),
+    ("(l) shared_names holds no session tag name", case_shared_names_holds_no_session_tag_name),
     ("(m) every config dir copy in the four hook modules sits only in an ImportError fallback of shared_names",
      case_config_dir_copies_sit_only_in_the_import_fallback),
     ("(n) sim_boot_record exits 0 with shared_names.py absent", case_sim_boot_record_exits_zero_without_shared_names),
