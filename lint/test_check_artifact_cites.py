@@ -14,7 +14,6 @@ and FAIL lines. ARTIFACT_CITES_UNDER_TEST overrides the script path.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
