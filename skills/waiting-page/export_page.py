@@ -44,6 +44,7 @@ the page's bytes land in `page/page.html`, and its designData block in `page/des
 only when its bytes differ.
 The commit step also writes `view.json` beside the copy (view.py: the open items and rulings the phone page
 reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
+`status.json`, the hosted page's Status data (`roadmap build --status-json`), is no doc: committed, not counted.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
@@ -101,12 +102,20 @@ The same item checks. A miss prints its `held item` line, exit 4. Else `checks p
 exit 3, which includes `checks unknown: time budget spent, <k> item(s) not checked`; a held item (4) wins over it. The writer
 holds the republish on any exit but 0: a check that cannot read its input fails, never passes.
 
+Check, after a batch write, writes nothing:
+
+    python3 ~/.claude/skills/waiting-page/export_page.py --check --fetched DIR --batches BATCH_DIR
+
+A card is a `set` entry of `items` in BATCH_DIR/batch-*.json. Each card the fetched `items` folder lacks prints
+`lacks <doc_id> n=<n>`, exit 4. Else `batch on page`, exit 0. Unknown, exit 2: no batch folder, no card in it, a batch
+file that is not a list of entries, or a fetch with no `items` marker.
+
 Rebuild, the recovery path. It reads only the repo copy, never the live page:
 
     python3 ~/.claude/skills/waiting-page/export_page.py --rebuild WAITING_DIR --batches OUT_DIR [--collections NAME ...]
 
 Writes OUT_DIR/batch-NNN.json, each a JSON list of at most 50 `{op: "set", collection, doc_id, data}` entries and
-under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/` and `view.json`, and prints `batches K docs N`.
+under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/`, `view.json` and `status.json`, and prints `batches K docs N`.
 A closed item the owner marked read (`dismissed`, with no later `replied`) that is no arbiter ruling, its answer and its
 receipt get no entry, in --merge too. A closed item that is not marked read is kept with both. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
 sends each list as an `ArtifactData batch`. Unknown, exit 2: a missing or empty WAITING_DIR, a folder in it that is
@@ -195,6 +204,7 @@ KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
 VIEW_FILE = "view.json"  # the waiting copy's view (view.py): derived from the copy, written in the commit step, no doc
+STATUS_FILE = "status.json"  # the hosted page's Status data (`roadmap build --status-json`), no doc
 MARKER = ".complete"  # the session touches it in a collection folder after the last list page
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
@@ -985,6 +995,35 @@ def check_only(fetched, page):
     return 0
 
 
+def check_batch(fetched, batches):
+    """--check --batches: each card of the batch files that the fetched items folder lacks; writes nothing. The exit code."""
+    if not os.path.isdir(batches):
+        raise Stop("unknown - the batch folder %s is missing" % batches, UNKNOWN)
+    cards = {}
+    for name in sorted(os.listdir(batches)):
+        if not (name.startswith("batch-") and name.endswith(".json")):
+            continue
+        entries = load_json(os.path.join(batches, name), name)
+        if not (isinstance(entries, list) and all(isinstance(e, dict) for e in entries)):
+            raise Stop("unknown - %s is not a list of entries" % name, UNKNOWN)
+        for entry in entries:
+            if entry.get("op") == "set" and entry.get("collection") == ITEMS:
+                doc_id, data = entry.get("doc_id"), entry.get("data")
+                if not (isinstance(doc_id, str) and isinstance(data, dict)):
+                    raise Stop("unknown - %s holds a card with no doc_id or data" % name, UNKNOWN)
+                cards[doc_id] = data.get("n", "?")
+    if not cards:
+        raise Stop("unknown - %s holds no card in a batch-*.json file" % batches, UNKNOWN)
+    on_page = fetched_docs(fetched, (ITEMS,))[ITEMS]
+    lacking = [doc_id for doc_id in cards if doc_id not in on_page]
+    for doc_id in lacking:
+        print("lacks %s n=%s" % (doc_id, cards[doc_id]))
+    if lacking:
+        return HELD
+    print("batch on page")
+    return 0
+
+
 def entry_bytes(entry):
     """The bytes `entry` takes inside a batch file, which is `canonical` of a list: two-space indent on each line."""
     text = json.dumps(entry, sort_keys=True, indent=2)
@@ -998,13 +1037,13 @@ def batch_bytes(count, entries_total):
 
 def read_copy(waiting, collections, page_rules=True):
     """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
-    `page_rules` (the waiting page's copy, no --collections), `sightings/` and `view.json` are no docs either, and a closed
+    `page_rules` (the waiting page's copy, no --collections), `sightings/`, `view.json` and `status.json` are no docs either, and a closed
     item the owner read that is no arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
             folder = os.path.join(waiting, name)
-            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE) and page_rules):
+            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE, STATUS_FILE) and page_rules):
                 continue
             if name not in collections or not os.path.isdir(folder):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
@@ -1179,8 +1218,8 @@ def leftover_verdict(verdict, folder):
     if verdict != "same" or not in_checkout(folder):
         return verdict
     top, where = place_in_checkout(folder)
-    derived = "%s/%s" % (where, VIEW_FILE)  # the view is derived from the copy, so it adds no count
-    found = [line for line in uncommitted(top, where) if line[3:] != derived]
+    no_docs = {"%s/%s" % (where, name) for name in (VIEW_FILE, STATUS_FILE)}  # committed, but they add no count
+    found = [line for line in uncommitted(top, where) if line[3:] not in no_docs]
     if not found:
         return verdict
     return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
@@ -1418,7 +1457,8 @@ def main(argv):
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
     ap.add_argument("--worktree", help="with --all: the record branch worktree each artifact's export path is under")
     ap.add_argument("--no-commit", action="store_true", help="with --all or an export: write the copy and make no commit")
-    ap.add_argument("--check", action="store_true", help="with --fetched and --page: run the picture checks only, write nothing")
+    ap.add_argument("--check", action="store_true", help="with --fetched: --page runs the picture checks, --batches names the batch cards "
+                                                        "the fetch lacks; writes nothing")
     ap.add_argument("--account", help="with --all: export only the entries of this account label; with --all or an export: "
                                       "record this account's open sightings, which a delete needs")
     ap.add_argument("--rebuild", help="the waiting-data folder to read batches from")
@@ -1439,7 +1479,7 @@ def main(argv):
     all_mode = bool(args.all or args.worktree)
     merge_mode = bool(args.merge or args.live)
     export_mode = bool(args.from_session or args.out or args.page or (args.fetched and not all_mode and not merge_mode))
-    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode))
+    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode and not args.check))
     if args.live_page and not args.merge:
         ap.error("--live-page goes with --merge")
     if merge_mode and not (args.merge and args.live and args.batches):
@@ -1454,10 +1494,10 @@ def main(argv):
     if args.no_commit and (args.check or not (all_mode or export_mode)):
         ap.error("--no-commit goes with --all or an export")
     if args.check:  # after the --account usage error, so a misused --account fails as it does without --check
-        if all_mode or rebuild_mode or args.out or not (args.fetched and args.page):
-            ap.error("--check takes --fetched DIR --page FILE and nothing else")
+        if all_mode or rebuild_mode or merge_mode or args.out or not args.fetched or bool(args.page) == bool(args.batches):
+            ap.error("--check takes --fetched DIR and one of --page FILE or --batches DIR, and nothing else")
         try:
-            return check_only(args.fetched, args.page)
+            return check_batch(args.fetched, args.batches) if args.batches else check_only(args.fetched, args.page)
         except Stop as stop:
             print(str(stop))
             return stop.code

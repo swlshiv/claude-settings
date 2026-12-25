@@ -259,7 +259,7 @@ _lsp_log(LSP_TOKEN + ": the output of bin/lane-start is allowed as a create_sess
 FAMILY = "lane-closes-after-records"
 # The open-list read fails (a broken gh): no 403 or 404, so the remedy is the retry alone.
 archive_refuse(LSP_TOKEN + ": a lane whose open pull requests cannot be read says retry once gh answers, and no add_repo",
-               role_path("archive-lane"), fake_gh_path(GHBROKEN),
+               role_path("arch-lane"), fake_gh_path(GHBROKEN),
                carries=(LSP_RETRY, ARCHIVE_READ_PIN), lacks=(LSP_ADD_REPO,))
 # The branch read fails (a source that is a string, not a list), so the branch reason is the one that refuses.
 archive_refuse(LSP_TOKEN + ": a lane whose branch read cannot run says retry once gh answers, and no add_repo",
@@ -267,6 +267,6 @@ archive_refuse(LSP_TOKEN + ": a lane whose branch read cannot run says retry onc
                carries=(LSP_RETRY, ARCHIVE_READ_PIN), lacks=(LSP_ADD_REPO,))
 # No gh on the path: the open-list read cannot run at all, and it has no HTTP status to name a repo by.
 archive_refuse(LSP_TOKEN + ": a lane with no gh on the path says retry once gh answers, and no add_repo",
-               role_path("archive-lane"), GHNONE_PATH,
+               role_path("arch-lane"), GHNONE_PATH,
                carries=(LSP_RETRY, ARCHIVE_READ_PIN), lacks=(LSP_ADD_REPO,))
 FAMILY = _lsp_prior_family
