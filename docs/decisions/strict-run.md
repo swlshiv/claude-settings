@@ -13,7 +13,7 @@ Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: de
 
 ## Status
 
-Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.
 
 Limits of the command:
 
@@ -118,7 +118,7 @@ Each lands alone.
 2. The exception list, with its first granted row.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
-5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
+5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open
