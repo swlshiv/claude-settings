@@ -169,11 +169,13 @@ def _tail(transcript):
 
 
 def _typed_by_owner(record, checkins):
-    """True when the record is a message the owner typed."""
+    """True when the record is a message the owner typed, a slash command included."""
     import override
     from shared_names import BEHIND_BLOCK_HEADS  # the notice and event frames that are no typed word
+    if str(override._text_of(record)).lstrip().startswith(("<command-name>", "<command-message>")):
+        record = dict(record, message={"content": "/"})  # _owner_text drops a command: keep its checks of who sent it
     text = override._owner_text(record)
-    if text is None:
+    if text is None or text.lstrip().startswith(override.INTERRUPT_NOTE):
         return False
     head = text.lstrip()
     return not (head.startswith(BEHIND_BLOCK_HEADS) or override.SESSION_TEXT_FRAME.match(head)
@@ -210,21 +212,21 @@ def _opened_or_merged(call, output):
         gh = gh_call_of(part) or []
         if gh[:2] == ["pr", ci_wake.CREATE_WORD] and stall_watch.created_urls(output):
             return True
-        if gh[:2] == ["pr", "merge"] and "--auto" not in gh:
+        if gh[:2] == ["pr", "merge"] and not {"--auto", "--disable-auto"} & set(gh):
             return True
         api = gh_api_parts(gh[1:]) if gh[:1] == ["api"] else None
-        if (api and (api[0] or ("POST" if api[1] else "GET")) == "POST" and GH_PULLS_ROUTE.fullmatch(api[2] or "")
-                and stall_watch.PR_FULL_URL.search(output)):
+        if api and (api[0] or ("POST" if api[1] else "GET")) == "POST" and GH_PULLS_ROUTE.fullmatch(api[2] or ""):
             return True
     return False
 
 
 def _locked(hook, title):
     """Why `title` may not change the words or the kind yet, or None. The tail of the transcript shows the title before,
-    and whether a typed message, or a pull request opened or merged, followed the last change of its words. No title
-    before, one out of the form, a role title on either side and an unreadable transcript all allow the change."""
+    and whether a typed message, an answered question box, or a pull request opened or merged, followed the last change
+    of its words. A rename of another session, a `fin` title, no title before, one out of the form, a role title on
+    either side and an unreadable transcript all allow the change."""
     new = _words_key(title)
-    if new is None:
+    if new is None or code_of(title)[0] == "fin" or not _names_self(hook["tool_input"].get("session_id")):
         return None
     records, checkins, results = _tail(hook.get("transcript_path"))
     failed = {call for call, block in results.items() if block.get("is_error")}
@@ -241,11 +243,24 @@ def _locked(hook, title):
             previous = shown
         allowed = allowed or _typed_by_owner(record, checkins) or any(
             b.get("tool_use_id") in calls and not b.get("is_error")
-            and _opened_or_merged(calls[b.get("tool_use_id")], _result_text(b)) for b in _blocks(record, "tool_result"))
+            and (calls[b.get("tool_use_id")].get("name") == "AskUserQuestion"
+                 or _opened_or_merged(calls[b.get("tool_use_id")], _result_text(b)))
+            for b in _blocks(record, "tool_result"))
     if allowed or previous is None or refusal(previous, hook.get("tool_name")) or _words_key(previous) in (None, new):
         return None
     return ("The words and the kind change only after the owner sends a message or a pull request opens or merges. "
             "Keep those of `%s` and set only the code." % previous)
+
+
+def _names_self(target):
+    """True when a rename call's session_id `target` is this session: `self` or its own id."""
+    if target == "self":
+        return True
+    if cloud():
+        import override
+        return target == override.remote_session_id()
+    import lease  # the one home of the desktop host's id
+    return target is not None and target == os.environ.get(lease.HOST_ID_ENV)
 
 
 def cloud():
@@ -352,9 +367,9 @@ def busy_line(title):
 
 def _shape_line(transcript, title):
     """The Stop backstop's reason when `title`, the one shown, breaks the form and the session's own rename call set it,
-    else None. A title that the owner or the app set is not the session's to fix."""
-    reason = refusal(title, rename_tool())
-    if not reason:
+    else None. A title that the owner or the app set is not the session's to fix. A cloud session shows the title of its
+    last rename call that did not fail, whatever `title` reads."""
+    if not cloud() and not refusal(title, TOOL):
         return None
     import override
     records, _checkins, results = _tail(transcript)
@@ -366,7 +381,10 @@ def _shape_line(transcript, title):
             if (block.get("name") in (TOOL, CLOUD_TOOL) and isinstance(given, dict) and given.get("session_id") == own
                     and result is not None and not result.get("is_error")):
                 mine = given.get("title")
-    if mine != title:
+    if cloud():
+        title = mine
+    reason = refusal(title, rename_tool()) if isinstance(title, str) and mine == title else None
+    if not reason:
         return None
     return "The title `%s` is out of form. %s Set one that passes before you stop (%s)." % (title, reason, _call_hint())
 
