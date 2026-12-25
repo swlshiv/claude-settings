@@ -2645,9 +2645,10 @@ def _read_script(path: str):
 
 
 def _heredoc_scripts(raw: str, segments, ends, cwd: str) -> dict:
-    """{absolute path: [(segment number, body), ...]} of each file a heredoc in `raw` writes (`cat > f <<EOF`,
+    """{absolute path: [(segment number, body, replaces), ...]} of each file a heredoc in `raw` writes (`cat > f <<EOF`,
     `cat >> f <<EOF`, `tee [-a] f <<EOF`), in the order the bodies come: the script the run of that file
-    executes, when it runs after the write. Every body counts: an append adds to the file, it never hides it."""
+    executes, when it runs after the write. Every body counts: an append adds to the file, it never hides it.
+    `replaces` is True when the write surely overwrites the file (`_heredoc_replaces`)."""
     written = {}
     for reading in (False, True):
         used = set()
@@ -2662,16 +2663,33 @@ def _heredoc_scripts(raw: str, segments, ends, cwd: str) -> dict:
                 target = next(group for group in match.groups() if group)
                 at = dir_before_segment(segments, number, cwd, ends) or cwd
                 path = _script_path(target, at)
-                if path and (number, body) not in written.setdefault(path, []):
-                    written[path].append((number, body))
+                entry = (number, body, _heredoc_replaces(segments, number, ends, match.group()))
+                if path and entry not in written.setdefault(path, []):
+                    written[path].append(entry)
                 break
     return written
 
 
+def _heredoc_replaces(segments, number: int, ends, redirect: str) -> bool:
+    """True when the heredoc write of `segments[number]` surely overwrites its file: no append (`>>`, `tee -a`), not
+    after `||` or a test, and in no `if`, loop or `case`, where the old file may be what runs."""
+    if redirect.lstrip().startswith(">>") or re.match(r"tee\s+(?:-\S+\s+)*(?:-\w*a|--append)\b", redirect):
+        return False
+    if number and ends[number - 1] == "||":
+        return False
+    for segment in segments[:number + 1]:
+        words = segment.split()
+        if words and words[0] in ("if", "then", "else", "elif", "for", "while", "until", "do", "case", "test", "[", "[["):
+            return False
+    return True
+
+
 def _script_file_hit(raw: str, cwd: str, predicate) -> str:
     """The test path a script file run by `python3 f.py` or `node f.js` writes: the file as it stands on
-    disk, and each heredoc body of the same command that writes it before the run. A folder, a missing or an
-    unreadable file is no hit. `__file__` and `__dirname` are the script's own path and folder."""
+    disk, and each heredoc body of the same command that writes it before the run. When such a heredoc overwrites
+    the file, the text judged starts there and the disk copy is not read. The disk copy of a script that is itself a
+    path `predicate` accepts (a test script run by name) is not read either: a builder cannot write it. A folder,
+    a missing or an unreadable file is no hit. `__file__` and `__dirname` are the script's own path and folder."""
     ends = []
     segments = split_segments(_strip_heredoc_bodies_unconditionally(raw), ends)
     written = None
@@ -2693,8 +2711,11 @@ def _script_file_hit(raw: str, cwd: str, predicate) -> str:
             continue
         if written is None:
             written = _heredoc_scripts(raw, segments, ends, cwd) if "<<" in raw else {}
-        bodies = [(body, False) for made, body in written.get(path, ()) if made < number]
-        bodies.append(_read_script(path))
+        before = [(body, replaces) for made, body, replaces in written.get(path, ()) if made < number]
+        last = max((i for i, (_body, replaces) in enumerate(before) if replaces), default=None)
+        bodies = [(body, False) for body, _replaces in before[last or 0:]]
+        if last is None and not predicate(path, at):
+            bodies.append(_read_script(path))
         for body, cut in bodies:
             if not body:
                 continue
