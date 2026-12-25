@@ -38,10 +38,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "..", "hooks")
 sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)
+import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before the fixtures that commit (one home)
 import report_guard as RG  # noqa: E402  session_wording, the detector for an order to the session (one home)
 import test_report_guard as trg  # noqa: E402  the transcript records, the guard runner and the run folder (one home)
 import test_call_judge as tcj  # noqa: E402  the repo fixtures, the waiting-page url and the ruling (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage wake's build run and own record (one home)
+import test_report_guard_sheet_check as sc  # noqa: E402  the Sheet check's search records and its placeholder sheet path (one home)
 
 CITE = "guard-remedy-not-to-owner"
 RECORD = os.path.join(HERE, "..", "docs", "decisions", CITE + ".md")
@@ -51,7 +53,7 @@ FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unsta
             "lane", "pick_known_writer", "rewrite_stamp", "triage_hold", "unvetted_unreadable",
             "unvetted_cited", "rewrite_model", "rewrite_unstarted", "rewrite_answered", "rewrite_recovered",
             "recovered_no_source", "past_ruling_order", "refusal_two_tools",
-            "plain_time", "plain_contradiction", "plain_cite", "hassio_path")
+            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim")
 FACT_SENTENCES = ("Pick guard: the page writer is session session_writer1 (decision guard-remedy-not-to-owner).",
                   "Names of the checks sit in the record. Keys are one option set per question.",
                   "The check reads the transcript, and a Done line holds one kind.")
@@ -298,6 +300,11 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
             "hassio_path": lambda: case([trg.human("point me at the add-on page"),
                                          trg.assistant_text("Open the add-on at /hassio/ingress/core_configurator "
                                                             "to check the config.")], "page-path", clean),
+            # Search-claim: a Sheet check line that rests on a search of two files, not the sheet (incident 2, 13:51 Nov 30).
+            "search_claim": lambda: case([trg.human("is there a merge queue?"),
+                                          *sc.grep_call(sc.OTHER_FILES[0], "tu_g1"),
+                                          *sc.grep_call(sc.OTHER_FILES[1], "tu_g2"),
+                                          trg.assistant_text(sc.LINE)], "search-claim", clean),
             # Lane: the lane's own get_session record, then a question with no send to the parent or the writer.
             "lane": lambda: case([*trg.QuestionReachesPageTests.lane_record(self), trg.human("decide"),
                                   trg.assistant_text(trg.RELAY)], "lane", bare, env=lane_env),
