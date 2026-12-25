@@ -311,6 +311,13 @@ class MethodSafeRetry(unittest.TestCase):
                     self.assertNotIn("network error", str(got), f"'{words}' is reported as a network error")
                     self.assertIn(words, str(got), "the stop does not name what happened")
                     self.assertNotIn("no merge call was sent", str(got).lower(), "one merge call was sent, and the stop says none was")
+                    if wait != "rate":
+                        continue
+                    if words == "is closed":
+                        self.assertIsInstance(got, merge.NetStop, "the closed pull request's stop returns as a refusal, which reverts the claim")
+                        self.assertNotIn("Run again", str(got), "the stop tells the reader of a closed pull request to run again")
+                    elif words in ("base changed", "head moved"):
+                        self.assertIsInstance(got, tuple, f"'{words}' on an open pull request is no plain refusal")
 
     def test_a_change_seen_after_two_merge_calls_does_not_miscount_them(self):
         for wait, reply in (("rate", R429), ("502", self.ERR)):
