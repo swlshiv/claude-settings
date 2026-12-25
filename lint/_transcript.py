@@ -89,59 +89,62 @@ def _is_boundary(line):
     return isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary"
 
 
-def read_transcript_tail_counted(path, max_bytes):
-    """(records, bad, cut): the records from the newest `compact_boundary` record (itself the first one) to the end of the
-    transcript, read from the end back in chunks so a long transcript is never loaded whole. With no boundary, the whole
-    file, but never more than the last `max_bytes` bytes. `bad` counts the non-blank lines that did not parse, as
-    read_transcript_counted does. `cut` is true when the bytes cap stopped the walk before a boundary or the file's
-    start: the first, partial line is then dropped, and the caller must treat what it holds as a partial read."""
+def _newest_boundary(block):
+    """The offset in `block`, whole lines, of its newest boundary line, else None."""
+    hi = len(block)
+    while True:
+        at = block.rfind(_BOUNDARY_MARK, 0, hi)
+        if at < 0:
+            return None
+        start = block.rfind(b"\n", 0, at) + 1
+        end = block.find(b"\n", at)
+        if _is_boundary(block[start:end if end >= 0 else len(block)]):
+            return start
+        hi = start
+
+
+def read_transcript_tail_counted(path):
+    """(records, bad): the records from the newest `compact_boundary` record (itself the first one) to the end of the
+    transcript, or the whole file with no boundary, read from the end back in chunks. `bad` counts the non-blank lines
+    that did not parse, as read_transcript_counted does. Each chunk's whole lines are held as their own block, so no
+    step copies what the walk already holds."""
+    blocks = []  # whole lines, newest block first
+    head = []  # the pieces of the line whose start is not read yet, last piece of the line first
     with open(path, "rb") as f:
         pos = f.seek(0, os.SEEK_END)
-        buf = b""
-        hi = 0  # buf[hi:] holds no boundary mark that still needs a look
-        start = None  # the offset in buf of the boundary line, once found
-        while pos > 0 and start is None:
-            step = min(TAIL_CHUNK, pos, max_bytes - len(buf))
-            if step <= 0:
-                break
+        while pos > 0:
+            step = min(TAIL_CHUNK, pos)
             pos -= step
             f.seek(pos)
-            buf = f.read(step) + buf
-            hi += step
-            while start is None:
-                at = buf.rfind(_BOUNDARY_MARK, 0, hi)
-                if at < 0:
-                    hi = len(_BOUNDARY_MARK) - 1  # a mark may straddle the start of what the next chunk adds
-                    break
-                line_start = buf.rfind(b"\n", 0, at) + 1
-                if line_start == 0 and pos > 0:
-                    hi = at + len(_BOUNDARY_MARK)  # the line's start is in the next chunk: look again then
-                    break
-                end = buf.find(b"\n", at)
-                if _is_boundary(buf[line_start:end if end >= 0 else len(buf)]):
-                    start = line_start
-                else:
-                    hi = at
-    cut = start is None and pos > 0
-    if start is not None:
-        buf = buf[start:]
-    elif cut:
-        buf = buf[buf.find(b"\n") + 1:] if b"\n" in buf else b""
+            chunk = f.read(step)
+            first = chunk.find(b"\n") if pos else -1  # at the file's start every line is whole
+            if pos and first < 0:
+                head.append(chunk)
+                continue
+            head.append(chunk[first + 1:])
+            block = b"".join(reversed(head))
+            head = [chunk[:first + 1]]
+            start = _newest_boundary(block)
+            if start is not None:
+                blocks.append(block[start:])
+                break
+            blocks.append(block)
     records, bad = [], 0
-    for line in buf.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            bad += 1
-            continue
-        if isinstance(rec, dict):
-            records.append(rec)
-        else:
-            bad += 1
-    return records, bad, cut
+    for block in reversed(blocks):
+        for line in block.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                bad += 1
+                continue
+            if isinstance(rec, dict):
+                records.append(rec)
+            else:
+                bad += 1
+    return records, bad
 
 
 def _is_peer(origin):
