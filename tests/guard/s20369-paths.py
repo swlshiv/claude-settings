@@ -329,6 +329,10 @@ def _build_scriptrepo():
     os.makedirs(SCRIPTFRESH, exist_ok=True)
     write(STALE_SCRIPT, "open('tests/test_x.py', 'w').write('x')\n")
     write(SCRATCH_TEST, "open('%s', 'w').write('x')\n" % slash(os.path.join(SCRIPTREPO, "tests", "test_a.py")))
+    if LINKS_MADE:   # a link in the repo that leaves it, and one outside that leads into it
+        os.symlink(os.path.dirname(SCRATCH_TEST), os.path.join(SCRIPTREPO, "linkout"), target_is_directory=True)
+        os.symlink(os.path.join(SCRIPTREPO, "lint"), os.path.join(os.path.dirname(SCRATCH_TEST), "lintlink"),
+                   target_is_directory=True)
     # The scope before the subject: a case expects these to be there, or to be absent.
     if (os.listdir(SCRIPTFRESH) or os.path.exists(os.path.join(SCRIPTREPO, "tools", "missing.py"))
             or not os.path.isfile(os.path.join(SCRIPTREPO, "lint", "test_ci_probe.py"))
@@ -406,6 +410,12 @@ for _name, _command in (
         ("by its absolute path", "python3 " + slash(SCRATCH_TEST))):
     sh("builder script file: a scratchpad test_apply.py on disk that writes a repo test, run %s, is refused" % _name,
        _command, "deny", rule=BT, **SB)
+# A link decides nothing: where the script really lies does.
+if LINKS_MADE:
+    sh("builder script file: a scratchpad test_apply.py reached through a link inside the repo is refused",
+       "python3 linkout/test_apply.py", "deny", rule=BT, **SB)
+    sh("builder script file: a repo test script reached through a link outside the repo is allowed",
+       "python3 %s/lintlink/test_ci_probe.py Job" % slash(os.path.dirname(SCRATCH_TEST)), "allow", **SB)
 # The near twins: each still runs a text that writes a test path.
 _HARMLESS = "<<'EOF'\nprint(1)\nEOF\n"
 _EDIT = "<<'EOF'\nopen('tests/test_x.py', 'w').write('x')\nEOF\n"
