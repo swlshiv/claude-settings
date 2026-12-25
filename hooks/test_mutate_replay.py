@@ -2552,9 +2552,9 @@ class PickOnlyPartTests(unittest.TestCase):
         commit(repo, "suites")
         put(repo, {folder + "/code.py": "def over(value):\n    return value > 5\n" for folder in folders.values()})
         sha = commit(repo, "change")
-        parts = {name: {"code": "^%s/code\\.py$" % folder, "tests": "^check_%s\\.py$" % name,
-                        "argv": [sys.executable, "{suite}"], "classify": "fail_line", "install": None,
-                        "sparse_skip": [], "select": [sys.executable, "-c", "print('check_%s.py')" % name, "{path}"]}
+        parts = {name: dict(code="^%s/code\\.py$" % folder, tests="^check_%s\\.py$" % name,
+                            argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[],
+                            select=[sys.executable, "-c", "print('check_%s.py')" % name, "{path}"])
                  for name, folder in folders.items()}
         parts["swift"]["pick_only"] = True
         profile = os.path.join(fresh(), "profile.json")
