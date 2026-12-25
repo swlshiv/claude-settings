@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3ced3c0a4da784b728cf8b5e9d7c10dac91706ef
+Built from commit b76f78a4e3e54eeea29ce3fc0802b8061ab3c255
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -832,6 +832,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `reply-judge-recheck-unfiled` | The owner's recheck of the newer rules' notes is due a week after merge. | [`docs/debts/reply-judge-recheck-unfiled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-judge-recheck-unfiled.md) |
 | `reply-pass-agent-payload-unread` | The reply pass reads the payload's `transcript_path`. | [`docs/debts/reply-pass-agent-payload-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-pass-agent-payload-unread.md) |
 | `repo-item-bypasses-stop` | A repo item can clear the repo-send Stop block in two ways. | [`docs/debts/repo-item-bypasses-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repo-item-bypasses-stop.md) |
+| `repointed-merged-cases` | A build brief on pull request 5766 made a test writer re-point the cases that pull request 5747 had already merged. | [`docs/debts/repointed-merged-cases.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repointed-merged-cases.md) |
 | `report-guard-carried-review` | After PR #3388 (the merge tool carries a review log and a lane-lint PASS to a replacement PR by tree sha), the lane Stop hook still reads only a PR's own issue comments. | [`docs/debts/report-guard-carried-review.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/report-guard-carried-review.md) |
 | `reset-branch-not-created-here` | The guard does not read who created a local branch. | [`docs/debts/reset-branch-not-created-here.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reset-branch-not-created-here.md) |
 | `retire-cite-off-pr-head` | Claude cited CI runs that were not on the PR head in a `Retire-run:` line. | [`docs/debts/retire-cite-off-pr-head.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/retire-cite-off-pr-head.md) |
