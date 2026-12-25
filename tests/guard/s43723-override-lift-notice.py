@@ -217,28 +217,26 @@ def ovl_brake_offer_check():
 
 
 def ovl_two_brakes_check():
-    """A lane session's `pytest -q` at a Full reading meets two load-brake refusals in one call: the lane's own brake, then
-    the queue-required rule. A one-act blanket `override` passes it, and the lift line names load-brake once. Scope: with
-    no grant the lane's brake refuses it at Full, and on a darwin host the queue rule refuses it at a normal reading."""
+    """An agent's `pytest -q` at a Full reading meets two load-brake refusals in one call: the running agent's stop, then
+    the queue-required rule. `override load-brake` passes it, and the lift line names load-brake once. Scope: with no
+    grant the agent's stop refuses it at Full, and on a darwin host the queue rule refuses it at a normal reading."""
     config, session = ov_config("brake-two"), "ovl-brake-two"
-    transcript = os.path.join(config, "lane.jsonl")
-    write(transcript, "".join(line + "\n" for line in LB_LANE))
-    env = dict(ROLE_ENV, CI=None, GITHUB_ACTIONS=None)
+    env = {"CI": None, "GITHUB_ACTIONS": None}
 
     def call(seconds, reading):
         return ovl_call("Bash", {"command": "pytest -q"}, NOGIT, config, session, seconds, load=reading, env=env,
-                        transcript=transcript)
+                        **OVL_AGENT_WHO)
 
     got, reason, _stdout, _stderr = call(0, OVL_FULL)
     problem = ov_want(got, reason, "deny", "load-brake")
-    if problem or "end your turn" not in reason:
-        return False, "scope: the lane's own brake does not refuse at Full: %s" % (problem or reason[:120])
+    if problem or "Stop this agent now" not in reason:
+        return False, "scope: the agent's stop does not refuse at Full: %s" % (problem or reason[:120])
     if sys.platform == "darwin":
         got, reason, _stdout, _stderr = call(10, LB_NORMAL)
         problem = ov_want(got, reason, "deny", "load-brake")
         if problem or "compile-queue" not in reason:
             return False, "scope: the queue rule does not refuse at a normal reading: %s" % (problem or reason[:120])
-    note = ov_type(config, session, "override", seconds=20)
+    note = ov_type(config, session, OVL_LIFT, seconds=20)
     if note:
         return False, note
     got, reason, stdout, _stderr = call(60, OVL_FULL)
@@ -329,7 +327,7 @@ OVL_CHECKS = (
     ("override notice: brake lift: control, a one-act blanket override passes a heavy command", ovl_blanket_heavy_check),
     ("override notice: brake lift: control, with no grant and no veto the brake refuses with its offer line",
      ovl_brake_offer_check),
-    ("override notice: brake lift: a one-act blanket override passes a call that two load-brake refusals meet",
+    ("override notice: brake lift: override load-brake passes a call that two load-brake refusals meet",
      ovl_two_brakes_check),
     ("override notice: brake lift: a veto that cannot be read keeps the brake under a live grant", ovl_veto_crash_check),
     ("override notice: brake lift: a lifted Audit: spawn prints the notice once and marks the audit sent",

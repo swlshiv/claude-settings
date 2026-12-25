@@ -335,12 +335,12 @@ class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
-        # their writes too (db_write, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
-                     "mcp__claude-artifacts__db_delete"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace", "mcp__claude-artifacts__db_delete"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))
@@ -812,7 +812,8 @@ class QuestionReviewer(unittest.TestCase):
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
         # The page writer's db tools write the same items, so the same hook reviews their writes.
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace"):
             with self.subTest(tool=tool):
                 self.assertTrue(covers(entry, tool),
                                 "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))
@@ -1024,7 +1025,7 @@ class SendFillRow(unittest.TestCase):
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
-ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
+ROW_NAMES = {"Agent": "Agent spawn judge", "Workflow": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
 
 
@@ -1063,7 +1064,9 @@ class JudgeModelRows(unittest.TestCase):
         key = judges["Agent"][1].lower()
         self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
         mutated = {k: v for k, v in self.rows.items() if k != key}
-        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+        # The Workflow judge shares the Agent judge's row, so it loses its row too.
+        self.assertEqual(table_gaps(mutated, judges), ["%s: no model-table row for key %r" % (tool, judges["Agent"][1])
+                                                       for tool in judges if tool in ("Agent", "Workflow")])
 
     def test_check_goes_red_when_the_row_key_is_unknown(self):
         # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.

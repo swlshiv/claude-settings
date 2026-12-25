@@ -3425,18 +3425,6 @@ MUTATIONS = [
     ("trust-card-in-build: the guard lets the trust card through",
      '    return tool if tool in TRUST_TOOLS else ""', '    return ""', "guard",
      "in a session whose record has no cs-build tag is refused"),
-    ("load-brake: a set_session_tags call on another session voids the lane record",
-     '                    if not isinstance(ids, list) or own_id in ids:',
-     '                    if True:', "guard",
-     "a lane session whose record is tagged on another session after it"),
-    ("load-brake: a set_session_tags call with no id list is ignored, so the lane record stands",
-     '                    if not isinstance(ids, list) or own_id in ids:',
-     '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a lane whose record is followed by a tag call that names no sessions"),
-    ("load-brake: a newer own record does not clear an earlier set_session_tags call",
-     '                            newest, tagged_after, newest_ccr, bare = ccr["tags"], False, ccr, None',
-     '                            newest, newest_ccr, bare = ccr["tags"], ccr, None', "guard",
-     "a lane whose record is read again after its own tag call"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -4407,9 +4395,9 @@ BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
 # Their `code` is NO_PRODUCT, so no replay and no mutation-report mutates a file for them. The other parts keep
 # their product files. Modules such as scripts/docs_audit/ are no suite: they import by package and do not run
 # alone, so an edit to one is not run by this pick. Left out, since each is red in the action on a clean source:
-# map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
-# system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
-# banchi CI target runs it.
+# map-check-selftest.py needs a claude-settings checkout; worktree-provision-selftest.sh was red on a Mac and no
+# banchi CI target runs it. githooks-selftest.sh is picked, and needs PIL and zxing-cpp in the runner's own
+# python3: banchi's lane-touched-tests.yml installs requirements.txt there before the action.
 
 # ios_adblock's shell suites run zsh scripts, which a Linux runner may lack.
 ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"]
@@ -4461,7 +4449,7 @@ REPLAY_PROFILES = {
             "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
         },
         "selftest_sh": {
-            "code": NO_PRODUCT, "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!worktree-provision-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
         },

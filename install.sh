@@ -1288,6 +1288,39 @@ land_link() {
   else mv_retry "$ll_tmp" "$ll_dest"; fi
 }
 
+# links_scan: reads, with one readlink call, which links LS_DEST[i] hold exactly LS_WANT[i], and lists each such
+# LS_KEY[i] in LINKS_RIGHT, between newlines. A readlink process per file is the cost this avoids. A string match, not
+# -ef: a link that reaches the right file by another path is rewritten, since the install record holds $SRC's path.
+# The output is read by position only when readlink exits 0 with one line per link. Anything else (a target that holds
+# a newline, a link gone meanwhile) reads each link by itself. links_add takes no key that holds a newline.
+links_scan() {
+  LINKS_RIGHT=$NL
+  ls_n=${#LS_DEST[@]}
+  [ "$ls_n" -gt 0 ] || return 0
+  if ls_out=$(readlink "${LS_DEST[@]}" 2>/dev/null && echo .); then
+    ls_i=0
+    while IFS= read -r ls_line; do
+      [ "$ls_i" -ge "$ls_n" ] || [ "$ls_line" != "${LS_WANT[$ls_i]}" ] || LINKS_RIGHT=$LINKS_RIGHT${LS_KEY[$ls_i]}$NL
+      ls_i=$((ls_i + 1))
+    done <<EOF
+$ls_out
+EOF
+    [ "$ls_i" != $((ls_n + 1)) ] || return 0
+    LINKS_RIGHT=$NL
+  fi
+  ls_i=0
+  while [ "$ls_i" -lt "$ls_n" ]; do
+    [ "$(readlink "${LS_DEST[$ls_i]}")" != "${LS_WANT[$ls_i]}" ] || LINKS_RIGHT=$LINKS_RIGHT${LS_KEY[$ls_i]}$NL
+    ls_i=$((ls_i + 1))
+  done
+}
+# links_add KEY DEST WANT: queues DEST for links_scan when it is a link now.
+links_add() {
+  case "$1" in *"$NL"*) return 0 ;; esac
+  [ -L "$2" ] || return 0
+  LS_KEY[${#LS_KEY[@]}]=$1; LS_DEST[${#LS_DEST[@]}]=$2; LS_WANT[${#LS_WANT[@]}]=$3
+}
+
 # land_guard_set_open: a copy run stages the guard set before it lands any hooks/ file, so a guard run sees the old set or the
 # new one, never a mix (decision install-hooks-whole). stage_guard_set, the home the cloud
 # stage uses, writes every stamped guard file and each file hooks/guard-set.txt names into hooks/guard.d/<id>/. Then
@@ -1342,6 +1375,14 @@ land_dir() {
   GUARD_SET=0; GUARD_STAGE_FAILED=0
   [ "$sub" = hooks ] && [ "$LINKS_OK" != 1 ] && land_guard_set_open
   LANDED=""
+  ld_files=$(land_files "$sub")
+  LS_KEY=(); LS_DEST=(); LS_WANT=()
+  while IFS= read -r rel; do
+    links_add "$rel" "$DEST_DIR/$rel" "$SRC/$sub/$rel"
+  done <<EOF
+$ld_files
+EOF
+  links_scan
   # A copy run with a guard set lands guard.py in pass 1 and every other file in pass 2. Every other run has pass 2 only.
   # Only a file at the top of the folder is a guard file: a file in a subfolder is never guard.py or guard_*.py.
   for ld_pass in 1 2; do
@@ -1372,7 +1413,8 @@ land_dir() {
       log "kept $DEST: a folder of yours sits where the file $sub/$rel lands; nothing under $sub is removed this run"
       FAILED_SUBS="$FAILED_SUBS $sub "; continue
     fi
-    if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
+    # -L again: the removal of a blocking link above can take away a link that links_scan read through it.
+    if [ -L "$DEST" ] && case "$LINKS_RIGHT" in *"$NL$rel$NL"*) true ;; *) false ;; esac; then
       LANDED="$LANDED $rel"; note_landed "$sub" "$rel" "$f" linked; continue
     fi
     # A real file at DEST (not a symlink): on the first local install ever, it is a
@@ -1385,7 +1427,7 @@ land_dir() {
     LANDED="$LANDED $rel"
     note_landed "$sub" "$rel" "$f"
   done <<EOF
-$(land_files "$sub")
+$ld_files
 EOF
   done
   land_guard_set_close
@@ -1460,13 +1502,18 @@ land_skills_dir() {
   land_tmp_open skills || log "could not make $CLAUDE_DIR/.land.cs-new/skills; a link into skills fails"
   move_old_skill_baks
   LANDED=""
+  LS_KEY=(); LS_DEST=(); LS_WANT=()
+  for d in "$SRC/skills"/*; do
+    links_add "${d##*/}" "$DEST_DIR/${d##*/}" "$d"
+  done
+  links_scan
   for d in "$SRC/skills"/*; do
     [ -d "$d" ] || continue
     name=${d##*/}
     # A folder with no file git lists (retired, or only ignored files) is not landed.
     shipped "skills/$name" || continue
     DEST="$DEST_DIR/$name"
-    if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$d" ]; then
+    if [ -L "$DEST" ] && case "$LINKS_RIGHT" in *"$NL$name$NL"*) true ;; *) false ;; esac; then
       LANDED="$LANDED $name"; note_landed skills "$name" "$d" linked; continue
     fi
     # A real directory at DEST (not a symlink): on the first local install ever, it is a
@@ -1910,14 +1957,64 @@ if [ -d "$DEST_DIR" ] && [ ! -L "$DEST_DIR" ] && [ "$CLOUD" != 1 ]; then
   if [ -z "$(ls -A "$DEST_DIR")" ]; then rmdir "$DEST_DIR" && log "removed $DEST_DIR (the repo no longer lands it)"; fi
 fi
 
+# npm_locked_present: the path of each package package-lock.json names whose package.json is there now, one per line.
+# Read after a passed `npm ci`, that is what it installed: an optional package of another platform is not there. npm
+# writes one `"node_modules/<name>": {` key per line.
+npm_locked_present() {
+  while IFS= read -r np_l; do
+    case "$np_l" in *'"node_modules/'*'": {'*) ;; *) continue ;; esac
+    np_l=${np_l#*\"}; np_l=${np_l%%\"*}
+    if [ -f "$SRC/$np_l/package.json" ]; then printf '%s\n' "$np_l"; fi
+  done < "$SRC/package-lock.json"
+}
+# npm_proven FILE HASH: FILE's first line is HASH, it lists at least one package, and each one still has its
+# package.json. Builtins only, so no process per package.
+npm_proven() {
+  [ -f "$1" ] || return 1
+  {
+    read -r np_h && [ "$np_h" = "$2" ] || return 1
+    np_n=0
+    while IFS= read -r np_p; do
+      [ -f "$SRC/$np_p/package.json" ] || return 1
+      np_n=1
+    done
+    [ "$np_n" = 1 ]
+  } 2>/dev/null < "$1"
+}
+
 # Packages that a skill loads (typescript, for plain-english-map): one `npm ci` in the clone root.
 # A skill is linked, so its real path is in the clone, and it finds the clone's node_modules. A failure
 # is logged and never fails the install. A cloud copy of a skill sits outside the clone, so cloud skips this.
 if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
   if command -v npm >/dev/null 2>&1; then
-    if npm_out=$(cd "$SRC" && npm ci --ignore-scripts --no-audit --no-fund 2>&1); then
-      log "npm ci ran in $SRC"
-      # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
+    # The proof that node_modules is what `npm ci` would leave: a file in node_modules that only a passed `npm ci` writes,
+    # with the hash of the flags, package.json and the lock, then the packages it installed. A missing, unreadable or
+    # other hash, a listed package that is gone, or an input or hash tool that gives nothing, runs `npm ci`.
+    npm_proof="$SRC/node_modules/.claude-settings-lock.sha256"
+    npm_flags="--ignore-scripts --no-audit --no-fund"
+    set -- "$SRC/package-lock.json"
+    [ ! -e "$SRC/package.json" ] || set -- "$SRC/package.json" "$@"
+    lock_sha=""
+    npm_in=$(cat "$@" 2>/dev/null) && lock_sha=$(printf '%s\n%s\n' "$npm_flags" "$npm_in" | sha256_of 2>/dev/null)
+    npm_ok=0; npm_skipped=0
+    if [ "${#lock_sha}" = 64 ] && npm_proven "$npm_proof" "$lock_sha"; then
+      npm_ok=1; npm_skipped=1
+      log "npm ci skipped in $SRC: node_modules matches package-lock.json"
+    else
+      rm -f "$npm_proof" 2>/dev/null
+      # shellcheck disable=SC2086  # the flags are words
+      if npm_out=$(cd "$SRC" && npm ci $npm_flags 2>&1); then
+        npm_ok=1
+        log "npm ci ran in $SRC"
+        [ "${#lock_sha}" != 64 ] || { { printf '%s\n' "$lock_sha" && npm_locked_present; } > "$npm_proof"; } 2>/dev/null \
+          || rm -f "$npm_proof" 2>/dev/null
+      else
+        log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
+        printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
+      fi
+    fi
+    if [ "$npm_ok" = 1 ]; then
+      # The browser build that the pinned playwright wants, for bin/shoot. Skipped when npm ci was and that build is whole.
       # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
       # One log line says where the browsers land. Read-only: this install never sets the variable (decision
       # playwright-browsers-path). The rules are read from playwright-core 1.64.1 (the version package-lock.json pins), its
@@ -1926,26 +2023,46 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
       # ~/Library/Caches on macOS, LOCALAPPDATA (else ~/AppData/Local) on Windows. The XDG branch stays: the source reads it,
       # though playwright.dev/docs/browsers does not mention it. A newer playwright may differ: unverified for any other version.
       if [ "${PLAYWRIGHT_BROWSERS_PATH:-}" = 0 ]; then
-        pw_where="$SRC/node_modules/playwright-core/.local-browsers (PLAYWRIGHT_BROWSERS_PATH=0)"
+        pw_dir="$SRC/node_modules/playwright-core/.local-browsers"; pw_why="PLAYWRIGHT_BROWSERS_PATH=0"
       elif [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
-        pw_where="$PLAYWRIGHT_BROWSERS_PATH (PLAYWRIGHT_BROWSERS_PATH)"
+        pw_dir="$PLAYWRIGHT_BROWSERS_PATH"; pw_why="PLAYWRIGHT_BROWSERS_PATH"
       elif [ "$IS_WINDOWS" = 1 ]; then
-        pw_where="${LOCALAPPDATA:-$HOME/AppData/Local}/ms-playwright (Playwright default)"
+        pw_dir="${LOCALAPPDATA:-$HOME/AppData/Local}/ms-playwright"; pw_why="Playwright default"
       elif [ "$(uname -s)" = Darwin ]; then
-        pw_where="$HOME/Library/Caches/ms-playwright (Playwright default)"
+        pw_dir="$HOME/Library/Caches/ms-playwright"; pw_why="Playwright default"
       else
-        pw_where="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright (Playwright default)"
+        pw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"; pw_why="Playwright default"
       fi
-      log "playwright browsers land in $pw_where"
-      if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
+      log "playwright browsers land in $pw_dir ($pw_why)"
+      # The install command fetches the headless shell, ffmpeg and, on Windows, winldd. Each that browsers.json lists must
+      # hold playwright's own completion marker. No answer (no node, a browsers.json that does not parse, a revision that
+      # varies by host) installs.
+      pw_builds=""
+      if [ "$npm_skipped" = 1 ]; then
+        pw_builds=$(node -e 'const all = require(process.argv[1]).browsers, out = [];
+          const names = ["chromium-headless-shell", "ffmpeg"].concat(process.platform === "win32" ? ["winldd"] : []);
+          for (const name of names) {
+            const b = all.find(x => x.name === name);
+            if (b && !b.revisionOverrides) out.push(name.replace(/-/g, "_") + "-" + b.revision);
+            else if (b || name === names[0]) process.exit(0);
+          }
+          process.stdout.write(out.join(" "));' "$SRC/node_modules/playwright-core/browsers.json" 2>/dev/null) || pw_builds=""
+        # playwright reads a relative folder from the clone root, where it runs.
+        case "$pw_dir" in /*|[A-Za-z]:*) pw_at=$pw_dir ;; *) pw_at="$SRC/$pw_dir" ;; esac
+      fi
+      pw_whole=0
+      [ -z "$pw_builds" ] || pw_whole=1
+      for pw_b in $pw_builds; do
+        [ -f "$pw_at/$pw_b/INSTALLATION_COMPLETE" ] || pw_whole=0
+      done
+      if [ "$pw_whole" = 1 ]; then
+        log "playwright install skipped for $SRC: chromium-headless-shell and what it needs are there"
+      elif pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
         log "playwright chromium-headless-shell installed for $SRC"
       else
         log "WARNING: npx playwright install chromium-headless-shell failed in $SRC; bin/shoot cannot run until it passes. Last lines of its output:"
         printf '%s\n' "$pw_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
       fi
-    else
-      log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
-      printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
     fi
   else
     log "WARNING: npm not found; run npm ci in $SRC so the plain-english-map skill can load typescript"

@@ -838,7 +838,7 @@ def end_on_signals():
 def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5, received=None):
     """While the block runs, each signal in `names` that reaches this process goes to `proc` and the processes below it (kill_tree).
     A caller killed alone would leave them running. The block keeps waiting on `proc`, so its own clean-up runs once it ends; a process
-    still alive `grace` seconds after the signal is killed. Handlers are restored on exit.
+    still alive `grace` seconds after the signal is killed; with `grace=None` none is, for a child that bounds its own clean-up. Handlers are restored on exit.
     `received` is a list: each signal that arrived is appended to it, so a caller can take it itself once the handlers are back.
     A non-main thread and Windows keep the default handling."""
     nums = [getattr(signal, n) for n in names if hasattr(signal, n)]
@@ -849,6 +849,8 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5, received=None):
         if proc.returncode is not None:
             return  # reaped: its pid may be reused
         reached = kill_tree(proc, sig)
+        if grace is None:
+            return
         timer = threading.Timer(grace, kill_tree, (proc, getattr(signal, "SIGKILL", signal.SIGTERM), reached))
         timer.daemon = True
         timer.start()

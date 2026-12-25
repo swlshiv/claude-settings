@@ -164,7 +164,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
   - `earlier` (a list of `{answer, reply, replied}`, oldest first) holds the exchanges of the reply thread before the current one: `answer` is an old `lastAnswer`, and `reply` and `replied` are what the writer said to it. An exchange may hold no `reply`, or no `answer` (a reply on an item that had no `lastAnswer`). The card draws them above the current rows, and folds more than 3 messages to the last 2. `--close-batch` and `--reply-batch` append to it (see "Route and close"). A writer that sets `lastAnswer` by hand with another `at` appends the old exchange itself, in the same update, by the rule the two helpers use. The old `lastAnswer`, if any, goes in as `answer`. A reply is newer than the new answer when its `replied` is later than that answer's `at`, or it has no `replied`: it answers the new answer, so it is not filed. It stays on the item, or a new `reply` replaces it. An old reply that is not newer goes into the exchange with its `replied` (on an item with no `lastAnswer`, an exchange of its own), with or without a new `reply`. The item then holds the new `reply`; with none, remove `reply` and `replied` with `{"__delete__": true}`.
-  - `lane` (the older "receiver": the branch slug of the lane that holds the step, or its tier, such as `arbiter` from its `cs-build:` tag, when it has no branch) retires as a posting field: the writer sets no `lane` and no `holdsLane` when it writes an item, since the receiver is the item's `home` step and the lane that holds that step takes the answer. Not built: the busy-lane path by step. Until it is built, an answer that takes that path still sets `lane` on the closed item at routing, and an older open item that carries `holdsLane` and no `lane` is named `lane-missing` by `--unread`. An open item with `lane` shows "waits on lane <slug>" in its top row.
+  - `lane` (the older "receiver": the branch slug of the lane that holds the step, or its tier, such as `triage`, when it has no branch) retires as a posting field: the writer sets no `lane` and no `holdsLane` when it writes an item, since the receiver is the item's `home` step and the lane that holds that step takes the answer. Not built: the busy-lane path by step. Until it is built, an answer that takes that path still sets `lane` on the closed item at routing, and an older open item that carries `holdsLane` and no `lane` is named `lane-missing` by `--unread`. An open item with `lane` shows "waits on lane <slug>" in its top row.
     An answer on the busy-lane path closes the item at routing, with `home` the step or debt that carries the work. The item keeps `lane`, `lastAnswer` and
     `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
     The page shows no "waits on lane" row for that closed item.
@@ -182,7 +182,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     with `waits` and `lastAnswer` reads as answered on the page.
     `stale_pages.py --items` names each open item's wait `ended`, `waiting` or `unknown` (see "Route and close").
   - `repo` (`owner/name`, as in `waits`) is the repo the question is about. It is required on every open decision and task. A page's own repo writes its own name.
-  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or, in a cloud session, the session that writes the item. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
+  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or the session that writes the item. A local session's id is `local_` and its full uuid. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
   - Before writing `reply`, `replied`, `lastAnswer`, `earlier`, `lane`, `waits` or `recommended`, the writer checks that the page is current with `stale_pages.py`, the same
     check as `multi` and `ranked` (see "Update a repo's pages"). An older page draws none of the seven. A page published before the `recommended` change reads only `pick`, so it shows no star for `recommended`: after the change merges, the writer republishes the page.
     `earlier` also comes from `--close-batch` and `--reply-batch`: republish the page before a writer writes `earlier`, by hand or through either helper, since an older page shows a warning on a card that carries it.
@@ -376,11 +376,12 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
      Write `recommended` only on a page that `stale_pages.py` reports current too: an older page reads only `pick` and shows no star for `recommended`.
      The page stars no option when `recommended` is not valid.
    - The page never preselects an answer. It draws the recommendation as a `Recommended:` line above the options (the option's letter and label, then `why`, printed once there), stars the recommended option, and shows the `Waiting on` and `Departs from` lines behind the card's Details. Nothing is sent unless the owner presses; a tap on the line picks nothing. A `multi` item's `recommended` is a list; a tap on its star ticks the list.
+   - After you write many cards from `batch-*.json` files, fetch `items` with `ArtifactData list` and run `export_page.py --check --fetched DIR --batches BATCH_DIR`. It names each card the page lacks.
 3. Once the item exists, name it in the reply in one line, with the page URL for an open item only
    (a closed item is not on the page). Open no question box (`questions-go-to-owner`).
 4. Keep working on what does not depend on the answer.
 
-A store write (`store_write.py`) of a question waits for the question reviewer's model call. Give its shell call a
+A store write (`store_write.py`) of a question or a reply waits for one model review. Give its shell call a
 timeout of 600000 ms: a shorter one stops the command before the review answers.
 
 ## Read the answers
@@ -478,12 +479,12 @@ it is read, and closes that turn. A `none` answer's close passes `--reply` with 
 Busy-lane path. Interim, until this path routes by step (see the `lane` bullet): in this path and the lookups below, "the receiver" is the older meaning, the lane an item's `lane` names; elsewhere the receiver is the step. The routing session files the
 answer at once as a note on its step (the item's home, step 1), never held for the receiver. It closes the item in that turn (step 2's
 close update, pinned to the version it read), with `home` set to the step or debt that carries the work. In the same update it sets `lane` (the older receiver's
-branch slug, or its tier, such as `arbiter` from its `cs-build:` tag, when it has no branch) and `lastAnswer`, and appends the old exchange to `earlier` (the `earlier` bullet). It keeps `answers/<id>` in place.
+branch slug, or its tier, such as `triage`, when it has no branch) and `lastAnswer`, and appends the old exchange to `earlier` (the `earlier` bullet). It keeps `answers/<id>` in place.
 It also writes the receipt at routing time, which is step 1's first half: `ArtifactData set receipts/<id>` with `read` at the time now (ISO UTC, trailing `Z`) and no `filed`. `filed` comes at the done-report close (step 1). When the home step has a `lane`, the relay goes to it first ("Tell the step's lane" in `reference/routing-and-sessions.md`), and the same receipt records it: `delivered` holds `{addr: <the step's lane>, msg: <the send's id>, at}` after any entry already there. The done-report close passes `--receipt`, so the entry stays.
 It never sets `added` here: rule 5 of `page_grant.py` needs the answer's `at` later than
 `added`. A relay sends the receiver only the page URL, the item id and the act. The routing session drops `lane` and deletes
 `answers/<id>` only when the receiver reports the act done. An older open item with a `lane` whose lane is gone (no open pull on
-that branch, no live session tagged `cs-step:`, `cs-topic:` or, for a tier, `cs-build:`) shows stalled on the Status
+that branch, and no live work that the roadmap build shows, skill `roadmap`) shows stalled on the Status
 tab. The roadmap build exits 1 on it until the session re-routes it or closes it. The done report is status, never a grant. A Park is the
 exception: on an item with `lane`, the writer tells the receiver the act is withdrawn and then closes the item, with no done
 report (see the park branch below). A `none` answer on this path gets no new options.
@@ -520,10 +521,9 @@ A closed item with `waits` is named too ("is closed with waits"), since a chat a
 An item named "is open" has an `answers/<id>` older than its `added`: delete it. The page already shows that item open. An update that bumps `added` deletes the record in the same `batch` call, never in a second call.
 A `kept-answer: unknown` line means that the check did not run: fetch again.
 
-Never-ending wait. The page writer checks the receiver at each turn start while it holds a closed item that carries `lane`. It reads every page
-of `list_sessions`, with no `tags` argument, and picks the row whose `tags` hold `cs-step:<lane>`, or for a standing session
-`cs-build:<tier>` and the same `cs-repo:` tag. Then it reads the receiver with `get_session`. Cost: every page once per turn
-start, shared by all lane items, and one `get_session` per lane item, with no timer. The page-side sign is the home step's stalled row. If the page writer itself ended, the
+Never-ending wait. The page writer checks the receiver at each turn start while it holds a closed item that carries `lane`. It finds the
+receiver by its lease: `lease show step-<lane>`, or `lease show <hat>` for a standing session. Then it reads the receiver with
+`get_session`. Cost: one lease read and one `get_session` per lane item at each turn start, with no timer. The page-side sign is the home step's stalled row. If the page writer itself ended, the
 inherit rule applies (see "Read the answers", the watch bullet). The receiver's status is `ended` when it ended, failed or was
 archived, and `unknown` when the read cannot run or finds no session, never `ended`. For either status with no done report,
 never re-run or re-route the act on the kept answer. Check whether the act landed (for example, the PR merged or the setting
