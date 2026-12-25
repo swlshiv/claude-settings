@@ -696,6 +696,23 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         vcs(origin, "init", "-q", "--bare", "-b", "main", ".")
         vcs(self.primary, "remote", "add", "origin", origin.replace("\\", "/"))
 
+    def real_origin(self, url):
+        """Sets the origin to a URL as a session holds it. git reads no config but the repo's own, so no rewrite changes the
+        URL, and it may use only the file protocol, so no case reaches the host."""
+        empty = os.path.join(self.root, "empty.gitconfig")
+        with open(empty, "w", encoding="utf-8"):
+            pass
+        self.pinned_env = dict(getattr(self, "pinned_env", {}), GIT_CONFIG_COUNT="0", GIT_CONFIG_GLOBAL=empty,
+                               GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file")
+        if vcs(self.primary, "remote").stdout.split():
+            vcs(self.primary, "remote", "remove", "origin")
+        vcs(self.primary, "remote", "add", "origin", url)
+
+    # A repo of the owner that no list names, in each form an origin takes. The last is what a cloud session's git proxy serves.
+    UNLISTED = ("https://github.com/swlshiv/made-up-unlisted", "https://github.com/SwlShiv/Made-Up-Unlisted.git",
+                "git@github.com:swlshiv/made-up-unlisted.git", "ssh://git@github.com/swlshiv/made-up-unlisted",
+                "http://local_proxy@127.0.0.1:1/git/swlshiv/made-up-unlisted")
+
     def route_lines(self, **run):
         lines = self.run_hook(**run)
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
@@ -774,10 +791,11 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
                 self.skipTest("the PATH with no python3 is a folder of symlinks")
             path = self.listed_clone()  # a readable list again, so only the missing python3 can stop a line
             self.assertTrue(os.path.isfile(path), "scope: no list")
-            self.pinned_env = {"PATH": self.path_without_python()}
+            self.real_origin("https://github.com/" + self.CHILD)
+            self.pinned_env["PATH"] = self.path_without_python()
             self.assertIsNone(shutil.which("python3", path=self.pinned_env["PATH"]), "scope: python3 is still on PATH")
-            self.assertEqual((self.route_lines(remote="true"), self.mail_lines(remote="true")), ([], []),
-                             "a line printed in another repo with no python3")  # run_hook asserts exit 0
+            self.assertEqual(self.route_lines(remote="true"), [], "a route in another repo with no python3")  # run_hook asserts exit 0
+            self.assertEqual(len(self.mail_lines(remote="true")), 1, "no single mail line in a repo of the owner with no python3")
 
     def path_without_python(self):
         """One folder linking every program on PATH but the pythons, to stand as the whole PATH."""
@@ -833,17 +851,17 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
     def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
         self.counted_clone("swlshiv/claude-settings.git")
         self_local, _, _ = self.route_cost()  # claude-settings is a constant match, so its local count is the floor
-        for name, routes in ((self.CHILD, 1), ("swlshiv/made-up-unlisted", 0)):
+        for name, routes in ((self.CHILD, 1), (self.UNLISTED[0], 0)):
             with self.subTest(origin=name):
-                self.move_origin(name)
+                (self.real_origin if "://" in name else self.move_origin)(name)
                 vcs(self.primary, "switch", "-q", "main")
                 local_off, _, _ = self.route_cost()
                 cloud_off, found, mail_off = self.route_cost(remote="true")
                 vcs(self.primary, "switch", "-q", "-C", "lane/some-step")
                 local_on, _, _ = self.route_cost()
                 cloud_on, _, mail_on = self.route_cost(remote="true")
-                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes,) * 3,
-                                 "scope: the counted starts print %d of each line" % routes)
+                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes, 1, 1),
+                                 "the counted starts print %d route lines and one mail line each" % routes)
                 self.assertGreater(local_on, 0, "control: the shim counted no python start")
                 self.assertLessEqual(cloud_off - local_off, 1, "a cloud start off a lane branch added more than one python start")
                 self.assertLessEqual(cloud_on - local_on, 1, "a cloud start on a lane branch added more than one python start")
@@ -876,17 +894,24 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         return [line for line in lines if self.MAIL in line]
 
-    def test_the_mail_line_prints_once_in_each_merge_repo_on_any_branch(self):
+    def test_the_mail_line_prints_once_in_each_repo_of_the_owner_on_any_branch(self):
         repos = sorted(children.merge_repos(self.listed_clone()))
         self.assertIn(self.CHILD, repos, "scope: the made-up child is not a merge repo of the fixture list")
-        for name in repos + ["SwlShiv/Claude-Settings"]:
-            self.move_origin(name)
+        self.assertNotIn("swlshiv/made-up-unlisted", repos, "scope: the unlisted repo is a merge repo of the fixture list")
+        origins = [(name, self.move_origin) for name in repos + ["SwlShiv/Claude-Settings"]]
+        for name, set_origin in origins + [(url, self.real_origin) for url in self.UNLISTED]:
+            set_origin(name)
             for branch in ("main", "lane/some-step"):
                 with self.subTest(origin=name, branch=branch):
                     vcs(self.primary, "switch", "-q", "-C", branch)
                     found = self.mail_lines(remote="true")
-                    self.assertEqual(len(found), 1, "no single mail line in a merge repo")
+                    self.assertEqual(len(found), 1, "no single mail line in a repo of the owner")
                     self.assertLessEqual(len(found[0]), 600, "the mail line is %d characters" % len(found[0]))
+        vcs(self.primary, "switch", "-q", "main")
+        for url in self.UNLISTED:
+            with self.subTest("no merge route", origin=url):
+                self.real_origin(url)
+                self.assertEqual(self.route_lines(remote="true"), [], "a merge route in an unlisted repo")
 
     def test_the_mail_line_names_the_mailbox_the_wait_and_the_triage(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -906,27 +931,39 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             self.assertTrue([part for part in re.split(r"\.\s", found[0]) if re.search(r"\bfree\b", part) and re.search(r"\bchat\b", part)],
                             "the mail line does not say to ask in its own chat when the triage lease is free")
 
-    def test_no_mail_line_locally_or_outside_the_merge_repos(self):
+    def test_no_mail_line_locally_or_for_an_origin_of_another_owner(self):
         self.listed_clone()
         self.move_origin(self.CHILD)
         self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line in the listed repo of the owner")
-        with self.subTest("local"):
-            self.assertEqual(self.mail_lines(), [])
-            self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
-        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
-            with self.subTest(cause):
-                self.move_origin(name)
-                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in a repo that is %s" % cause)
+        for url in (None,) + self.UNLISTED:
+            with self.subTest("local", origin=url or self.CHILD):
+                if url:
+                    self.real_origin(url)
+                self.assertEqual(self.mail_lines(), [])
+                self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
+        with self.subTest("another owner's, in the list"):
+            self.move_origin(self.STRANGER)
+            self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in another owner's repo")
+        for url in ("https://github.com/someone/made-up-unlisted", "https://github.com/swlshiv-evil/x",
+                    "git@github.com:swlshiv-evil/x.git", "https://github.com/someone/swlshiv",
+                    "http://local_proxy@127.0.0.1:1/git/swlshiv-evil/x", "https://example.com/swlshiv/x",
+                    "git@example.com:swlshiv/x.git", "https://github.com.example.com/swlshiv/x",
+                    "https://example.com/github.com/swlshiv/x"):
+            with self.subTest(origin=url):
+                self.real_origin(url)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line for an origin that is not the owner's")
 
-    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_claude_settings(self):
+    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_each_repo_of_the_owner(self):
         path = self.listed_clone()
         self.move_origin(self.CHILD)
         self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line with a readable list")
         for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
             break_it()
-            with self.subTest(cause, origin="listed"):
-                self.move_origin(self.CHILD)
-                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line with a list that is %s" % cause)
+            for url in ("https://github.com/" + self.CHILD, self.UNLISTED[2]):
+                with self.subTest(cause, origin=url):
+                    self.real_origin(url)
+                    self.assertEqual(len(self.mail_lines(remote="true")), 1, "no single mail line with a list that is %s" % cause)
+                    self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
             with self.subTest(cause, origin="claude-settings"):
                 self.move_origin("swlshiv/claude-settings.git")
                 self.assertEqual(len(self.mail_lines(remote="true")), 1, "claude-settings lost its mail line")
