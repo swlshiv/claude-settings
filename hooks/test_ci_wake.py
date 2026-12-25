@@ -643,6 +643,7 @@ with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
 VERDICT_SRC = r'''
 import json, os, runpy, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
+import file_lock
 import gh_stub
 import guard_merge
 
@@ -650,11 +651,21 @@ merge = guard_merge.merge_module()
 _real_sleep = time.sleep
 HOSTS = []   # the Host of each call, kept alive so that no later Host reuses its id
 
+def _append(path, text):
+    """One whole line at the end of a log that the watch's threads share: on Windows an append is a seek and then a
+    write, so two writers can overwrite each other. file_lock waits in the system, never in the patched time.sleep."""
+    held = file_lock.wait_lock(path + ".lock")
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text)
+    finally:
+        os.close(held)
+
 def _sleep(seconds):
     # The argument is logged before any cap, so a case reads the schedule the hook asked for, whatever FAST cuts.
     if os.environ.get("MAIN_VERDICT_SLEEPS"):
-        with open(os.environ["MAIN_VERDICT_SLEEPS"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}) + "\n")
+        _append(os.environ["MAIN_VERDICT_SLEEPS"],
+                json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}) + "\n")
     _real_sleep(min(seconds, 0.05) if os.environ.get("MAIN_VERDICT_FAST") else seconds)
 
 time.sleep = _sleep
@@ -690,9 +701,8 @@ def fake_main_run_verdict(*args, **kwargs):
         outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_RATE_LINE"]
     else:
         outcome, line = os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
-                            "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
+    _append(log, json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
+                             "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
     return outcome, line
 
 merge._mr.main_run_verdict = fake_main_run_verdict
@@ -701,8 +711,7 @@ _real_load_config = merge.load_config
 def counted_load_config(*args, **kwargs):
     # One line per read of a merge config, in MAIN_VERDICT_CONFIG_LOG: a case counts the reads a watch makes.
     if os.environ.get("MAIN_VERDICT_CONFIG_LOG"):
-        with open(os.environ["MAIN_VERDICT_CONFIG_LOG"], "a", encoding="utf-8") as f:
-            f.write("read\n")
+        _append(os.environ["MAIN_VERDICT_CONFIG_LOG"], "read\n")
     return _real_load_config(*args, **kwargs)
 merge.load_config = counted_load_config
 sys.argv = sys.argv[1:]
@@ -5381,6 +5390,77 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
 
 
+# Two threads of one process reach each of the fake verdict's three logs together. The open of an append is replaced by
+# the one Windows makes: a seek to the end, then a write, as two steps (no O_APPEND). The first writer waits for the
+# second between the two, at most 1 s, so a second writer that is not held out seeks to the same end.
+TWO_WRITERS_SRC = r"""
+import builtins, os, threading, time
+import guard_merge
+merge = guard_merge.merge_module()
+merge.load_config.__globals__["_real_load_config"] = lambda *args, **kwargs: None   # only the log line is under test
+logs = ("MAIN_VERDICT_LOG", "MAIN_VERDICT_SLEEPS", "MAIN_VERDICT_CONFIG_LOG")
+meet = {os.environ[name]: threading.Barrier(2) for name in logs}
+_open = builtins.open
+
+class SeekThenWrite:
+    def __init__(self, path):
+        self.barrier, self.fd = meet[path], os.open(path, os.O_WRONLY | os.O_CREAT)
+    def fileno(self):
+        return self.fd
+    def write(self, text):
+        os.lseek(self.fd, 0, os.SEEK_END)
+        try:
+            self.barrier.wait(1)
+        except threading.BrokenBarrierError:
+            pass
+        os.write(self.fd, text.encode("utf-8"))
+    def flush(self):
+        pass
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        os.close(self.fd)
+
+def windows_open(path, mode="r", *args, **kwargs):
+    return SeekThenWrite(path) if mode == "a" and path in meet else _open(path, mode, *args, **kwargs)
+
+builtins.open = windows_open
+
+def work():
+    merge._mr.main_run_verdict(None, "sha")
+    time.sleep(0)
+    merge.load_config()
+
+threads = [threading.Thread(target=work) for _ in range(2)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+"""
+
+
+def case_the_fake_verdicts_logs_keep_both_lines_of_two_threads():
+    """A watch of two merges runs two threads in one process (ci_wake.main). Each log of the fake verdict keeps the line
+    of each, where an append is a seek and then a write (Windows)."""
+    folder = tempfile.mkdtemp(prefix="writers-", dir=TMP)
+    script = os.path.join(folder, "two_writers.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(TWO_WRITERS_SRC)
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), "line")
+    child = subprocess.run([PY, VERDICT_LAUNCHER, script], cwd=folder, capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPATH=os.path.dirname(MODULE), **env))
+
+    def lines(name):
+        path = env[name]
+        return len([x for x in read_text(path).splitlines() if x.strip()]) if os.path.isfile(path) else 0
+
+    for label, name in (("call", "MAIN_VERDICT_LOG"), ("sleep", "MAIN_VERDICT_SLEEPS"),
+                        ("config read", "MAIN_VERDICT_CONFIG_LOG")):
+        check("fake verdict, two threads: the %s log keeps both lines" % label,
+              child.returncode == 0 and lines(name) == 2,
+              "lines=%d rc=%d err=%r" % (lines(name), child.returncode, child.stderr[-300:]))
+
+
 def case_names():
     return sorted(name for name, value in globals().items() if name.startswith("case_") and callable(value))
 
@@ -5578,6 +5658,7 @@ def main(args=()):
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
     case_the_watch_reads_the_folder_the_call_runs_in()
+    case_the_fake_verdicts_logs_keep_both_lines_of_two_threads()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
     case_watch_run_reads_the_status_until_completed()

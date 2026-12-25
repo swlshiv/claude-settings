@@ -38,6 +38,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import check_glossary  # noqa: E402  the glossary the words group reads; a case patches it in this process
 import layout  # noqa: E402
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
+import _nowindow  # noqa: E402  the hang stop's one number (decision hang-stop)
 import rule_audit  # noqa: E402  the live anchors the supersede group reads; a case patches it in this process
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
@@ -1006,6 +1008,54 @@ class Ios(unittest.TestCase):
                              "  plain:\n    runs-on: macos-26\n    steps:\n      - run: make kit-test\n"
                              "      - run: make app-build\n  all-jobs-passed:\n")
             self.assertEqual(self.grade(repo, "ci checks"), "pass")
+
+    def test_no_pull_request_workflow_waits_only_for_a_private_repo_with_no_required_check(self):
+        on = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+
+        def private(repo, visibility="private", required="none"):
+            extras = {"kinds": {}}
+            if os.path.isfile(os.path.join(repo.root, ".claude", "layout-extras.json")):
+                extras = json.loads(self.text(repo, ".claude/layout-extras.json"))
+            repo.write(".claude/layout-extras.json", json.dumps(dict(extras, visibility=visibility)))
+            return repo.write(".github/stamp.json", json.dumps({"merge": {"requiredChecks": required}}))
+
+        repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+        self.assertEqual(self.line(repo, "ci checks"),
+                         "ci checks: known gap - waits for compliance: private repo, no required check")
+        code, out = repo.run("ios")
+        self.assertEqual(code, 0, out)
+        for case, state in (("public", {"visibility": "public"}), ("a required check", {"required": "first-proof"})):
+            with self.subTest(case=case):
+                repo = private(self.edit(self.gold(), self.FLOW, on, ""), **state)
+                self.red(repo, "ci checks: gap - no pull_request workflow")
+        with self.subTest(case="private, its only pull_request trigger in another workflow"):
+            repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+            repo.write(".github/workflows/notes.yml", "on:\n  pull_request:\njobs:\n  note:\n    runs-on: ubuntu-latest\n"
+                       "    steps:\n      - run: echo note\n")
+            self.red(repo, "ci checks: gap")
+        with self.subTest(case="private, with a pull_request workflow that compiles nothing"):
+            repo = private(self.edit(self.gold(), self.FLOW, "run: make app-build", "run: echo skipped"))
+            self.red(repo, "ci checks: gap - no workflow compiles the app")
+
+    def test_a_macos_label_is_read_from_a_list_or_a_mapping_over_several_lines(self):
+        def matrix(body):
+            return self.edit(self.gold(), self.FLOW, "runs-on: macos-26\n",
+                             "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n" + body)
+
+        for case, make in (
+                ("a flow list over several lines",
+                 lambda: matrix("        os: [\n          macos-latest,\n        ]\n")),
+                ("a block list under os:",
+                 lambda: matrix('        os:\n          # the runner\n          - "macos-latest"\n')),
+                ("a block list under labels:",
+                 lambda: self.edit(self.gold(), self.FLOW, "runs-on: macos-26\n",
+                                   "runs-on:\n      group: big\n      labels:\n        - macos-latest\n")),
+                ("a flow mapping in a list", lambda: matrix("        include:\n          - {os: macos-latest}\n"))):
+            with self.subTest(case=case):
+                self.red(make(), "ci runner: gap - %s: macos-latest" % self.FLOW)
+        with self.subTest(control="a list under another key"):
+            repo = matrix("        os:\n          - ubuntu-latest\n        title:\n          - macos-latest\n")
+            self.assertNotIn("macos-latest", self.line(repo, "ci runner"))
 
     def test_ui_tests_on_each_pull_request_are_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "run: make app-build",
@@ -2215,6 +2265,8 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
 
 
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
+# git's silence stop for a checkout fetch, as a workflow's top-level variables (decision hang-stop): 1 byte, the hang stop's number.
+HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n  GIT_HTTP_LOW_SPEED_TIME: "%d"\n' % _nowindow.HANG_SECONDS_DEFAULT
 # A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
 HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
 SNIPPETS = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "snippets.md")
@@ -2271,7 +2323,7 @@ class ChildCiSteps:
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
         text = self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
         # Compliant with the hang stop: the default shell, and a download step in each job with a `run:` step.
-        text = self.swap(text, "jobs:\n", HANG_DEFAULTS + "jobs:\n")
+        text = self.swap(text, "jobs:\n", HANG_GIT + HANG_DEFAULTS + "jobs:\n")
         for first in ('      - name: "Lint ', "      - name: Mac's step", "      - run: echo publish"):
             text = self.swap(text, first, HANG_DOWNLOAD + first)
         if shared:
@@ -2391,6 +2443,12 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         self.assertNotIn("pull-request: gap", out)
         self.assertNotIn("pull-request: unknown", out)
         self.assertEqual(code, 0, out)
+        with self.subTest(case="another workflow names pull_request only in a comment and a string"):
+            other = ("on:\n  workflow_dispatch:\n  # pull_request:\njobs:\n  x:\n    name: \"don't # pull_request:\"\n"
+                     "    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n")
+            repo = self.repo(text, stamp=self.NONE, extras=self.PRIVATE).write(".github/workflows/other.yml", other)
+            out = repo.run("ci")[1]
+            self.assertIn("  pull-request: known gap - waits for compliance", out)
 
     def test_a_missing_pull_request_run_waits_only_when_both_are_declared(self):
         text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
@@ -2402,6 +2460,12 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("private with no stamp", None, self.PRIVATE)):
             with self.subTest(case=case):
                 self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", pull_request="gap")
+        with self.subTest(case="private with no required check, another workflow runs on pull requests"):
+            off = self.swap(text, "  merge_group:\n", "")
+            repo = self.repo(off, stamp=self.NONE, extras=self.PRIVATE).write(
+                ".github/workflows/other.yml",
+                "on:\n  pull_request:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n")
+            self.judge(repo, 1, "out", pull_request="gap", queue_ready="gap")
 
     def test_an_unreadable_waiting_declaration_is_unknown(self):
         text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
@@ -2512,6 +2576,30 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 lines = self.judge(self.linted(command, files), 1, "out", draft_skip="gap")
                 self.assertIn("style", lines["draft-skip"])
+
+    def test_a_make_prerequisite_and_an_npm_pre_or_post_script_are_read(self):
+        for case, command, files in (
+                ("a Make prerequisite", "make lint", {"Makefile": "lint: unit\n\truff check .\nunit:\n\tnpm test\n"}),
+                ("an npm pre script", "npm run lint",
+                 {"package.json": json.dumps({"scripts": {"prelint": "npm test", "lint": "eslint ."}})}),
+                ("an npm post script", "npm run lint",
+                 {"package.json": json.dumps({"scripts": {"lint": "eslint .", "postlint": "npm test"}})})):
+            with self.subTest(case=case):
+                self.judge(self.linted(command, files), 1, "out", draft_skip="gap")
+
+    def test_a_make_rule_line_with_a_slash_that_names_a_walked_target_is_not_read(self):
+        makefile = "lint:\n\truff check .\nlint sub/all: unit\nunit:\n\tnpm test\n"
+        self.judge(self.linted("make lint", {"Makefile": makefile}), 2, "unknown", draft_skip="unknown")
+        with self.subTest(control="the line names no walked target"):
+            makefile = "lint:\n\truff check .\nout/all: unit\nunit:\n\tnpm test\n"
+            self.judge(self.linted("make lint", {"Makefile": makefile}), 0, "in shape", draft_skip="pass")
+
+    def test_an_npm_script_is_read_in_the_steps_working_directory(self):
+        step = "      - run: npm run lint\n        working-directory: app\n"
+        text = self.job(self.green(), "style", "", run=None, more=step + HANG_DOWNLOAD)
+        repo = self.repo(text).write("package.json", json.dumps({"scripts": {"lint": "eslint ."}}))
+        repo.write("app/package.json", json.dumps({"scripts": {"lint": "playwright test"}}))
+        self.judge(repo, 1, "out", draft_skip="gap")
 
     def test_a_run_step_that_does_not_resolve_is_unknown_and_named(self):
         for case, command, files in (
@@ -2766,6 +2854,19 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(self.narrowed(**how)), 2, "unknown", queue_ready="unknown")
 
+    def test_an_env_expression_is_a_guessed_output_only_when_it_reads_one(self):
+        step = "      - if: env.W == 'true'\n        run: npm test\n"
+        guess = "steps.env-W.outputs.value == 'true'"
+        for expr, want in (("github.event_name", "env.W == 'true'"),
+                           ("github.ref == 'x' && 'a' || 'b'", "env.W == 'true'"),
+                           ("steps.d.outputs.slow", guess),
+                           ("needs.scope.outputs.slow", guess),
+                           ("needs.scope.result", guess)):
+            with self.subTest(expr=expr):
+                text = "env:\n  W: ${{ %s }}\njobs:\n  j:\n    steps:\n%s" % (expr, step)
+                flow = load_probes().CiWorkflow(text, unlabeled=True)
+                self.assertEqual(flow.step_if("j", step, "pull_request", False), want)
+
     def matrix_job(self, step_if, shards="        shard: [1, 2, 3]\n"):
         """A needed job `shards` with that matrix, whose one heavy step runs under `step_if`."""
         body = "    if: ${{ !github.event.pull_request.draft }}\n    strategy:\n      matrix:\n" + shards
@@ -2802,6 +2903,9 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                            ("all but the queue", "github.event_name != 'merge_group' && github.ref == 'refs/heads/x'")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
+        with self.subTest(case="a plain `if:` that goes on to a deeper line"):
+            expr = "github.event_name == 'push'\n          || github.ref != 'refs/heads/x'"
+            self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
         for name in ("p", '"p"'):
             with self.subTest(case="plainly for a push, with an output that the rollup's chain reads", id=name):
                 step = "      - id: %s\n        if: github.event_name == 'push'\n        run: npm test\n" % name
@@ -2886,6 +2990,20 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                                                "      - run: |\n          merge_group:\n"))):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 1, "out", queue_ready="gap")
+        text = self.swap(green, "  merge_group:\n", "")
+        with self.subTest(case="a private repo with no required check and no pull_request trigger waits"):
+            off = self.swap(green, self.ON_GOOD, "on:\n  workflow_dispatch:\n")
+            code, out = self.repo(off, stamp=self.NONE, extras=self.PRIVATE).run("ci")
+            self.assertEqual([line.split(" (")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")],
+                             ["  queue-ready: known gap - waits for compliance: private repo, no required check"], out)
+            self.assertEqual(code, 0, out)
+        for case, stamp, extras in (("public", self.NONE, '{"visibility": "public"}'),
+                                    ("private with a required check", '{"merge": {"requiredChecks": "first-proof"}}',
+                                     self.PRIVATE),
+                                    ("private with no required check, its CI on for pull requests", self.NONE,
+                                     self.PRIVATE)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", queue_ready="gap")
 
     def test_a_rollup_that_is_false_on_merge_group_is_a_gap(self):
         rollup = ("    if: ${{ always() && (github.event_name == 'workflow_dispatch' || "
@@ -3088,6 +3206,20 @@ class ChildCiSharedChecks(ChildCiSteps, unittest.TestCase):
                                           "      - run: |\n          echo 'uses: %s'\n" % self.ZIZMOR))):
             with self.subTest(case=case):
                 self.lacks(text, ("zizmor",))
+        for ref in ("0123abcd" * 5, "main"):
+            with self.subTest(says_the_ref=ref):
+                lines, out = self.item(self.green(shared=others + (self.ZIZMOR.replace("@stable", "@" + ref),)), self.FULL)
+                self.assertIn("pinned at %s, not @stable" % ref, "\n".join(lines), out)
+
+    def test_a_step_that_never_runs_calls_no_check_and_a_local_action_does(self):
+        others = (self.STE, self.CITES, self.CODE)
+        with self.subTest(case="an `if: false` step"):
+            self.lacks(self.step(self.green(shared=others), "      - if: false\n        uses: %s\n" % self.ZIZMOR),
+                       ("zizmor",))
+        with self.subTest(case="a local action that a step uses"):
+            action = "runs:\n  using: composite\n  steps:\n    - uses: %s\n" % self.ZIZMOR
+            self.passes(others + ("./.github/actions/lint",),
+                        files=dict(self.FULL, **{".github/actions/lint/action.yml": action}))
 
     def test_a_check_that_the_shape_has_no_use_for_is_not_asked(self):
         with self.subTest(case="a workflow alone needs zizmor alone"):
@@ -3133,9 +3265,48 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         self.assertEqual((code, head(out)), (self.CODES[want][0], "ci: " + self.CODES[want][1]), out)
         return graded
 
+    @staticmethod
+    def indented(block):
+        """A top-level block as a job's key."""
+        return "".join("    %s\n" % line for line in block.splitlines())
+
+    def test_a_checkout_with_no_silence_stop_for_git_is_a_gap(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        limit, seconds = '  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n', '  GIT_HTTP_LOW_SPEED_TIME: "600"\n'
+        steps = HANG_DOWNLOAD + checkout + self.RUN
+        for case, text in (
+                ("no variable", self.wf(self.one(steps))),
+                ("a checkout job with no run step", self.wf(self.one(checkout), top="")),
+                ("a quoted ref", self.wf(self.one('      - uses: "actions/checkout@v4"  # the tree\n'), top="")),
+                ("the limit alone", self.wf(self.one(steps), top="env:\n" + limit + HANG_DEFAULTS)),
+                ("the time alone", self.wf(self.one(steps), top="env:\n" + seconds + HANG_DEFAULTS)),
+                ("a time of 0, which turns the stop off",
+                 self.wf(self.one(steps), top="env:\n" + limit + seconds.replace("600", "0") + HANG_DEFAULTS)),
+                ("the two lines only in a comment",
+                 self.wf(self.one(steps), top="".join("# %s\n" % line for line in HANG_GIT.splitlines()) + HANG_DEFAULTS)),
+                ("the stop on another job only",
+                 self.wf(self.one(more=self.indented(HANG_GIT), name="other"), self.one(steps)))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "gap", "probed", "extra.yml", 'GIT_HTTP_LOW_SPEED_LIMIT: "1"',
+                          'GIT_HTTP_LOW_SPEED_TIME: "%d"' % _nowindow.HANG_SECONDS_DEFAULT)
+
+    def test_a_silence_stop_that_cannot_be_read_is_unknown(self):
+        steps = HANG_DOWNLOAD + "      - uses: actions/checkout@v4\n" + self.RUN
+        for case, top in (
+                ("an expression", HANG_GIT.replace('"600"', "${{ vars.LOW_SPEED }}")),
+                ("a flow map", "env: {GIT_HTTP_LOW_SPEED_LIMIT: 1, GIT_HTTP_LOW_SPEED_TIME: 600}\n")):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(steps), top=top + HANG_DEFAULTS)), "unknown", "probed", "extra.yml")
+
     def test_a_hang_stopped_child_passes(self):
         step = "      - shell: %s\n        run: echo x\n"
         job_default = "    defaults:\n      run:\n        shell: %s\n" % hang_line()
+        checkout = "      - uses: actions/checkout@v4\n"
+        tree = checkout + HANG_DOWNLOAD + self.RUN
+        own = ("        env:\n          GIT_HTTP_LOW_SPEED_LIMIT: 1000  # a child's own numbers\n"
+               "          GIT_HTTP_LOW_SPEED_TIME: '20'\n")
+        pairs = ('env:\n  GIT_CONFIG_COUNT: "2"\n  GIT_CONFIG_KEY_0: http.lowSpeedLimit\n  GIT_CONFIG_VALUE_0: "1"\n'
+                 '  GIT_CONFIG_KEY_1: http.lowSpeedTime\n  GIT_CONFIG_VALUE_1: "600"\n')
         # The form a real child writes: the folder above RUNNER_WORKSPACE in its own name, then the file only if it is there.
         real = (hang_line().replace("p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+",
                                     "w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+")
@@ -3144,6 +3315,12 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("a real child's line", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % real)),
                 ("the workflow default", self.wf(self.one())),
                 ("the job default alone", self.wf(self.one(more=job_default), top="")),
+                ("a checkout under a top-level silence stop", self.wf(self.one(tree), top=HANG_GIT + HANG_DEFAULTS)),
+                ("a checkout under its job's silence stop", self.wf(self.one(tree, more=self.indented(HANG_GIT)))),
+                ("a checkout step's own silence stop", self.wf(self.one(checkout + own + HANG_DOWNLOAD + self.RUN))),
+                ("a checkout under git config pairs", self.wf(self.one(tree), top=pairs + HANG_DEFAULTS)),
+                ("checkout only in a comment and a run block", self.wf(self.one(
+                    HANG_DOWNLOAD + "      # - uses: actions/checkout@v4\n      - run: |\n          uses: actions/checkout@v4\n"))),
                 ("a job default with no shell keeps the workflow's",
                  self.wf(self.one(more="    defaults:\n      run:\n        working-directory: a\n"))),
                 ("a step shell that wraps bash", self.wf(self.one(HANG_DOWNLOAD + step % hang_line(shell="bash")), top="")),
@@ -3198,6 +3375,9 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
 
     def test_the_published_hang_stop_text_passes(self):
         defaults, download = self.published()
+        # The block gives git's silence stop above `defaults:`, so a child that copies it gets both.
+        self.assertIn(HANG_GIT, defaults.split("defaults:")[0], "the published block does not give git's silence stop above `defaults:`")
+        download += "      - uses: actions/checkout@v4\n"
         value = defaults.split("shell: ", 1)[1].rstrip("\n")
         double = '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
         for case, shell in (("as published", value), ("in YAML single quotes", "'%s'" % value.replace("'", "''")),
@@ -3321,7 +3501,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
     def test_a_workflow_or_job_with_no_run_step_needs_no_hang_shell(self):
         call = "  called:\n    uses: example/x/.github/workflows/y.yml@v1\n"
         uses = self.one("      - uses: actions/checkout@v4\n        with:\n          path: 'run: x'\n")
-        for case, text in (("only `uses:` steps", self.wf(uses, top="")),
+        for case, text in (("only `uses:` steps", self.wf(uses, top=HANG_GIT)),
                            ("a reusable-workflow call", self.wf(call, top=""))):
             with self.subTest(case=case):
                 self.hang(self.extra(text), "pass")
@@ -3488,8 +3668,14 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
 
     def test_a_private_child_with_no_required_check_waits_for_compliance(self):
         waits = {"stamp": self.NONE, "extras": self.PRIVATE}
-        with self.subTest(case="no job"):
-            self.graded(self.child(**waits), "known gap", "waits for compliance: private repo, no required check")
+        off = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        with self.subTest(case="no job, and no workflow runs on pull requests"):
+            self.graded(self.child(rollup=off, **waits), "known gap", "waits for compliance: private repo, no required check")
+        with self.subTest(case="no job, and the rollup's workflow runs on pull requests"):
+            self.graded(self.child(**waits), "gap")
+        with self.subTest(case="no job, and only another workflow runs on pull requests"):
+            other = self.flow(self.job(steps=HANG_DOWNLOAD + "      - run: echo x\n"))
+            self.graded(self.child(other, rollup=off, **waits), "gap")
         with self.subTest(case="a job that a draft skips is still a gap"):
             self.graded(self.child(self.flow(self.job(more="    if: false\n")), **waits), "gap")
 
@@ -3566,7 +3752,27 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
 
 LAG_PIN = "0123456789abcdef0123456789abcdef01234567"
 LAG_RAW = "https://raw.githubusercontent.com/swlshiv/claude-settings/%s/lint/ste_lint.py" % LAG_PIN
+# A grant as strict takes it, somewhere in a message: a date, a time, then double-quoted words.
+LAG_GRANT_EXAMPLE = r'\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}[^"]*"[^"]+"'
 LAG_STEPS = "jobs:\n  checks:\n    steps:\n      - name: Unit tests\n        run: python3 -m unittest\n"
+
+
+def lag_files(repo, extras=None, merge=None, stamp=None, workflow=LAG_STEPS, files=(), test_file=True):
+    """Write into `repo` the files of a child that is in shape for `lag`, changed as the arguments say. `extras` and `stamp`
+    are False for no file."""
+    if extras is not False:
+        repo.write(EXTRAS, extras if isinstance(extras, str) else
+                   json.dumps(dict({"kinds": {}, "rolled-out": True}, **(extras or {}))))
+    if stamp is not False:
+        merge = dict({"requiredChecks": ["all-jobs-passed"], "readyChecks": ["Unit tests"]}, **(merge or {}))
+        repo.write(".github/stamp.json", stamp if stamp is not None else
+                   json.dumps({"merge": {k: v for k, v in merge.items() if v is not None}}))
+    repo.write(".github/workflows/ci.yml", workflow)
+    if test_file:
+        repo.write("tests/test_a.py")
+    for rel, text in files:
+        repo.write(rel, text)
+    return repo
 
 
 class ChildLag(unittest.TestCase):
@@ -3574,24 +3780,10 @@ class ChildLag(unittest.TestCase):
     that is in shape and changes one thing, so the one item line is that thing's. The child list read is the real docs/children.txt."""
 
     LISTED = "swlshiv/banchi"
-    WORKFLOW = ".github/workflows/ci.yml"
     CONFIG = ".github/stamp.json"
 
-    def child(self, slug=LISTED, extras=None, merge=None, stamp=None, workflow=LAG_STEPS, files=(), test_file=True):
-        repo = Repo(self).git("remote", "add", "origin", "https://github.com/%s.git" % slug)
-        if extras is not False:
-            repo.write(EXTRAS, extras if isinstance(extras, str) else
-                       json.dumps(dict({"kinds": {}, "rolled-out": True}, **(extras or {}))))
-        if stamp is not False:
-            merge = dict({"requiredChecks": ["all-jobs-passed"], "readyChecks": ["Unit tests"]}, **(merge or {}))
-            repo.write(self.CONFIG, stamp if stamp is not None else
-                       json.dumps({"merge": {k: v for k, v in merge.items() if v is not None}}))
-        repo.write(self.WORKFLOW, workflow)
-        if test_file:
-            repo.write("tests/test_a.py")
-        for rel, text in files:
-            repo.write(rel, text)
-        return repo
+    def child(self, slug=LISTED, **files):
+        return lag_files(Repo(self).git("remote", "add", "origin", "https://github.com/%s.git" % slug), **files)
 
     def clean(self, case, **child):
         code, out = self.child(**child).run("lag")
@@ -3617,6 +3809,25 @@ class ChildLag(unittest.TestCase):
         code, out = self.child(slug="swlshiv/claude-settings", stamp=False, extras=False).run("lag")
         self.assertEqual((code, out.startswith("lag: n/a")), (0, True), "claude-settings itself is not `lag: n/a`: %r" % out)
 
+    def test_each_item_line_is_graded_a_gap(self):
+        ios = (("ios/project.yml", "targets:\n  App:\n    platform: iOS\n"),)
+        pin = LAG_STEPS + "      - run: curl %s\n" % LAG_RAW
+        none = {"requiredChecks": "none", "readyChecks": ["Ghost"]}
+        for case, child, names in (
+                ("a bare repo", {"slug": "swlshiv/made-up-unlisted", "extras": False, "stamp": False, "workflow": pin},
+                 ["children.txt", "layout-extras.json", ".github/stamp.json", "pinned commit"]),
+                ("an app with no kind", {"extras": '{"kinds": {}}', "merge": none, "files": ios},
+                 ["rolled-out mark", "kind", "no test on merge", "readyChecks"]),
+                ("iOS devices with no Duo pose", {"extras": {"kind": "ios", "devices": ["iphone-regular"]}, "files": ios},
+                 ["Duo poses"])):
+            with self.subTest(case=case):
+                code, out = self.child(**child).run("lag")
+                lines = out.splitlines()
+                self.assertEqual((code, lines[0]), (1, "lag: out - %d item(s)" % len(names)), out)
+                graded = [re.match(r"  ([^:]+): gap - \S", line) for line in lines[1:]]
+                self.assertEqual(sorted(found.group(1) if found else line for found, line in zip(graded, lines[1:])),
+                                 sorted(names), "not each item is `<name>: gap - <fix>`: %r" % out)
+
     def test_a_repo_missing_from_the_child_list_or_the_layout_mark(self):
         self.one_item("not listed", "children.txt", slug="swlshiv/made-up-unlisted")
         self.one_item("no extras file", "layout-extras.json", extras=False)
@@ -3636,6 +3847,12 @@ class ChildLag(unittest.TestCase):
         self.clean("iOS kind, both Duo poses listed", files=ios,
                    extras={"kind": "ios", "devices": ["iphone-duo-folded", "iphone-duo-unfolded"]})
         self.clean("web kind", files=web, extras={"kind": "web"})
+        with self.subTest(case="an iPhone app beside web files: the fix says what a repo with both writes"):
+            _, out = self.child(files=ios + web).run("lag")
+            line = [line for line in out.splitlines() if line.startswith("  kind: ")]
+            self.assertEqual(len(line), 1, out)
+            for word in ("both", '"ios"', "devices", layout.DUO_FOLDED, layout.DUO_UNFOLDED):
+                self.assertIn(word, line[0], "the kind fix does not say what a repo with both writes")
 
     def test_a_merge_config_that_is_missing_or_holds_no_merge_key(self):
         self.one_item("no stamp.json", "stamp.json", stamp=False)
@@ -3662,6 +3879,59 @@ class ChildLag(unittest.TestCase):
         self.clean("an unread command beside a test step", workflow=unread,
                    merge={"requiredChecks": "none", "readyChecks": ["Checks", "Unit tests"]})
 
+    def merge_item(self, workflow):
+        """The one `no test on merge` item line of a child with requiredChecks "none" and no listed step."""
+        _, out = self.child(merge={"requiredChecks": "none", "readyChecks": None}, workflow=workflow).run("lag")
+        items = [line for line in out.splitlines() if line.startswith("  no test on merge: ")]
+        self.assertEqual(len(items), 1, "no single `no test on merge` item: %r" % out)
+        return items[0]
+
+    def test_the_merge_item_says_which_test_steps_can_be_listed(self):
+        step = "jobs:\n  checks:\n    steps:\n      - %srun: python3 -m unittest\n%s"
+        named = "name: Unit tests\n        "
+
+        def env(value):
+            return "        env:\n          SHARD: %s\n" % value
+
+        def when(expr):
+            return "        if: %s\n" % expr
+
+        for case, workflow in (
+                ("a named test step", step % (named, "")),
+                ("a step with no name", step % ("", "")),
+                ("a plain env value", step % (named, env("1"))),
+                ("an if: that reads a scope output", step % (named, when("needs.scope.outputs.tests == 'true'"))),
+                ("one step that runs beside one that does not",
+                 step % (named, env("${{ matrix.shard }}")) + "      - name: Lint tests\n        run: python3 -m unittest\n")):
+            with self.subTest(can_be_listed=case):
+                line = self.merge_item(workflow)
+                for word in ("name", "matrix", "strategy", "needs", "merge.readyChecks"):
+                    self.assertIn(word, line, "the item does not say what works")
+                for part in ("env", "script"):  # the bar on a needs value is on these two: an `if:` may read one
+                    self.assertRegex(line, r"\b%s\b" % part, "the item bars more of a step than its env and script")
+                for word in ("if:", "job-level", "env:", "defaults:"):
+                    self.assertIn(word, line, "the item does not say what else stops bin/ci-job")
+                self.assertNotIn("cannot run", line)
+        for case, workflow in (
+                ("a matrix env value", step % (named, env("${{ matrix.shard }}"))),
+                ("a strategy env value", step % (named, env("${{ strategy.job-total }}"))),
+                ("a needs env value", step % (named, env("${{ needs.scope.outputs.shard }}"))),
+                ("an if: that bin/ci-job cannot read", step % (named, when("needs.changes.outputs.tests != 'false'"))),
+                ("an if: on a matrix value", step % (named, when("matrix.shard == 1"))),
+                ("a matrix value in the script",
+                 step.replace("unittest", "unittest ${{ matrix.shard }}") % (named, ""))):
+            with self.subTest(cannot_run=case):
+                self.assertIn("cannot run", self.merge_item(workflow),
+                              "the item does not say that ci-job cannot run the only test step")
+
+    def test_the_duo_item_takes_the_pose_ids_from_the_layout(self):
+        repo = self.child(files=(("ios/project.yml", "targets:\n  App:\n    platform: iOS\n"),),
+                          extras={"kind": "ios", "devices": ["phone-width", "iphone-regular"]})
+        with mock.patch.object(layout, "DUO_FOLDED", "phone-width", create=True), \
+                mock.patch.object(layout, "DUO_UNFOLDED", "iphone-regular", create=True):
+            code, out = in_process(repo.root, "lag", load_probes())
+        self.assertEqual((code, out.startswith("lag: in shape")), (0, True), "the ids are typed in the probe: %r" % out)
+
     def test_a_claude_settings_file_fetched_at_a_fixed_commit(self):
         run = LAG_STEPS + "      - run: curl -fsSL %s -o l.py\n" % LAG_RAW
         ref = LAG_STEPS + ("      - uses: actions/checkout@v4\n        with:\n          repository: swlshiv/claude-settings\n"
@@ -3669,6 +3939,14 @@ class ChildLag(unittest.TestCase):
         env = LAG_STEPS + "env:\n  CLAUDE_SETTINGS_REF: \"%s\"\n" % LAG_PIN
         for case, workflow in (("URL", run), ("ref:", ref), ("env value", env)):
             self.one_item(case, "ci.yml", workflow=workflow)
+        with self.subTest(case="the fix names the way of skill ci-hygiene first"):
+            _, out = self.child(workflow=run).run("lag")
+            line = [line for line in out.splitlines() if "pinned commit" in line][0]
+            for word in ("uses:", "@stable", "download", "pinned:"):
+                self.assertIn(word, line, "the fix names no `uses: ...@stable` download folder, or drops the comment form")
+            self.assertLess(line.index("@stable"), line.index("pinned:"), "the comment way comes first: %r" % line)
+            self.assertIn("YYYY-MM-DD HH:MM", line, "the fix does not name the date form of a grant")
+            self.assertRegex(line, LAG_GRANT_EXAMPLE, "the fix shows no example of a grant")
         self.one_item("a script path with a space", "get lint.sh",
                       files=(("tools/get lint.sh", "curl -fsSL %s -o l.py\n" % LAG_RAW),))
         self.clean("a uses: pin is the ci group's", workflow=LAG_STEPS +
@@ -3694,6 +3972,11 @@ class ChildLag(unittest.TestCase):
                       workflow=LAG_STEPS + above + "      - run: true\n" + fetch)
         self.one_item("a block above that gives no reason", "ci.yml",
                       workflow=LAG_STEPS + "      # fetch the lint script\n" + fetch)
+        for comment, listed in (("# pinned: signing keys", True), ("# pinned: keys", True), ("# pinned:", False),
+                                ("# pinned so ci", False)):
+            with self.subTest(comment=comment):
+                _, out = self.child(workflow=LAG_STEPS + "      - run: curl %s  %s\n" % (LAG_RAW, comment)).run("lag")
+                self.assertEqual("pinned on purpose" in out, listed, out)
         # The reason may sit above the first line of the step that holds the pin.
         step = ("      - name: Shared resources\n        env:\n          CS: %s\n"
                 "        run: |\n          curl -fsS -O \"$CS\"\n" % LAG_RAW)
@@ -3727,8 +4010,10 @@ class ChildLag(unittest.TestCase):
         self.one_item("the name only in a comment", "Typecheck", merge={"readyChecks": ["Typecheck"]},
                       workflow=LAG_STEPS + "      # - name: Typecheck\n")
         self.clean("a quoted name with a comment", workflow=LAG_STEPS.replace("Unit tests", '"Unit tests"  # fast'))
-        self.clean("a job:step row", merge={"readyChecks": ["records:STE lint"]},
-                   workflow=LAG_STEPS + "  records:\n    steps:\n      - name: STE lint\n        run: true\n")
+        records = LAG_STEPS + "  records:\n    steps:\n      - name: STE lint\n        run: true\n"
+        self.clean("a job:step row", merge={"readyChecks": ["records:STE lint"]}, workflow=records)
+        self.one_item("a bare name that only another job holds", "STE lint", merge={"readyChecks": ["STE lint"]},
+                      workflow=records)
 
     def test_a_file_that_cannot_be_read_is_unknown(self):
         for case, rel, raw in (("stamp.json not UTF-8", self.CONFIG, b"\xff\xfe{}"), ("stamp.json empty", self.CONFIG, b""),
@@ -7779,18 +8064,23 @@ class StrictSteps:
     PASS = "strict: pass - 0 misses, 0 unknown, "
     FAIL = "strict: fail - "
 
-    def child(self, origin=True, repo=None):
-        """A committed child with one workflow and a full set of hand readings, on origin/main too unless `origin` is False."""
+    def child(self, origin=True, repo=None, trigger="pull_request"):
+        """A committed child with one workflow and a full set of hand readings, on origin/main too unless `origin` is False.
+        `trigger`: the event of that workflow."""
         repo = repo or Repo(self, origin=origin)
-        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  %s:\n" % trigger).commit("base")
         read_by_hand(repo)
         return repo.git("push", "-q", "origin", "main") if origin else repo
 
-    def strict(self, repo, real=(), env=None, parent=None, **stubs):
+    def strict(self, repo, real=(), env=None, parent=None, pick_check=None, **stubs):
         """(exit code, stdout lines, {group: [(root, BASE_SHA)]}). `stubs`: a group name (`test_pick` is test-pick) to
         (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0.
-        `parent`: a fixture checkout that strict reads the skill files and the parent commit from."""
+        `parent`: a fixture checkout that strict reads the skill files and the parent commit from. `pick_check`: a script
+        that stands in for pick_check.py under the real test-pick probe."""
         probes = load_probes()
+        if pick_check:
+            real = (*real, "test-pick")
+            probes.pick_line_kinds()  # loads the real module before `parent` moves HERE
         calls = {}
         answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
         self.assertLessEqual(set(answers) | set(real), set(probes.GROUPS), "a case names a group that GROUPS lacks")
@@ -7810,7 +8100,8 @@ class StrictSteps:
         table = {name: stub(name) for name in probes.GROUPS if name not in real}
         out = io.StringIO()
         at = os.path.join(parent, "lint") if parent else probes.HERE
-        with mock.patch.dict(probes.GROUPS, table), mock.patch.object(probes, "HERE", at), mock.patch.dict(os.environ):
+        with mock.patch.dict(probes.GROUPS, table), mock.patch.object(probes, "HERE", at), mock.patch.dict(os.environ), \
+                mock.patch.object(probes, "PICK_CHECK", pick_check or probes.PICK_CHECK):
             for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH") + FACTS_LIVE_ENV:
                 os.environ.pop(key, None)
             os.environ.update(env or {})
@@ -7835,18 +8126,108 @@ class StrictSteps:
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
 class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
-    """`strict <child>`: every group but scorecard and lag, and find_copies, over one child; a miss or an unknown is one line, then a
+    """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
     last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
     needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
 
     def test_a_clean_child_with_every_row_read_passes(self):
-        self.assertIn("lag", load_probes().GROUPS, "GROUPS holds no `lag` group")
-        # A lagging child: strict does not count the lag group yet, so its miss is neither run nor printed.
-        code, lines, calls = self.strict(self.child(), lag=("lag: out - 1 item(s)\n  no stamp.json\n", 1))
+        code, lines, calls = self.strict(self.child())
         self.assertEqual((code, len(lines)), (0, 1), "want the pass line alone, exit 0: %r" % lines)
         self.assertTrue(lines[-1].startswith(self.PASS), lines)
-        self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard", "lag"},
-                         "every group runs, and scorecard and lag never")
+        self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard"}, "every group runs, and scorecard never")
+
+    def lagging(self, trigger="pull_request", **files):
+        """A strict child of the listed repo swlshiv/banchi that the real `lag` group reads, `files` as lag_files takes them
+        and `trigger` as `child` does."""
+        repo = self.child(repo=lag_files(Repo(self, origin=True), **files), trigger=trigger)
+        return repo.git("remote", "set-url", "origin", "https://github.com/swlshiv/banchi.git")
+
+    def lag_strict(self, repo, **stubs):
+        return self.strict(repo, real=("lag",), **stubs)[:2]
+
+    def counted(self, result, misses, unknown=0):
+        code, lines = result
+        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
+
+    def test_a_lag_item_is_a_miss_and_each_one_counts(self):
+        code, lines = self.lag_strict(self.lagging())  # control: a child that lags in nothing passes
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+        with self.subTest(case="one item"):
+            self.missed(self.lag_strict(self.lagging(stamp=False)), "lag", ".github/stamp.json", "gap")
+        with self.subTest(case="two items"):
+            result = self.lag_strict(self.lagging(merge={"readyChecks": ["Unit tests", "Ghost", "Phantom"]}))
+            self.counted(result, 2)
+            for name in ("Ghost", "Phantom"):
+                self.assertTrue(any(name in line for line in result[1][:-1]), result[1])
+
+    def test_a_lag_read_that_cannot_run_is_unknown(self):
+        unread = LAG_STEPS + "      - name: Checks\n        run: ${{ vars.CHECK_COMMAND }}\n"
+        merge = {"requiredChecks": "none", "readyChecks": ["Checks"]}
+        self.unread(self.lag_strict(self.lagging(merge=merge, workflow=unread)), "lag", "unknown")
+        with self.subTest(case="beside a gap"):
+            result = self.lag_strict(self.lagging(merge=dict(merge, readyChecks=["Checks", "Ghost"]), workflow=unread))
+            self.counted(result, 1, 1)
+            self.assertTrue(any("cannot be read" in line for line in result[1][:-1]), result[1])
+
+    def test_no_test_on_merge_is_left_out_while_a_private_repo_waits_for_ci(self):
+        merge = {"requiredChecks": "none", "readyChecks": None}
+        private = {"visibility": "private"}
+        no_pr = {"trigger": "push", "workflow": "on:\n  push:\n" + LAG_STEPS}  # no workflow runs on a pull request
+        waits = self.lagging(merge=merge, extras=private, **no_pr)
+        code, lines = self.lag_strict(waits)
+        self.assertEqual((code, len(lines)), (0, 2), "want one line that says the item is left out, then a pass: %r" % lines)
+        self.assertIn("no test on merge", lines[0], lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+        self.assertIn("  no test on merge: ", waits.run("lag")[1], "`lag` itself, which the start line reads, drops the item")
+        with self.subTest(case="public"):
+            self.missed(self.lag_strict(self.lagging(merge=merge, extras={"visibility": "public"}, **no_pr)),
+                        "no test on merge")
+        with self.subTest(case="private, another item still counts"):
+            result = self.lag_strict(self.lagging(merge=dict(merge, readyChecks=["Ghost"]), extras=private, **no_pr))
+            self.counted(result, 1)
+        with self.subTest(case="private, and a workflow runs on pull requests: CI is on"):
+            on = "on:\n  pull_request:\n  merge_group:\n" + LAG_STEPS
+            self.missed(self.lag_strict(self.lagging(merge=merge, extras=private, trigger="push", workflow=on)),
+                        "no test on merge", "gap")
+
+    def test_a_repo_with_no_rolled_out_mark_is_counted_once(self):
+        layout_miss = ("layout: not rolled out (no extras); 0 preview finding(s)\n", 0)
+        for case, extras in (("no mark", '{"kinds": {}}'), ("no extras file", False)):
+            with self.subTest(case=case):
+                result = self.lag_strict(self.lagging(extras=extras), layout=layout_miss)
+                self.counted(result, 1)
+                self.assertTrue(any("rolled out" in line or "rolled-out" in line for line in result[1][:-1]), result[1])
+        with self.subTest(case="control: a second lag item beside it still counts"):
+            self.counted(self.lag_strict(self.lagging(extras='{"kinds": {}}', stamp=False), layout=layout_miss), 2)
+
+    def test_a_pinned_on_purpose_line_is_a_miss_without_the_owners_grant(self):
+        fetch = "      - run: curl %s" % LAG_RAW
+        grant = 'owner, 2026-12-24 19:32 CST: "keep the pin"'
+        why = "# pinned: a later copy breaks the release build"
+        for case, step in (("a grant on the line", "%s  %s; %s\n" % (fetch, why, grant)),
+                           ("a grant in the block above", "      %s\n      # %s\n%s\n" % (why, grant, fetch))):
+            with self.subTest(granted=case):
+                code, lines = self.lag_strict(self.lagging(workflow=LAG_STEPS + step))
+                self.assertEqual((code, len(lines)), (0, 2), "want the pin line, then a pass: %r" % lines)
+                self.assertIn("pinned on purpose", lines[0], lines)
+                self.assertIn(".github/workflows/ci.yml:", lines[0], lines)
+                self.assertTrue(lines[-1].startswith(self.PASS), lines)
+        for case, comment in (("a reason alone", why),
+                              ("a grant with no time", why + '; owner, 2026-12-24: "keep the pin"'),
+                              ("a grant with no quoted words", why + "; owner, 2026-12-24 19:32 CST: keep the pin")):
+            with self.subTest(no_grant=case):
+                result = self.lag_strict(self.lagging(workflow=LAG_STEPS + "%s  %s\n" % (fetch, comment)))
+                self.missed(result, "pinned on purpose", ".github/workflows/ci.yml:6", "owner", "grant",
+                            "YYYY-MM-DD HH:MM")
+                self.assertRegex(result[1][0], LAG_GRANT_EXAMPLE, "the miss shows no example of a grant")
+        with self.subTest(case="one pin with a grant beside one without"):
+            step = "%s  %s; %s\n      - run: true\n%s  %s\n" % (fetch, why, grant, fetch, why)
+            result = self.lag_strict(self.lagging(workflow=LAG_STEPS + step))
+            self.counted(result, 1)
+            for number in (6, 8):
+                self.assertTrue(any("ci.yml:%d" % number in line for line in result[1][:-1]),
+                                "a pinned on purpose line is not printed: %r" % (result[1],))
 
     def test_each_grade_that_passes_prints_no_line(self):
         code, lines, _ = self.strict(
@@ -8532,6 +8913,28 @@ def exception(row, grade, repo="swlshiv/degen", grant=EXCEPTION_GRANT, **more):
     return dict({"row": row, "grade": grade, "repo": repo, "reason": "the split is done", "grant": grant}, **more)
 
 
+# A stand-in for pick_check.py (StrictExceptions.pick_stub).
+PICK_STUB = """import json, sys
+args = sys.argv[1:]
+also = [args[at + 1] for at, word in enumerate(args) if word == "--also"]
+also += [word[len("--also="):] for word in args if word.startswith("--also=")]
+with open(%(log)r, "a", encoding="utf-8") as log:
+    log.write(json.dumps(also) + "\\n")
+answers, failed = %(answers)r, False
+print("changes: 20\\nskip-any: 5 of 20\\nwhole-tree: none known for this profile")
+for line in %(extra)r:
+    print(line)
+for path in also:
+    if answers[path] is None:
+        failed = True
+        print("select-failed: %%s exited 3: select\\nERROR 1 select run(s) failed" %% path)
+    else:
+        print("also: %%s %%s" %% (path, answers[path]))
+print("replayed: 0")
+sys.exit(1 if failed else 0)
+"""
+
+
 def shared_pick(*paths, skips="1 of 2"):
     """The test-pick stub of a `shared` finding: the printed form of probe_test_pick, its list cut at 3 paths."""
     shown = ", ".join("%s 4/4" % path for path in paths[:3])
@@ -8600,6 +9003,19 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                                   exception("hand: waiter-loops", "gap"), change=change)
         self.excused(self.judge(repo, parent, **stubs), "queue-ready", "pull-request", "waiter-loops")
 
+    def test_a_lag_row_excuses_its_own_item_only(self):
+        # The degen child has no stamp and no layout extras, so the real `lag` names two items.
+        stamp = "lag: .github/stamp.json"
+        extras = "lag: layout-extras.json"
+        repo, parent = self.degen()
+        code, lines = self.judge(repo, parent, real=("lag",))  # control: with no row, each item is a miss
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+        repo, parent = self.degen(exception(stamp, "gap"), exception(extras, "gap"))
+        self.excused(self.judge(repo, parent, real=("lag",)), "stamp.json", "layout-extras.json")
+        repo, parent = self.degen(exception(stamp, "gap"))
+        self.still_missed(self.judge(repo, parent, real=("lag",)), "lag", "layout-extras.json")
+
     def test_a_listed_row_excuses_no_other_grade_repo_or_item(self):
         stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
         repo, parent = self.degen(exception("ci: queue-ready", "gap"))
@@ -8635,6 +9051,106 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
         with self.subTest(case="a listed file under another grade"):
             repo, parent = self.degen(exception("test-pick: shared", "gap", paths=named))
             self.still_missed(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared: partial")
+
+    def pick_stub(self, answers, *extra):
+        """(script, log) of a stand-in for pick_check.py. It logs its `--also` paths. For each one it prints
+        `also: <path> <answers[path]>`; an answer of None is a failed select. `extra`: more report lines."""
+        folder = tempfile.mkdtemp(prefix="pick-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        script, log = os.path.join(folder, "pick_check.py"), os.path.join(folder, "asked.log")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(PICK_STUB % {"log": log, "answers": answers, "extra": list(extra)})
+        return script, log
+
+    def picked(self, answers, *extra, paths=None, row=None):
+        """((code, lines), the `--also` paths of each pick_check start) of a child whose `shared` row names `paths`,
+        by default the paths of `answers`; `row` replaces that row, and False gives the list no row."""
+        if row is None:
+            row = exception("test-pick: shared", "partial", paths=list(paths or answers))
+        repo, parent = self.degen(*([row] if row else []))
+        script, log = self.pick_stub(answers, *extra)
+        result = self.judge(repo, parent, pick_check=script)
+        with open(log, encoding="utf-8") as handle:
+            return result, [json.loads(line) for line in handle]
+
+    def test_a_shared_row_no_recent_change_touches_is_in_use(self):
+        paths = ["server/api.py", "server/my db.py"]
+        (code, lines), asked = self.picked({paths[0]: "213/319 wide", paths[1]: "200/319 wide"})
+        self.assertEqual((code, len(lines)), (0, 2), "want the in-use line and the pass line, exit 0: %r" % lines)
+        self.assertTrue(lines[0].startswith("exceptions: in use - test-pick: shared: "), lines)
+        for word in ("server/api.py 213/319", "server/my db.py 200/319", "(no recent change)"):
+            self.assertIn(word, lines[0], lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+        self.assertEqual([sorted(one) for one in asked], [paths], "strict asked pick_check once, for the row's paths")
+
+    def test_a_child_with_no_shared_row_asks_for_no_path(self):
+        for case, row in (("no row", False),
+                          ("a row of another repo", exception("test-pick: shared", "partial", repo="swlshiv/home",
+                                                              paths=["server/api.py"]))):
+            with self.subTest(case=case):
+                (code, lines), asked = self.picked({"server/api.py": "213/319 wide"}, row=row)
+                self.assertEqual((code, len(lines), asked), (0, 1, [[]]), lines)
+
+    def test_a_listed_file_that_is_no_longer_wide_is_a_miss(self):
+        api, db = "server/api.py", "server/db.py"
+        for case, answer, words in (
+                ("narrow", "100/319 narrow", ("`server/db.py` picks 100 of 319 now", "take it out of the row")),
+                ("gone", "gone", (db, "take it out of the row"))):
+            with self.subTest(case=case):
+                result = self.picked({api: "213/319 wide", db: answer})[0]
+                self.still_missed(result, *words)
+                said = "\n".join(result[1])
+                self.assertNotIn("delete the row", said)
+                self.assertNotIn("`server/api.py` picks", said)
+        with self.subTest(case="narrow beside a wide file that a recent change touched"):
+            result = self.picked({api: "213/319 wide", db: "100/319 narrow"}, "shared: server/api.py 213/319")[0]
+            self.still_missed(result, "`server/db.py` picks 100 of 319 now", "take it out of the row")
+            self.assertTrue([line for line in result[1] if line.startswith("excepted: ") and api in line], result[1])
+        for case, answers in (("both narrow", {api: "90/319 narrow", db: "100/319 narrow"}),
+                              ("narrow and gone", {api: "90/319 narrow", db: "gone"})):
+            with self.subTest(case=case):
+                result = self.picked(answers)[0]
+                self.still_missed(result, "`test-pick: shared` passes in swlshiv/degen, so delete the row")
+
+    def test_a_listed_file_that_no_rule_names_a_test_for_is_not_narrow(self):
+        # The real pick_check.py, over a profile whose select names two of three tests for api.py and none for db.py.
+        # Not named select.py: beside the script, that name hides Python's own `select` from its `import subprocess`.
+        folder = tempfile.mkdtemp(prefix="norule-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        select, profile, script = (os.path.join(folder, name) for name in ("name_tests.py", "profile.json", "pick_check.py"))
+        api, db = "server/api.py", "server/db.py"
+        tests = ["tests/test_%s.py" % letter for letter in "abc"]
+        picks = {api: tests[:2], db: []}
+        for path, text in (
+                (select, "import sys\nfor line in %r.get(sys.argv[1], [%r]):\n    print(line)\n" % (picks, tests[2])),
+                (profile, json.dumps({"code": r"\.py$", "tests": r"^tests/", "select": [sys.executable, select, "{path}"]})),
+                (script, "import subprocess, sys\nsys.exit(subprocess.call([sys.executable, %r, '--profile-file', %r]"
+                         " + sys.argv[1:]))\n" % (load_probes().PICK_CHECK, profile))):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        for case, paths in (("beside a wide file", [api, db]), ("alone in the row", [db])):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("test-pick: shared", "partial", paths=paths),
+                                          files=[(rel, "x = 1\n") for rel in [api, db, *tests]])
+                repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")  # pick_check reads it
+                result = self.judge(repo, parent, pick_check=script)
+                said = "\n".join(result[1])
+                self.assertNotIn("delete the row", said)
+                self.assertNotIn("narrow", said)
+                self.assertNotIn("picks 0 of", said)
+                self.still_missed(result, "no rule names a test for `server/db.py`")
+
+    def test_a_listed_file_whose_select_fails_keeps_the_row(self):
+        answers = {"server/api.py": "90/319 narrow", "server/db.py": None}
+        for case, extra, want in (("the report is unread", (), 2),
+                                  ("beside a finding the report is read", ("no-rule: src/a.py",), 1)):
+            with self.subTest(case=case):
+                (code, lines), asked = self.picked(answers, *extra)
+                said = "\n".join(lines)
+                self.assertNotIn("delete the row", said)
+                self.assertEqual([sorted(one) for one in asked], [sorted(answers)], said)
+                self.assertEqual(code, want, said)
+                self.assertNotIn("exceptions: in use", said)
 
     def test_the_list_is_read_from_the_parent_never_the_child(self):
         stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
@@ -8678,6 +9194,8 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
             ("undated grant", {"rows": [undated]}, "grant"),
             ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("shared graded gap", {"rows": [exception("test-pick: shared", "gap", paths=["server/api.py"])]}, "partial"),
+            ("shared graded out", {"rows": [exception("test-pick: shared", "out", paths=["server/api.py"])]}, "partial"),
             ("paths on another row", {"rows": [exception("ci: queue-ready", "gap", paths=["server/api.py"])]}, "paths"),
             ("grant with no time", {"rows": [dict(good, grant='owner, 2026-12-24: "ok ill allow"')]}, "grant"),
             ("grant with no quoted words", {"rows": [dict(good, grant="owner, 2026-12-24 19:32 CST: ok ill allow")]}, "grant"),

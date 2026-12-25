@@ -38,9 +38,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import children  # noqa: E402  the one reader of the child list and of the repos a lane merges in (lint/children.py)
+import git_reads  # noqa: E402  the one reader of the session records (hooks/git_reads.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
+from shared_names import AGENT_WAITING_TEXT  # noqa: E402  the waiting notice's text (hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -696,6 +698,23 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         vcs(origin, "init", "-q", "--bare", "-b", "main", ".")
         vcs(self.primary, "remote", "add", "origin", origin.replace("\\", "/"))
 
+    def real_origin(self, url):
+        """Sets the origin to a URL as a session holds it. git reads no config but the repo's own, so no rewrite changes the
+        URL, and it may use only the file protocol, so no case reaches the host."""
+        empty = os.path.join(self.root, "empty.gitconfig")
+        with open(empty, "w", encoding="utf-8"):
+            pass
+        self.pinned_env = dict(getattr(self, "pinned_env", {}), GIT_CONFIG_COUNT="0", GIT_CONFIG_GLOBAL=empty,
+                               GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file")
+        if vcs(self.primary, "remote").stdout.split():
+            vcs(self.primary, "remote", "remove", "origin")
+        vcs(self.primary, "remote", "add", "origin", url)
+
+    # A repo of the owner that no list names, in each form an origin takes. The last is what a cloud session's git proxy serves.
+    UNLISTED = ("https://github.com/swlshiv/made-up-unlisted", "https://github.com/SwlShiv/Made-Up-Unlisted.git",
+                "git@github.com:swlshiv/made-up-unlisted.git", "ssh://git@github.com/swlshiv/made-up-unlisted",
+                "http://local_proxy@127.0.0.1:1/git/swlshiv/made-up-unlisted")
+
     def route_lines(self, **run):
         lines = self.run_hook(**run)
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
@@ -774,10 +793,11 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
                 self.skipTest("the PATH with no python3 is a folder of symlinks")
             path = self.listed_clone()  # a readable list again, so only the missing python3 can stop a line
             self.assertTrue(os.path.isfile(path), "scope: no list")
-            self.pinned_env = {"PATH": self.path_without_python()}
+            self.real_origin("https://github.com/" + self.CHILD)
+            self.pinned_env["PATH"] = self.path_without_python()
             self.assertIsNone(shutil.which("python3", path=self.pinned_env["PATH"]), "scope: python3 is still on PATH")
-            self.assertEqual((self.route_lines(remote="true"), self.mail_lines(remote="true")), ([], []),
-                             "a line printed in another repo with no python3")  # run_hook asserts exit 0
+            self.assertEqual(self.route_lines(remote="true"), [], "a route in another repo with no python3")  # run_hook asserts exit 0
+            self.assertEqual(len(self.mail_lines(remote="true")), 1, "no single mail line in a repo of the owner with no python3")
 
     def path_without_python(self):
         """One folder linking every program on PATH but the pythons, to stand as the whole PATH."""
@@ -833,17 +853,17 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
     def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
         self.counted_clone("swlshiv/claude-settings.git")
         self_local, _, _ = self.route_cost()  # claude-settings is a constant match, so its local count is the floor
-        for name, routes in ((self.CHILD, 1), ("swlshiv/made-up-unlisted", 0)):
+        for name, routes in ((self.CHILD, 1), (self.UNLISTED[0], 0)):
             with self.subTest(origin=name):
-                self.move_origin(name)
+                (self.real_origin if "://" in name else self.move_origin)(name)
                 vcs(self.primary, "switch", "-q", "main")
                 local_off, _, _ = self.route_cost()
                 cloud_off, found, mail_off = self.route_cost(remote="true")
                 vcs(self.primary, "switch", "-q", "-C", "lane/some-step")
                 local_on, _, _ = self.route_cost()
                 cloud_on, _, mail_on = self.route_cost(remote="true")
-                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes,) * 3,
-                                 "scope: the counted starts print %d of each line" % routes)
+                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes, 1, 1),
+                                 "the counted starts print %d route lines and one mail line each" % routes)
                 self.assertGreater(local_on, 0, "control: the shim counted no python start")
                 self.assertLessEqual(cloud_off - local_off, 1, "a cloud start off a lane branch added more than one python start")
                 self.assertLessEqual(cloud_on - local_on, 1, "a cloud start on a lane branch added more than one python start")
@@ -876,17 +896,24 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         return [line for line in lines if self.MAIL in line]
 
-    def test_the_mail_line_prints_once_in_each_merge_repo_on_any_branch(self):
+    def test_the_mail_line_prints_once_in_each_repo_of_the_owner_on_any_branch(self):
         repos = sorted(children.merge_repos(self.listed_clone()))
         self.assertIn(self.CHILD, repos, "scope: the made-up child is not a merge repo of the fixture list")
-        for name in repos + ["SwlShiv/Claude-Settings"]:
-            self.move_origin(name)
+        self.assertNotIn("swlshiv/made-up-unlisted", repos, "scope: the unlisted repo is a merge repo of the fixture list")
+        origins = [(name, self.move_origin) for name in repos + ["SwlShiv/Claude-Settings"]]
+        for name, set_origin in origins + [(url, self.real_origin) for url in self.UNLISTED]:
+            set_origin(name)
             for branch in ("main", "lane/some-step"):
                 with self.subTest(origin=name, branch=branch):
                     vcs(self.primary, "switch", "-q", "-C", branch)
                     found = self.mail_lines(remote="true")
-                    self.assertEqual(len(found), 1, "no single mail line in a merge repo")
+                    self.assertEqual(len(found), 1, "no single mail line in a repo of the owner")
                     self.assertLessEqual(len(found[0]), 600, "the mail line is %d characters" % len(found[0]))
+        vcs(self.primary, "switch", "-q", "main")
+        for url in self.UNLISTED:
+            with self.subTest("no merge route", origin=url):
+                self.real_origin(url)
+                self.assertEqual(self.route_lines(remote="true"), [], "a merge route in an unlisted repo")
 
     def test_the_mail_line_names_the_mailbox_the_wait_and_the_triage(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -906,27 +933,39 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             self.assertTrue([part for part in re.split(r"\.\s", found[0]) if re.search(r"\bfree\b", part) and re.search(r"\bchat\b", part)],
                             "the mail line does not say to ask in its own chat when the triage lease is free")
 
-    def test_no_mail_line_locally_or_outside_the_merge_repos(self):
+    def test_no_mail_line_locally_or_for_an_origin_of_another_owner(self):
         self.listed_clone()
         self.move_origin(self.CHILD)
         self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line in the listed repo of the owner")
-        with self.subTest("local"):
-            self.assertEqual(self.mail_lines(), [])
-            self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
-        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
-            with self.subTest(cause):
-                self.move_origin(name)
-                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in a repo that is %s" % cause)
+        for url in (None,) + self.UNLISTED:
+            with self.subTest("local", origin=url or self.CHILD):
+                if url:
+                    self.real_origin(url)
+                self.assertEqual(self.mail_lines(), [])
+                self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
+        with self.subTest("another owner's, in the list"):
+            self.move_origin(self.STRANGER)
+            self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in another owner's repo")
+        for url in ("https://github.com/someone/made-up-unlisted", "https://github.com/swlshiv-evil/x",
+                    "git@github.com:swlshiv-evil/x.git", "https://github.com/someone/swlshiv",
+                    "http://local_proxy@127.0.0.1:1/git/swlshiv-evil/x", "https://example.com/swlshiv/x",
+                    "git@example.com:swlshiv/x.git", "https://github.com.example.com/swlshiv/x",
+                    "https://example.com/github.com/swlshiv/x"):
+            with self.subTest(origin=url):
+                self.real_origin(url)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line for an origin that is not the owner's")
 
-    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_claude_settings(self):
+    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_each_repo_of_the_owner(self):
         path = self.listed_clone()
         self.move_origin(self.CHILD)
         self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line with a readable list")
         for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
             break_it()
-            with self.subTest(cause, origin="listed"):
-                self.move_origin(self.CHILD)
-                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line with a list that is %s" % cause)
+            for url in ("https://github.com/" + self.CHILD, self.UNLISTED[2]):
+                with self.subTest(cause, origin=url):
+                    self.real_origin(url)
+                    self.assertEqual(len(self.mail_lines(remote="true")), 1, "no single mail line with a list that is %s" % cause)
+                    self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
             with self.subTest(cause, origin="claude-settings"):
                 self.move_origin("swlshiv/claude-settings.git")
                 self.assertEqual(len(self.mail_lines(remote="true")), 1, "claude-settings lost its mail line")
@@ -1053,18 +1092,32 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
     def grant_lines(self, **run):
         return [line for line in self.run_hook(**run) if self.GRANTS in line]
 
+    def test_the_details_command_quotes_a_checkout_path_with_a_space(self):
+        repo = os.path.join(self.root, "a child")
+        os.makedirs(repo)
+        vcs(repo, "init", "-q", ".")
+        vcs(repo, "remote", "add", "origin", "https://github.com/%s.git" % self.CHILD)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "child_start.py"), "", repo], capture_output=True,
+                              text=True, timeout=120)
+        lines = [line for line in done.stdout.splitlines() if line.startswith(self.LAG)]
+        self.assertEqual(len(lines), 1, "no single child repo line: %r %r" % (done.stdout, done.stderr[-300:]))
+        named = shlex.split(lines[0].split(" lag ", 1)[1])
+        self.assertEqual([os.path.realpath(native_path(p)) for p in named], [os.path.realpath(repo)], lines[0])
+
     def test_a_lagging_child_gets_one_line_and_an_in_shape_or_foreign_repo_none(self):
         self.listed_clone()
         self.repo_at(self.CHILD)
         lines = self.lag_lines()
         self.assertEqual(len(lines), 1, "no single child repo line in a child with no stamp and no layout mark: %r" % lines)
-        found = re.match(r"child repo: (\d+) setup item\(s\) missing: (.+); details: python3 (\S+)/lint/compliance_probes\.py lag \.$",
+        found = re.match(r"child repo: (\d+) setup item\(s\) missing: (.+); details: python3 (\S+)/lint/compliance_probes\.py lag (.+)$",
                          lines[0])
         self.assertTrue(found, "the line is not the stated form: %r" % lines[0])
         self.assertEqual(found.group(1), "2", "want the two items, layout mark and stamp: %r" % lines[0])
         self.assertIn("stamp", found.group(2), lines[0])
         self.assertTrue(os.path.isfile(os.path.join(native_path(found.group(3)), "lint", "compliance_probes.py")),
                         "the details command names no script: %r" % lines[0])
+        self.assertEqual([os.path.realpath(native_path(p)) for p in shlex.split(found.group(4))],
+                         [os.path.realpath(self.primary)], "the command does not name the checkout: %r" % lines[0])
         with self.subTest("another owner's repo"):
             self.repo_at(self.STRANGER)
             self.assertEqual(self.lag_lines(), [])
@@ -1088,11 +1141,14 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
             self.repo_at(self.CHILD)
             lines = self.lag_lines()
             self.assertEqual(len(lines), 1, "no single child repo line from an installed copy: %r" % lines)
-            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (.+) lag \.$", lines[0])
+            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (.+) lag (.+)$", lines[0])
             self.assertTrue(found, "an installed copy does not name the two items: %r" % lines[0])
             env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config)
-            details = subprocess.run([sys.executable, native_path(shlex.split(found.group(1))[0]), "lag", "."], capture_output=True, text=True,
-                                     cwd=self.primary, env=env, timeout=120)
+            below = os.path.join(self.primary, "sub folder")
+            os.makedirs(below, exist_ok=True)
+            script, folder = (native_path(shlex.split(part)[0]) for part in found.groups())
+            details = subprocess.run([sys.executable, script, "lag", folder], capture_output=True, text=True,
+                                     cwd=below, env=env, timeout=120)
             self.assertTrue(details.stdout.startswith("lag: out - 2 item(s)"),
                             "the named details command cannot run the check: %r %r" % (details.stdout, details.stderr[-300:]))
             with self.subTest("an installed copy of a child in shape"):
@@ -2725,6 +2781,31 @@ class GitFixtureMixin:
         vcs(self.primary, "update-ref", "refs/remotes/origin/trunk", sha)
         vcs(self.primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 
+    def make_origin(self):
+        """A bare origin that holds the checkout's main, with the stale grant files committed."""
+        self.origin_repo = os.path.join(self.root, "origin.git")
+        vcs(self.root, "init", "-q", "--bare", "-b", "main", "origin.git")
+        vcs(self.primary, "remote", "add", "origin", self.origin_repo)
+        self.set_grants(GRANT_STALE, GRANT_STALE_DOT)
+        self.commit("stale grants")
+        vcs(self.primary, "push", "-q", "origin", "main")
+
+    def advance_origin_main(self, commits=1, added=()):
+        """Another clone pushes `commits` commits to origin's main; the first carries fresh grants. The primary checkout
+        does not fetch them. `added` names more files the first commit adds, ignored ones too. Returns the new tip's sha."""
+        other = os.path.join(self.root, "other")
+        vcs(self.root, "clone", "-q", self.origin_repo, other)
+        self.put(os.path.join(other, "CLAUDE.md"), GRANT_FRESH)
+        self.put(os.path.join(other, ".claude", "CLAUDE.md"), GRANT_STALE_DOT)
+        for rel in added:
+            self.put(os.path.join(other, *rel.split("/")), "from origin\n")
+        vcs(other, "add", "-f", "--", "CLAUDE.md", ".claude/CLAUDE.md", *added)
+        vcs(other, "commit", "-q", "-m", "fresh grants at origin")
+        for number in range(2, commits + 1):
+            vcs(other, "commit", "-q", "--allow-empty", "-m", "origin commit %d" % number)
+        vcs(other, "push", "-q", "origin", "HEAD:main")
+        return vcs(other, "rev-parse", "HEAD").stdout.strip()
+
     def run_checked(self, session_cwd=None, path_dir=None, fetch_timeout="30", trace_file=None):
         """The hook's lines, after a control: the hook ran and printed its checkout line."""
         lines = self.run_hook(session_cwd=session_cwd, path_dir=path_dir, fetch_timeout=fetch_timeout,
@@ -3126,26 +3207,7 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
 
     def setUp(self):
         super().setUp()
-        self.origin_repo = os.path.join(self.root, "origin.git")
-        vcs(self.root, "init", "-q", "--bare", "-b", "main", "origin.git")
-        vcs(self.primary, "remote", "add", "origin", self.origin_repo)
-        self.set_grants(GRANT_STALE, GRANT_STALE_DOT)
-        self.commit("stale grants")
-        vcs(self.primary, "push", "-q", "origin", "main")
-
-    def advance_origin_main(self, commits=1):
-        """Another clone pushes `commits` commits to origin's main; the first carries fresh grants. The primary checkout
-        does not fetch them. Returns the new tip's sha."""
-        other = os.path.join(self.root, "other")
-        vcs(self.root, "clone", "-q", self.origin_repo, other)
-        self.put(os.path.join(other, "CLAUDE.md"), GRANT_FRESH)
-        self.put(os.path.join(other, ".claude", "CLAUDE.md"), GRANT_STALE_DOT)
-        vcs(other, "add", "-f", "--", "CLAUDE.md", ".claude/CLAUDE.md")
-        vcs(other, "commit", "-q", "-m", "fresh grants at origin")
-        for number in range(2, commits + 1):
-            vcs(other, "commit", "-q", "--allow-empty", "-m", "origin commit %d" % number)
-        vcs(other, "push", "-q", "origin", "HEAD:main")
-        return vcs(other, "rev-parse", "HEAD").stdout.strip()
+        self.make_origin()
 
     def checkout_lane(self):
         vcs(self.primary, "checkout", "-q", "-b", "lane-x")
@@ -5388,6 +5450,394 @@ def share_steps(text):
         if SHARE_TAKE in line:
             steps.append(("take", None))
     return steps
+
+
+# The line a start or an owner prompt prints when it moved the checkout: "moved X to Y, N commits".
+MOVED = re.compile(r"moved ([0-9a-f]{7,40}) to ([0-9a-f]{7,40}), (\d+) commits?")
+OWNER_PROMPT = "what is next?"
+# A git subcommand that reaches a remote, as GIT_TRACE writes it.
+NETWORK_GIT = re.compile(r"trace: built-in: git (?:fetch|fetch-pack|ls-remote|pull|push|clone|remote update|remote show)\b.*")
+# Prompts a tool or another session sends. None of them is the owner's.
+MACHINE_PROMPTS = (
+    "<task-notification>\n<task-id>z9</task-id>\n<status>completed</status>\n</task-notification>",
+    '<cross-session-message from="local_0">\ndone\n</cross-session-message>',
+)
+
+
+class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTests):
+    """Ruling fast-forward-clean-start and card 1383 option a. At a session start or an owner prompt, a session
+    fast-forwards its own clean checkout to origin/main, on the default branch or on a branch with no commits of its
+    own, and prints one "moved X to Y, N commits" line. A start fetches origin/main first. A prompt makes no network
+    call (decision stale-install-cost): it moves only to the origin/main already fetched. Each case that holds the checkout still ends with its control:
+    with the one blocker gone, the same checkout moves."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def setUp(self):
+        super().setUp()
+        # The fixture's git and the hook's git read one config: the machine's system config and an empty global one.
+        # With two configs, core.autocrlf in one of them makes a checkout that the other wrote look changed.
+        empty = os.path.join(self.root, "gitconfig-empty")
+        self.put(empty, "")
+        pinned = mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=empty)
+        pinned.start()
+        self.addCleanup(pinned.stop)
+        self.make_origin()
+
+    def fall_behind(self, fetched=False, **kwargs):
+        """Origin's main gains two commits, which the checkout has fetched only with `fetched`. Returns (the checkout's
+        HEAD, origin's new tip)."""
+        old = self.head_sha()
+        new = self.advance_origin_main(commits=2, **kwargs)
+        self.assertNotEqual(old, new, "scope: origin did not move")
+        if fetched:
+            vcs(self.primary, "fetch", "-q", "origin")
+        return old, new
+
+    def branch_now(self):
+        return vcs(self.primary, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+    def start(self, source="startup"):
+        return "\n".join(self.run_hook(source=source))
+
+    def fire(self, event, session_id=SESSION, reason=None, trace_file=None, **fields):
+        """The output of every command of this repo's settings.json for `event`, run as the harness runs them, with the
+        config folder's hooks and lint folders linked to this tree. The case names no script, so the behaviour may live
+        in any of them. `reason` is what a matcher of the event is tested against, such as "clear"."""
+        for name in ("hooks", "lint"):
+            link = os.path.join(self.config, name)
+            if not os.path.islink(link):
+                self.link_to(os.path.join(HERE, "..", name), link)
+        home = os.path.join(self.root, "home")
+        os.makedirs(home, exist_ok=True)
+        _argv, env, _payload, where = self.hook_launch(trace_file=trace_file)
+        env.update(HOME=home)
+        env.pop("MAILBOX_REPO", None)  # the mail poll has its own network call, and the caller's mailbox is real
+        env.pop("CLAUDE_CODE_SESSION_ID", None)  # the caller's own session
+        body = dict({"hook_event_name": event, "session_id": session_id, "cwd": where.replace("\\", "/")},
+                    **{key: value for key, value in fields.items() if value is not None})
+        if "transcript_path" in body:
+            body["transcript_path"] = body["transcript_path"].replace("\\", "/")
+        with open(os.path.join(HERE, "..", "settings.json"), encoding="utf-8") as handle:
+            groups = json.load(handle)["hooks"][event]
+        commands = [hook["command"] for group in groups for hook in group["hooks"]
+                    if not group.get("matcher") or (reason and re.fullmatch(group["matcher"], reason))]
+        self.assertTrue(commands, "scope: settings.json has no %s command" % event)
+        out = []
+        for command in commands:
+            answer = subprocess.run([sh_exe(), "-c", command], input=json.dumps(body), capture_output=True, text=True,
+                                    env=env, cwd=where, timeout=120)
+            out.append(answer.stdout)
+        return "\n".join(out)
+
+    def prompt(self, text=OWNER_PROMPT, transcript=None, trace_file=None, session_id=SESSION):
+        return self.fire("UserPromptSubmit", session_id=session_id, trace_file=trace_file, prompt=text,
+                         transcript_path=transcript)
+
+    def write_records(self, transcript, records):
+        self.put(transcript, "".join(
+            json.dumps(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % number)) + "\n"
+            for number, record in enumerate(records)))
+
+    @staticmethod
+    def launch_records(tool, given, result, said):
+        """The two transcript records of one tool call that starts a job."""
+        return [{"type": "assistant", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": tool, "input": given}]}},
+                {"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}]
+
+    @staticmethod
+    def ended_notice(job, summary=None):
+        """A completed notice as the transcript queues it, with `summary` when given."""
+        return {"type": "queue-operation", "operation": "enqueue", "content":
+                "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n%s</task-notification>"
+                % (job, "<summary>%s</summary>\n" % summary if summary else "")}
+
+    def assert_held(self, output, old, why):
+        self.assertEqual(self.head_sha(), old, "the checkout moved %s" % why)
+        self.assertIsNone(MOVED.search(output), "a moved line printed %s: %r" % (why, output))
+
+    def assert_moved(self, output, old, new, why):
+        self.assertEqual(self.head_sha(), new, "the checkout did not move to origin/main %s" % why)
+        found = MOVED.findall(output)
+        self.assertEqual(len(found), 1, "want one moved line %s, got %r" % (why, output))
+        before, after, count = found[0]
+        self.assertTrue(old.startswith(before) and new.startswith(after), "the line names %s to %s, not %s to %s"
+                        % (before, after, old, new))
+        self.assertEqual(count, "2", "the line's commit count")
+
+    def session_record(self, session_id, cwd):
+        """A session record of the platform for a live process in `cwd`. Returns the call that ends that session."""
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+        record = {"pid": proc.pid, "sessionId": session_id, "cwd": cwd, "startedAt": int(time.time() * 1000)}
+        path = os.path.join(self.config, "sessions", "%d.json" % proc.pid)
+        self.put(path, json.dumps(record))
+
+        def end():
+            proc.stdin.close()
+            proc.wait(timeout=60)
+
+        self.addCleanup(end)
+        self.assertIs(git_reads.session_is_live(record), True, "scope: the fixture's session does not read as live")
+        return end
+
+    def test_a_clean_default_branch_behind_origin_moves_at_startup(self):
+        # Also the allowed neighbours: this session's own record, and a live session in a linked worktree under the
+        # checkout, which has a checkout of its own.
+        nested = os.path.join(self.primary, ".claude", "worktrees", "agent-other")
+        vcs(self.primary, "worktree", "add", "-q", "--detach", nested, "HEAD")
+        self.session_record(SESSION, self.primary)
+        self.session_record("another-session", nested)
+        # An agent's own worktree is left. Its control is a linked worktree with another name.
+        trees = os.path.join(self.primary, ".claude", "worktrees")
+        agent, plain = os.path.join(trees, "agent-a1"), os.path.join(trees, "plain")
+        vcs(self.primary, "worktree", "add", "-q", "-b", "agent-branch", agent, "HEAD")
+        vcs(self.primary, "worktree", "add", "-q", "-b", "plain-branch", plain, "HEAD")
+        old, new = self.fall_behind()
+        self.assert_moved(self.start(), old, new, "at a startup start")
+        self.assertEqual(self.branch_now(), "main", "the move left its branch")
+
+        def head(tree):
+            return vcs(tree, "rev-parse", "HEAD").stdout.strip()
+
+        output = "\n".join(self.run_hook(source="startup", session_cwd=agent))
+        self.assertEqual(head(agent), old, "an agent's worktree moved")
+        self.assertIsNone(MOVED.search(output), "a moved line printed in an agent's worktree: %r" % output)
+        output = "\n".join(self.run_hook(source="startup", session_cwd=plain))
+        self.assertEqual(head(plain), new, "a linked worktree that is no agent's did not move: %r" % output)
+
+    def test_a_branch_with_no_commits_of_its_own_moves_and_stays_on_its_branch(self):
+        vcs(self.primary, "checkout", "-q", "-b", "idle")
+        old, new = self.fall_behind()
+        self.assert_moved(self.start(), old, new, "on a branch with no commits of its own")
+        self.assertEqual(self.branch_now(), "idle", "the move left its branch")
+
+    def test_a_branch_with_a_commit_of_its_own_is_left(self):
+        base = self.head_sha()
+        vcs(self.primary, "checkout", "-q", "-b", "lane-x")
+        self.commit("work of its own")
+        old, new = self.fall_behind()
+        self.assert_held(self.start(), old, "with a commit of its own")
+        vcs(self.primary, "checkout", "-q", "-b", "idle", base)
+        self.assert_moved(self.start(), base, new, "on an idle branch at the same base")
+        # The local branch has no commit of its own: only its remote branch does.
+        for remote in ("same-name", "other-name"):
+            vcs(self.primary, "push", "-q", "origin", "lane-x:refs/heads/" + remote)
+        for local, remote, track in (("same-name", "same-name", False), ("renamed", "other-name", True)):
+            with self.subTest(remote_branch="its upstream" if track else "origin/<branch>"):
+                vcs(self.primary, "checkout", "-q", "-b", local, base)
+                if track:
+                    vcs(self.primary, "branch", "-q", "--set-upstream-to=origin/" + remote)
+                self.assert_held(self.start(), base, "under a remote branch with commits origin/main lacks")
+                vcs(self.primary, "checkout", "-q", "-B", local, base)
+                # Control: the remote branch holds nothing that main lacks.
+                vcs(self.primary, "push", "-q", "-f", "origin", base + ":refs/heads/" + remote)
+                self.assert_moved(self.start(), base, new, "once the remote branch held nothing of its own")
+
+    def test_a_detached_head_is_left(self):
+        vcs(self.primary, "checkout", "-q", "--detach")
+        old, new = self.fall_behind()
+        self.assert_held(self.start(), old, "on a detached HEAD")
+        vcs(self.primary, "checkout", "-q", "main")
+        self.assert_moved(self.start(), old, new, "on main")
+
+    def test_an_uncommitted_or_untracked_file_holds_the_checkout(self):
+        old, new = self.fall_behind()
+        edited = os.path.join(self.primary, "f.txt")
+        self.put(edited, "edited\n")
+        self.assert_held(self.start(), old, "with an uncommitted edit")
+        self.put(edited, "base\n")
+        stray = os.path.join(self.primary, "stray.txt")
+        self.put(stray, "stray\n")
+        self.assert_held(self.start(), old, "with an untracked file")
+        os.remove(stray)
+        self.assert_moved(self.start(), old, new, "once the tree was clean")
+
+    def test_an_ignored_file_at_a_path_origin_adds_is_not_overwritten(self):
+        # Also an ignored file under a folder that origin replaces with a file, and an ignored symlink that is a parent
+        # of an added path.
+        old, new = self.fall_behind(added=(".claude/notes.txt", ".claude/box", ".claude/link/added.txt"))
+        claude = os.path.join(self.primary, ".claude")
+        target = os.path.join(self.root, "outside")
+        os.makedirs(target)
+        link = os.path.join(claude, "link")
+
+        def content(path):
+            if not os.path.isfile(path):
+                return None
+            with open(path, encoding="utf-8") as handle:
+                return handle.read()
+
+        for name, mine in (("a file at an added path", os.path.join(claude, "notes.txt")),
+                           ("a folder origin replaces with a file", os.path.join(claude, "box", "notes.txt")),
+                           ("a symlink that is a parent of an added path", link)):
+            with self.subTest(ignored=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each state starts from the same place
+                os.makedirs(claude, exist_ok=True)
+                if mine == link:
+                    self.link_to(target, link)
+                else:
+                    self.put(mine, "mine\n")
+                output = self.start()
+                if mine == link:
+                    self.assertTrue(os.path.islink(link), "the move replaced an ignored symlink: %r" % output)
+                else:
+                    self.assertEqual(content(mine), "mine\n", "the move destroyed an ignored file: %r" % output)
+                self.assert_held(output, old, "over %s" % name)
+                os.remove(mine)
+                if os.path.dirname(mine) != claude:
+                    os.rmdir(os.path.dirname(mine))
+                self.assert_moved(self.start(), old, new, "once %s was gone" % name)
+
+    def test_a_merge_or_am_in_progress_holds_the_checkout(self):
+        base = self.head_sha()
+        vcs(self.primary, "checkout", "-q", "-b", "side")
+        self.commit("side work")
+        vcs(self.primary, "checkout", "-q", "main")
+        old, new = self.fall_behind()
+        self.assertEqual(base, old, "scope: main moved")
+        vcs(self.primary, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "side")
+        self.assertEqual(vcs(self.primary, "status", "--porcelain").stdout, "", "scope: the merge left the tree dirty")
+        self.assert_held(self.start(), old, "during a merge")
+        vcs(self.primary, "merge", "--abort")
+        patch = os.path.join(self.root, "bad.patch")
+        self.put(patch, "From: a <a@example.invalid>\nSubject: x\n\n---\ndiff --git a/f.txt b/f.txt\n"
+                        "--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-absent\n+new\n")
+        am = subprocess.run([VCS, "-C", self.primary, *IDENT, "am", patch], capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(am.returncode, 0, "scope: the patch applied")
+        self.assertTrue(os.path.isdir(os.path.join(self.primary, ".git", "rebase-apply")), "scope: no am in progress")
+        self.assertEqual(vcs(self.primary, "status", "--porcelain").stdout, "", "scope: the am left the tree dirty")
+        self.assert_held(self.start(), old, "during an am")
+        vcs(self.primary, "am", "--abort")
+        self.assert_moved(self.start(), old, new, "once nothing was in progress")
+
+    def test_a_checkout_another_live_session_shares_is_left_until_that_session_ends(self):
+        sub = os.path.join(self.primary, "sub")
+        os.makedirs(sub)
+        old, new = self.fall_behind()
+        end = self.session_record("another-session", sub)
+        self.assert_held(self.start(), old, "under another live session")
+        end()
+        self.assert_moved(self.start(), old, new, "once the other session had ended")
+
+    def test_a_compact_start_leaves_the_checkout_and_a_startup_moves_it(self):
+        old, new = self.fall_behind()
+        self.assert_held(self.start(source="compact"), old, "at a compact start")
+        self.assert_moved(self.start(), old, new, "at a startup start")
+
+    def test_an_owner_prompt_moves_the_checkout_and_a_machine_prompt_does_not(self):
+        old, new = self.fall_behind(fetched=True)
+        # Origin gains one more commit that the checkout has not fetched.
+        other = os.path.join(self.root, "other")
+        vcs(other, "commit", "-q", "--allow-empty", "-m", "not fetched")
+        vcs(other, "push", "-q", "origin", "HEAD:main")
+        for text in MACHINE_PROMPTS:
+            with self.subTest(prompt=text.split(">")[0]):
+                self.assert_held(self.prompt(text), old, "on a prompt the owner did not send")
+        trace = os.path.join(self.root, "git-trace.log")
+        output = self.prompt(trace_file=trace)
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            calls = handle.read()
+        self.assertIn("trace: built-in: git ", calls, "scope: the trace recorded no git call of the prompt")
+        self.assertEqual(NETWORK_GIT.findall(calls), [], "an owner prompt ran a network git call")
+        self.assert_moved(output, old, new, "on an owner prompt")
+
+    def test_an_owner_prompt_waits_while_an_agent_or_a_background_command_runs(self):
+        # Each kind of job the harness starts, with the result it writes to a session's transcript.
+        old, new = self.fall_behind(fetched=True)
+        transcript = os.path.join(self.root, "transcript.jsonl")
+        output = os.path.join(self.root, "tasks", "shell2.output")
+        jobs = (
+            ("a background command", "shell1", "Bash", {"backgroundTaskId": "shell1"}, "launched"),
+            ("a background command with an output file", "shell2", "Bash",
+             {"backgroundTaskId": "shell2", "backgroundOutputPath": output},
+             "Command running in background with ID: shell2. Output is being written to: %s. You will be notified "
+             "when it completes." % output),
+            ("an agent", "agent1", "Agent", {"isAsync": True, "status": "async_launched", "agentId": "agent1"},
+             "launched"),
+            ("a Monitor", "monitor1", "Monitor", {"taskId": "monitor1", "timeoutMs": 300000, "persistent": False},
+             "Monitor started (task monitor1, expires in 300s unless the source ends first)."),
+            ("a Workflow", "wflow1", "Workflow",
+             {"status": "async_launched", "taskId": "wflow1", "taskType": "local_workflow", "runId": "wf_1"},
+             "Workflow launched in background. Task ID: wflow1"),
+        )
+
+        # A foreground agent that completed, then a SendMessage that resumes it: it now runs in the background. The
+        # resume has the shape of resume_records in test_stall_watch_stop.py.
+        resume = {"success": True, "message": "Resuming agent agent2", "resumedAgentId": "agent2",
+                  "pin": {"id": "agent2", "name": "agent2", "ref": "10a5fe"}}
+        send = [{"type": "assistant", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t2", "name": "SendMessage",
+                     "input": {"to": "agent2", "summary": "Continue", "message": "Continue and report again."}}]}},
+                {"type": "user", "toolUseResult": resume, "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t2",
+                     "content": [{"type": "text", "text": json.dumps(resume)}]}]}}]
+        jobs = [(name, job, tool, {"run_in_background": True}, result, said, [])
+                for name, job, tool, result, said in jobs]
+        jobs.append(("a resumed foreground agent", "agent2", "Agent", {},
+                     {"status": "completed", "agentId": "agent2"}, "done", send))
+
+        for name, job, tool, given, result, said, later in jobs:
+            with self.subTest(job=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
+                self.put(output, "still working\n")
+                records = self.launch_records(tool, given, result, said) + later
+                self.write_records(transcript, records)
+                self.assert_held(self.prompt(transcript=transcript), old, "while %s runs" % name)
+                if "agent" in name:
+                    # The agent ended its turn, but its own background work still runs.
+                    records.append(self.ended_notice(job, 'Agent "x" %s' % AGENT_WAITING_TEXT))
+                    self.write_records(transcript, records)
+                    self.assert_held(self.prompt(transcript=transcript), old,
+                                     "while %s waits on its own background work" % name)
+                self.write_records(transcript, records + [self.ended_notice(job)])
+                self.assert_moved(self.prompt(transcript=transcript), old, new, "once %s had ended" % name)
+
+    def test_after_a_clear_an_owner_prompt_waits_for_a_job_the_same_process_still_runs(self):
+        # /clear gives the same process a new session id and a new transcript, which holds no launch record.
+        old, new = self.fall_behind(fetched=True)
+        project = os.path.join(self.config, "projects", "p")
+        output = os.path.join(self.root, "tasks", "shell2.output")
+        record_path = os.path.join(self.config, "sessions", "%d.json" % os.getpid())
+        started = git_reads._process_start_ms(os.getpid())  # this process stands for the session's process
+
+        def process_runs(session_id):
+            record = {"pid": os.getpid(), "sessionId": session_id, "cwd": self.primary, "startedAt": started}
+            self.put(record_path, json.dumps(record))
+            self.assertIs(git_reads.session_is_live(record), True, "scope: the session does not read as live")
+
+        jobs = (
+            ("a background command", "shell2", self.launch_records(
+                "Bash", {"run_in_background": True}, {"backgroundTaskId": "shell2", "backgroundOutputPath": output},
+                "Command running in background with ID: shell2. Output is being written to: %s. You will be notified "
+                "when it completes." % output)),
+            ("an agent", "agent1", self.launch_records(
+                "Agent", {"run_in_background": True},
+                {"isAsync": True, "status": "async_launched", "agentId": "agent1"}, "launched")),
+        )
+        for number, (name, job, records) in enumerate(jobs):
+            with self.subTest(job=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
+                before, after = "before-clear-%d" % number, "after-clear-%d" % number
+                first, second = (os.path.join(project, sid + ".jsonl") for sid in (before, after))
+                self.put(output, "still working\n")
+                process_runs(before)
+                self.write_records(first, records)
+                self.fire("SessionEnd", session_id=before, reason="clear", transcript_path=first)
+                process_runs(after)
+                cleared = {"type": "user", "message": {"role": "user", "content": "/clear"}}
+                self.write_records(second, [cleared])
+                self.fire("SessionStart", session_id=after, reason="clear", source="clear", transcript_path=second)
+                self.assert_held(self.prompt(transcript=second, session_id=after), old,
+                                 "after a clear, while %s runs" % name)
+                # Control: the job ends. The notice stands in both transcripts, and the output file says so.
+                self.put(output, "done\n[exited with code 0]\n")
+                self.write_records(first, records + [self.ended_notice(job)])
+                self.write_records(second, [cleared, self.ended_notice(job)])
+                self.assert_moved(self.prompt(transcript=second, session_id=after), old, new,
+                                  "once %s had ended" % name)
 
 
 class SessionStartSharedCapCountTests(unittest.TestCase):

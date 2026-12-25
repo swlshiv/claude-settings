@@ -774,18 +774,27 @@ def _is_blind(reason: str) -> bool:
     return reason.startswith("unreadable-subject")
 
 
+# {tree path: the tracked files not on disk at its last `_hidden_edit_keep` listing}. `remove_worktree` takes
+# the entry: the listing it asks for just before a remove then tells what that remove deleted, at no git start.
+_MISSING_AT_LISTING = {}
+
+
 def _hidden_edit_keep(path: str):
     """The keep decision for tree PATH when a file under assume-unchanged or skip-worktree is on disk and
-    differs from its index entry, so git status does not show the edit, or when a read failed. Else None."""
+    differs from its index entry, so git status does not show the edit, or when a read failed. Else None.
+    The same listing fills _MISSING_AT_LISTING."""
     # Without the setting, git shows no skip-worktree bit on a present file outside a sparse cone.
     listed = git_reads._git(path, "-c", "sparse.expectFilesOutsideOfPatterns=true",
-                            "ls-files", "-v", "-s", "-z", binary=True)
+                            "ls-files", "-v", "-s", "--deleted", "-z", binary=True)
     if listed is None or listed.returncode != 0:
         return _blind(path, NO_HIDDEN)
     differs, files = [], {}  # FILES: {name: blob} of the flagged regular files on disk
+    gone = _MISSING_AT_LISTING[path] = set()
     for record in listed.stdout.split(b"\0"):
         head, _, raw = record.partition(b"\t")
         parts = head.decode("ascii", "replace").split()
+        if len(parts) == 4 and parts[0] in ("R", "r"):
+            gone.add(raw)
         if len(parts) != 4 or not (parts[0].islower() or parts[0] == "S"):  # lowercase: assume-unchanged
             continue
         mode, blob, name = parts[1], parts[2], os.fsdecode(raw)
@@ -1046,7 +1055,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     ENTRY["archive_unpushed"] (absent by default; set with `archive_dirty`) lets an unlocked tree directly
     under `.claude/worktrees/` with unpushed commits pass, clean or (under `archive_dirty`) dirty, once idle 4 hours (agent tree) or 24 (any other),
     ATTENDED or not: after the live-session and process checks, `_unpushed_verdict` makes it a keep, or a `reap`
-    with `unpushed_head` for the caller to archive before it judges the tree again."""
+    with `unpushed_head` for the caller to archive before it judges the tree again.
+    ENTRY["restore_cut_short"] (absent by default; a confirmed sweep sets it): a dirty tree that passes every other check gets
+    the files a cut-short remove deleted back first (`_restore_cut_short`), and is judged again."""
     lock_idle = None  # an agent lock's idle is read even when attended, and before any status
     if AGENT_LOCK_RE.match(entry.get("locked_reason") or ""):
         lock_idle = entry["idle"] if "idle" in entry else worktree_idle_seconds(entry["path"])
@@ -1074,6 +1085,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision
 
     def settle(decision):
+        if dirty_tree and entry.get("restore_cut_short") and _restore_cut_short(where, entry, True):
+            return decide_worktree(where, dict(entry, restore_cut_short=False), attended, agent_rule, batch,
+                                   fast, own_lock_rule)
         return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
     if dirty is None:
@@ -3256,23 +3270,27 @@ def _admin_dir(path: str):
     return answer.stdout.strip()
 
 
-def _restore_cut_short(where: str, entry: dict):
+def _restore_cut_short(where: str, entry: dict, full_sweep: bool = False):
     """`git_reads._git` stops `git worktree remove` (at 10 s in the SessionEnd run, else on a hang), which
     can leave a tree half deleted. `remove_worktree` writes REMOVAL_MARKER before each remove. When
-    the marker is there and every dirty line is a deleted tracked file, this writes the missing
-    files back from the index (`checkout-index` without -f never overwrites a file that exists), so
-    `decide_worktree` sees a clean tree and the next remove finishes the job. No --force anywhere.
+    the marker is there and the dirty lines are only deleted tracked files and untracked paths, with
+    one deletion or more, this writes the missing files back from the index (`checkout-index` without
+    -f never overwrites a file that exists) and returns True. The tree is then judged on what is left.
+    Untracked paths are expected: with `.gitignore` deleted, the folders it ignored show. No --force
+    anywhere.
     LIMIT: when the cut-short remove already deleted the tree's `.git` file, git cannot read the
     tree, so it is kept as unreadable and needs a person.
-    A failed remove can leave the marker on an intact tree, where a deletion may be
-    a person's own. So the write-back runs only when the lock, session and process checks that
-    `decide_worktree` runs after its clean check would pass. Any failed read writes nothing."""
+    A marker can stay on a tree a person then changes, so the write-back runs only when the lock,
+    session and process checks that `decide_worktree` runs after its clean check would pass. With
+    FULL_SWEEP, an archive opt-out and a hidden edit stop it too: the sweep would keep that tree.
+    Any failed read writes nothing."""
     path = entry["path"]
     admin = _admin_dir(path)
     if not admin or not os.path.isfile(os.path.join(admin, REMOVAL_MARKER)):
         return
     dirty = git_reads.porcelain(path)
-    if not dirty or not all(line.startswith(" D ") for line in dirty):
+    if (not dirty or not all(line.startswith((" D ", "??")) for line in dirty)
+            or not any(line.startswith(" D ") for line in dirty)):
         return
     locked = git_reads.worktree_locked(where, path)
     if locked is None or (locked and finish_gated_lock_verdict(
@@ -3283,7 +3301,24 @@ def _restore_cut_short(where: str, entry: dict):
     inside, _unreadable = processes_in_before_removal(path)
     if inside != []:
         return
-    git_reads._git(path, "checkout-index", "--all", "--quiet")  # the decide below reads the result
+    if full_sweep and (_archive_opt_out(where, path)[0] or _hidden_edit_keep(path)):
+        return
+    git_reads._git(path, "checkout-index", "--all", "--quiet")  # the decide that follows reads the result
+    return True
+
+
+def _drop_marker_of_intact_tree(path: str, marker: str, before):
+    """After a remove that failed: delete MARKER when the remove deleted no tracked file, BEFORE being
+    the tracked files already missing then. A failed read, or a tree with no `.git`, keeps it."""
+    if not os.path.lexists(os.path.join(path, ".git")):
+        return  # git would answer for the repository above this folder
+    listed = git_reads._git(path, "ls-files", "-z", "--deleted", binary=True)
+    if listed is None or listed.returncode != 0 or set(listed.stdout.split(b"\0")) - before - {b""}:
+        return
+    try:
+        os.remove(marker)
+    except OSError:
+        pass
 
 
 _LOCK_UNREADABLE = object()
@@ -3397,6 +3432,7 @@ def remove_worktree(root: str, path: str, decision: dict):
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
         return
     hidden = _hidden_edit_keep(path)
+    gone = _MISSING_AT_LISTING.pop(path, set())  # missing before the remove
     if hidden:
         if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
             decision["relocked"] = relock_worktree(root, path, decision)
@@ -3421,8 +3457,10 @@ def remove_worktree(root: str, path: str, decision: dict):
         decision["error"] = "remove failed: %s" % (
             answer.stderr.strip() if answer is not None else
             "git gave no answer (cut short at its time limit, or git did not start); a later "
-            "agent end finishes a cut-short remove"
+            "agent end or full sweep finishes a cut-short remove"
         )
+        if admin:
+            _drop_marker_of_intact_tree(path, os.path.join(admin, REMOVAL_MARKER), gone)
         if decision.get("unlock"):
             # The lock came off for this removal only. Put it back, so the worktree is no
             # less guarded than before, and say which way it went.
@@ -3452,10 +3490,17 @@ NO_ARCHIVE_MARKER = ".no-archive"
 ARCHIVE_REF_PREFIX = "refs/heads/archive/"
 ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix hooks/guard_push_delete.py ARCHIVE_COPY_SUFFIX reads
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
-ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
-ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
+ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # a file over this is not read and its tree is kept, unless HEAD holds its path
+# The cap for a path HEAD holds. A large tracked file is ordinary work, and HEAD's version excuses its old matches. A
+# large new file is more likely data, and every match in it keeps the tree.
+ARCHIVE_SCAN_HELD_FILE_BYTES = 4 << 20
+ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's files; the file past it is not read
 ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
 ARCHIVE_HELD_LINES_AFTER = 5  # time-pinned-ok: a count of lines under a match, set by no outside system: `password: |` puts its value below the name
+# A run of at most this many lines is looked up in a set of HEAD's runs of the same length; a longer one is searched
+# for in HEAD's whole text. A set holds HEAD's text once for each line of its run length, so a long length costs more
+# memory than the few matches that long can save in time.
+ARCHIVE_HELD_SET_LINES = 12  # time-pinned-ok: a count of lines, set by no outside system
 # A line that ends, before trailing space or a comment, in a mark that puts the value below it. The `:` of a URL's
 # `://` is not one.
 ARCHIVE_VALUE_BELOW_RE = re.compile(r"(?:[|>][-+]?|[(\[{=\\]|:(?!//|#))(?=\s*(?:$|#|//|/\*|--\s))")
@@ -3506,7 +3551,19 @@ def _held_matcher(text: str, held: str):
     and last line is judged once."""
     breaks = [found.start() for found in re.finditer("\n", text)]
     ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
-    padded, judged = "\n" + ended(held), {}
+    held = ended(held)
+    padded = "\n" + held  # built once: a search per long run reads it
+    starts = [0] + [found.end() for found in re.finditer("\n", held)]  # of each line of HELD, then its end
+    judged, windows = {}, {}
+
+    def in_held(run):
+        count = run.count("\n")
+        if count > ARCHIVE_HELD_SET_LINES:
+            return "\n" + run in padded
+        if count not in windows:
+            # the set keeps each run's own text, so a hash collision excuses nothing
+            windows[count] = {held[begin:end] for begin, end in zip(starts, starts[count:])}
+        return run in windows[count]
 
     def holds(match):
         pair = (bisect.bisect_left(breaks, match.start()),
@@ -3519,7 +3576,7 @@ def _held_matcher(text: str, held: str):
             line = text[start_of(last):breaks[last] if last < len(breaks) else len(text)]
             judged[pair] = (not any(line.count(quote) % 2 for quote in ('"""', "'''"))
                             and not ARCHIVE_VALUE_BELOW_RE.search(line)
-                            and "\n" + ended(run) in padded)
+                            and in_held(ended(run)))
         return judged[pair]
 
     return holds
@@ -3549,10 +3606,14 @@ def _token_kind(added_text: str, held=None):
     return ""
 
 
-def _blob_reads(path: str, blobs):
+def _blob_reads(path: str, blobs, cap):
     """`{sha: bytes}` for the index blobs BLOBS (`(name, sha)` pairs), read in two git runs: the sizes, then
-    the content of each blob under the file cap. A sha past the cap is left out. None when a read failed."""
-    shas = sorted({sha for _name, sha in blobs})
+    the content of each blob under the cap of any of its names. CAP gives a name's cap, and is asked only for a
+    blob over ARCHIVE_SCAN_FILE_BYTES. A sha past the cap is left out. None when a read failed."""
+    names = {}
+    for name, sha in blobs:
+        names.setdefault(sha, []).append(name)
+    shas = sorted(names)
     if not shas:
         return {}
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
@@ -3571,7 +3632,7 @@ def _blob_reads(path: str, blobs):
             sha, kind, size = (line.split() + ["", "", ""])[:3]
             if kind != "blob":
                 return None
-            if int(size) <= ARCHIVE_SCAN_FILE_BYTES:
+            if int(size) <= ARCHIVE_SCAN_FILE_BYTES or any(int(size) <= cap(name) for name in names[sha]):
                 small.append(sha)
         data = run("--batch", small) if small else b""
         if data is None:
@@ -3600,26 +3661,42 @@ def _head_blobs(path: str, head: str):
 
 
 def _content_scan(path: str, head: str, names, blobs=(), fresh=()):
-    """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
-    one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
+    """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", (name, cap))` for the
+    first one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
     `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
     tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
     are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
-    caps. A link is not followed: its target text is scanned, as git stores it. A match that commit HEAD's
-    version of the same path already holds does not count (`_token_kind`), unless the path is in FRESH, the
-    untracked files. A HEAD version counts toward the total cap, and one that is not read excuses nothing."""
+    caps. A file's cap goes by its path, never its blob: ARCHIVE_SCAN_HELD_FILE_BYTES when HEAD holds the path, else
+    ARCHIVE_SCAN_FILE_BYTES. A link is not followed: its target text is scanned, as git stores it. A match that
+    commit HEAD's version of the same path already holds does not count (`_token_kind`), unless the path is in FRESH,
+    the untracked files. A HEAD version counts toward the total cap, and one that is not read excuses nothing."""
     if _secret_shapes() is None:
         return None, None
     total = 0
     in_head, held = None, {}  # both read only once a file holds a shape
 
+    def head_blobs():
+        nonlocal in_head
+        if in_head is None:
+            in_head = _head_blobs(path, head)
+        return in_head
+
+    def cap(name):
+        # a failed listing is empty, so it never raises the cap
+        return ARCHIVE_SCAN_HELD_FILE_BYTES if name in head_blobs() else ARCHIVE_SCAN_FILE_BYTES
+
+    def over(name, size):
+        # HEAD is listed only for a file over the lower cap
+        return size > ARCHIVE_SCAN_FILE_BYTES and size > cap(name)
+
+    def unscanned(name):
+        return "unscanned", (name, cap(name))
+
     def held_text(name):
-        nonlocal total, in_head
+        nonlocal total
         if name not in held:
-            if in_head is None:
-                in_head = _head_blobs(path, head)
-            sha = in_head.get(name)
-            read = None if sha is None else _blob_reads(path, [(name, sha)])
+            sha = head_blobs().get(name)
+            read = None if sha is None else _blob_reads(path, [(name, sha)], cap)
             content = None if read is None else read.get(sha)
             if content is not None and total + len(content) <= ARCHIVE_SCAN_TOTAL_BYTES:
                 total += len(content)
@@ -3640,25 +3717,27 @@ def _content_scan(path: str, head: str, names, blobs=(), fresh=()):
             info = os.lstat(full)
             if stat.S_ISLNK(info.st_mode):
                 text = os.readlink(full)
-            elif not stat.S_ISREG(info.st_mode) or info.st_size > ARCHIVE_SCAN_FILE_BYTES:
-                return "unscanned", name
+            elif not stat.S_ISREG(info.st_mode) or over(name, info.st_size):
+                return unscanned(name)
             else:
                 total += info.st_size
                 if total > ARCHIVE_SCAN_TOTAL_BYTES:
-                    return "unscanned", name
+                    return unscanned(name)
+                limit = ARCHIVE_SCAN_FILE_BYTES if info.st_size <= ARCHIVE_SCAN_FILE_BYTES else cap(name)
                 with open(full, "rb") as handle:
-                    text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
+                    text = handle.read(limit + 1).decode("latin-1")
         except OSError:
-            return "unscanned", name
+            return unscanned(name)
         kind = new_kind(name, text)
         if kind:
             return kind, name
-    read = _blob_reads(path, blobs)
+    read = _blob_reads(path, blobs, cap)
     for name, sha in sorted(blobs):
         content = None if read is None else read.get(sha)
         total += 0 if content is None else len(content)
-        if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
-            return "unscanned", name
+        # a blob read for a held path may be over the cap of a new path that shares it
+        if content is None or over(name, len(content)) or total > ARCHIVE_SCAN_TOTAL_BYTES:
+            return unscanned(name)
         kind = new_kind(name, content.decode("latin-1"))
         if kind:
             return kind, name
@@ -3756,8 +3835,9 @@ def _file_leaks(path: str, head: str, new_names, names, blobs, fresh=()):
     if kind is None:
         return "unreadable", NO_DIRTY
     if kind == "unscanned":
+        name, cap = found
         return "keep", ("file %s was not scanned (over %d bytes, over %d in all, or not readable)"
-                        % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
+                        % (name, cap, ARCHIVE_SCAN_TOTAL_BYTES))
     if kind:
         return "keep", "a %s shape in file %s" % (kind, found)
     kind = _token_kind("\n".join(new_names))
@@ -3792,6 +3872,22 @@ def _archive_name(entry: dict):
     return entry.get("branch") or os.path.basename(os.path.normpath(entry["path"]))
 
 
+def _archive_opt_out(where: str, path: str):
+    """`(keep, optout)`. KEEP is the decision when PATH's dirty state may not be archived (an opt-out, or
+    one that could not be read), else None. OPTOUT is the repository's, for the caller's excludes."""
+    def keep(why):
+        return {"path": path, "action": "keep", "reason": "dirty: " + why}
+
+    if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
+        return keep("%s file in the tree root" % NO_ARCHIVE_MARKER), None
+    optout = read_optout(where)
+    if optout is None:
+        return _blind(path, NO_OPTOUT), None
+    if optout.get("noArchive") is True:
+        return keep("noArchive is set for this repository"), None
+    return None, optout
+
+
 def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     """DECISION, a reap that held for a dirty tree, becomes a keep (`dirty: <why>`) or carries its plan:
     `dirty_plan` "archive" (with `archive_branch`) or "none" (only build output is dirty), and `force_dirty`,
@@ -3801,13 +3897,9 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
     branch = _archive_name(entry)
-    if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
-        return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
-    optout = read_optout(where)
-    if optout is None:
-        return _blind(path, NO_OPTOUT)
-    if optout.get("noArchive") is True:
-        return keep("noArchive is set for this repository")
+    opted_out, optout = _archive_opt_out(where, path)
+    if opted_out:
+        return opted_out
     excludes = _build_excludes(path, optout)
     reads = None if excludes is None else _dirty_reads(path, excludes)
     if reads is None:
@@ -4956,6 +5048,8 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         kept_early = {e["path"] for e in early}
         to_judge = [dict(e, pushed_head=proven[e["path"]]) if e["path"] in proven else e
                     for e in entries if e["path"] not in kept_early]
+    if confirm:  # `decide_worktree` uses it only on a dirty tree a full sweep may archive
+        to_judge = [dict(e, restore_cut_short=True) for e in to_judge]
     judged = _oldest_idle_first(to_judge) if mode in ("full", "fast") else []
     if judged and mode == "full" and not _past_deadline():
         prime_pushed(root, judged)

@@ -37,8 +37,12 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 `python3 lint/compliance_probes.py strict <child>`
 
-- Runs every probe in `GROUPS` except `scorecard` and `lag`, plus `lint/find_copies.py`, and `lint/check_agent_models.py` on
-  each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent. Strict does not count the `lag` group yet: read all of its items in the start line of the child, or with `lag`.
+- Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`, and `lint/check_agent_models.py` on
+  each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent.
+- Counts each `lag` item as its own miss, so the verdict holds what the start line lists. An exception row names one as `lag: <name>`. Session pick, Dec 24, 2026, after a refuter ("holds with changes"). Not an owner ruling.
+- Leaves `no test on merge` out, in one line, while a private repo has `requiredChecks` "none" and no workflow has a `pull_request` trigger: `ci` already gives that wait as a known gap.
+- Counts a rolled-out mark or extras file that `layout` misses once, under `layout`.
+- Prints each `pinned on purpose` line. It is a miss unless its comment cites a grant in the form an exception row needs: a date, a time and quoted words. No exception row reaches it.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
 - `facts` reads the repo of the child's origin, never one the caller names. An origin off GitHub is unknown.
 - A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.
@@ -83,14 +87,14 @@ His words set four conditions for a named exception:
 - Two refuters have looked at the server's setup, the tests that run and how often they run.
 - Both agree that the exception is needed.
 
-A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. No degen row exists until both refuters agree.
+A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. Two refuters read degen after its split and its map, and both hold that these two files need the exception (degen's record `shared-server-files`, at degen commit c0f58818f, section "Exceptions, files still over half"). So the row stands. `server/media.py` is not in the row: it waits for the owner's grant (waiting-page card 1395).
 
-The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
+The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. A missing file reads as an empty list.
 
 | Field | Holds |
 | --- | --- |
 | `row` | the exact group and item, such as `ci: queue-ready` or `hand: waiter-loops` |
-| `grade` | the one miss grade it excuses |
+| `grade` | the one miss grade it excuses; `partial` for `test-pick: shared` |
 | `repo` | a name in `docs/children.txt` |
 | `reason` | why (the file is public, so no private detail) |
 | `grant` | his words in double quotes, with the date and time |
@@ -99,7 +103,8 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - A row covers its `group: item` in every file of the repo. Only a `test-pick: shared` row names files.
 - An excused line prints as `excepted: <line> (grant <date>)` and is no miss. It also names a listed path that the `shared` line does not print.
 - A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
-- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a file that is not valid JSON; and a row of this child whose item passes, with the remedy "delete the row". An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
+- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes; the next bullet judges a `test-pick: shared` row instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
+- A `test-pick: shared` row is judged by its own files, since a `shared` line names only files that a recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
 - A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
 - A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
 
@@ -141,7 +146,7 @@ Green controls: one repo that passes on exactly one listed row, and the same wai
 Each lands alone.
 
 1. The command. Prints fail or unknown only.
-2. The exception list. It holds no row until one is granted.
+2. The exception list. A row is added only when one is granted.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
 5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.

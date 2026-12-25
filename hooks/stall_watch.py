@@ -979,7 +979,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False, flows=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -990,7 +990,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
     Stop run that this check ran in (see below); None when there is none or its timestamp is unreadable.
     A Stop that a hook blocked is followed by a run with stop_hook_active true, where stop() prints
     nothing: the summary of that run lists nothing, so it is not a Stop.
-    keep_waiting (the Stop check only) changes two things. A completed notice whose summary ends with the waiting text
+    keep_waiting (the Stop check and clean_forward) changes two things. A completed notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
     agent's description, the check-in calls of the session as (time, input text, fire time) triples (read by
     ci_events, the one reader of check-ins; a check-in whose result was an error is not in it; the fire time is the
@@ -1000,10 +1000,14 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
     never the wall clock. It adds one pattern search per line, only for a caller that passes it.
+    extra["closed"] is the ids that a notice or a TaskStop closed and no later resume reopened, launched here or not.
     prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
     part of extra, so its caller pays no timestamp search.
+    tasks (True for clean_forward only) also counts a Monitor (toolUseResult taskId, timeoutMs and persistent) and an
+    open local workflow as jobs. Neither has an output path. It also counts a resumed agent whose launch is no job
+    here, such as one that first ran in the foreground, from its latest resume and with no output path.
     flows (a set, filled in place) takes the ids of the open local workflows (toolUseResult taskType local_workflow,
-    taskId), which are no jobs of this dict."""
+    taskId), which are no jobs of this dict unless tasks is True."""
     workflows = set()
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
@@ -1025,7 +1029,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
                 seen = parse_time(found.group(1).decode("ascii", "replace")) if found else None
                 if seen is not None and (newest is None or seen > newest):
                     newest = seen
-            if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY):
+            if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY) and not (tasks and b"taskId" in line):
                 continue
             order += 1
             try:
@@ -1077,6 +1081,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
                 agents.add(jid)
                 if keep_waiting and isinstance(tur.get("description"), str):
                     descs.setdefault(jid, tur["description"])
+            elif (tasks and isinstance(tur, dict) and isinstance(tur.get("taskId"), str)
+                  and (tur["taskId"] in workflows or ("timeoutMs" in tur and "persistent" in tur))):
+                jid = tur["taskId"]
+                jobs.setdefault(jid, None)
             if jid is not None:
                 began.setdefault(jid, when)
                 if isinstance(content, list):
@@ -1119,6 +1127,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
                 except Exception:  # a record ci_events cannot read holds no check-in
                     pass
     sent = sorted(checkins.values(), key=lambda c: c[0] or 0)
+    if tasks:  # a resume runs in the background, whether or not the agent's launch did
+        for k in resumed:
+            jobs.setdefault(k, None)
+            agents.add(k)
     # A job is closed only by a notice or a TaskStop newer than its latest resume. An agent's age counts from that resume.
     open_ids = {k for k in jobs if k not in done or (k in resumed and done[k] < resumed[k][0])}
     if flows is not None:
@@ -1126,6 +1138,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
     if extra is not None:
         extra["commands"] = {k: cmds.get(job_call.get(k)) for k in open_ids}
         extra["newest"] = newest
+        extra["closed"] = set(done) - open_ids
     return ({k: (v, notes.get(job_call.get(k)) or "", logs.get(job_call.get(k)) or ((), None, ()),
                  resumed[k][1] if k in agents and k in resumed else began.get(k),
                  k in agents, pauses.get(job_call.get(k), 0))
