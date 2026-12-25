@@ -41,6 +41,8 @@ import layout  # noqa: E402
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
 import _nowindow  # noqa: E402  the hang stop's one number (decision hang-stop)
 import rule_audit  # noqa: E402  the live anchors the supersede group reads; a case patches it in this process
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+from shards import shard_loader  # noqa: E402  the one shard helper: COMPLIANCE_SHARD=<i>/<n> (testing/shards.py)
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
 EXTRAS = layout.layout()["extras"]
@@ -9084,9 +9086,47 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                 self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
 
 
+class ShardWiring(unittest.TestCase):
+    """COMPLIANCE_SHARD=<i>/<n> is read by this file's entry point. A bad value fails loudly and runs nothing."""
+
+    ONE_TEST = "ScreenSuffixesOneHome.test_compliance_probes_reads_the_one_home"  # one fast case, named by -k
+
+    def run_one(self, shard, pattern=ONE_TEST):
+        env = {k: v for k, v in os.environ.items() if k != "COMPLIANCE_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["COMPLIANCE_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-v", "-k", pattern],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores COMPLIANCE_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "COMPLIANCE_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("COMPLIANCE_SHARD", r.stdout + r.stderr, "the shard error does not name COMPLIANCE_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "COMPLIANCE_SHARD=2/1 ran tests")
+
+    def names_run(self, shard):
+        r = self.run_one(shard, "PrBodyHash.")  # one small fast class, more tests than shards
+        self.assertEqual(r.returncode, 0, f"COMPLIANCE_SHARD={shard} failed: " + r.stdout + r.stderr)
+        return re.findall(r"^(test_\w+) \(", r.stderr, re.M), r.stderr
+
+    def test_the_four_shards_run_every_test_exactly_once(self):
+        # Named failure: the entry point ignores COMPLIANCE_SHARD, so each shard runs the whole suite.
+        whole, _ = self.names_run(None)
+        self.assertGreaterEqual(len(whole), 4, "the control run named too few tests to cut in four")
+        runs = [self.names_run(f"{i}/4") for i in range(1, 5)]
+        self.assertEqual(sorted(n for names, _ in runs for n in names), sorted(whole), "the four shards do not run each test exactly once")
+        for i, (names, err) in enumerate(runs, 1):
+            self.assertIn(f"COMPLIANCE_SHARD={i}/4: {len(names)} tests run in this shard", err, "the shard count is not printed")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("COMPLIANCE_SHARD"))
