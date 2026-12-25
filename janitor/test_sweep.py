@@ -13119,11 +13119,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertKept(tree, out)
         self.assertReason(tree, out, "dirty: origin's branches could not be read")
 
-    def stopped(self, name, operation):
-        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index."""
+    def stopped(self, name, operation, local=False):
+        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index. LOCAL: its
+        branch is pushed nowhere."""
         target = name + "-s.txt"
         self.on_main({target: "base\n"})
-        tree = self.agent(name)
+        tree = self.agent(name, "local" if local else "pushed")
 
         said = []
 
@@ -13136,7 +13137,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         def commits(*texts):
             for text in texts:
                 self.change(tree, {target: text})
-            self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+            if not local:
+                self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
 
         def rival(*texts):
             self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
@@ -13180,6 +13182,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             marks = ("rebase-apply/applying",)
         elif operation == "bisect":
             stops("bisect", "start")
+            marks = ("BISECT_LOG",)
+        elif operation == "bisect-detached":  # git checks out a commit between the two, so HEAD leaves the branch
+            commits("one\n", "two\n", "three\n")
+            stops("bisect", "start", "HEAD", "HEAD~2")
+            require(run_vcs(tree, "symbolic-ref", "-q", "HEAD").returncode != 0,
+                    "the bisect did not detach HEAD; git said: %s" % "; ".join(said))
             marks = ("BISECT_LOG",)
         elif operation == "merge":  # an open merge that changes no file and no index entry
             rival()
@@ -13433,6 +13441,476 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 "this clone already holds the second remote's commit")
         out = self.run_sweep(5)
         self.assertRemoved(tree, out)
+
+
+class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
+    """A full `--confirm --archive-branches` run pushes a local branch with no worktree, which is the only
+    copy of its commits, to `archive/<branch>` on origin, reads the ref back, and only then deletes it (rule
+    `shared-trees-archive-then-delete`). Without the flag it stays `only-copy`. The idle clock is the modified
+    time of the branch's reflog file, 24 hours, read against `time.time` (run HOURS ahead, as
+    AgentWorktreeReapTests does). Each keep case holds a control branch that goes, in that run or in a later
+    one, so a run that did nothing cannot pass."""
+
+    setUp = AgentWorktreeReapTests.setUp
+    commit = AgentWorktreeReapTests.commit
+    run_sweep = AgentWorktreeReapTests.run_sweep
+    lines_about = AgentWorktreeReapTests.lines_about
+    _session = SameRunBranchCutTests._session
+    stopped = AgentWorktreeReapTests.stopped
+    agent = AgentWorktreeReapTests.agent
+    listed = AgentWorktreeReapTests.listed
+    vcs = AgentWorktreeReapTests.vcs
+    change = AgentWorktreeReapTests.change
+    on_main = AgentWorktreeReapTests.on_main
+
+    FLAG = "--archive-branches"
+    TOKEN = AgentWorktreeReapTests.TOKEN
+
+    # ---- fixtures
+
+    def git(self, *args):
+        done = run_vcs(self.repo, *args)
+        require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
+        return done.stdout.strip()
+
+    def free(self, branch, name=None, text="work\n", message=None):
+        """Local BRANCH, one commit of its own past main, checked out nowhere. Returns its tip."""
+        self.git("checkout", "-q", "-b", branch, "main")
+        self.commit(self.repo, name or branch.replace("/", "-") + ".txt", text, message)
+        tip = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        return tip
+
+    def reflog(self, branch):
+        return os.path.join(self.repo, ".git", "logs", "refs", "heads", *branch.split("/"))
+
+    def touched(self, branch, hours_from_now):
+        """Set the modified time of BRANCH's reflog file."""
+        require(os.path.isfile(self.reflog(branch)), "%s has no reflog file" % branch)
+        then = time.time() + hours_from_now * 3600
+        os.utime(self.reflog(branch), (then, then))
+
+    def commit_on(self, parent, message):
+        return self.git(*IDENT, "commit-tree", parent + "^{tree}", "-p", parent, "-m", message)
+
+    # ---- the run
+
+    def archiving(self, *extra, hours=25, flags=("--confirm",)):
+        """A run with the flag. A sweep that does not know the flag exits from its parser: that reads
+        as a run that did nothing, so the case fails on its own assert."""
+        try:
+            return self.run_sweep(hours, flags=(*flags, self.FLAG, *extra))
+        except SystemExit as stop:
+            return "the sweep exited %s before it judged anything" % stop.code
+
+    # ---- reads and verdicts
+
+    def local(self, branch):
+        got = run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch)
+        return got.stdout.strip() if got.returncode == 0 else None
+
+    def line(self, out, branch):
+        found = re.search(r"^  branch +(\S+) +%s +(.*)$" % re.escape(branch), out, re.M)
+        return found.groups() if found else ("(no line)", out[-600:])
+
+    def assertArchivedThenCut(self, branch, tip, out, name=None):
+        name = name or branch
+        self.assertEqual(self.archive_sha(self.repo, name), tip, "origin's archive/%s is not the old tip. "
+                         "Report: %s" % (name, self.line(out, branch)))
+        self.assertIsNone(self.local(branch), "%s was archived and not deleted. Report: %s"
+                          % (branch, self.line(out, branch)))
+        self.assertEqual(self.git("rev-parse", sweep.TOMBSTONE_REF_PREFIX + branch), tip, "wrong tombstone")
+        logged = [row["commit"] for row in _read_run_log(self.restore_log) if row["branch"] == branch]
+        self.assertEqual(logged, [tip], "the restore log does not name the old tip of %s once" % branch)
+
+    def assertKeptWhy(self, branch, tip, out, why, reason="only-copy: "):
+        tag, said = self.line(out, branch)
+        self.assertEqual(self.local(branch), tip, "%s was deleted or moved. Report: %s" % (branch, said))
+        self.assertEqual(tag, "KEEP", "%s: %s" % (branch, said))
+        self.assertTrue(said.startswith(reason), "%s: the reason does not start %r: %s" % (branch, reason, said))
+        self.assertIn(why, said, "%s: the reason does not name its cause" % branch)
+
+    def assertNothingPushed(self, branch, tip):
+        self.assertEqual(self.local(branch), tip, "%s was deleted or moved" % branch)
+        self.assertEqual(self.archive_refs(self.repo), [], "something was pushed")
+
+    # ---- archived, then cut
+
+    def test_an_idle_only_copy_branch_is_archived_then_cut(self):
+        tips = {branch: self.free(branch) for branch in ("lone", "topic/nested")}
+        out = self.archiving()
+        for branch, tip in tips.items():
+            self.assertArchivedThenCut(branch, tip, out)
+            self.assertIn("archive/" + branch, self.line(out, branch)[1], "the report does not name the archive")
+
+    def test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted(self):
+        tip = self.free("lone")
+        self.run_sweep(25)
+        self.assertNothingPushed("lone", tip)
+        self.assertEqual(self.line(self.run_sweep(25), "lone"), ("KEEP", "only-copy"))
+        for label, run in (("--fast", lambda: self.archiving("--fast")),
+                           ("--branches", lambda: self.archiving("--branches")),
+                           ("--tier1", lambda: self.archiving("--tier1")),
+                           ("a deadline", lambda: self.archiving("--session-end", "--deadline-seconds", "3600")),
+                           ("--session-end with no deadline", lambda: self.archiving("--session-end")),
+                           ("a deadline with no --session-end", lambda: self.archiving("--deadline-seconds", "3600")),
+                           ("a preview", lambda: self.archiving(flags=()))):
+            with self.subTest(run=label):
+                out = run()
+                self.assertNotIn("before it judged", out, "the run with the flag never ran")
+                self.assertNothingPushed("lone", tip)
+        self.assertArchivedThenCut("lone", tip, self.archiving())
+
+    def test_a_preview_with_the_flag_names_what_would_go(self):
+        goes = self.free("lone")
+        stays = self.free("secret", text="token = %s\n" % self.TOKEN)
+        out = self.archiving(flags=())
+        tag, said = self.line(out, "lone")
+        self.assertEqual(tag, "REAP", said)
+        self.assertIn("archive/lone", said, "the preview does not say where the branch would go")
+        self.assertKeptWhy("secret", stays, out, "shape")
+        self.assertNothingPushed("lone", goes)
+
+    # ---- which branches
+
+    def test_a_branch_idle_under_24_hours_by_its_reflog_file_is_kept(self):
+        """Commit dates say the opposite of the reflog files, so a clock read from a commit fails both."""
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}):
+            young = self.free("young")
+        old = self.free("old")
+        for branch, hours in (("young", 2), ("old", 0)):  # against a run 25 hours ahead: 23 and 25 idle
+            self.touched(branch, hours)
+        for flags in (("--confirm",), ("--confirm", "--attended")):
+            out = self.archiving(flags=flags)
+            self.assertKeptWhy("young", young, out, "idle")
+            if flags == ("--confirm",):
+                self.assertArchivedThenCut("old", old, out)
+        self.assertArchivedThenCut("young", young, self.archiving(hours=27))
+
+    def test_an_empty_reflog_counts_by_its_time_and_no_reflog_keeps(self):
+        empty, none = self.free("empty-log"), self.free("no-log")
+        with open(self.reflog("empty-log"), "w", encoding="utf-8"):
+            pass
+        os.remove(self.reflog("no-log"))
+        out = self.archiving()
+        self.assertArchivedThenCut("empty-log", empty, out)
+        self.assertKeptWhy("no-log", none, out, "reflog")
+
+    def test_names_origin_holds_and_live_upstreams_keep(self):
+        listed = self.free("listed")
+        self.git("push", "-q", "origin", "main:refs/heads/listed")
+        live = self.free("tracks-live")
+        self.git("push", "-q", "origin", "main:refs/heads/other-name")
+        self.git("branch", "-q", "--set-upstream-to=origin/other-name", "tracks-live")
+        on_main = self.free("tracks-main")
+        self.git("branch", "-q", "--set-upstream-to=origin/main", "tracks-main")
+        gone = self.free("tracks-gone")
+        self.git("push", "-q", "origin", "main:refs/heads/deleted-name")
+        self.git("branch", "-q", "--set-upstream-to=origin/deleted-name", "tracks-gone")
+        self.git("push", "-q", "origin", ":refs/heads/deleted-name")
+        out = self.archiving()
+        self.assertArchivedThenCut("tracks-main", on_main, out)
+        self.assertArchivedThenCut("tracks-gone", gone, out)
+        self.assertKeptWhy("listed", listed, out, "origin already has a branch")
+        self.assertKeptWhy("tracks-live", live, out, "upstream")
+
+    def test_names_that_never_go_and_checked_out_branches_keep(self):
+        control = self.free("control")
+        kept = {"master": "default-branch", "pin/x": "protected-prefix:", "backup/x": "protected-prefix:",
+                "held": "checked-out", "here": "checked-out"}
+        tips = {branch: self.free(branch) for branch in (*kept, "archive/x")}
+        self.git("worktree", "add", "-q", os.path.join(self.base, "held-tree"), "held")
+        self.git("checkout", "-q", "here")
+        # written after the branches: `commit` adds every file, and would take this one into the first of them
+        write(os.path.join(self.repo, ".claude", "janitor.json"), json.dumps({"protectedPrefixes": ["pin/"]}))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, reason in kept.items():
+            with self.subTest(branch=branch):
+                self.assertKeptWhy(branch, tips[branch], out, reason, reason="")
+        self.assertKeptWhy("archive/x", tips["archive/x"], out, "archive/")
+        self.assertEqual(self.archive_refs(self.repo), ["control"])
+
+    def test_the_resolved_default_branch_keeps_when_it_is_not_main(self):
+        self.git("push", "-q", "origin", "main:refs/heads/trunk")
+        self.git("fetch", "-q", "origin")
+        self.git("remote", "set-head", "origin", "trunk")
+        require(sweep.git_reads.resolve_default_base(self.repo) == "origin/trunk", "trunk is not the default")
+        trunk, control = self.free("trunk"), self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("trunk", trunk, out, "default")
+
+    def test_the_branch_of_a_tree_removed_in_this_run_stays_while_its_holder_session_is_live(self):
+        """The tree's verdict is stubbed to reap, as if it was read before the session started. Once that
+        run has removed the tree, a later run takes the branch, so only the session held it."""
+        held, control = self.free("held-live"), self.free("control")
+        tree = os.path.join(self.base, "tree-live")
+        self.git("worktree", "add", "-q", tree, "held-live")
+        self._session(tree, "live")
+        git_reads, reads = sys.modules["git_reads"], []
+        records = git_reads.session_records
+
+        def stale_reap(where, entry, *args, **kwargs):
+            reads.append(git_reads.worktree_live_session(entry["path"]))
+            return {"path": entry["path"], "action": "reap", "reason": "stub: verdict read before the session"}
+
+        # only this case's record: another case's record of a removed folder makes every read unknown
+        with mock.patch.object(git_reads, "session_records",
+                               lambda: [r for r in records() if r.get("cwd") == tree]), \
+                mock.patch.object(sweep, "decide_worktree", side_effect=stale_reap):
+            out = self.archiving()
+        self.assertEqual(reads, [True], "scope: the holder's session does not read live")
+        self.assertFalse(os.path.isdir(tree), "scope: the run did not remove the tree")
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local("held-live"), held, "the branch of a live holder's tree was cut")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "the live holder's branch was pushed")
+        with mock.patch.object(git_reads, "session_records", lambda: []):
+            out = self.archiving()
+        self.assertArchivedThenCut("held-live", held, out)
+
+    def test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag(self):
+        """The tree's HEAD is detached, so the worktree list names no branch. `-pushed` is on origin, the
+        redundant-branch path; `-local` is the only copy, the archive path."""
+        held = {}
+        for operation in ("rebase", "bisect-detached"):
+            for state in ("pushed", "local"):
+                name = "%s-%s" % (operation.split("-")[0], state)
+                self.stopped(name, operation, local=state == "local")
+                held["wt-" + name] = (self.local("wt-" + name), name.split("-")[0])
+        self.free("spare")
+        self.git("push", "-q", "origin", "spare:refs/heads/spare-copy")
+
+        out = self.run_sweep(25)
+        self.assertIsNone(self.local("spare"), "control: a redundant branch no tree holds stayed: %s"
+                          % self.line(out, "spare")[1])
+        for branch, (tip, _word) in held.items():
+            with self.subTest(branch=branch, run="without the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, (tip, word) in held.items():
+            with self.subTest(branch=branch, run="with the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+                self.assertTrue(said.startswith("only-copy: ") or word in said,
+                                "the reason names no cause: %s" % said)
+                self.assertNotIn(branch, self.archive_refs(self.repo), "a held branch was pushed")
+
+    def test_a_no_archive_file_at_the_root_of_the_tip_commit_keeps(self):
+        marked = self.free("marked", name=".no-archive", text="", message="keep this branch here")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("marked", marked, out, ".no-archive")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a marked branch was pushed")
+
+    def test_an_untracked_no_archive_file_in_the_primary_checkout_keeps_every_branch(self):
+        marker = os.path.join(self.repo, ".no-archive")
+        self.assertKeptUntil(".no-archive", lambda: write(marker, ""), lambda: os.remove(marker))
+
+    def test_a_commit_made_just_before_the_delete_keeps_the_branch(self):
+        """The seam is the restore log line, written after the first tip compare and before the delete. The
+        one git start between the last compare and `branch -D` stays open, as the plan's ruling accepts."""
+        tip, control = self.free("lone"), self.free("control")
+        later = self.commit_on(tip, "late")
+        real, fired = sweep.append_restore_log, []
+
+        def late_commit(path, repo, branch, commit):
+            real(path, repo, branch, commit)
+            if branch == "lone":
+                fired.append(branch)
+                self.git("update-ref", "refs/heads/lone", later)
+
+        with mock.patch.object(sweep, "append_restore_log", late_commit):
+            out = self.archiving()
+        self.assertEqual(fired, ["lone"], "scope: the restore log line of lone was not written once")
+        self.assertArchivedThenCut("control", control, out)
+        tag, said = self.line(out, "lone")
+        self.assertEqual(self.local("lone"), later, "the branch was deleted with a commit origin lacks: %s" % said)
+        self.assertEqual(tag, "KEEP", said)
+        self.assertNotIn("then deleted", said, "the report names a deletion that did not happen")
+
+    # ---- the secret checks
+
+    def test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole(self):
+        branch = "topic-" + self.TOKEN
+        named = self.free(branch, name="plain.txt", message="plain work")
+        value = "Tr0ub4" + "dor9x"
+        labelled = "topic-pass" + "word=" + value  # this shape matches the label alone
+        labelled_tip = self.free(labelled, name="label.txt", message="plain work")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local(branch), named, "the branch was deleted or moved")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a name with a token was pushed")
+        self.assertNotIn(branch, out, "the report prints the whole name")
+        self.assertEqual(self.local(labelled), labelled_tip, "the branch with a labelled value was deleted or moved")
+        self.assertNotIn(value, out, "the report prints the value after the label")
+
+    def test_a_token_in_a_commit_a_message_or_a_file_name_keeps(self):
+        tips = {"in-line": self.free("in-line", text="token = %s\n" % self.TOKEN),
+                "in-message": self.free("in-message", message="note " + self.TOKEN),
+                "in-name": self.free("in-name", name=self.TOKEN + ".txt", message="add a file")}
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, tip in tips.items():
+            with self.subTest(branch=branch):
+                self.assertKeptWhy(branch, tip, out, "shape")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a branch with a token was pushed")
+
+    # ---- the remote
+
+    def assertKeptUntil(self, why, break_it, mend_it):
+        tip = self.free("lone")
+        break_it()
+        out = self.archiving()
+        self.assertKeptWhy("lone", tip, out, why)
+        self.assertEqual(self.archive_refs(self.repo), [], "something was pushed")
+        mend_it()
+        self.assertArchivedThenCut("lone", tip, self.archiving())
+
+    def test_noarchive_keeps(self):
+        config = os.path.join(self.repo, ".claude", "janitor.json")
+        self.assertKeptUntil("noArchive", lambda: write(config, json.dumps({"noArchive": True})),
+                             lambda: os.remove(config))
+
+    def test_no_origin_keeps(self):
+        url = self.bare(self.repo)
+        self.assertKeptUntil("origin", lambda: self.git("remote", "remove", "origin"),
+                             lambda: self.git("remote", "add", "origin", url))
+
+    def test_an_unreadable_origin_keeps(self):
+        self.assertKeptUntil("could not be read",
+                             lambda: self.git("config", "remote.origin.url", os.path.join(self.base, "nowhere.git")),
+                             lambda: self.git("config", "remote.origin.url", self.bare(self.repo)))
+
+    def test_a_split_push_url_keeps(self):
+        other, url = self.push_elsewhere(self.repo)
+        self.assertKeptUntil("push URL", lambda: self.git("config", "remote.origin.pushurl", url),
+                             lambda: self.git("config", "--unset", "remote.origin.pushurl"))
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+
+    def test_a_refused_push_keeps(self):
+        hook = os.path.join(self.bare(self.repo), "hooks", "pre-receive")
+        self.assertKeptUntil("archive push failed", lambda: self.bare_hook(self.repo, "pre-receive", "lone", "exit 1"),
+                             lambda: os.remove(hook))
+
+    def test_a_read_back_that_differs_keeps(self):
+        tip, control = self.free("lone"), self.free("control")
+        self.bare_hook(self.repo, "post-receive", "lone", 'git update-ref "$name" "%s"' % self.git("rev-parse", "main"))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("lone", tip, out, "read-back")
+
+    def test_a_tip_that_moves_after_the_push_keeps(self):
+        tip, control = self.free("lone"), self.free("control")
+        later = self.commit_on(tip, "late")
+        self.bare_hook(self.repo, "post-receive", "lone", "unset $(git rev-parse --local-env-vars); "
+                       "git -C '%s' update-ref refs/heads/lone %s" % (self.repo, later))
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.archive_sha(self.repo, "lone"), tip, "the scanned tip was not archived")
+        self.assertKeptWhy("lone", later, out, "not at the archived commit")
+
+    def test_a_push_with_no_answer_stops_the_later_pushes_in_that_repo(self):
+        tips = {branch: self.free(branch) for branch in ("one", "two", "three")}
+        calls = []
+        with mock.patch.object(sweep, "_push", lambda *args: calls.append(args)):  # returns None: no answer
+            out = self.archiving()
+        self.assertEqual(len(calls), 1, "the pushes after a push with no answer were not stopped")
+        for branch, tip in tips.items():
+            self.assertKeptWhy(branch, tip, out, "")
+        self.assertIn("git gave no answer", out)
+        out = self.archiving()
+        for branch, tip in tips.items():
+            self.assertArchivedThenCut(branch, tip, out)
+
+    # ---- archive names, two branches, two runs
+
+    def test_an_archive_name_is_suffixed_moved_forward_or_blocked(self):
+        taken, older_tip = self.free("taken"), self.free("older")
+        other = self.commit_on("main", "other work")
+        self.git("push", "-q", "origin", other + ":refs/heads/archive/taken")
+        self.git("push", "-q", "origin", older_tip + ":refs/heads/archive/older")
+        self.git("checkout", "-q", "older")
+        self.commit(self.repo, "older-later.txt")
+        newer = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        blocked = self.free("parent/child")
+        self.git("push", "-q", "origin", "main:refs/heads/archive/parent")
+        out = self.archiving()
+        self.assertArchivedThenCut("taken", taken, out, "taken-1")
+        self.assertEqual(self.archive_sha(self.repo, "taken"), other, "the taken ref moved")
+        self.assertArchivedThenCut("older", newer, out)
+        self.assertKeptWhy("parent/child", blocked, out, "archive push failed")
+        self.assertEqual(self.archive_refs(self.repo), ["older", "parent", "taken", "taken-1"])
+
+    def test_two_branches_on_one_commit_both_go_and_a_second_run_changes_nothing(self):
+        tip = self.free("first")
+        self.git("branch", "twin", "first")
+        out = self.archiving()
+        for branch in ("first", "twin"):
+            self.assertIsNone(self.local(branch), "%s stayed: %s" % (branch, self.line(out, branch)))
+            self.assertEqual(self.git("rev-parse", sweep.TOMBSTONE_REF_PREFIX + branch), tip)
+        refs = self.archive_refs(self.repo)
+        self.assertIn(tip, [self.archive_sha(self.repo, name) for name in refs], "no archive holds the tip")
+        out = self.archiving()
+        self.assertNotIn("ERROR", out)
+        self.assertEqual(self.archive_refs(self.repo), refs, "the second run pushed again")
+
+    def test_another_run_that_archived_or_cut_the_branch_first_is_no_error(self):
+        tips = {branch: self.free(branch) for branch in ("pushed-first", "gone-first")}
+        real = sweep._push_archive
+
+        def racing(path, branch, sha):
+            if branch == "pushed-first":
+                run_vcs(path, "push", "-q", "origin", "%s:refs/heads/archive/%s" % (sha, branch))
+            answer = real(path, branch, sha)
+            if branch == "gone-first":
+                run_vcs(path, "update-ref", "-d", "refs/heads/" + branch)
+            return answer
+
+        with mock.patch.object(sweep, "_push_archive", racing):
+            out = self.archiving()
+        self.assertArchivedThenCut("pushed-first", tips["pushed-first"], out)
+        self.assertEqual(self.archive_sha(self.repo, "gone-first"), tips["gone-first"], "not archived")
+        self.assertNotIn("ERROR", out, "a branch already gone was reported as an error")
+        self.assertEqual(self.archive_refs(self.repo), ["gone-first", "pushed-first"])
+
+    # ---- the cap
+
+    def test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest(self):
+        cap, rest = getattr(sweep, "ARCHIVE_BRANCH_CAP", 50), 2
+        names = ["b%03d" % i for i in range(cap + rest + 1)]
+        stream = "".join("commit refs/heads/%s\ncommitter c <c@example.invalid> 1700000000 +0000\n"
+                         "data %d\n%s\nfrom refs/heads/main^0\nM 100644 inline %s.txt\ndata %d\n%s\n"
+                         % (n, len(n), n, n, len(n), n) for n in names)
+        made = subprocess.run([VCS, "-C", self.repo, "fast-import", "--quiet"], input=stream.encode("ascii"),
+                              capture_output=True)
+        require(made.returncode == 0, "fast-import failed: %r" % made.stderr)
+        for at, name in enumerate(names):  # the last names are the youngest; all are over 24 hours in the run
+            os.makedirs(os.path.dirname(self.reflog(name)), exist_ok=True)
+            with open(self.reflog(name), "a", encoding="utf-8"):
+                pass
+            self.touched(name, at - len(names))
+        self.bare_hook(self.repo, "pre-receive", names[0], "exit 1")  # the longest idle one's push is refused
+        out = self.archiving()
+        self.assertKeptWhy(names[0], self.local(names[0]), out, "archive push failed")
+        self.assertEqual(self.archive_refs(self.repo), names[1:cap + 1],
+                         "not the %d longest idle after the refused one" % cap)
+        self.assertEqual([n for n in names if self.local(n)], [names[0], *names[cap + 1:]])
+        for name in names[cap + 1:]:
+            self.assertKeptWhy(name, self.local(name), out, "cap")
+        counted = [line for line in out.splitlines() if not line.startswith("  branch ")
+                   and re.search(r"\b%d\b" % rest, line) and re.search(r"\bcap\b", line)]
+        self.assertTrue(counted, "no report line outside the branch lines counts the %d the cap left" % rest)
 
 
 class MergedCountsAsSafeTests(unittest.TestCase):
