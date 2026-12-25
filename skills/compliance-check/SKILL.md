@@ -79,6 +79,9 @@ line per `n/a` and per `ran` reading, then a last line with the child and parent
 wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
 `strict: pass` exits 0. The command writes no file.
 
+A miss that a row of the parent's `lint/compliance_exceptions.json` names prints as `excepted:` and does not fail
+the run; decision `strict-run` says who may add a row.
+
 ### Hand readings
 
 A hand row is a row that no probe reads in full. `probes.md` (Probes per group) and skill `ci-hygiene` (Audit
