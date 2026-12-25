@@ -1,1 +1,0 @@
-- service-never-new-name-unpinned: No case pins `swlshiv_precompaction.py` in `SERVICE_NEVER` (`hooks/override.py`), so a mutant that drops that name survives. Decision `in-service`. Seen: 2026-12-09 x1

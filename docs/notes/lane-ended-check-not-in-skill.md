@@ -1,1 +1,0 @@
-- lane-ended-check-not-in-skill: waiting-page SKILL.md's "Tell the step's lane" step says to mail the step's lane, but the ended-lane check (read the lane with get_session) is written only in reference/routing-and-sessions.md, "Tell the step's lane". A writer that skips the check records a dead lane as delivered. Seen: 2026-12-07 x1
