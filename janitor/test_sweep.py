@@ -1631,6 +1631,16 @@ class StaleCwdRecordTests(unittest.TestCase):
         self.assertEqual(decision["action"], "reap",
                          "the orphan reap kept a listener for its own descendant, which is no process that keeps the checkout")
         self.assertEqual(decision["reason"], "orphaned-listener")
+        # POSIX reads starts in whole seconds, so a true parent may read one second after its child. Windows takes no step.
+        for platform, gap_ms, counts in (("linux", 1000, True), ("linux", 2000, False),
+                                         ("win32", 0, True), ("win32", 1, False)):
+            with self.subTest(platform=platform, parent_started_after_child_ms=gap_ms):
+                starts = {child: 5_000_000, os.getpid(): 5_000_000 + gap_ms}
+                with mock.patch.object(sweep.sys, "platform", platform), \
+                        mock.patch.object(sweep, "_parent_pid", side_effect={child: os.getpid()}.get), \
+                        mock.patch.object(sweep.git_reads, "_process_start_ms", side_effect=starts.get):
+                    answer = sweep._descends_from(child, os.getpid())
+                self.assertIs(answer, counts, "the clock step is read wrongly")
 
     def test_orphaned_listener_is_kept_for_an_unrelated_process_inside_beside_such_a_record(self):
         """The control for the descendant case. A process inside the checkout whose parent chain runs to init, not to the
@@ -1647,6 +1657,22 @@ class StaleCwdRecordTests(unittest.TestCase):
         self.assertEqual(decision["action"], "keep")
         self.assertIn(str(other), decision["reason"],
                       "the orphan reap kept a checkout for an unrelated process, but the reason does not name its pid")
+        with self.subTest(arm="an ended parent's number is now the listener's"):
+            # The process is older than the listener, so the listener is not its parent. Taking it for one would stop
+            # the listener while this process still works in the checkout.
+            older = 987672
+            started = this_process_start_ms() - 60_000
+            real = sweep.git_reads._process_start_ms
+
+            def start(pid):
+                return started if pid == older else real(pid)
+
+            with mock.patch.object(sweep, "_parent_pid", side_effect={older: os.getpid()}.get), \
+                    mock.patch.object(sweep.git_reads, "_process_start_ms", side_effect=start):
+                decision = self.decide_orphan(wt, processes=([os.getpid(), older], []))
+            self.assertEqual(decision["action"], "keep",
+                             "a reused number made an older process the listener's descendant: %s" % decision["reason"])
+            self.assertIn(str(older), decision["reason"], "the keep does not name the process inside")
 
     def test_orphaned_listener_is_kept_unreadable_when_its_checkout_is_not_a_git_folder(self):
         """Case 5, not a git folder. No dirty read is possible, so the keep reason is unknown. No session record is
