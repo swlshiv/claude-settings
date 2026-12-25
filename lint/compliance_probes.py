@@ -972,7 +972,7 @@ MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(
 # A GitHub macOS image label: `macos-<name>`, or `xcode-<number>` or `xcode-latest`. names_macos, MACOS_IMAGE and probe_ios read it.
 MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-(?:\d+|latest)(?![\w.-]))"
 # A runs-on line, or a matrix `os:` or `labels:` line, that names a macOS image. A job name is not an image. The match
-# ends at the first label, so probe_ios reads every label on the whole line.
+# runs to the end of the line, so probe_ios reads every label on it.
 MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL + ".*", re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
