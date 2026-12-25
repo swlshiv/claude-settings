@@ -14452,10 +14452,10 @@ def _git_remove_exits_zero():
     holds a junction. Every other git read runs for real."""
     real = sweep.git_reads._git
 
-    def answer(where, *args, stdin=None):
+    def answer(where, *args, **options):
         if args[:2] == ("worktree", "remove"):
             return subprocess.CompletedProcess(args, 0, "", "")
-        return real(where, *args, stdin=stdin)
+        return real(where, *args, **options)
 
     return mock.patch.object(sweep.git_reads, "_git", side_effect=answer)
 
@@ -14492,7 +14492,8 @@ class LeftoverFolderTests(unittest.TestCase):
             self.skipTest("no junction here: %s" % self.junction_skip)
         self.assertTrue(sweep.is_link(self.junction), "fixture: the leftover junction is not a link")
         decision = {"path": self.junction, "action": "reap"}
-        with _git_remove_exits_zero():
+        # The junction's target is no git tree, so the hidden-edit read would fail and keep it before the removal.
+        with _git_remove_exits_zero(), mock.patch.object(sweep, "_hidden_edit_keep", return_value=None):
             sweep.remove_worktree(self.root, self.junction, decision)
         self.assertIn("leftover", decision, "a leftover folder that is itself a junction was not recorded as leftover")
         self.assertNotIn("error", decision, "the leftover junction was recorded as an error, which would keep the branch")
