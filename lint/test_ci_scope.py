@@ -2100,17 +2100,49 @@ def census_mentions(expr, names):
 
 
 def census_anchors(tree):
-    """The names that reach the repository: CENSUS_ANCHORS, and each module-level name whose value mentions one of them or __file__."""
-    anchors = set(CENSUS_ANCHORS)
+    """The names that reach the repository: each module-level name whose value mentions one of them or __file__, and each CENSUS_ANCHORS
+    name the module does not assign at module level. A module that binds ROOT to a run folder (`ROOT = run_folder()`) has no repository
+    ROOT, so its ROOT is no anchor."""
+    values = {}  # module-level name -> the values assigned to it
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            values.setdefault(node.targets[0].id, []).append(node.value)
+    anchors = set(CENSUS_ANCHORS) - set(values)
     grew = True
     while grew:
         grew = False
-        for node in tree.body:
-            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-                    and node.targets[0].id not in anchors and census_mentions(node.value, anchors | {"__file__"})):
-                anchors.add(node.targets[0].id)
+        for name, vals in values.items():
+            if name not in anchors and any(census_mentions(v, anchors | {"__file__"}) for v in vals):
+                anchors.add(name)
                 grew = True
     return anchors
+
+
+def census_call_locals(tree, anchors):
+    """id(call) -> the names a def binds to a value that reaches the repository, for each call inside that def: a helper's
+    `root = os.path.dirname(HERE)` reaches it as HERE does, and only inside that def. The innermost def's names win; a call in no def maps
+    to nothing."""
+    owner, assigns = {}, {}  # id(call) -> id of its innermost def; id(def) -> its single-name assignments
+    stack = [(tree, None)]
+    while stack:  # one pass over the tree, carrying the innermost def
+        node, fn = stack.pop()
+        if isinstance(node, ast.Call) and fn is not None:
+            owner[id(node)] = id(fn)
+        elif isinstance(node, ast.Assign) and fn is not None and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            assigns.setdefault(id(fn), []).append(node)
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    names = {}
+    for key, nodes in assigns.items():
+        found, grew = set(), True
+        while grew:
+            grew = False
+            for node in nodes:
+                if node.targets[0].id not in found | anchors and census_mentions(node.value, anchors | found | {"__file__"}):
+                    found.add(node.targets[0].id)
+                    grew = True
+        names[key] = frozenset(found)
+    return {call: names.get(fn, frozenset()) for call, fn in owner.items()}
 
 
 def import_time_nodes(stmts):
@@ -2166,15 +2198,15 @@ def census_anchored_listing(call, anchors):
     return is_listing and census_anchored(root, anchors)
 
 
-def census_anchored(expr, anchors):
-    """True when an expression reaches the repository: an anchor name, `os.curdir`, or the relative root '.'. An attribute reaches it by its
-    attribute name, as a module's anchors do."""
+def census_anchored(expr, anchors, local=frozenset()):
+    """True when an expression reaches the repository: an anchor name, a name `local` (bound in the def the expression sits in), `os.curdir`,
+    or the relative root '.'. An attribute reaches it by its attribute name, as a module's anchors do, never by a local name."""
     if expr is None:
         return False
     for n in ast.walk(expr):
         if isinstance(n, ast.Constant) and n.value == ".":
             return True
-        if isinstance(n, ast.Name) and n.id in anchors | {"__file__"}:
+        if isinstance(n, ast.Name) and n.id in anchors | local | {"__file__"}:
             return True
         if isinstance(n, ast.Attribute) and (n.attr in anchors or (isinstance(n.value, ast.Name) and n.value.id == "os" and n.attr == "curdir")):
             return True
@@ -2227,6 +2259,7 @@ def census_hits(files):
         except SyntaxError:
             continue
     anchors = {rel: census_anchors(tree) for rel, tree in trees.items()}
+    local_of = {rel: census_call_locals(tree, anchors[rel]) for rel, tree in trees.items()}  # a listing's root may be bound in its def
     stems = {}
     for rel in trees:
         stems.setdefault(os.path.splitext(os.path.basename(rel))[0], []).append(rel)
@@ -2269,7 +2302,7 @@ def census_hits(files):
             is_listing, root = census_listing(call)
             if is_listing:
                 names = {n.id for n in ast.walk(root) if isinstance(n, ast.Name)} if root is not None else set()
-                out.append((call, True, census_anchored(root, anchors[rel]), [p for p in params if p in names]))
+                out.append((call, True, census_anchored(root, anchors[rel], local_of[rel].get(id(call), frozenset())), [p for p in params if p in names]))
                 continue
             keys = targets(call, rel)
             if keys:
@@ -2370,6 +2403,23 @@ class WholeTreeCensus(unittest.TestCase):
         listing = {"hooks/mod_listing.py": "import os\nHERE = os.path.dirname(__file__)\nNAMES = os.listdir(HERE)\n"}
         self.assertEqual(census_hits({**listing, "hooks/test_a.py": "import mod_listing\n"}), {"hooks/test_a.py"},
                          "a test that imports a module whose top level lists the repository reads it")
+
+    # Named failure: four suites list a repository folder through a root bound inside a def (`repo = os.path.dirname(HERE)`,
+    # `folder = os.path.join(ROOT, ...)`), and the census saw none of them. A root bound in a def reaches the repository as its value does.
+    def test_a_root_bound_in_a_def_from_the_file_lists_the_repository(self):
+        walk = "import os\n\n\ndef test_walks():\n    root = os.path.dirname(__file__)\n    return list(os.walk(root))\n"
+        self.assertEqual(census_hits({"hooks/test_c.py": walk}), {"hooks/test_c.py"},
+                         "a listing of a root bound in the def from __file__ reads the repository")
+        helper = ("import os\nHERE = os.path.dirname(__file__)\n\n\ndef tree(folder):\n    repo = os.path.dirname(HERE)\n"
+                  "    return os.listdir(os.path.join(repo, folder))\n\n\ndef test_names():\n    return tree('hooks')\n")
+        self.assertEqual(census_hits({"lint/test_e.py": helper}), {"lint/test_e.py"},
+                         "a listing of a root bound in the def from a module anchor (HERE) reads the repository")
+
+    # Control: a root named ROOT that a run folder binds is no repository root, so a listing under it reads no repository file.
+    def test_a_root_named_root_from_a_run_folder_is_no_hit(self):
+        run = "import os\nROOT = make_run_folder()\n\n\ndef test_lists():\n    base = os.path.join(ROOT, 'x')\n    return os.listdir(base)\n"
+        self.assertEqual(census_hits({"hooks/test_f.py": run}), set(),
+                         "a listing under a root named ROOT that a run folder binds reads no repository file")
 
     # Controls: a listing in a def that nothing calls at import is no read at import, and a root that lists nothing is no read.
     def test_a_listing_no_import_reaches_is_no_hit(self):
