@@ -23,6 +23,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,7 @@ BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
 CALLER_VARS = cpu_wait.QUEUE_VARS
+GENTLE_VARS = ("COMPILE_QUEUE_TASKPOLICY",)  # the stand-in for taskpolicy
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
 QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
@@ -58,7 +60,7 @@ NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 def clean_env(config, **extra):
     """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
     quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
-    env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
+    env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS + GENTLE_VARS}
     env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
                COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM,
                COMPILE_QUEUE_MEMORY_CRITICAL="0")  # no case reads this host's memory pressure
@@ -2031,6 +2033,363 @@ class ModeWaitTest(CpuWaitHarness):
         self.assertGreater(len(run.reads), 1, "scope: the wait polled %d time(s), so one read per poll is not counted" % len(run.reads))
         self.assertEqual(len(MODE_OPENS), len(run.reads),
                          "the wait opened the mode file %d time(s) for %d polls: want one open per poll" % (len(MODE_OPENS), len(run.reads)))
+
+
+# The taskpolicy words of each brake mode (decision machine-load-brake, Modes). Turbo has none.
+WORDS = {"light": ["-b"], "normal": ["-c", "utility"], "turbo": []}
+# The stand-in for /usr/sbin/taskpolicy: it marks its child's environment with its words, then becomes CMD, as the real tool does.
+TASKPOLICY_SRC = """import os, sys
+cut = {"-b": 2, "-c": 3}.get(sys.argv[1], 1)
+os.environ["FAKE_SLOW"] = " ".join(sys.argv[1:cut])
+os.execvp(sys.argv[cut], sys.argv[cut:])
+"""
+# The stand-in for `xcodebuild` and `swift`: it appends one record per start to FAKE_LOG, then ends as the FAKE_* variables say.
+# A "first step" is the compile alone that a test run is split into (`build-for-testing`, `swift build --build-tests`).
+COMPILER_SRC = """import json, os, signal, subprocess, sys, time
+args = sys.argv[1:]
+first = "build-for-testing" in args or "--build-tests" in args
+record = {"tool": os.path.basename(sys.argv[0]), "args": args, "slow": os.environ.get("FAKE_SLOW", ""), "pid": os.getpid()}
+if os.environ.get("FAKE_PRI"):
+    record["pri"] = int(subprocess.check_output(["ps", "-o", "pri=", "-p", str(os.getpid())], text=True).split()[0])
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(record) + "\\n")
+print("out-first" if first else "out-real", flush=True)
+if first and os.environ.get("FAKE_HANG"):
+    time.sleep(300)
+if os.environ.get("FAKE_FIRST_SIGNAL") and first:
+    os.kill(os.getpid(), int(os.environ["FAKE_FIRST_SIGNAL"]))
+if os.environ.get("FAKE_SIGNAL") and not first:
+    os.kill(os.getpid(), signal.SIGTERM)
+sys.exit(int(os.environ.get("FAKE_FIRST_EXIT" if first else "FAKE_EXIT", "0")))
+"""
+# A CMD that is no compile: it says whether it is itself slowed, then starts its arguments as a child, found by PATH.
+CALLER_SRC = "import os, subprocess, sys\nprint('own=[%s]' % os.environ.get('FAKE_SLOW', ''), file=sys.stderr, flush=True)\n" \
+             "sys.exit(subprocess.call(sys.argv[1:]))\n"
+PATH_SRC = "import json, os; print(json.dumps(os.environ['PATH'].split(os.pathsep)))"
+# A brake fault, loaded as sitecustomize: the brake that cannot load, and the brake that raises.
+NO_BRAKE_SRC = "import sys\nsys.modules['guard_load_brake'] = None\n"
+RAISING_BRAKE_SRC = ("import sys\nsys.path.append(%r)\nimport guard_load_brake\n"
+                     "def fault(*args, **kwargs):\n    raise RuntimeError('brake fault')\n"
+                     "guard_load_brake.brake_mode = fault\n" % HERE)
+# A test run that also compiles, with what both forms share and what only the test form takes.
+XC_SHARED = ["-project", "A.xcodeproj", "-scheme", "S", "-destination", "platform=macOS", "-derivedDataPath", "D",
+             "-configuration", "Debug", "OTHER_SWIFT_FLAGS=-DX"]
+XC_TEST_ONLY = ["-only-testing:T/a", "-skip-testing:T/b", "-resultBundlePath", "R.xcresult", "-parallel-testing-enabled", "YES",
+                "-retry-tests-on-failure", "-test-iterations", "3"]
+XC_TEST = ["xcodebuild", *XC_SHARED, *XC_TEST_ONLY, "test"]
+SW_SHARED = ["--package-path", "P", "-c", "debug", "--scratch-path", "S", "-Xswiftc", "-DX"]
+SW_TEST = ["swift", "test", *SW_SHARED, "--filter", "F", "--parallel", "--num-workers", "2", "--xunit-output", "x.xml"]
+
+
+class GentleCase(CompileCpuCase):
+    """A mode file, and stand-ins for xcodebuild, swift and taskpolicy in a folder of the case's own, first on the caller's PATH."""
+
+    def setUp(self):
+        super().setUp()
+        self.fakes = os.path.join(self.config, "fake tools")
+        os.makedirs(self.fakes)
+        self.log = os.path.join(self.config, "starts.jsonl")
+        for name in ("xcodebuild", "swift"):
+            self.stub(name, COMPILER_SRC)
+        self.tool = self.stub("taskpolicy", TASKPOLICY_SRC)
+
+    def stub(self, name, src):
+        path = os.path.join(self.fakes, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!%s\n%s" % (sys.executable, src))
+        os.chmod(path, 0o755)
+        return path
+
+    def mode_path(self):
+        return os.path.join(self.config, "state", "brake-mode.json")
+
+    def write_mode(self, mode, until=None, raw=None):
+        """The mode file for MODE, or RAW as its text; with both None there is no file."""
+        os.makedirs(os.path.dirname(self.mode_path()), exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(self.mode_path())
+        if mode is not None or raw is not None:
+            with open(self.mode_path(), "w", encoding="utf-8") as handle:
+                handle.write(raw if raw is not None else json.dumps({"mode": mode, "until": until}))
+
+    def gentle_env(self, **extra):
+        extra.setdefault("COMPILE_QUEUE_TASKPOLICY", self.tool)
+        extra.setdefault("PATH", self.fakes + os.pathsep + os.environ.get("PATH", ""))
+        extra.setdefault("FAKE_LOG", self.log)
+        extra.setdefault("COMPILE_QUEUE_FROM_SIM_TEST", "1")  # the queue refuses a test run's simulator boot from any other caller
+        return extra
+
+    def gentle_run(self, cmd, **extra):
+        return self.run_queue([], cmd, **self.gentle_env(**extra))
+
+    def starts(self):
+        """One record per start of a stand-in compiler since the last read."""
+        try:
+            with open(self.log, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+            os.remove(self.log)
+        except FileNotFoundError:
+            return []
+        return [json.loads(line) for line in lines]
+
+    def seen(self):
+        """(tool, arguments, taskpolicy words) of each start."""
+        return [(start["tool"], start["args"], start["slow"].split()) for start in self.starts()]
+
+    def assert_as_given(self, proc, cmd, what):
+        got = self.seen()
+        self.assertEqual(got, [(os.path.basename(cmd[0]), cmd[1:], [])],
+                         "%s: want one start at full speed with the arguments as given, got %s: %s" % (what, got, proc.stderr.strip()))
+
+
+@unittest.skipIf(os.name == "nt", "Windows cannot start the stub scripts, and the build priority is a Mac's")
+class GentleRunTest(GentleCase):
+    """The brake mode sets how hard each compile of a queued Mac run works (decision machine-load-brake, Modes): CMD starts as
+    given, and each `xcodebuild` or `swift` compile inside it starts behind `taskpolicy` with the mode's words."""
+
+    def said(self, proc, mode):
+        return [line for line in proc.stderr.splitlines() if mode in line]
+
+    def test_each_build_is_slowed_by_the_mode_and_cmd_is_not(self):
+        for what, mode, until, raw, want in (
+                ("light", "light", None, None, "light"), ("light that ends in 2999", "light", "2999-01-01T00:00:00+00:00", None, "light"),
+                ("normal", "normal", None, None, "normal"), ("no mode file", None, None, None, "normal"),
+                ("an expired light", "light", "2000-01-01T00:00:00+00:00", None, "normal"),
+                ("a corrupt mode file", None, None, "{", "normal"), ("turbo", "turbo", None, None, "turbo")):
+            with self.subTest(what):
+                self.write_mode(mode, until, raw)
+                proc = self.gentle_run([sys.executable, "-c", CALLER_SRC, "xcodebuild", "build"])
+                self.assert_exit(proc)
+                self.assertIn("own=[]", proc.stderr, "%s: CMD, which is no compile, is itself slowed" % what)
+                self.assertEqual(self.seen(), [("xcodebuild", ["build"], WORDS[want])], "%s: the build's priority" % what)
+                self.assertEqual(len(self.said(proc, want)), 0 if want == "turbo" else 1,
+                                 "%s: want one stderr line that names %s only for a slowed compile: %r" % (what, want, proc.stderr))
+                self.assertNotIn("gentle=", self.last_line(what), "%s: the log line is marked" % what)
+
+    def test_every_build_form_is_one_slowed_start(self):
+        self.write_mode("light")
+        for cmd in (["xcodebuild"], ["xcodebuild", "build"], ["xcodebuild", "build-for-testing"], ["xcodebuild", "archive"],
+                    ["xcodebuild", "analyze"], ["xcodebuild", "install"], ["xcodebuild", "docbuild"], ["xcodebuild", "clean", "build"],
+                    ["xcodebuild", "-target", "build"], ["xcodebuild", "-scheme", "test", "build"],
+                    ["xcodebuild", "-xcconfig", "test", "build"], ["swift", "build"],
+                    ["swift", "build", "-c", "release"]):
+            with self.subTest(" ".join(cmd)):
+                proc = self.gentle_run([sys.executable, "-c", CALLER_SRC, *cmd])
+                self.assert_exit(proc)
+                self.assertIn("own=[]", proc.stderr, "CMD, which is no compile, is itself slowed")
+                self.assertEqual(self.seen(), [(cmd[0], cmd[1:], WORDS["light"])], "%s: want one slowed start" % " ".join(cmd))
+
+    def test_all_else_runs_as_given_at_full_speed(self):
+        self.write_mode("light")
+        for cmd in (["xcodebuild", "test-without-building"], ["xcodebuild", "-xctestrun", "x.xctestrun", "test-without-building"],
+                    ["xcodebuild", "-exportArchive", "-archivePath", "a"], ["xcodebuild", "-resolvePackageDependencies"],
+                    ["xcodebuild", "-create-xcframework", "-output", "o"], ["xcodebuild", "-version"], ["xcodebuild", "-list"],
+                    ["xcodebuild", "-showBuildSettings"], ["xcodebuild", "-showsdks"], ["xcodebuild", "-checkFirstLaunchStatus"],
+                    ["swift", "run"], ["swift", "package", "resolve"], ["swift", "--version"], ["swift", "test", "--skip-build"],
+                    # a release test build, or one with other testability, is not what `swift build --build-tests` makes
+                    ["swift", "test", "-c", "release"], ["swift", "test", "--configuration", "release"],
+                    ["swift", "test", "--configuration=release"], ["swift", "test", "--disable-testable-imports"],
+                    ["swift", "test", "--enable-testable-imports"], ["swift", "test", "--a-flag-of-a-later-swift"]):
+            with self.subTest(" ".join(cmd)):
+                proc = self.gentle_run(cmd)
+                self.assert_exit(proc)
+                self.assert_as_given(proc, cmd, " ".join(cmd))
+
+    def assert_two_steps(self, cmd, first, what):
+        proc = self.gentle_run(cmd)
+        self.assert_exit(proc)
+        got = self.seen()
+        self.assertEqual(len(got), 2, "%s: want a slowed compile, then the real command, got %s: %s" % (what, got, proc.stderr.strip()))
+        self.assertEqual((got[0][0], sorted(got[0][1]), got[0][2]), (cmd[0], sorted(first), WORDS["light"]),
+                         "%s: the first step is the compile alone, slowed, with only the shared arguments" % what)
+        self.assertEqual(got[1], (cmd[0], cmd[1:], []), "%s: the real command is not exactly as given at full speed" % what)
+        self.assertNotIn("out-first", proc.stdout, "%s: the first step's output is on stdout" % what)
+        self.assertIn("out-first", proc.stderr, "%s: the first step's output is not on stderr" % what)
+        self.assertIn("out-real", proc.stdout, "%s: the real run's output left stdout" % what)
+        self.assertEqual(len(self.said(proc, "light")), 1, "%s: want one stderr line that names light: %r" % (what, proc.stderr))
+
+    def test_a_test_run_compiles_slowly_first_and_then_runs_as_given(self):
+        self.write_mode("light")
+        for what, cmd, first in (
+                ("xcodebuild test", XC_TEST, [*XC_SHARED, "build-for-testing"]),
+                ("xcodebuild build test", ["xcodebuild", "-scheme", "S", "build", "test"], ["-scheme", "S", "build-for-testing"]),
+                ("swift test", SW_TEST, ["build", "--build-tests", *SW_SHARED])):
+            with self.subTest(what):
+                self.assert_two_steps(cmd, first, what)
+
+    def test_no_first_step_lacks_a_build_flag_of_the_command(self):
+        self.write_mode("light")
+        for flags in (["--pkg-config-path", "P"], ["--pkg-config-path=P"], ["-Xmanifest", "-DX"]):
+            with self.subTest(" ".join(flags)):
+                cmd = ["swift", "test", *flags, "--filter", "F"]
+                proc = self.gentle_run(cmd)
+                self.assert_exit(proc)
+                got = self.seen()
+                self.assertIn(len(got), (1, 2), "want the command as given, or a compile then the command: %s" % got)
+                self.assertEqual(got[-1][:2], ("swift", cmd[1:]), "the command did not run as given")
+                if len(got) == 1:
+                    self.assertEqual(got[0][2], [], "the one start is not at full speed")
+                else:
+                    first = got[0][1]
+                    self.assertIn(flags, [first[at:at + len(flags)] for at in range(len(first))],
+                                  "the first step lacks the build flag: %s" % first)
+
+    def test_a_failed_or_killed_compile_ends_the_run_and_no_test_starts(self):
+        self.write_mode("light")
+        for what, cmd, extra, want, says in (
+                ("swift test, compile exit 1", SW_TEST, {"FAKE_FIRST_EXIT": "1"}, 1, True),
+                ("xcodebuild test, compile exit 65", XC_TEST, {"FAKE_FIRST_EXIT": "65"}, 65, True),
+                ("a compile that SIGKILL ends", XC_TEST, {"FAKE_FIRST_SIGNAL": str(int(signal.SIGKILL))}, 128 + 9, False)):
+            with self.subTest(what):
+                proc = self.gentle_run(cmd, **extra)
+                got = self.seen()
+                self.assertEqual(len(got), 1, "%s: the command as given started after the compile: %s" % (what, got))
+                self.assert_exit(proc, want)
+                if says:
+                    lines = [line for line in proc.stderr.splitlines() if "no test ran" in line]
+                    self.assertEqual(len(lines), 1, "%s: want one stderr line that says no test ran: %r" % (what, proc.stderr))
+                    self.assertRegex(lines[0], "compile.*failed|failed.*compile", "%s: the line does not say the compile failed" % what)
+
+    def test_the_real_run_decides_after_any_other_first_step(self):
+        self.write_mode("light")
+        for what, cmd, extra, want in (
+                ("xcodebuild usage error, then a pass", XC_TEST, {"FAKE_FIRST_EXIT": "64"}, 0),
+                ("swift usage error, then exit 3", SW_TEST, {"FAKE_FIRST_EXIT": "64", "FAKE_EXIT": "3"}, 3),
+                ("xcodebuild has no such destination", XC_TEST, {"FAKE_FIRST_EXIT": "70"}, 0),
+                ("xcodebuild exit 66, then exit 3", XC_TEST, {"FAKE_FIRST_EXIT": "66", "FAKE_EXIT": "3"}, 3),
+                ("a pass, then exit 3", XC_TEST, {"FAKE_EXIT": "3"}, 3),
+                ("a real run that SIGTERM ends", XC_TEST, {"FAKE_SIGNAL": "1"}, 128 + 15)):
+            with self.subTest(what):
+                proc = self.gentle_run(cmd, **extra)
+                got = self.seen()
+                self.assertEqual(len(got), 2, "%s: the command as given did not start: %s: %s" % (what, got, proc.stderr.strip()))
+                self.assert_exit(proc, want)
+
+    def test_a_stop_signal_in_the_first_step_ends_both(self):
+        self.write_mode("light")
+        env = clean_env(self.config, **self.gentle_env(FAKE_HANG="1"))
+        proc = subprocess.Popen([sys.executable, QUEUE_CMD, "run", "--", *XC_TEST], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            end = time.monotonic() + HANG_S
+            while proc.poll() is None and not os.path.exists(self.log) and time.monotonic() < end:
+                time.sleep(0.05)
+            with open(self.log, encoding="utf-8") as handle:
+                started = json.loads(handle.readline())
+            self.assertIn("build-for-testing", started["args"], "no first step ran before the real command")
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=HANG_S), 128 + 15, "the stopped run did not exit 143")
+            self.assertTrue(proc_fixture.wait_gone(started["pid"], GONE_CAP), "the first step outlived the stop")
+            self.assertEqual(len(self.starts()), 1, "the real command ran after the stop")
+        finally:
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=HANG_S)
+
+    def test_the_mode_is_read_fresh_at_each_compile(self):
+        self.write_mode("light")
+        src = ("import subprocess, sys\nsubprocess.check_call(['xcodebuild', 'build'])\n"
+               "open(sys.argv[1], 'w').write('{\"mode\": \"turbo\", \"until\": null}')\n"
+               "subprocess.check_call(['xcodebuild', 'build'])\n")
+        proc = self.gentle_run([sys.executable, "-c", src, self.mode_path()])
+        self.assert_exit(proc)
+        self.assertEqual([slow for _, _, slow in self.seen()], [WORDS["light"], []],
+                         "a switch to turbo between two compiles of one run did not reach the second")
+
+    def test_a_space_and_a_newline_reach_both_steps_unchanged(self):
+        self.write_mode("light")
+        odd = ["-derivedDataPath", "a b/D", "NOTE=one\ntwo"]
+        self.assert_two_steps(["xcodebuild", *odd, "test"], [*odd, "build-for-testing"], "odd arguments")
+
+    def queue_folder(self):
+        """The first PATH entry that a queued CMD sees."""
+        proc = self.gentle_run([sys.executable, "-c", PATH_SRC])
+        self.assert_exit(proc)
+        folder = json.loads(proc.stdout)[0]
+        for name in ("xcodebuild", "swift"):
+            self.assertTrue(folder != self.fakes and os.access(os.path.join(folder, name), os.X_OK),
+                            "the first PATH entry of CMD holds no %s of the queue's: %s" % (name, folder))
+        self.assertFalse(os.path.exists(os.path.join(folder, "xcrun")), "the queue's folder takes over xcrun")
+        return folder
+
+    def test_a_nested_run_puts_the_queues_folder_first_again(self):
+        self.write_mode("light")
+        folder = self.queue_folder()
+        src = ("import os, subprocess, sys\nparts = os.environ['PATH'].split(os.pathsep)\n"
+               "moved = [p for p in parts if p != sys.argv[1]]\nmoved.insert(1, sys.argv[1])\n"
+               "os.environ['PATH'] = os.pathsep.join(moved)\nsys.exit(subprocess.call(sys.argv[2:]))\n")
+        nested = [sys.executable, QUEUE_CMD, "run", "--"]
+        proc = self.gentle_run([sys.executable, "-c", src, folder, *nested, sys.executable, "-c", PATH_SRC])
+        self.assert_exit(proc)
+        self.assertEqual(json.loads(proc.stdout)[0], folder, "a nested run left the queue's folder behind another on PATH")
+        proc = self.gentle_run([sys.executable, "-c", src, folder, *nested, "bash", "-c", "xcodebuild build"])
+        self.assert_exit(proc)
+        self.assertEqual(self.seen(), [("xcodebuild", ["build"], WORDS["light"])], "the nested run's build: one slowed start")
+
+    def test_a_copied_or_linked_folder_on_path_makes_no_loop(self):
+        self.write_mode("light")
+        folder = self.queue_folder()
+        copy, link = os.path.join(self.config, "copy"), os.path.join(self.config, "link")
+        shutil.copytree(folder, copy)
+        os.symlink(folder, link)
+        for what, others in (("a symlink to the folder", [link]), ("a copy of the folder", [copy]), ("both", [copy, link])):
+            with self.subTest(what):
+                path = os.pathsep.join([*others, self.fakes, os.environ.get("PATH", "")])
+                proc = self.gentle_run(["xcodebuild", "build"], PATH=path)
+                self.assert_exit(proc)
+                got = self.seen()
+                self.assertEqual([(name, args) for name, args, _ in got], [("xcodebuild", ["build"])],
+                                 "%s: want the real tool started once, got %s: %s" % (what, got, proc.stderr.strip()))
+
+    def test_ci_cloud_and_every_other_platform_run_as_given(self):
+        self.write_mode("light")
+        self.assert_two_steps(XC_TEST, [*XC_SHARED, "build-for-testing"], "scope: light on a Mac")
+        for what, extra in (("linux", {"COMPILE_QUEUE_PLATFORM": "linux"}), ("win32", {"COMPILE_QUEUE_PLATFORM": "win32"}),
+                            ("a cloud session", {"CLAUDE_CODE_REMOTE": "true"}), ("CI", {"CI": "true"}),
+                            ("GitHub Actions", {"GITHUB_ACTIONS": "true"})):
+            with self.subTest(what):
+                proc = self.gentle_run(XC_TEST, **extra)
+                self.assert_exit(proc)
+                self.assert_as_given(proc, XC_TEST, what)
+
+    def test_a_fault_runs_the_real_tool_as_given(self):
+        self.write_mode("light")
+        self.assert_two_steps(XC_TEST, [*XC_SHARED, "build-for-testing"], "scope: light with a sound brake")
+        faults = [("a missing taskpolicy", {"COMPILE_QUEUE_TASKPOLICY": self.tool + "-gone"})]
+        for what, src in (("a brake that cannot load", NO_BRAKE_SRC), ("a brake that raises", RAISING_BRAKE_SRC)):
+            folder = tempfile.mkdtemp(prefix="fault-", dir=self.config)
+            with open(os.path.join(folder, "sitecustomize.py"), "w", encoding="utf-8") as handle:
+                handle.write(src)
+            faults.append((what, {"PYTHONPATH": folder}))
+        for what, extra in faults:
+            with self.subTest(what):
+                proc = self.gentle_run(XC_TEST, **extra)
+                self.assert_exit(proc)
+                self.assert_as_given(proc, XC_TEST, what)
+
+
+# A Mac process runs at 31 unless it is slowed: `-c utility` gives 20 at most, `-b` 4.
+LOW_PRI = 20
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/sbin/taskpolicy"), "the real taskpolicy is a Mac's")
+class GentleMacTest(GentleCase):
+    def test_the_real_taskpolicy_starts_each_slowed_compile_below_a_turbo_one(self):
+        own = int(subprocess.check_output(["ps", "-o", "pri=", "-p", str(os.getpid())], encoding="utf-8").split()[0])
+        if own <= LOW_PRI:
+            self.skipTest("this suite runs at low priority (%d, at or under utility's %d), so its turbo child is low too" % (own, LOW_PRI))
+        def priorities(mode):
+            self.write_mode(mode)
+            proc = self.gentle_run(XC_TEST, COMPILE_QUEUE_TASKPOLICY="/usr/sbin/taskpolicy", FAKE_PRI="1")
+            self.assert_exit(proc)
+            return [start["pri"] for start in self.starts()]
+        turbo = priorities("turbo")
+        self.assertEqual(len(turbo), 1, "turbo started more than the real command: %s" % turbo)
+        for mode in ("light", "normal"):
+            got = priorities(mode)
+            self.assertEqual(len(got), 2, "%s: want a compile step and the real command: %s" % (mode, got))
+            self.assertLess(got[0], turbo[0], "%s: the compile step's priority %d is not below turbo's %d" % (mode, got[0], turbo[0]))
+            self.assertEqual(got[1], turbo[0], "%s: the test itself does not run at turbo's priority" % mode)
 
 
 if __name__ == "__main__":

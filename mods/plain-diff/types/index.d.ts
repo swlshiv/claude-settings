@@ -18,6 +18,8 @@ export type Report = {
   add: number
   del: number
   hiddenFiles: number
+  // New files past the file cap: listed by git, never read, so their lines are not in `add`.
+  unread: number
   truncated: boolean
   error: string
 }

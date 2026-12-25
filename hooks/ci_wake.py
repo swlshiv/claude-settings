@@ -25,7 +25,8 @@ and names the failed jobs known so far. A red line is followed by up to MAX_DETA
 first failed job's log (merge.py `failing_log_lines`, each cut to DETAIL_WIDTH characters, timestamp and colour codes
 removed), or one `log unread: <reason>` line when that log could not be read or holds no failing line.
 Then it exits 2 once, which wakes the session. A repo with no active workflow, whose PR adds no
-.github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no active workflow`. The
+.github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no workflow starts for this head`. So does a head
+for which the tracked workflows, at the head and at origin/<base>, all read and can start no run (`no_run_can_start`). The
 Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and reads a PR's state with
 `gh`, at most twice, only for a check-in not yet fired or a desktop Auto-fix ask (stall_watch `stop`). A workflow
 list with stderr output reads unknown, and the watch runs. It prints nothing and exits 0 when no watch starts, for a
@@ -88,7 +89,8 @@ or, for a background confirm, when neither shows by the deadline; a foreground c
 background one when a group run shows or it wakes on a drop). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
-A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
+A checkout with no workflow file starts none either (a local read), and neither does a merge commit that starts no
+watched push run (`no_run_can_start`, after the config read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
 merge tool leaves it out of its verdict, so a hung one holds no wake). A failed job in a run that goes on ends nothing: the merge tool
@@ -173,7 +175,7 @@ HELD = []   # open lock files, kept until the process ends: the OS drops the loc
 READ_DEADLINE = [None]   # the deadline main() sets for every gh read of the process (gh_read); None: a read never waits out a rate limit
 
 
-NO_CI_LINE = "CI none on %s: no active workflow"   # CI_VERDICT in stall_watch closes the Stop wait on it
+NO_CI_LINE = "CI none on %s: no workflow starts for this head"   # CI_VERDICT in stall_watch closes the Stop wait on it
 
 
 class Unknown(Exception):
@@ -628,7 +630,7 @@ def job_defined(cwd, name):
     """-> True when a workflow file under the checkout root of `cwd` (checkout_root) in .github/workflows defines a job called `name` (its key under `jobs:`, or its
     `name:` property), None when no file read defines it and a folder or file cannot be read, so that cannot be told. False
     for a checkout with no such folder, or with files that define no such job. A local read, no GitHub call. A line
-    scan, stdlib only: lint/workflow_steps.py is the repo's step parser, but a hook imports nothing from lint/. A key
+    scan, stdlib only: lint/workflow_steps.py job_block reads jobs at 2 spaces only, and another repo may indent otherwise. A key
     counts only at the job indent under a column-0 `jobs:` line, so a comment, a string or a script body holding the
     name matches nothing."""
     folder = os.path.join(checkout_root(cwd), ".github", "workflows")
@@ -899,6 +901,11 @@ def adds_workflow(pr, repo, cwd):
         str(f.get("filename", "")).startswith(".github/workflows/") for f in files if isinstance(f, dict))
 
 
+# The base the two merge-only reads (`queues`, `watch_merge`) take when a PR answer names none. Both read a merge that
+# `merge <N> --confirm` made, and the merge commit itself names no branch. The ready and draft watch takes no default.
+MERGE_BASE_DEFAULT = "main"
+
+
 def pr_state(p):
     """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
     merge. The one home of that reading: pr_fields and swlshiv_precompaction's goal read call it."""
@@ -907,17 +914,21 @@ def pr_state(p):
 
 def pr_fields(p, merge=False):
     """A REST pull request as the dict the watch reads: number, isDraft, headRefName, headRefOid, state
-    (OPEN, CLOSED, MERGED) and url. merge adds mergeCommitSha: the commit a merge put on the base branch, else None."""
+    (OPEN, CLOSED, MERGED), url and baseRefName, which is absent when the answer names no base: no reader of the ready or draft
+    watch may guess one. merge adds mergeCommitSha: the commit a merge put on the base branch, else None."""
     out = {"number": p["number"], "isDraft": bool(p.get("draft")), "headRefName": p["head"]["ref"],
            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
     if merge:
         out["mergeCommitSha"] = p.get("merge_commit_sha")
-        out["baseRefName"] = (p.get("base") or {}).get("ref") or "main"
+    name = (p.get("base") or {}).get("ref")
+    if name:
+        out["baseRefName"] = name
     return out
 
 
-def git_read(args, cwd, what):
-    """One git child, windowless as gh()'s is. Raises Unknown, worded `<what> failed: <cause>`, when git cannot run."""
+def git_read(args, cwd, what, **how):
+    """One git child, windowless as gh()'s is. Raises Unknown, worded `<what> failed: <cause>`, when git cannot run.
+    how: more subprocess.run arguments."""
     try:
         import _nowindow
     except ImportError:
@@ -931,9 +942,91 @@ def git_read(args, cwd, what):
         import git_reads  # the one home of the hook's silence window
         bound = {"hang": git_reads.silence_window()}
     try:
-        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound)
+        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound, **how)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
+
+
+def branch_matches(branch, patterns):
+    """True when GitHub's filter `patterns` select `branch`, in order, a `!` pattern taking it out again. None when a pattern
+    holds a form this does not read (`?`, `+`, `[`, `\\`)."""
+    hit = False
+    for pattern in patterns:
+        wanted, glob = (False, pattern[1:]) if pattern.startswith("!") else (True, pattern)
+        if re.search(r"[?+\[\\]", glob):
+            return None
+        form = "".join(".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+                       for part in re.split(r"(\*\*|\*)", glob))
+        if re.fullmatch(form, branch):
+            hit = wanted
+    return hit
+
+
+def push_starts(filters, branch):
+    """False only when the `push` filters, as workflow_steps.ci_triggers reads them, keep out a push to `branch`. A
+    `paths` filter keeps nothing out here."""
+    if "unread" in filters:
+        return True
+    if "branches" in filters:
+        return branch_matches(branch, filters["branches"]) is not False
+    if "branches-ignore" in filters:
+        return branch_matches(branch, filters["branches-ignore"]) is not True
+    return not ("tags" in filters or "tags-ignore" in filters)   # tag filters alone: no branch push starts it
+
+
+def no_run_can_start(sha, cwd, branch, base="", merged=False, ignore=()):
+    """True only when the workflow files that commit `sha` tracks all read, and none of them starts a run: for a PR head,
+    none has a pull_request or pull_request_target trigger, or a push trigger that covers `branch`, and no file at
+    origin/`base` has a pull_request or pull_request_target trigger (GitHub reads those from the merge ref and the base,
+    so a branch cut before the base gained one still gets a run). merged: `sha` is a merge commit, so only a push to the
+    base `branch` counts, and a workflow whose name `ignore` holds does not. False for a commit that tracks no workflow file
+    (no_workflows decides there) and for every read that cannot run: the commit or origin/`base` is not in the clone at
+    `cwd`, a file is not UTF-8, an `on:` has a shape that is not read. Local git reads only."""
+    lint = os.path.join(HERE, "..", "lint")
+    try:
+        if lint not in sys.path:
+            sys.path.append(lint)
+        from workflow_steps import ci_block, ci_triggers, uncommented   # the one home of the trigger reader
+        root = checkout_root(cwd)
+        as_utf8 = {"encoding": "utf-8", "errors": "replace"}
+
+        def workflows(rev):
+            """(path, text) of each workflow file that `rev` tracks. Raises when one cannot be read."""
+            listed = git_read(["ls-tree", "-z", "--name-only", rev, "--", ".github/workflows/"], root, "workflow list", **as_utf8)
+            if listed.returncode != 0:
+                raise Unknown("workflow list failed")
+            for path in listed.stdout.split("\0"):
+                if not path.endswith((".yml", ".yaml")):
+                    continue
+                read = git_read(["cat-file", "blob", "%s:%s" % (rev, path)], root, "workflow read", **as_utf8)
+                if read.returncode != 0 or "\ufffd" in read.stdout:
+                    raise Unknown("workflow read failed")
+                yield path, "\n".join(uncommented(read.stdout.lstrip("\ufeff")))
+
+        flows = list(workflows(sha))
+        if not flows:
+            return False
+        for path, text in flows:
+            name = (ci_block(text, "name") or ("", []))[0].strip("\"'") or path
+            if merged and name in ignore:
+                continue
+            push = {}
+            events = ci_triggers(text, push)
+            if events is None or "push" in events and push_starts(push, branch):
+                return False
+            if not merged and ("pull_request" in events or "pull_request_target" in events):
+                return False
+        if merged:
+            return True
+        if not base:
+            return False
+        for path, text in workflows("refs/remotes/origin/" + base):
+            events = ci_triggers(text, {})
+            if events is None or "pull_request" in events or "pull_request_target" in events:
+                return False
+        return True
+    except Exception:
+        return False   # not told: the watch runs
 
 
 def local_commit(rev, folder, what):
@@ -1027,6 +1120,15 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             return None   # a ready PR: a push to it starts no watch
         ident = sha[:7]
         repo = repo_of_url(pr.get("url")) or repo   # the PR's own repo, whatever form named it
+        next_step = ""
+        if draft is None:   # read before the first wait: this hook's tree or the checkout may be removed while it waits
+            try:
+                from shared_names import NEXT_STEP_SUFFIX
+                from stall_watch import merge_granted  # the one reading of the merge grant
+                if merge_granted(repo, cwd):
+                    next_step = NEXT_STEP_SUFFIX % pr["number"]
+            except Exception:  # an unread grant or switch names no next step
+                pass
         if draft is not None and background:   # the push may not have landed yet
             pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
             if pr is None or not pr.get("isDraft"):
@@ -1042,10 +1144,13 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
         # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
         if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
             return None
-        if no_workflows(cwd, repo) and not adds_workflow(pr, repo, cwd):
+        head, base = pr.get("headRefName"), pr.get("baseRefName")   # a field not read: the watch runs
+        if (no_workflows(cwd, repo) or head and base and no_run_can_start(sha, cwd, head, base)) and not adds_workflow(pr, repo, cwd):
             return NO_CI_LINE % ident   # no CI to wait for; the line closes the Stop's CI wait
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
         line = verdict(sha, runs)
+        if draft is None and line.startswith("CI green "):   # a ready PR's green: say the next step
+            line += next_step
         if draft is not None and line.startswith("CI cancelled ") \
                 and not read_pr(str(pr["number"]), repo, cwd)["headRefOid"].startswith(sha):
             return None   # a newer push cancelled these runs: its own watch reports the new head
@@ -1062,12 +1167,9 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
 
 def watch_merge_ready(number, folder, deadline, lock_dir, background=False):
     """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
-    watch (`watch_pr`, background as it takes it), and a green line also says the next step."""
-    line = watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
+    watch (`watch_pr`, background as it takes it)."""
+    return watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
         else watch_pr(number, "", folder, deadline, lock_dir)
-    if line and line.startswith("CI green "):
-        line += "; run merge %s --confirm" % number
-    return line
 
 
 def merge_calls(command, tool_name, cwd):
@@ -1085,7 +1187,7 @@ def queues(pr, repo, cwd):
     """True when the PR's base branch has a merge_queue rule: one REST read of the base's rules."""
     slug, tail = repo_route(repo)
     try:
-        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr.get("baseRefName") or MERGE_BASE_DEFAULT), *tail], cwd)
     except RateLimited:
         raise   # the rules were never read: unknown names the rate limit, not a silent end at the deadline
     except Unknown:
@@ -1241,6 +1343,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
+        if no_run_can_start(sha, cwd, pr.get("baseRefName") or MERGE_BASE_DEFAULT, merged=True, ignore=set(ignore)):
+            return None   # no push to the base starts a run that the verdict reads
         wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore))
         gaps = pauses()
         while True:

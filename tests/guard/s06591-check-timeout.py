@@ -120,7 +120,7 @@ for _name, _command in (
     ("merge --review-record", "merge --review-record 3270"),
     ("merge --release-check", "merge --release-check 3270"),
     ("merge --confirm", "merge 3270 --confirm"),
-    ("ci-job checks --lint, which is not the merge tool", "~/.claude/bin/ci-job checks --lint --base origin/main"),
+    ("ci-job checks --step, which is not the merge tool", "~/.claude/bin/ci-job checks --step x --base origin/main"),
     ("an ordinary command", "make check"),
 ):
     add("check-timeout: %s under run_in_background with a limit is allowed" % _name, "allow",

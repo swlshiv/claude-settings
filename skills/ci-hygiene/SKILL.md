@@ -368,7 +368,7 @@ lint is owed.
       file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
       `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
-    - No test covers it. A test-author extends or writes one, or you record the gap.
+    - No test covers it. A test-author extends or writes one. A recorded gap still counts as a miss: the probe reads no record.
     - Never print an unrelated test to clear the line.
 
 ## Public repos
@@ -485,7 +485,7 @@ The other composite actions in `actions/`, in the same home:
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by
   default (`platforms.md`, Browsers).
-- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown, or on every file with `scope: all`. The caller needs
+- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown and app screen files, or on the `paths` files with `scope: all`. The caller needs
   checkout at `fetch-depth: 0`.
 - `stamp`: runs `stamp.mjs --check` on the records. A pending record on the default branch fails it. The caller sets
   `with: config: <stamp config path>`.
@@ -587,3 +587,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
 22. Does a job run each test folder, and build each thing the repo ships (an app scheme, a Docker image)? List them,
     and name the job for each. One with no job is a no. <!-- hand:ci-coverage -->
+23. Where a scope output narrows a queue run: does an unread or empty diff, or a failed match command, turn everything
+    on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
+    suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
+    <!-- hand:ci-queue-narrowing n/a -->

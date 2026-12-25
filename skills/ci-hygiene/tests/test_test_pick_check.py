@@ -154,8 +154,9 @@ class Fixture:
             return sorted(handle.read().split())
 
 
-def run(root, *args):
+def run(root, *args, **extra):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(extra)
     return subprocess.run([sys.executable, SCRIPT, "--root", root] + list(args), env=env, cwd=RUN_FOLDER,
                           capture_output=True, text=True, encoding="utf-8")
 
@@ -553,7 +554,8 @@ class ChildParts(ReportCase):
 class Excused(ReportCase):
     def test_a_gitignore_a_mockup_and_a_lock_file_need_no_test(self):
         excused = [".gitignore", "web/.gitignore", "docs/design/mockups/big screen.html", "web/package-lock.json",
-                   "server/uv.lock"]
+                   "server/uv.lock", "a/npm-shrinkwrap.json", "b/yarn.lock", "c/pnpm-lock.yaml", "d/poetry.lock",
+                   "e/Cargo.lock", "f/Package.resolved"]
         named = ["src/lock.py", "src/gitignore.py", "web/index.html"]  # real source, beside them
         fixture = Fixture("excused", {})
         fixture.squash(*excused + named)
@@ -652,6 +654,23 @@ class SideBySide(ReportCase):
         self.assertEqual(said["4"], said["1"])
         self.assertEqual([line.split(" ")[1] for line in said["4"][1] if line.startswith("select-failed: ")],
                          ["src/fails.py", "src/also.py"], "the failures are not in the order of the changes")
+
+    def test_a_slow_select_adds_no_line_to_the_report(self):
+        fixture = Fixture("beat", {"src/one.py": [TESTS[0]], "src/bare.py": []})
+        fixture.squash("src/one.py", "src/bare.py")
+        fixture.publish()
+        slow = os.path.join(fixture.home, "slow_select.py")
+        fixture.put(slow, "import runpy, time\ntime.sleep(3)  # longer than the heartbeat of one second\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % fixture.select)
+        said = []
+        for script in (fixture.select, slow):
+            profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
+                                       "select": [sys.executable, script, "{path}"]})
+            done = run(fixture.root, "--count", "1", "--profile-file", profile,
+                       VERDICT_HEARTBEAT="1", VERDICT_HANG_SECONDS="600")  # a beat needs the hang stop on
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, ["src/bare.py"]), done.stdout + done.stderr)
+            said.append(done.stdout.splitlines())
+        self.assertEqual(said[1], said[0], "the wait for a slow select printed a line into the report")
 
     @unittest.skipIf(os.name == "nt", "a POSIX signal stops the run")
     def test_a_stopped_run_leaves_no_select_running(self):

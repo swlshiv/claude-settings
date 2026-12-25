@@ -20,7 +20,10 @@ machine runs its hooks, lint and agents out of it, so an edit there is live for 
   pointer path while the pointer is a plain checkout. Two cases lift nothing:
   - The pointer is the live pinned checkout or the main mirror. `is_frozen` then covers every file in it, and
     the `frozen-path` rule (refuses writes to frozen files and checkouts) already refuses them. The
-    `never_lifted` list reads `is_frozen`, so no override lifts them.
+    `never_lifted` list reads `is_frozen`, so no override lifts this rule's refusal of them. One set is left to
+    `frozen-path` alone: the files that an installed name of `settings.json`, `hooks/`, `lint/`, `agents/`, `janitor/`
+    or `state/` links to. The owner's typed override opens those (decision `owner-override`, "The frozen paths an
+    override opens").
   - A config-dir spelling that resolves into a frozen directory. The same reason applies.
 - **Value.** Reviewer round 3 judged the net value small and positive (the `hold-unsafe-after-round-3`
   decision, the net-value test).
