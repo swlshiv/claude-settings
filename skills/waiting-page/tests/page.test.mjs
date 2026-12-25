@@ -20219,14 +20219,16 @@ for (const viewport of SIZES_REPO) {
 
   test("moved: the bar says the page moved and links to this repo's mailbox on the hosted page, and with no mark it does not" + at, async (t) => {
     const link = (page) => page.getByRole("link", { name: /^Open the new page/ });
+    // The origin's home is lint/layout.json, so this keeps the page's copy of it equal to its home.
+    const origin = JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", "..", "lint", "layout.json"), "utf8"))["hosted-origin"];
     const on = await onClaude(t); if (!on) return;
     assert.equal(await link(on).count(), 0, "a page that has not moved links to the new page");
-    for (const [repo, addr] of [["swlshiv/claude-settings", HERE_ADDR], ["swlshiv/alpha", ALPHA_ADDR]]) {
+    for(const [repo, addr] of [["swlshiv/claude-settings", HERE_ADDR], ["swlshiv/alpha", ALPHA_ADDR]]) {
       const page = await onClaude(t, MOVED, { repo }); if (!page) return;
       assert.match(await page.locator("#barStatus").textContent(), MOVED_LINE, "the bar does not say the page moved");
       assert.equal(await link(page).count(), 1, "the moved page shows no one link to the new page");
       const to = new URL(await link(page).getAttribute("href"));
-      assert.deepEqual([to.origin, to.pathname, to.searchParams.get("addr")], ["https://waiting-page.shivamsemwal01.workers.dev", "/", addr], "the link does not open the mailbox of " + repo);
+      assert.deepEqual([to.origin, to.pathname, to.searchParams.get("addr")], [origin, "/", addr], "the link does not open the mailbox of " + repo);
     }
   });
 
