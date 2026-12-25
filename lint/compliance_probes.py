@@ -3619,8 +3619,8 @@ def run_fault(repo, ids):
 
 
 def longest_job_check(repo, ids, quote):
-    """(why the runs `ids` do not show that the job `quote` names ends last in each, or None, the lines that give its
-    seconds and its lead over the next job). The rollup ends after every job it needs, so it is no candidate. run_fault
+    """(why `quote` does not name a last-ending job of each run `ids`, or None, the lines that give that job's seconds
+    and its lead over the next job). Runs may end on different jobs, so the quote may name any number. The rollup ends after every job it needs, so it is no candidate. run_fault
     has read each run first, so the token and the repo exist."""
     token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get("GH_TOKEN", "").strip()
     runs = []  # (run id, {job name: (start, end)}) of the jobs that ran
@@ -3647,12 +3647,9 @@ def longest_job_check(repo, ids, quote):
     for number, times in runs:
         end = max(done for _, done in times.values())
         last = sorted(name for name, (_, done) in times.items() if done == end)
-        if len(named) != 1:
-            return ("the quote names %d jobs of the runs, not one; run %s ends on %s"
-                    % (len(named), number, ", ".join(last))), []
-        job = next(iter(named))
-        if job not in last:
-            return "run %s ends on %s, not on %s" % (number, ", ".join(last), job), []
+        job = next((name for name in last if name in named), None)
+        if job is None:
+            return "run %s ends on %s, which the quote does not name" % (number, ", ".join(last)), []
         others = [done for name, (_, done) in times.items() if name != job]
         lead = ("ended %d s after the next job" % (end - max(others)).total_seconds()) if others else "was the only job"
         lines.append("run %s: %s ran %d s and %s" % (number, job, (end - times[job][0]).total_seconds(), lead))
