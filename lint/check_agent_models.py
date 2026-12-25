@@ -841,8 +841,7 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
     ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
     ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
-    ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
-    ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier", "prose"),
+    ("skills/ci-hygiene/merge.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier", "prose"),  # model-row-ok: this entry names the exception, and the check holds it equal to the row
     (".claude/CLAUDE.md", "on the owner's own login with model Haiku", "the owner's grant names the model", "measurement probe", "prose"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
            ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku")) \
@@ -862,8 +861,7 @@ NO_POINTER_EXCEPTIONS = (
   + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with",
            ("MODEL_FAMILIES", "haiku", "sonnet", "opus", "fable")) \
   + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", ("lane_opus_without_grant", "opus")) \
-  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku")) \
-  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", ("REVIEW_GRANTED_FLOOR", "haiku"))
+  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku"))
 
 
 def row_model(rows, key):

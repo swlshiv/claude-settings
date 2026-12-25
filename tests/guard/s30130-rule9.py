@@ -1,8 +1,7 @@
 # section 30130
 FAMILY = "rule9"  # the cases after this section keep rule 9's family
 
-# ---- Cost. The rule starts one git process for a lane create_session, to read the origin, and none for any
-# other call. The probe counts each child process the judge starts (CountingPopen and the os seams). A child whose
+# ---- Cost. A call that is no lane start starts no git process. The probe counts each child process the judge starts (CountingPopen and the os seams). A child whose
 # argv starts with git is the rule's read of the origin.
 def lane_cost_run(body):
     """(children, decision, reason, probe error) of one judge run on `body`, judged in the probe with its own folders."""
@@ -50,91 +49,84 @@ def lane_cost_check(label, body, want_git, want_decision):
     LOG_CHECKS_EXTRA.append((label, check))
 
 
-lane_cost_check("lane-repo-tag: a lane create_session starts one git process, to read the origin",
-                {"tool_name": LANE_TOOL, "session_id": "lane-cost-lane", "cwd": LANE_REPO,
-                 "tool_input": {"title": LANE_TITLE, "prompt": LANE_PROMPT, "effort": LANE_EFFORT_FIELD,
-                                "tags": OWN_LANE_TAGS, "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
-lane_cost_check("lane-repo-tag: a non-lane create_session starts no git process",
+lane_cost_check("lane start cost: a non-lane create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
                  "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
-lane_cost_check("lane-repo-tag: a Read call starts no git process",
+lane_cost_check("lane start cost: a Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
 
 
-# ---- Lane start settings. A create_session that tags a lane names the model the lane starts on and the repo it
-# starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
-# a value that is not text (null, a number, a list), is denied.
-# A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
-add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, model="sonnet")
-add("lane-start-settings: lane tag with neither model nor source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS)
-add("lane-start-settings: lane tag with an empty model is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+# ---- Lane start settings. A lane start names the model the lane starts on and the repo it starts from
+# (`source_url`). One with no model, or no source_url, or either as an empty or blank string or as a value that is not
+# text (null, a number, a list), is denied. One with both passes. A call with no Lane brief line is never judged by this
+# rule. Each lane case below carries the grant line and effort medium, so the other lane rules pass it and only this rule
+# decides it.
+LANE_LEFTOVER_TAGS = ("cs-repo:o/r", "cs-build:lane", "cs-topic:other-topic")  # tags no reader takes
+lane_add("lane-start-settings: lane start with no model is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, source_url=LANE_SOURCE_URL)
+lane_add("lane-start-settings: lane start with no source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, model="sonnet")
+lane_add("lane-start-settings: lane start with neither model nor source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD)
+lane_add("lane-start-settings: lane start with an empty model is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="", source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with an empty source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with an empty source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="")
-add("lane-start-settings: lane tag with an empty model and an empty source_url is denied", "deny",
-    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with an empty model and an empty source_url is denied", "deny",
+    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="", source_url="")
-add("lane-start-settings: lane tag with a whitespace-only model is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a whitespace-only model is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="   ", source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with a whitespace-only source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a whitespace-only source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=" \t\n ")
-add("lane-start-settings: lane tag with a non-text model (null) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text model (null) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=None, source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with a non-text model (number) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text model (number) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=5, source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with a non-text model (list) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text model (list) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=["x"], source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with a non-text source_url (null) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text source_url (null) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=None)
-add("lane-start-settings: lane tag with a non-text source_url (number) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text source_url (number) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=5)
-add("lane-start-settings: lane tag with a non-text source_url (list) is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a non-text source_url (list) is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=["x"])
-add("lane-start-settings: lane tag with a no-break-space-only model is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a no-break-space-only model is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="\u00a0", source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag with a no-break-space-only source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a no-break-space-only source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="\u00a0")
-add("lane-start-settings: upper-case lane tag with no model is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS], source_url=LANE_SOURCE_URL)
-add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
-    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
+    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", carries="source_url")
-add("lane-start-settings: a denied lane with no model names model in its reason", "deny",
-    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: a denied lane with no model names model in its reason", "deny",
+    "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     source_url=LANE_SOURCE_URL, carries="model")
-add("lane-start-settings: lane tag with a model and a source_url is allowed", "allow",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("lane-start-settings: lane start with a model and a source_url is allowed", "allow",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
-# The step tag makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
+# The brief line's step makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
 # is refused first and prints its own rule. The transcript and the stand-in gh (as the allow case below) hold no carrier
 # and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
-add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start among several leftover tags with no source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
+    model="sonnet", tags=list(LANE_LEFTOVER_TAGS),
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
-add("lane-start-settings: lane tag among several tags with a model and a source_url is allowed", "allow",
+lane_add("lane-start-settings: lane start among several leftover tags with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
-    model="sonnet", source_url=LANE_SOURCE_URL,
+    model="sonnet", source_url=LANE_SOURCE_URL, tags=list(LANE_LEFTOVER_TAGS),
     transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
@@ -144,9 +136,9 @@ add("lane-start-settings: batch-runner call with no model and no source_url is a
     tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt="do the task")
 
 
-# The settings rule's own contract: a call with no lane tag is not judged (lane_start_settings_hit's docstring). The judge
-# reaches the function only through lane_start_hits, which gates on the same tag first, so a judged case cannot see that
-# inner gate go. This check calls the function on the guard under test, loaded from the folder GUARD sits in.
+# The settings rule's own contract: a call with no Lane brief line is not judged (lane_start_settings_hit's docstring). The judge
+# reaches the function only through lane_start_hits, which reads the same line first, so a judged case cannot see that
+# inner check go. This check calls the function on the guard under test, loaded from the folder GUARD sits in.
 def _guard_under_test():
     """guard.py loaded from the folder of GUARD, with that folder first on sys.path, so its sibling modules come from
     the same copy."""
@@ -163,24 +155,18 @@ def _guard_under_test():
 
 
 def lane_settings_direct_case():
-    """A call with no lane tag reads no missing settings, whatever it leaves out. The scope is asserted first: the
-    coordinator input must not be a lane start. The control beside it is a lane start with no model or source_url,
-    which must read both."""
+    """A call with no Lane brief line reads no missing settings, whatever it leaves out, and a leftover lane tag is never
+    read. The control beside it is a lane start by its brief line with no model or source_url, which must read both."""
     guard = _guard_under_test()
-    coordinator = {"tags": ["cs-build:coordinator"], "prompt": "do the task"}
-    if guard.is_lane_create_session(LANE_TOOL, coordinator):
-        return False, "scope: the coordinator tag reads as a lane start, so this case proves nothing"
-    got = guard.lane_start_settings_hit(LANE_TOOL, coordinator)
+    tagged = {"tags": ["cs-build:lane"], "prompt": "do the task"}
+    got = guard.lane_start_settings_hit(LANE_TOOL, tagged)
     if got:
-        return False, "lane_start_settings_hit reads %r for a call with no lane tag, want an empty reading" % got
-    lane = {"tags": ["cs-build:lane"], "prompt": "do the task"}
-    if not guard.is_lane_create_session(LANE_TOOL, lane):
-        return False, "control: the lane tag reads as no lane start, so the control proves nothing"
-    control = guard.lane_start_settings_hit(LANE_TOOL, lane)
+        return False, "lane_start_settings_hit reads %r for a tagged call with no brief line, want an empty reading" % got
+    control = guard.lane_start_settings_hit(LANE_TOOL, {"prompt": LANE_BRIEF})
     if control != "model, source_url":
-        return False, ("lane_start_settings_hit reads %r for a lane start with no model or source_url, "
+        return False, ("lane_start_settings_hit reads %r for a brief-line start with no model or source_url, "
                        "want 'model, source_url'" % control)
-    return True, "a call with no lane tag reads no missing settings, and a lane start reads model, source_url"
+    return True, "a lane start is read by its brief line, never by its tags"
 
 
 FIXTURELESS_CHECKS.add(lane_settings_direct_case)
@@ -191,23 +177,16 @@ LOG_CHECKS_EXTRA.append((
 # ---- The floor's remedy for a lane start. A lane create_session below the floor is refused, and its reason must not
 # tell the caller to name no model: with no model, rule lane-start-settings refuses the lane again. The reason names
 # `model sonnet` and `source_url`, the lane's two required inputs. An Agent or Task spawn, a start_session, and a
-# create_session with no lane tag keep the no-model remedy, so a builder cannot drop it for everyone.
+# create_session with no brief line keep the no-model remedy, so a builder cannot drop it for everyone.
 LANE_FLOOR_LACKS = ("name no model", "let the default apply")
-add("floor lane: a lane create_session on haiku is denied with the lane remedy, not the no-model one", "deny",
-    "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("floor lane: a lane create_session on haiku is denied with the lane remedy, not the no-model one", "deny",
+    "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
-add("floor lane: a lane refused below the floor names source_url in its reason", "deny",
-    "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("floor lane: a lane refused below the floor names source_url in its reason", "deny",
+    "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
-add("floor lane: an upper-case lane tag on haiku gets the lane remedy", "deny", "agent-model-floor",
-    tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS],
-    model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
-add("floor lane: a lane tag given as one string on haiku gets the lane remedy", "deny", "agent-model-floor",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
-    model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
-add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
-    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+lane_add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the grant line and "
+    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
 for _name, _call in (
@@ -487,75 +466,121 @@ def merge_import_exits_case():
     return True, "a merge tool that exits at import denies the merge: " + reason[:80]
 
 
-def guard_merge_read_timeout():
-    """MERGE_READ_TIMEOUT of the guard under test, parsed from the guard_merge.py beside it (an import
-    would run the module). None when the file or the assignment is not there or is not a plain number."""
-    path = os.path.join(os.path.dirname(os.path.realpath(GUARD)), "guard_merge.py")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-    except (OSError, SyntaxError, ValueError):
-        return None
-    for node in tree.body:
-        if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "MERGE_READ_TIMEOUT" for t in node.targets)
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (int, float))
-                and not isinstance(node.value.value, bool)):
-            return float(node.value.value)
-    return None
-
-
 def merge_hang_timeout_case():
-    """A `gh` that never answers must still end in a deny, and that deny must not depend on the
-    hook's timeout being outlived first.
-
-    The "denies as unknown" half holds on every OS: THAT is the subject (git-wait-for-required-
-    checks), and this is pinned everywhere.
-
-    The wall-time half -- the read must finish well inside the guard hook's timeout -- is bounded in two
-    parts. The read ends within MERGE_READ_TIMEOUT (read from the guard under test) plus
-    HANG_MARGIN_S, so a read that outlives its own budget fails. And that budget plus its margin
-    stays under HANG_CEILING_S, on every OS, so a bound that follows the constant cannot bless a
-    budget that nears the hook's timeout. The first part is asserted on POSIX only. On
-    Windows, GHHANG is a `.cmd` fake, and subprocess.run's kill on timeout only reaches the
-    cmd.exe it directly spawned, never the
-    ping it wraps for the wait -- Windows hands that ping an inherited duplicate of the real
-    captured pipe regardless of its own `>nul 2>&1` redirection, so communicate() blocks until
-    ping's FULL configured wait elapses, not until the kill. That is a fixture artifact of
-    faking `gh` as a batch file on this one platform, not a fact about guard.py or merge.py: a
-    real `gh.exe` is a single process, killed cleanly (confirmed directly against `ping.exe`
-    itself: a bare, unwrapped call is killed at the nominal timeout, not its full duration). No
-    `.cmd` fake can be killed on time here, so there is nothing truthful left to assert for wall
-    time on Windows; skip it there, loudly, rather than fake a shorter wait or a looser bound.
-    """
-    budget = guard_merge_read_timeout()
-    if budget is None:
-        return False, "MERGE_READ_TIMEOUT cannot be read as a number from the guard_merge.py beside the guard under test"
-    bound = budget + HANG_MARGIN_S
-    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's timeout, whatever the fake does
-        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's timeout"
-                       % (budget, HANG_MARGIN_S, HANG_CEILING_S))
-    started = time.time()
+    """A `gh` silent past the hook's silence window is stopped, and the merge is refused as unknown (git-wait-for-required-checks).
+    The guard copy's window is 1 s (section 16449) and the fake answers green after 12 s of silence, so a guard that waits
+    for the answer allows the merge. The verdict carries the claim: no clock is read."""
+    # The hang check reads `ps` from PATH, and with no `ps` it never stops a read. macOS keeps it in /bin, which holds neither git nor Python.
+    ps_tool = None if os.name == "nt" else shutil.which("ps")
+    path = [GHHANG, GIT_PATH, PY_PATH] + ([os.path.dirname(ps_tool)] if ps_tool else [])
+    # copy-of: hooks/test_guard.py: add() builds this case and registers it; this check calls decide() on its own.
     got, reason = decide({
-        "raw": None, "tool": "Bash", "cwd": NOGIT, "session": None,
-        "env_path": GHHANG + os.pathsep + PY_PATH, "config": MERGECFG,
+        "raw": None, "tool": "Bash", "cwd": NOGIT, "session": None, "guard": RPR_SHORT_WINDOW_GUARD,
+        "env_path": os.pathsep.join(path), "config": MERGECFG,
         "tool_input": {"command": "gh pr merge 12 --squash"},
     })
-    elapsed = time.time() - started
-    problems = []
     if got != "deny":
-        problems.append("expected deny, got %s" % got)
-    elif "could not run" not in reason:
-        problems.append("expected the could-not-run reason, got %r" % reason[:120])
-    if os.name != "nt" and elapsed >= bound:
-        problems.append("the judgement took %.1fs, at or past the %gs bound (MERGE_READ_TIMEOUT %gs plus %gs)"
-                        % (elapsed, bound, budget, HANG_MARGIN_S))
-    if problems:
-        return False, "; ".join(problems)
-    note = ("denied as unknown in %.1fs; the wall-time bound is skipped on Windows, a `.cmd` "
-            "fake gh cannot be killed on time here (see this case's docstring)" % elapsed
-            if os.name == "nt" else
-            "denied as unknown in %.1fs, inside the %gs bound and the command-hook-timeout row" % (elapsed, bound))
-    return True, note
+        return False, "a gh silent past the window was waited for: expected deny, got %s" % got
+    if "could not run" not in reason:
+        return False, "expected the could-not-run reason, got %r" % reason[:120]
+    return True, "a gh silent past the window was stopped and denied as unknown"
+
+
+# Inside a hook the merge tool the guard loads takes the hook's ways: its ancestry reads stop at the hook's silence window, and it
+# retries nothing. Both are judged on the guard's own load (merge_module), with a plain load of the same file as the control.
+def _plain_merge_load(path):
+    """merge.py at `path`, loaded as a process outside a hook loads it: no guard sets anything on it."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("merge_tool_outside_a_hook", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def hook_ancestry_window_case():
+    """A hook's `ancestor` and `ancestry` read stops at the row hook-read-silence-seconds, not at the 600 s of a lint step. The row
+    is patched to 7, so a window that does not come from the row is told apart. git_reads is not run: the case reads the `hang` it gets."""
+    import limits as _hw_limits
+    row, want = "hook-read-silence-seconds", 7
+    real = _hw_limits.limit
+    real(row)  # scope: a renamed row raises here
+    seen = []
+
+    def read(*answer):
+        def record(cwd, base, tip, hang=None):
+            seen.append(git_reads_used.silence_window() if hang is None else hang)
+            return answer[0]
+        return record
+
+    with mock.patch.object(_hw_limits, "limit", lambda name, *a: want if name == row else real(name, *a)):
+        tool = _load_guard_merge().merge_module()
+        if tool is None:
+            return False, "scope: the guard loaded no merge tool"
+        git_reads_used = sys.modules["git_reads"]
+        with mock.patch.object(git_reads_used, "branch_is_ancestor", read(None)), \
+                mock.patch.object(git_reads_used, "branch_ancestry", read((None, "x"))):
+            tool.ancestor(ROOT, "tip", "base")
+            tool.ancestry(ROOT, "tip", "base")
+            hooked, seen[:] = list(seen), []
+            _plain_merge_load(tool.__file__).ancestor(ROOT, "tip", "base")
+    if seen != [tool._nowindow.HANG_SECONDS_DEFAULT]:
+        return False, "control: a load outside a hook read ancestry with the window %r, want the default stop" % (seen,)
+    if hooked != [want, want]:
+        return False, "a hook's ancestor and ancestry reads took the windows %r, want the row's %d for both" % (hooked, want)
+    return True, "both ancestry reads of a hook took the row's window"
+
+
+def hook_reads_retry_nothing_case():
+    """A network error in a read of the guard's merge tool is one gh call: no retry and no wait, with no deadline around the read.
+    Both retry sites a hook reaches are read: Host.gh and host_default_branch."""
+    tool = _load_guard_merge().merge_module()
+    if tool is None:
+        return False, "scope: the guard loaded no merge tool"
+
+    def calls_of(module, said="error connecting to api.github.com"):
+        calls = []
+
+        def down(args, **kwargs):
+            calls.append(args)
+            return 1, said
+        counts = []
+        with mock.patch.object(module, "sh", down), mock.patch.object(module.time, "sleep", lambda seconds: None):
+            host = module.Host(repo="o/r", cwd=ROOT)
+            host.pause = lambda seconds: None
+            for read in (lambda: host.gh(["api", "repos/o/r/pulls/12"]), lambda: module.host_default_branch(ROOT)):
+                del calls[:]
+                try:
+                    read()
+                except module.Stop:  # NetStop is a Stop
+                    pass
+                counts.append(len(calls))
+        return counts
+
+    outside = calls_of(_plain_merge_load(tool.__file__))
+    if min(outside) < 2:
+        return False, "control: outside a hook a network error made %r calls, want a retry at each site" % (outside,)
+    inside = calls_of(tool)
+    if inside != [1, 1]:
+        return False, "inside a hook a network error made %r gh calls at Host.gh and host_default_branch, want 1 at each" % (inside,)
+    limited = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+    waited = calls_of(tool, limited)
+    if waited != [1, 1]:
+        return False, "inside a hook a rate limit made %r gh calls at the two sites, want 1 at each" % (waited,)
+    with tool.patient_reads():
+        patient = calls_of(tool, limited)
+    if min(patient) < 2:
+        return False, "control: patient reads made %r gh calls on a rate limit, want a retry at each site" % (patient,)
+    seen = []
+    with mock.patch.dict(tool.main_run_judged.__globals__,
+                         {"main_run_verdict": lambda host, sha: seen.append(tool.no_retry()) or ("x", "x")}):
+        tool.main_run_judged("a" * 40, ROOT, host=tool.Host(repo="o/r", cwd=ROOT), ignore=[])
+    if seen != [False]:
+        return False, "the CI watch's verdict reads (main_run_judged) are not patient: no_retry read %r" % (seen,)
+    return True, "inside a hook each site made one gh call, the CI watch's verdict reads retry; outside, %r" % (outside,)
+
+
+LOG_CHECKS_EXTRA.append(("merge-checks: a hook's ancestry reads stop at the hook's silence window", hook_ancestry_window_case))
+LOG_CHECKS_EXTRA.append(("merge-checks: inside a hook the merge tool retries no network error", hook_reads_retry_nothing_case))
 
 
 def carried(fragment, reason):
@@ -1392,7 +1417,7 @@ def session_is_live_backwards_clock_step_case():
 
 
 def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, env=None, scratchpad_dir=None,
-                 **tool_input):
+                 max_seconds=None, **tool_input):
     """`decide`, but for a hand-built payload naming every key `decide` reads by index.
 
     `process_cwd` sets the GUARD PROCESS's own cwd, distinct from the payload `cwd` above: a
@@ -1408,6 +1433,7 @@ def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=
         "env": env, "tool_input": tool_input,
     }
     case["scratchpad_dir"] = scratchpad_dir
+    case["max_seconds"] = max_seconds
     return decide(case)
 
 
@@ -1589,7 +1615,8 @@ def worktree_home_cross_checkout_copy_case():
     `worktree_home_cross_checkout_case`. A copy reads its SOURCE, so a source in another checkout
     is a read; only the target is a write. An interpreter runs its body as code: a write it makes through
     os.system, subprocess, a copy call, or open() is judged. A substitution in an unquoted heredoc and
-    a bash body are judged too. Why:
+    a bash body are judged too. A write path joined with `+` or an f-string is read when every piece is
+    known, and a call nested inside `open(...)` does not hide the write. Why:
     docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
     """
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xcocp")
@@ -1606,6 +1633,10 @@ def worktree_home_cross_checkout_copy_case():
         elif expect == "deny" and ("other-checkout" not in reason or primary in reason):
             problems.append("%s: the refusal must name other-checkout and no path: %s" % (
                 label, reason[:160]))
+
+    def heredoc(*lines):
+        """A quoted python heredoc whose body binds `L` to the other checkout's folder, then runs `lines`."""
+        return "python3 - <<'PY'\nL = '%s/'\n%s\nPY" % (other, "\n".join(lines))
 
     # A copy reads its source: the source may sit in another checkout. Only the target is judged.
     check("for-loop copy of another checkout's file into its own", "allow", "Bash", lane_a,
@@ -1642,6 +1673,45 @@ def worktree_home_cross_checkout_copy_case():
           command="python3 - <<'PY'\nimport subprocess; subprocess.run(['cp','a','%s/x'])\nPY" % other)
     check("python from-import copy into another checkout", "deny", "Bash", lane_a,
           command="python3 - <<'PY'\nfrom shutil import copy; copy('a','%s/x')\nPY" % other)
+    # A write path joined with `+` or an f-string, and a call nested inside `open(...)`.
+    for label, lines in (
+            ("open() of a path joined with +", ("p = L + 'x.py'", "open(p, 'w').write('1')")),
+            ("write_text of a path joined with +", ("from pathlib import Path", "p = L + 'x.py'",
+                                                    "Path(p).write_text('1')")),
+            ("shutil.copyfile to a path joined with +", ("import shutil", "shutil.copyfile('a', L + 'x.py')")),
+            ("open() of an f-string path", ("open(f'{L}x.py', 'w').write('1')",)),
+            ("open() of a nested os.path.join", ("import os", "open(os.path.join(L, 'x.py'), 'w').write('1')")),
+            ("open() of a nested Path() join", ("from pathlib import Path",
+                                                "open(Path(L) / 'x.py', 'w').write('1')"))):
+        check("heredoc %s into another checkout" % label, "deny", "Bash", lane_a, command=heredoc(*lines))
+    # Controls: a read, a write outside the clone, and a path the reader does not fully know all pass.
+    for label, lines in (
+            ("reads a + path in another checkout", ("open(L + 'x', 'r').read()",)),
+            ("reads another checkout and writes to scratch",
+             ("open('%s/copy.txt', 'w').write(open(L + 'x').read())" % slash(scratch),)),
+            ("runs a script that lives in another checkout",
+             ("import subprocess", "subprocess.run(['python3', L + 'bin/ci-job'])")),
+            ("writes under a temp folder joined with +",
+             ("import tempfile", "d = tempfile.mkdtemp()", "open(d + '/x', 'w').write('1')")),
+            # The unknown piece stands before the other checkout's path, so a reader that drops it refuses.
+            ("writes a + path with an unknown first piece",
+             ("import sys", "u = sys.argv[1]", "open(u + L + 'x.py', 'w').write('1')")),
+            ("writes an f-string path with a conversion", ("open(f'{L!s}x.py', 'w').write('1')",)),
+            ("writes an f-string path with a format", ("open(f'{L:s}x.py', 'w').write('1')",)),
+            # The exact join names a file beside the clone; a join that adds a slash lands in the primary.
+            ("writes a + path beside the clone",
+             ("open('%s' + '-out.txt', 'w').write('1')" % slash(primary),))):
+        check("control: heredoc %s" % label, "allow", "Bash", lane_a, command=heredoc(*lines))
+    own = slash(lane_a)
+    for label, line in (("rm of its own + path", "os.system('rm ' + L + 'x.py')"),
+                        ("cat of its own f-string path", "os.system(f'cat {L}x.py')")):
+        check("control: inline %s" % label, "allow", "Bash", lane_a,
+              command="python3 -c \"import os; L = '%s/'; %s\"" % (own, line))
+    # Each `if` adds a distinct tail to `s`, so an uncapped reader doubles its values at each line. The limit is a
+    # hang stop, far above one judged call.
+    check("control: heredoc whose path grows inside many if blocks ends", "allow", "Bash", lane_a, max_seconds=60,
+          command=heredoc("s = 'a'", *["if L:\n    s = s + '%d'" % n for n in range(40)],
+                          "open(s, 'w').write('1')"))
 
     if problems:
         return False, "; ".join(problems)

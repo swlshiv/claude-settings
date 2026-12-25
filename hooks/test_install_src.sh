@@ -55,14 +55,26 @@ fi
 shard_has() { [ $(( ($1 - 1) % SHARD_K )) -eq $(( SHARD_I - 1 )) ]; }
 # True when case $1 passes the name filter in ONLY.
 name_wanted() { [ "$ONLY" = "  " ] || case "$ONLY" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# check_names SEEN [name ...]: exit 2 when a name asked for is on no run line. SEEN holds every run-line name, each between
+# spaces, the other shards' too, so a shard that holds none of the names asked for stays green.
+check_names() {
+  seen=$1; shift; unknown=
+  for n in "$@"; do
+    case "$seen" in *" $n "*) ;; *) unknown="$unknown $n" ;; esac
+  done
+  [ -z "$unknown" ] || { printf 'no case has the name:%s\n' "$unknown" >&2; exit 2; }
+}
 # --list: print the names this run selects, then exit before any setup. The names come only from the final region
 # (the filter comment to the end of the file), so a `run` word above it is text, never a case.
 if [ "$LIST_ONLY" = 1 ]; then
   list_pos=0
+  list_seen=" "
   for name in $(sed -n '/^# Optional case filter/,$p' "$0" | sed -n 's/^run \([A-Za-z0-9_]*\)$/\1/p'); do
     list_pos=$((list_pos + 1))
+    list_seen="$list_seen$name "
     if shard_has "$list_pos" && name_wanted "$name"; then printf '%s\n' "$name"; fi
   done
+  check_names "$list_seen" "$@"
   exit 0
 fi
 
@@ -2492,6 +2504,35 @@ cloud_settings1() {
   rm -rf "$h"
 }
 
+# ---- cloud settings: Claude Code waits for the enabled plugins before the first turn (decision cloud-mods-before-launch) ----
+# A new cloud container has no plugin on disk. Without the wait, Claude Code installs them behind the first turn and never
+# loads them. The wait is bounded, so a GitHub that never answers cannot hold the start. The repo's own env keys stay.
+cloud_settings2() {
+  name="cloud_settings2: cloud settings.json makes Claude Code wait, with a bound, for the enabled plugins, and keeps the checkout's env keys"
+  if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
+  h=$(new_home); co="$work/cloud_settings2-checkout"
+  jq '{env, enabledPlugins, extraKnownMarketplaces}' "$REPO_ROOT/settings.json" > "$work/cloud_settings2.json"
+  hookfix_checkout "$co" "$work/cloud_settings2.json"
+  hookfix_install "$h" "$co"
+  got="$h/.claude-cfg/settings.json"
+  wait_on=$(jq -r '.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL // "unset"' "$got" 2>/dev/null)
+  bound=$(jq -r '.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS // "unset"' "$got" 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out $err"
+  elif [ "$wait_on" != 1 ]; then
+    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL is ${wait_on:-unreadable}, want 1"
+  elif ! { [ "$bound" -gt 0 ] && [ "$bound" -le 60000 ]; } 2>/dev/null; then
+    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is ${bound:-unreadable}, want a number of milliseconds from 1 to 60000"
+  elif ! jq -e --slurpfile want "$co/settings.json" '. as $g | $want[0] as $w
+         | ($w.env | to_entries | all(.value == $g.env[.key])) and $w.enabledPlugins == $g.enabledPlugins
+           and $w.extraKnownMarketplaces == $g.extraKnownMarketplaces' "$got" >/dev/null 2>&1; then
+    bad "$name" "an env key or a plugin key of the checkout's settings.json is lost or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- cloud startup entries: install.sh runs the dropped ones itself, from the fresh hooks copy ----
 # True when $1 holds the text $2.
 contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
@@ -2848,6 +2889,7 @@ playwright_local() {
   printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
   chmod +x "$pw_bin/defaults"
   npm_stub_bin "$pw_npm"
+  [ -z "${PW_NPM_TREE:-}" ] || npm_tree_stub "$pw_npm"
   mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
   pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
     LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
@@ -2980,6 +3022,406 @@ tools_playwright6() {
     else
       ok "$name"
     fi
+  fi
+  rm -rf "$h"
+}
+
+# npm_tree_stub DIR: replaces npm_stub_bin's stubs with ones that leave what the real tools leave, so a later install can
+# find it. npm records its arguments in DIR/npm.calls. `npm ci` removes node_modules, then writes each locked package, the
+# chromium-headless-shell and ffmpeg revisions in playwright-core/browsers.json, and npm's own
+# node_modules/.package-lock.json (the lock's installed packages without the root entry). As npm does, it leaves an
+# optional package of another platform out of both. With NPM_STUB_FAIL=1 it writes the packages only and exits 1. npx
+# records its arguments in DIR/npx.calls; `playwright install chromium-headless-shell` writes that build and ffmpeg, which
+# playwright fetches with it, each with its INSTALLATION_COMPLETE marker, where playwright puts them, and --dry-run only
+# prints those folders. Both read browsers.json as playwright does.
+npm_tree_stub() {
+  cat > "$1/npm" <<'STUB'
+#!/usr/bin/env python3
+import json, os, shutil, sys
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "npm.calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1:2] != ["ci"]:
+    sys.exit(0)
+lock = json.load(open("package-lock.json"))
+shutil.rmtree("node_modules", ignore_errors=True)
+os.makedirs("node_modules")
+packages = {k: v for k, v in lock["packages"].items()
+            if k and not (v.get("optional") and "os" in v and sys.platform not in v["os"])}
+for path, meta in packages.items():
+    os.makedirs(path)
+    with open(os.path.join(path, "package.json"), "w") as f:
+        json.dump({"name": path.split("node_modules/")[-1], "version": meta["version"]}, f)
+with open("node_modules/playwright-core/browsers.json", "w") as f:
+    json.dump({"browsers": [{"name": "chromium-headless-shell", "revision": "1248", "installByDefault": True},
+                            {"name": "ffmpeg", "revision": "1013", "installByDefault": True}]}, f)
+if os.environ.get("NPM_STUB_FAIL") == "1":
+    sys.exit(1)
+lock["packages"] = packages
+with open("node_modules/.package-lock.json", "w") as f:
+    json.dump(lock, f, indent=2)
+STUB
+  cat > "$1/npx" <<'STUB'
+#!/usr/bin/env python3
+import json, os, subprocess, sys
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "npx.calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1:3] != ["playwright", "install"]:
+    sys.exit(0)
+revs = {b["name"]: b["revision"] for b in json.load(open("node_modules/playwright-core/browsers.json"))["browsers"]}
+var = os.environ.get
+root = var("PLAYWRIGHT_BROWSERS_PATH")
+if root == "0":
+    root = os.path.abspath("node_modules/playwright-core/.local-browsers")
+elif not root:
+    system = subprocess.check_output(["uname", "-s"], text=True).strip()
+    if system == "Darwin":
+        cache = os.path.join(var("HOME"), "Library/Caches")
+    elif system == "Linux":
+        cache = var("XDG_CACHE_HOME") or os.path.join(var("HOME"), ".cache")
+    else:
+        cache = var("LOCALAPPDATA")
+    root = os.path.join(cache, "ms-playwright")
+for name in ("chromium-headless-shell", "ffmpeg"):
+    build = os.path.join(root, name.replace("-", "_") + "-" + revs[name])
+    if "--dry-run" in sys.argv:
+        print("browser: " + name + "\n  Install location:    " + build)
+        continue
+    os.makedirs(build, exist_ok=True)
+    open(os.path.join(build, "INSTALLATION_COMPLETE"), "w").close()
+STUB
+  chmod +x "$1/npm" "$1/npx"
+}
+
+# npmskip_setup NAME: a checkout with a lock of two packages, and a fresh HOME. Sets h, co and npmskip_name.
+npmskip_setup() {
+  npmskip_name=$1; h=$(new_home); co="$work/$1-checkout"
+  playwright_checkout "$co"
+  cat > "$co/package-lock.json" <<'LOCK'
+{
+  "name": "claude-settings",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3"}},
+    "node_modules/playwright-core": {"version": "1.64.1"},
+    "node_modules/typescript": {"version": "5.9.3"}
+  }
+}
+LOCK
+  printf '{"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3"}}\n' > "$co/package.json"
+  git -C "$co" add package.json package-lock.json && git -C "$co" commit -q -m packages
+}
+# npmskip_bump: the checkout's lock now wants another typescript.
+npmskip_bump() { sed 's/5\.9\.3/5.9.4/g' "$co/package-lock.json" > "$co/lock.new" && mv "$co/lock.new" "$co/package-lock.json"; }
+# npmskip_run [VAR=VALUE]...: one local install under a Linux uname with the tree stubs. Sets pw_out, pw_rc, and this
+# run's own counts: n_ci (`npm ci` calls) and n_pw (browser installs, a --dry-run not counted).
+npmskip_run() {
+  rm -f "$work/$npmskip_name-npm/npm.calls" "$work/$npmskip_name-npm/npx.calls"
+  PW_NPM_TREE=1
+  playwright_local "$co" "$h" "$npmskip_name" Linux "$@"
+  PW_NPM_TREE=
+  n_ci=$(cat "$work/$npmskip_name-npm/npm.calls" 2>/dev/null | grep -c '^ci ')
+  n_pw=$(cat "$pw_calls" 2>/dev/null | grep -v -- '--dry-run' | grep -c 'playwright install chromium-headless-shell')
+}
+# npmskip_want CI PW WHEN: the last run exited 0 and made CI `npm ci` calls and PW browser installs. Else it fails the case.
+npmskip_want() {
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "$3: the install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  elif [ "$n_ci" != "$1" ]; then
+    bad "$name" "$3: npm ci ran $n_ci times, want $1"
+  elif [ "$n_pw" != "$2" ]; then
+    bad "$name" "$3: the browser install ran $n_pw times, want $2"
+  else
+    return 0
+  fi
+  return 1
+}
+# npmskip_primed [VAR=VALUE]...: a first install, then a second one with nothing changed, which runs neither step.
+npmskip_primed() {
+  npmskip_run "$@"
+  npmskip_want 1 1 "FIXTURE first install" || return 1
+  npmskip_run "$@"
+  npmskip_want 0 0 "a second install with nothing changed"
+}
+
+# ---- npmskip1: an unchanged tree and a present browser build skip both steps, and one line says so for each ----
+npmskip1() {
+  name="npmskip1: a second local install with nothing changed skips npm ci and the browser install, and logs one line for each"
+  npmskip_setup npmskip1
+  if npmskip_primed; then
+    ci_n=$(printf '%s\n' "$pw_out" | grep -c 'npm ci skipped.*package-lock\.json')
+    pw_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright install skipped.*chromium-headless-shell')
+    if [ "$ci_n" != 1 ]; then
+      bad "$name" "$ci_n lines hold 'npm ci skipped' and then package-lock.json, want one"
+    elif [ "$pw_n" != 1 ]; then
+      bad "$name" "$pw_n lines hold 'playwright install skipped' and then chromium-headless-shell, want one"
+    elif contains "$pw_out" "npm ci ran in"; then
+      bad "$name" "the install logs 'npm ci ran' for a skipped npm ci"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip2: a changed package-lock.json runs both steps again, though the browser build is present ----
+npmskip2() {
+  name="npmskip2: after package-lock.json changes, npm ci and the browser install run, and the next install skips again"
+  npmskip_setup npmskip2
+  if npmskip_primed; then
+    npmskip_bump
+    npmskip_run
+    if npmskip_want 1 1 "package-lock.json changed"; then
+      npmskip_run
+      npmskip_want 0 0 "the install after the changed lock" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip3: no node_modules, or no readable proof in it, runs npm ci ----
+# The proof is whatever regular file the install trusts at the top of node_modules (npm's .package-lock.json, or a stamp):
+# the case removes every one, then puts a folder in each one's place, which no read succeeds on, for root too.
+npmskip3() {
+  name="npmskip3: npm ci runs when node_modules is missing, or its proof files are missing or unreadable"
+  npmskip_setup npmskip3
+  if npmskip_primed; then
+    rm -rf "$co/node_modules"
+    npmskip_run
+    if npmskip_want 1 1 "node_modules is missing"; then
+      find "$co/node_modules" -maxdepth 1 -type f -exec rm -f {} +
+      npmskip_run
+      if npmskip_want 1 1 "the proof files in node_modules are missing"; then
+        for f in "$co/node_modules"/.[!.]* "$co/node_modules"/*; do
+          [ -f "$f" ] || continue
+          rm -f "$f"; mkdir "$f"
+        done
+        npmskip_run
+        npmskip_want 1 1 "the proof files in node_modules cannot be read" && ok "$name"
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip4: a failed npm ci leaves no proof, so the next install runs it again ----
+npmskip4() {
+  name="npmskip4: after a failed npm ci, the next install with the same lock runs npm ci again"
+  npmskip_setup npmskip4
+  if npmskip_primed; then
+    npmskip_bump
+    npmskip_run NPM_STUB_FAIL=1
+    if npmskip_want 1 0 "package-lock.json changed and npm ci fails"; then
+      npmskip_run
+      npmskip_want 1 1 "the install after a failed npm ci" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip5: a browser build that is gone, half made or not checkable is installed again, with npm ci still skipped ----
+npmskip5() {
+  name="npmskip5: with npm ci skipped, the browser install runs when the wanted build is purged, has no completion marker, or cannot be checked"
+  npmskip_setup npmskip5
+  if npmskip_primed; then
+    build="$h/.cache/ms-playwright/chromium_headless_shell-1248"
+    if [ ! -f "$build/INSTALLATION_COMPLETE" ]; then
+      bad "$name" "FIXTURE no build at $build"
+    else
+      # Another revision stays, as in a real cache: it is not the wanted build.
+      mv "$build" "${build%1248}1200"
+      npmskip_run
+      if npmskip_want 0 1 "the wanted build is purged and an older one stays"; then
+        rm -f "$build/INSTALLATION_COMPLETE"
+        npmskip_run
+        if npmskip_want 0 1 "the wanted build has no INSTALLATION_COMPLETE marker"; then
+          printf 'not json\n' > "$co/node_modules/playwright-core/browsers.json"
+          npmskip_run
+          npmskip_want 0 1 "browsers.json cannot be parsed, so the check fails" && ok "$name"
+        fi
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip6: the build is looked for where PLAYWRIGHT_BROWSERS_PATH puts it ----
+npmskip6() {
+  name="npmskip6: the browser install is skipped or run by the build in the PLAYWRIGHT_BROWSERS_PATH folder, 0 included"
+  npmskip_setup npmskip6
+  if npmskip_primed "PLAYWRIGHT_BROWSERS_PATH=$work/npmskip6-browsers"; then
+    # The build is in that folder only. A second folder holds none, though the first still does.
+    npmskip_run "PLAYWRIGHT_BROWSERS_PATH=$work/npmskip6-empty"
+    if npmskip_want 0 1 "PLAYWRIGHT_BROWSERS_PATH names a folder with no build"; then
+      npmskip_run PLAYWRIGHT_BROWSERS_PATH=0
+      if npmskip_want 0 1 "PLAYWRIGHT_BROWSERS_PATH=0 and no build in node_modules"; then
+        npmskip_run PLAYWRIGHT_BROWSERS_PATH=0
+        npmskip_want 0 0 "PLAYWRIGHT_BROWSERS_PATH=0 and the build in node_modules" && ok "$name"
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip7: node_modules emptied of everything but dot files runs npm ci again ----
+npmskip7() {
+  name="npmskip7: after rm -rf node_modules/*, which leaves the dot files, npm ci runs"
+  npmskip_setup npmskip7
+  if npmskip_primed; then
+    rm -rf "$co/node_modules"/*
+    npmskip_run
+    npmskip_want 1 1 "node_modules holds only its dot files" && ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip8: one installed package gone runs npm ci again ----
+npmskip8() {
+  name="npmskip8: with one installed package's folder gone and the rest in place, npm ci runs"
+  npmskip_setup npmskip8
+  if npmskip_primed; then
+    if [ ! -f "$co/node_modules/typescript/package.json" ]; then
+      bad "$name" "FIXTURE no installed typescript in $co/node_modules"
+    else
+      rm -rf "$co/node_modules/typescript"
+      npmskip_run
+      npmskip_want 1 1 "node_modules/typescript is gone" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip9: an optional package of another platform, absent as npm leaves it, keeps the skip ----
+npmskip9() {
+  name="npmskip9: (green control): a locked optional package of another platform is not installed, and the next install still skips"
+  npmskip_setup npmskip9
+  sed 's|"node_modules/typescript": {"version": "5.9.3"}|&,\
+    "node_modules/other-os": {"version": "1.0.0", "optional": true, "os": ["aix"]}|' "$co/package-lock.json" > "$co/lock.new" &&
+    mv "$co/lock.new" "$co/package-lock.json"
+  git -C "$co" commit -q -am optional
+  if npmskip_primed; then
+    if ! grep -q 'node_modules/other-os' "$co/package-lock.json" || [ -e "$co/node_modules/other-os" ]; then
+      bad "$name" "FIXTURE the lock does not name other-os, or npm installed it"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip10: a changed package.json runs npm ci, though the lock is unchanged ----
+npmskip10() {
+  name="npmskip10: after package.json changes with package-lock.json unchanged, npm ci runs"
+  npmskip_setup npmskip10
+  if npmskip_primed; then
+    printf '{"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3", "left-pad": "1.3.0"}}\n' > "$co/package.json"
+    npmskip_run
+    npmskip_want 1 1 "package.json changed and the lock did not" && ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip11: ffmpeg, which the same browser install fetches, is checked too ----
+npmskip11() {
+  name="npmskip11: with npm ci skipped and the headless shell whole, a missing or unmarked ffmpeg build runs the browser install"
+  npmskip_setup npmskip11
+  if npmskip_primed; then
+    build="$h/.cache/ms-playwright/ffmpeg-1013"
+    if [ ! -f "$build/INSTALLATION_COMPLETE" ]; then
+      bad "$name" "FIXTURE no build at $build"
+    else
+      rm -rf "$build"
+      npmskip_run
+      if npmskip_want 0 1 "the ffmpeg build is gone and the headless shell is whole"; then
+        rm -f "$build/INSTALLATION_COMPLETE"
+        npmskip_run
+        npmskip_want 0 1 "the ffmpeg build has no INSTALLATION_COMPLETE marker" && ok "$name"
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# relink_setup NAME: a checkout with 40 agent files and 5 skills, landed once by a local install. Sets h, co, cfg.
+relink_setup() {
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/$1-checkout"
+  make_checkout "$co" "# $1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  i=0
+  while [ "$i" -lt 40 ]; do i=$((i + 1)); printf 'agent %s\n' "$i" > "$co/agents/rl$i.md"; done
+  for i in 1 2 3 4 5; do mkdir -p "$co/skills/rl$i"; printf 'skill %s\n' "$i" > "$co/skills/rl$i/SKILL.md"; done
+  ( cd "$co" && git add -A && git commit -q -m landed )
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+}
+
+# ---- readlink1: links that are already right cost no readlink start each ----
+# The bound is 20: today's install starts at least one per landed file (45 here), and 20 leaves room for one batched
+# read per landed folder and for reads that do not grow with the file count.
+readlink1() {
+  name="readlink1: a second local install with every link right starts at most 20 readlink processes for 45 landed entries"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  relink_setup readlink1
+  bin="$work/readlink1-bin"; log="$work/readlink1-calls"
+  mkdir -p "$bin"; : > "$log"
+  printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$(command -v readlink)" > "$bin/readlink"
+  chmod +x "$bin/readlink"
+  if [ "$rc" -ne 0 ] || [ ! -L "$cfg/agents/rl40.md" ] || [ ! -L "$cfg/skills/rl5" ]; then
+    bad "$name" "FIXTURE the first install exited $rc or landed no links: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+  else
+    out=$(run_local_install "$co" "$h" "$cfg" "$bin"); rc=$?
+    n=$(wc -l < "$log" | tr -d ' ')
+    if [ "$rc" -ne 0 ]; then
+      bad "$name" "the second install exited $rc: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+    elif [ "$n" -gt 20 ]; then
+      bad "$name" "the second install started readlink $n times, want at most 20"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- relink1: a link or file that is not the shipped link is replaced; a person's own name is left alone ----
+# A link that reaches the right file by another path is rewritten too: the install record holds the checkout's path, and
+# a later install removes a dropped file's link only while the link still reads as recorded.
+relink1() {
+  name="relink1: a local install replaces a wrong, dangling or other-path link and a file at a shipped name, and keeps a person's own names"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  relink_setup relink1
+  if [ "$rc" -ne 0 ] || [ ! -L "$cfg/agents/rl1.md" ] || [ ! -L "$cfg/skills/rl1" ]; then
+    bad "$name" "FIXTURE the first install exited $rc or landed no links: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+    rm -rf "$h"; return
+  fi
+  alias="$work/relink1-alias"; ln -s "$co" "$alias"
+  printf 'other\n' > "$h/other.md"
+  ln -sfn "$h/other.md" "$cfg/agents/rl1.md"
+  ln -sfn "$h/gone.md" "$cfg/agents/rl2.md"
+  rm -f "$cfg/agents/rl3.md"; printf 'mine\n' > "$cfg/agents/rl3.md"
+  ln -sfn "$alias/agents/rl4.md" "$cfg/agents/rl4.md"
+  rm -f "$cfg/skills/rl1"; ln -s "$alias/skills/rl1" "$cfg/skills/rl1"
+  printf 'mine\n' > "$cfg/agents/own.md"
+  ln -s "$h/other.md" "$cfg/agents/own-link.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  wrong=
+  for p in agents/rl1.md agents/rl2.md agents/rl3.md agents/rl4.md skills/rl1; do
+    [ -L "$cfg/$p" ] && [ "$(readlink "$cfg/$p")" = "$co/$p" ] || wrong="$wrong $p"
+  done
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "the second install exited $rc: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+  elif [ -n "$wrong" ]; then
+    bad "$name" "not a link to the checkout's own path:$wrong"
+  elif [ "$(cat "$h/other.md")" != other ]; then
+    bad "$name" "the file a wrong link pointed at was changed"
+  elif [ -L "$cfg/agents/own.md" ] || [ "$(cat "$cfg/agents/own.md" 2>/dev/null)" != mine ]; then
+    bad "$name" "a person's own file at a name the repo does not ship was changed"
+  elif [ "$(readlink "$cfg/agents/own-link.md")" != "$h/other.md" ]; then
+    bad "$name" "a person's own link at a name the repo does not ship was changed"
+  else
+    ok "$name"
   fi
   rm -rf "$h"
 }
@@ -8467,11 +8909,11 @@ caseL3() {
 # caseL4: the owner's remote tools go in settings.json by exact name. The cloud install copies that file, so the
 # case reads the written copy. The server-level form would allow every remote tool, so it must not appear.
 caseL4() {
-  name="caseL4: a cloud install of this repo writes the remote add_repo and archive_session tools as exact allow names, never the server-level form"
+  name="caseL4: a cloud install of this repo writes the remote add_repo, archive_session and delete_trigger tools as exact allow names, never the server-level form"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   allow_case l4 1 repo
   missing=""
-  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session; do
+  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session mcp__claude-code-remote__delete_trigger; do
     written_allow | grep -qxF "$tool" || missing="$missing $tool"
   done
   server=$(written_allow | grep -E '^mcp__claude-code-remote(__\*)?$')
@@ -10270,6 +10712,10 @@ winlink_force1() {
 }
 
 # ---- Pointer write cases: a local run rewrites ~/.claude/CLAUDE.md only when its content must change ----
+# ptr_mtime: a file's modification time in epoch seconds, empty when unreadable. GNU stat (Linux, Git Bash) is tried first,
+# since GNU reads -f as file system status; BSD stat (macOS) has no -c.
+ptr_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
 ptr_case_keep() {
   name="ptr_keep: a second local install leaves an unchanged pointer file untouched"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-keep-checkout"
@@ -10278,17 +10724,21 @@ ptr_case_keep() {
 
   out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
   before=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
-  touch -d '2001-01-01 00:00:00' "$cfg/CLAUDE.md"
-  old=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  touch -t 200101010000 "$cfg/CLAUDE.md"; rct=$?
+  old=$(ptr_mtime "$cfg/CLAUDE.md")
   out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
   after=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
-  new=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  new=$(ptr_mtime "$cfg/CLAUDE.md")
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
   elif [ -z "$before" ] || [ "$before" != "$after" ]; then
     bad "$name" "pointer content changed between runs: [$before] -> [$after]"
-  elif [ -z "$old" ] || [ "$old" != "$new" ]; then
+  elif [ $rct -ne 0 ]; then
+    bad "$name" "scope: touch could not set an old time on the pointer file (exit $rct)"
+  elif [ -z "$old" ] || [ -z "$new" ]; then
+    bad "$name" "scope: could not read the pointer file's modification time: before [$old], after [$new]"
+  elif [ "$old" != "$new" ]; then
     bad "$name" "unchanged pointer file was rewritten: mtime $old -> $new"
   else
     ok "$name"
@@ -10462,8 +10912,10 @@ cloudgcm1() {
 ONLY=" $* "
 # POS numbers each run call, so a shard holds the same cases whatever the name filter says.
 POS=0
+SEEN=" "
 run() {
   POS=$((POS + 1))
+  SEEN="$SEEN$1 "
   shard_has "$POS" && name_wanted "$1" || return 0
   "$1"
 }
@@ -10534,6 +10986,7 @@ run retired_case18
 run skills_case1
 run skills_case2
 run cloud_settings1
+run cloud_settings2
 run cloud_startup1
 run cloud_startup2
 run cloud_startup3
@@ -10551,6 +11004,19 @@ run tools_playwright3
 run tools_playwright4
 run tools_playwright5
 run tools_playwright6
+run npmskip1
+run npmskip2
+run npmskip3
+run npmskip4
+run npmskip5
+run npmskip6
+run npmskip7
+run npmskip8
+run npmskip9
+run npmskip10
+run npmskip11
+run readlink1
+run relink1
 run skills_bak1
 run skills_bak2
 run skills_bak3
@@ -10781,4 +11247,5 @@ run stalelock1
 run cloudgcm1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
+check_names "$SEEN" "$@"
 [ "$FAIL" -eq 0 ]

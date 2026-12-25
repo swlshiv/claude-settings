@@ -19,7 +19,8 @@ cancel_deleted_queue_runs cancels the unfinished checks run of a deleted queue g
 already holds, never another pull request's, never a run of another event or workflow, never the run at a rebuilt live
 branch's head, never a run of a tag or of a branch outside the queue. QueueCancel proves the delete path reads with GET,
 cancels nothing when a read fails, never cancels a run on another live branch, and that main passes the delete event's ref
-to it.
+to it. QueueRedRuns proves the one kept run: the queue dropped it for its own red, so its group's base is on the base branch
+(it was the front entry) and a job of it failed, by the jobs read. It finishes, to list every other failure (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
@@ -584,7 +585,8 @@ EVENTS_ROUTE = f"repos/{REPO_FULL}/issues/{PR}/events"
 REPO_ROUTE = f"repos/{REPO_FULL}"
 RUNS_ROUTE = f"repos/{REPO_FULL}/actions/runs"
 CANCEL_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/cancel")
-QUERY_KEYS = ("state", "head", "status", "per_page")
+JOBS_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/jobs")
+QUERY_KEYS = ("state", "head", "status", "per_page", "page", "filter")
 
 
 def done(argv, code, out, err=""):
@@ -632,6 +634,23 @@ def served(argv, body, jq):
         return done(argv, 1, "", f"fake gh: the --jq filter does not fit the fixture: {e}")
 
 
+def served_pages(argv, jobs, params, jq):
+    """The jobs read as gh gives it: one page of per_page (GitHub's default 30), or with --paginate every page. Page objects
+    are filtered one by one, and with no filter they are joined as gh joins them, which is no one JSON value."""
+    size = int(params.get("per_page", 30))
+    pages = [jobs[i:i + size] for i in range(0, len(jobs), size)] or [[]]
+    if "--paginate" not in argv:
+        page = int(params.get("page", 1))
+        pages = [pages[page - 1] if page <= len(pages) else []]
+    out = [served(argv, {"total_count": len(jobs), "jobs": page}, jq) for page in pages]
+    bad = next((r for r in out if r.returncode), None)
+    if bad:
+        return bad
+    if "--slurp" in argv:
+        return done(argv, 0, "[%s]" % ",".join(r.stdout for r in out))
+    return done(argv, 0, "".join(r.stdout for r in out))
+
+
 class FakeGh:
     """Stands in for subprocess.run under the script's gh calls. It records each argv and answers by the endpoint path, the
     part before any query. It applies a --jq filter the way gh does, so a read may take the whole JSON or one field. An
@@ -640,7 +659,8 @@ class FakeGh:
 
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
                  runs_read_fails=False, events=(), events_read_fails=False, refs=None, refs_read_fails=False,
-                 compare=None):
+                 compare=None, jobs=None, jobs_read_fails=()):
+        self.jobs, self.jobs_read_fails = jobs or {}, set(jobs_read_fails)
         self.runs, self.states = list(runs), list(states)
         self.refs, self.refs_read_fails = refs, refs_read_fails
         self.compare = compare
@@ -691,6 +711,11 @@ class FakeGh:
             if status is None:
                 return done(argv, 1, "", "fake gh: no case gives this compare: " + path)
             return served(argv, {"status": status}, jq)
+        if path and JOBS_RE.fullmatch(path):
+            run_id = int(JOBS_RE.fullmatch(path).group(1))
+            if run_id in self.jobs_read_fails:
+                return done(argv, 1, "", "fake gh: the jobs read failed")
+            return served_pages(argv, self.jobs.get(run_id, []), params, jq)
         if path and CANCEL_RE.fullmatch(path):
             return done(argv, 0, "")
         return done(argv, 1, "", "fake gh: no case names this endpoint: " + " ".join(argv))
@@ -1113,6 +1138,15 @@ class ScriptMain(ScriptCase):
                                      states=("open",), pr=pr_with_draft(True))
         self.assertNotIn(104, cancelled_ids(fake.calls), "a run on another PR's head was cancelled for an open draft PR")
 
+    def test_a_close_or_a_draft_never_cancels_a_merge_queue_run(self):
+        # A session closes or drafts a dropped pull request soon after. The queue run's cancel belongs to the delete path alone.
+        queued = run_of(id=102, event="merge_group", status="in_progress", head_branch=queue_branch(PR, OLD_SHA))
+        for name, changes in (("closed", {}), ("draft", {"states": ("open",), "pr": pr_with_draft(True),
+                                                        "events": [event_of("converted_to_draft", DRAFT_AT)]})):
+            with self.subTest(name):
+                _, fake, _ = self.run_main([run_of(created_at=BEFORE_DRAFT), queued], **changes)
+                self.assertEqual(cancelled_ids(fake.calls), [101], "the %s path did not cancel the pull request run alone" % name)
+
     def test_a_draft_pr_reports_unknown_when_the_run_list_cannot_be_read(self):
         err, fake, _ = self.run_main([run_of(id=101, pull_requests=[{"number": PR}])], states=("open",),
                                      pr=pr_with_draft(True), runs_read_fails=True)
@@ -1217,10 +1251,12 @@ def ahead_of(runs):
 
 def deleted_fake(runs, refs=None, compare=None, **changes):
     """The fake for a delete of DELETED_REF with these queue runs listed. Unless a case says otherwise, no branch is live and
-    every run's group is unmerged."""
+    every run's group is unmerged. Each group's base commit is on the base branch, so it was the front entry, unless compare
+    says otherwise for that commit (None: the read fails). No run has a failed job unless `jobs` gives it one."""
     runs = list(runs)
+    bases = {run["head_branch"].rsplit("-", 1)[1]: "behind" for run in runs if run["head_branch"].startswith("gh-readonly-queue/")}
     return FakeGh(runs=runs, refs={} if refs is None else refs,
-                  compare=ahead_of(runs) if compare is None else compare, **changes)
+                  compare={**bases, **(ahead_of(runs) if compare is None else compare)}, **changes)
 
 
 class DeletePath(ScriptCase):
@@ -1358,6 +1394,65 @@ class QueueCancel(DeletePath):
                 self.fail(f"main raised {type(e).__name__}: {e}")
         self.assertEqual(cancelled_ids(fake.calls), [OLD_QUEUE_RUN],
                          "main did not cancel the unmerged deleted group's run alone")
+
+
+def job_row(conclusion="success", status="completed", steps=()):
+    """One job of GET actions/runs/{id}/jobs, cut to the keys a reader of failures needs."""
+    return {"name": "a job", "status": status, "conclusion": conclusion,
+            "steps": [{"name": "a step", "status": "completed", "conclusion": c} for c in steps]}
+
+
+KEPT_RUN, PLAIN_RUN = 301, 302
+
+
+class QueueRedRuns(DeletePath):
+    """The run of a pull request the queue dropped for its own red finishes. Every other unmerged run of a deleted branch is
+    cancelled as before. No case posts a check run, so the run is judged by its jobs alone, and a failed post changes nothing."""
+
+    def two_runs(self):
+        """Two unmerged runs of the deleted branch, whose base was the front of the queue."""
+        return [queue_run(KEPT_RUN, QUEUE_PR, OLD_SHA), queue_run(PLAIN_RUN, QUEUE_PR, OLD_SHA, head_sha=THIRD_SHA)]
+
+    def cancelled_with(self, jobs, **changes):
+        runs = self.two_runs()
+        fake = deleted_fake(runs, jobs=jobs, **changes)
+        self.cancel(fake)
+        return sorted(cancelled_ids(fake.calls))
+
+    def test_the_front_run_with_a_failed_job_is_not_cancelled(self):
+        got = self.cancelled_with({KEPT_RUN: [job_row(), job_row("failure"), job_row(None, "in_progress")],
+                                   PLAIN_RUN: [job_row(), job_row("cancelled"), job_row("skipped"), job_row(None, "in_progress")]})
+        self.assertIn(PLAIN_RUN, got, "control: a replaced run with no failed job was not cancelled")
+        self.assertNotIn(KEPT_RUN, got, "the front entry's run with a failed job was cancelled, so its list of failures is lost")
+
+    def test_a_job_still_running_with_a_failed_step_counts_as_failed(self):
+        # The early post is a step of the failing job, so the queue can drop the entry before that job has a conclusion.
+        got = self.cancelled_with({KEPT_RUN: [job_row(None, "in_progress", ("success", "failure", None))],
+                                   PLAIN_RUN: [job_row(None, "in_progress", ("success", None))]})
+        self.assertIn(PLAIN_RUN, got, "control: a run whose running job has no failed step was not cancelled")
+        self.assertNotIn(KEPT_RUN, got, "a front run whose failing job had not ended yet was cancelled")
+
+    def test_a_failed_job_past_the_first_page_is_seen(self):
+        got = self.cancelled_with({KEPT_RUN: [job_row() for _ in range(100)] + [job_row("failure")]})
+        self.assertIn(PLAIN_RUN, got, "control: a replaced run with no job listed was not cancelled")
+        self.assertNotIn(KEPT_RUN, got, "a failed job on the second page of jobs was not read")
+
+    def test_a_run_built_on_a_red_entry_is_cancelled(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA)]
+        fake = deleted_fake(runs, compare={OLD_SHA: "ahead", group_base(OLD_SHA): "ahead"},
+                            jobs={OLD_QUEUE_RUN: [job_row("failure")]})
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [OLD_QUEUE_RUN],
+                         "a run whose base commit is not on the base branch was kept: it was not the front entry")
+
+    def test_a_failed_jobs_read_cancels_nothing(self):
+        got = self.cancelled_with({}, jobs_read_fails=[KEPT_RUN])
+        self.assertEqual(got, [], "a failed jobs read still cancelled a run")
+
+    def test_a_failed_front_read_cancels_nothing(self):
+        got = self.cancelled_with({KEPT_RUN: [job_row("failure")]},
+                                  compare={OLD_SHA: "ahead", THIRD_SHA: "ahead", group_base(OLD_SHA): None})
+        self.assertEqual(got, [], "a failed read of whether the group's base is on the base branch still cancelled a run")
 
 
 class ParserControl(unittest.TestCase):

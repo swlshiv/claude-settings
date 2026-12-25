@@ -7,7 +7,7 @@ Run: python3 merge/test_idle_prs.py
 WHAT IT PROVES. `merge --draft-idle` (the janitor's entry), run in-process through merge.main with IdleHost (no gh call). It lists the
 open pull requests once, drafts each non-draft PR whose head is red and idle, posts one comment per drafted PR, and prints a summary
 line with the count drafted. A failed read is unknown: that PR is left alone, and a failed list read drafts nothing and exits nonzero.
-The clash hook (a red idle PR does not block `merge <n> --ready`) is in test_lane_lint.py, class ReadyChecks, beside the pre-ready
+The clash hook (a red idle PR does not block `merge <n> --ready`) is in test_merge_lane_ready_checks.py, class ReadyChecks, beside the pre-ready
 clash cases, and uses IdleHost from here.
 
 A cloud host cannot draft: its route is printed, no comment says the PR returned to draft, and the PR is not counted as drafted, so a

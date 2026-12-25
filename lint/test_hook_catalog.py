@@ -67,7 +67,7 @@ they use. Interface the generator must meet. One home: the same generator, no se
   a missing or stale page, or a problem, is exit 1 and names the page or the offender. `--print`
   stays the catalog page only (R7). F18, F19, F26 and F27 publish with a no-argument run.
 - Merge-time rebuild. The shared merge tool (merge/merge.py,
-  cases in merge/test_merge.py, class RecordsRebuild) rewrites the records page on the pull request
+  cases in merge/test_merge_records.py, class RecordsRebuild) rewrites the records page on the pull request
   head before it merges, the way it claims record numbers. So a pull request need not carry a fresh
   page. `--check` is mode-aware, as the stamp engine's check is (onDefaultBranch): on a waived run, a
   pull request run (GITHUB_BASE_REF set, or GITHUB_REF under refs/pull/) or a dispatched run of a branch
@@ -1926,18 +1926,6 @@ class Helpers(unittest.TestCase):
                 self.assertEqual({k for k in RUN_ENV if k in os.environ}, set(env), "the fixture: only the probe's variables are set")
                 self.assertEqual(pull_request_run(), want, name)
 
-    def test_the_guards_records_header_opens_the_generated_intro(self):
-        """hooks/guard_merge.py copies the first line of RECORDS_INTRO as RECORDS_HEADER. If the intro title changes
-        and the copy does not, the guard stops matching the page and lets each lane commit of it pass."""
-        hooks = os.path.join(ROOT, "hooks")
-        sys.path.insert(0, hooks)
-        try:
-            from guard_merge import RECORDS_HEADER
-        finally:
-            sys.path.remove(hooks)
-        from hook_catalog import RECORDS_INTRO
-        self.assertTrue(RECORDS_HEADER.strip(), "RECORDS_HEADER is empty")
-        self.assertTrue(RECORDS_INTRO.startswith(RECORDS_HEADER), (RECORDS_HEADER, RECORDS_INTRO[:40]))
 
 
 # ---- the cell cap: a long description cell is cut and ends in an ellipsis ---------------------
@@ -3513,14 +3501,6 @@ class GeneratedPageSet(unittest.TestCase):
         pages = getattr(hook_catalog, "GENERATED_PAGES", None)
         self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
         self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
-        # hooks/guard_merge.py keeps its own literal copy of this list (IGNORED_PAGES), so a page added here must reach the guard too.
-        hooks = os.path.join(ROOT, "hooks")
-        sys.path.insert(0, hooks)
-        try:
-            from guard_merge import IGNORED_PAGES
-        finally:
-            sys.path.remove(hooks)
-        self.assertEqual(set(IGNORED_PAGES), set(pages), "hooks/guard_merge.py IGNORED_PAGES is not GENERATED_PAGES: the guard keeps a different page off main")
 
     def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
         predicate = getattr(hook_catalog, "is_generated_page", None)

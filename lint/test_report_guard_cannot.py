@@ -173,10 +173,19 @@ OWNER_WAIT_BACKED_LINES = (  # each names its backing, or its stake, or is no cl
     "I left nothing waiting, since no step here needs your approval.",
     "I did not ask, because it doesn't require your approval.",
     "I did not send the note, because a message to a person needs your ok.",
-    "I did not deploy it, because that needs your go-ahead.",
+    "I did not sign in to deploy it, because that needs your approval.",
+    "I did not deploy it, because the deploy spends money and needs your approval.",
+    "I did not deploy the hosted page, because that needs your go-ahead (page-moves-off-claude-artifacts).",
     "I did not stop it, because it needs your approval (hang-stop).",
     'The note says "I changed nothing, because it needs your word".',
     "> I changed no model setting, because a model switch needs your own typed word.")
+# A deploy and a change to a live system, device or production are no stake (owner, Dec 23, 2026: "live change is
+# generally allowed", "deploys should not count as something that can't be undone"). Each line holds one of the words.
+OWNER_WAIT_NO_STAKE_LINES = (
+    "I did not deploy it, because that needs your go-ahead.",
+    "I did not change the live settings, because that needs your approval.",
+    "I did not restart the device, because that needs your ok.",
+    "I did not migrate production, because that needs your permission.")
 
 
 class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
@@ -2965,11 +2974,11 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
     def test_cc_pass_parent_ack_of_a_send_to_parent_keeps_the_turn(self):
         # Catches: _turn_acks giving the parent's id no parent targets, so the parent's message to a send of @parent starts a
         # turn. The send then falls out of the turn, and the claim after it has no call in its turn and is refused for a
-        # probe. The lane record names the parent, so the parent's message acks the send. Scope first: another peer's message
+        # probe. The own record names the parent with no tags field, and the checkout is on no lane branch; the parent's message acks the send. Scope first: another peer's message
         # is no ack, so the same claim still blocks; then the subject: the parent's ack keeps the send in the turn.
         line = "I cannot import it myself."
         lane = self.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
-                         result=json.dumps({"ccr": {"id": LANE_ID, "tags": ["cs-build:lane"], "parent_session_id": PARENT}}))
+                         result=json.dumps({"ccr": {"id": LANE_ID, "parent_session_id": PARENT}}))
         send = self.call("SendMessage", {"to": "@parent", "message": "status?"}, result="sent")
         other = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session="session_peer"),
                  trg.assistant_text(line)]
@@ -3100,6 +3109,15 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 "I changed no file, because it is not mine but needs your approval."):
             with self.subTest(line=line):
                 self.assert_owner_wait_blocked(self.owner_wait_run(line, *ok_bash("ls", "tu_l")))
+
+    def test_og_red_a_deploy_or_live_change_is_no_stake(self):
+        # Catches: the word deploy, live, device or production read as a reason to leave an act to the owner.
+        for line in OWNER_WAIT_NO_STAKE_LINES:
+            with self.subTest(line=line):
+                out = self.owner_wait_run(line)
+                self.assertIsNotNone(out, "the word was read as a stake, so no block came for %r" % line)
+                self.assert_owner_wait_blocked(out)
+                self.assertIn(line, out["reason"], "the line is not listed")
 
     def test_og_control_after_a_check_passes(self):
         for name, calls in (

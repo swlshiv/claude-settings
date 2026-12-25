@@ -90,12 +90,10 @@ GHROLL = os.path.join(ROOT, "ghroll")      # one check: the all-jobs-passed roll
 GHPASSCHK = os.path.join(ROOT, "ghpasschk")  # one check named checks, green, and no all-jobs-passed rollup
 GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run inside the folder `ctxrepo`
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
-GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
-HANG_MARGIN_S = 3      # what a read may run past MERGE_READ_TIMEOUT: process start and the kill landing
-HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the guard hook's timeout
+GHSLOW = os.path.join(ROOT, "ghslow")      # green, but the calls together take over 25 s
 HOOK_BUDGET_S = 60     # the hook's own time budget
 GHWARM = os.path.join(ROOT, "ghwarm")      # green, each call as slow as a real gh measured locally
-GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call never answers at all
+GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call is silent past a short window, then answers
 GHBLANK = os.path.join(ROOT, "ghblank")    # green checks, a base that reads as empty
 GHSTATPEND = os.path.join(ROOT, "ghstatpend")  # a green check run, and one commit status still pending
 GHSTATRED = os.path.join(ROOT, "ghstatred")    # a green check run, and one commit status failed
@@ -192,6 +190,10 @@ ARCHINC_IDENT = os.path.join(ROOT, "archinc-identical")        # the branch is i
 ARCHINC_DEFAULT = os.path.join(ROOT, "archinc-default")        # the branch is main, the default of both repos
 ARCHINC_ARCHIVE = os.path.join(ROOT, "archinc-archive")        # the branch is archive/..., ahead in both repos
 ARCHINC_404ALL = os.path.join(ROOT, "archinc-404-all")         # the branch is in neither repo: a 404 in each
+ARCHINC_GONE_MERGED = os.path.join(ROOT, "archinc-gone-merged")  # the branch is in neither repo, and its pull request in q_max was merged
+ARCHINC_BEHIND_BOTH = os.path.join(ROOT, "archinc-behind-both")  # the branch is contained in main in both repos
+ARCHNT_DRAFT = os.path.join(ROOT, "archnt-draft")  # an open draft on ARCH_COPY_BRANCH whose head is already in main
+ARCHNT_MAINHEAD = os.path.join(ROOT, "archnt-mainhead")  # an open pull request whose head is named main
 ARCHINC_COMPARE500 = os.path.join(ROOT, "archinc-compare-500") # the compare of the branch in q_max is a server error
 ARCHINC_NETWORK = os.path.join(ROOT, "archinc-network")        # the compare of the branch in q_max is a refused connection
 ARCHINC_PULLS500 = os.path.join(ROOT, "archinc-pulls-500")     # the pull request list of the branch in q_max is a server error
@@ -223,6 +225,7 @@ REPLACING_HEAD = "%040d" % 24     # the head of the merged pull request that rep
 NEW_TIP = "%040d" % 99            # the branch tip after a new commit, past the head of its merged pull request
 ARCH_SLOW_A = "claude/slow-behind-a"                           # the first slow branch: behind main in q_max
 ARCH_SLOW_B = "claude/slow-behind-b"                           # the second slow branch: behind main in q_max
+ARCHINC_TWO = os.path.join(ROOT, "archinc-two")  # q_max holds one branch behind main, another ahead on no pull request
 ARCH_COPY_BRANCH = "claude/x"                                  # a lane's branch in o/r, ahead of main, on no pull request
 ARCH_COPY_REF = "archive/" + ARCH_COPY_BRANCH                  # the copy the guard lists under the branch's archive/ name
 ARCH_COPY_TIP = "%040d" % 31                                   # that branch's tip: each copy's compare is keyed by this sha
@@ -962,7 +965,7 @@ else:
     elif re.fullmatch(r"rules/branches/[^/]+", rel):  # the rules that apply to the base: GitHub answers 200 [] when no ruleset applies
         print("[]")
     elif re.fullmatch(r"compare/.+", rel):  # the containment read of "<base>...<head sha>" (a base may hold a slash): a pair not listed is diverged
-        if state.get("compare_delay_s"):  # a repo's compare reads each sleep first: one budget shared across them runs out
+        if state.get("compare_delay_s"):  # a repo's compare reads each sleep first: no total time cuts them
             time.sleep(state["compare_delay_s"])
         status = state.get("compares", {}).get(rel[len("compare/"):], "diverged")
         if status == "server":  # the read fails, as a server error: the guard cannot tell whether the commits landed
@@ -1001,7 +1004,7 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False, repo_name=None, jobs=None):
+                 draft=False, repo_name=None, jobs=None, pr_repos=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
@@ -1033,20 +1036,23 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
     (a fork's full name). Unnamed, the rows carry no repo, as they always did.
 
+    `pr_repos`, when given with `repo_name`, maps a side of pull request 12 ("head" or "base") to the repo it names
+    instead; None is GitHub's answer for a repo that is gone.
+
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
     PATH-resolution limits `delay` carries below; use it for a measured, fractional or very long
     wait (a realistic `gh` latency, or a stand-in for a `gh` that never answers at all).
 
-    `delay` whole seconds run before the answer. The merge guard's real subprocess.run carries a real
-    timeout (MERGE_READ_TIMEOUT). A mutant that shrinks it would race an instant answer instead of
+    `delay` whole seconds run before the answer. A mutant that gives a merge guard read a very short
+    timeout would race an instant answer instead of
     losing to it: Python's timeout
     clock starts only once communicate() itself runs, and a busy runner can delay THAT call long
     enough for an already-finished child to be read back with no TimeoutExpired at all, whatever
     the nominal timeout was. That is why the mutant SURVIVED on a loaded shared runner (CI run
     35883652442) though the fixture suite was green an hour earlier: the kill depended on wall-clock
     luck, not on the mutant's own defect. A deliberate delay, far past the mutant's 0.0001s and far
-    under the real 10s, removes the race instead of hoping the real timeout stays small enough to
+    under the silence window, removes the race instead of hoping the real timeout stays small enough to
     lose it every time.
 
     The delay tool (`sleep` or `ping`) is resolved to an ABSOLUTE PATH here, with shutil.which on
@@ -1095,6 +1101,8 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         state["repo_name"] = repo_name
         state["pr"]["head"]["repo"] = {"full_name": repo_name}
         state["pr"]["base"]["repo"] = {"full_name": repo_name}
+    for side, full in (pr_repos or {}).items():
+        state["pr"][side]["repo"] = None if full is None else {"full_name": full}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")
@@ -1107,7 +1115,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         # Both streams to nul, not stdout alone: cmd.exe redirects only what it is told to, so an
         # unredirected stderr handle stays inherited into `ping` and keeps the REAL captured pipe
         # open for ping's whole run. MEASURED: with stdout alone redirected, a delay far past
-        # SH_TIMEOUT (GHHANG, 30s wait vs. a 3s kill) left communicate() blocked on that still-open
+        # the read's kill (GHHANG, 30s wait vs. a 3s kill) left communicate() blocked on that still-open
         # handle for the ping's full duration, not the ~3s the kill should have bounded it to.
         wait = ('"%s" -n %d 127.0.0.1 >nul 2>&1\r\n' % (tool, delay + 1)) if delay else ""
         write(os.path.join(folder, "gh.cmd"), "@echo off\r\n" + wait
@@ -1167,12 +1175,18 @@ LINKS_MADE = False  # set by build_fixtures; True only where os.symlink works
 NO_LINK_HERE = "this host gives no symlink, so the link case does not run here"
 
 
+import functools  # noqa: E402
+import posixpath  # noqa: E402
+
 # Lazy fixtures. A block that runs git or builds a repo is a builder, run the first time a case
-# names one of its paths (`materialize_for`, from decide). A path is matched as text, after slash(),
-# in the fields the guard reads: cwd, env_path, config, transcript, raw and the tool_input values.
+# names one of its paths (`materialize_for`, from decide), in the fields the guard reads: cwd,
+# env_path, config, transcript, raw, scratchpad_dir and the env and tool_input values. A path is named
+# in full, or by a relative word from a folder the case names (`lazy_named`).
 # A log check builds its own fixtures in its own code, so `materialize_all` runs before the logs.
 # A builder's paths are every path it creates. Keep the list whole, or a case reads a missing folder.
 LAZY = {}  # slash(path) -> the once() that builds its builder
+LAZY_WORD = re.compile(r"""[^\s'"`;&|()<>{}\[\]=,]+""")  # not ":" (a drive) or "#" (a fixture name)
+LAZY_ABSOLUTE = re.compile(r"/|[A-Za-z]:/")
 
 
 def lazy_fixture(paths, build):
@@ -1195,14 +1209,73 @@ def materialize(path):
         once()
 
 
+def path_and_above(path):
+    """`path`, then each folder above it."""
+    while path:
+        yield path
+        parent = posixpath.dirname(path)
+        if parent == path:
+            return
+        path = parent
+
+
+@functools.lru_cache(maxsize=4)
+def lazy_tree(keys):
+    """{each LAZY key and each folder above one: the names directly in it that lead to a key}, for the keys `keys`."""
+    tree = {}
+    for key in keys:
+        below = None
+        for folder in path_and_above(key):
+            names = tree.setdefault(folder, set())
+            if below:
+                names.add(posixpath.basename(below))
+            below = folder
+    return tree
+
+
+def lazy_named(cwd, text):
+    """The LAZY keys that a relative word of `text` names, from `cwd` or an absolute path in `text`."""
+    tree = lazy_tree(tuple(LAZY))
+    absolute, odd, by_first = set(), [], {}  # odd: a word with a `.` or `..` part, whose first name says nothing
+    for word in dict.fromkeys(LAZY_WORD.findall(text)):
+        if LAZY_ABSOLUTE.match(word):
+            absolute.add(posixpath.normpath(word))
+        elif ".." in word or word.startswith("./"):
+            odd.append(word)
+        else:
+            by_first.setdefault(word.split("/", 1)[0], []).append(word)
+    if cwd:
+        absolute.add(posixpath.normpath(slash(str(cwd))))
+    found, seen, todo = set(), set(absolute), list(absolute)
+    while todo:
+        folder = todo.pop()
+        # A plain word can reach a key only when its first name is in this folder of the fixture tree.
+        words = [word for name in by_first.keys() & tree.get(folder, set()) for word in by_first[name]]
+        for word in words + odd:
+            path = posixpath.normpath(posixpath.join(folder, word))
+            found.update(above for above in path_and_above(path) if above in LAZY)
+            # A folder reached this way is named too (`cd a && cd b`). Only one inside the fixture tree
+            # can lead to a key, and that set is finite, so the walk ends.
+            if path in tree and path not in seen:
+                seen.add(path)
+                todo.append(path)
+    return found
+
+
 def materialize_for(case):
     """Build every lazy fixture that a case's own fields name, before the case runs."""
-    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "raw", "guard")]
+    # copy-of: hooks/test_guard.py: the fields of a case that may name a folder, a choice its dict cannot state
+    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "guard", "scratchpad_dir")]
+    if case.get("raw"):  # a JSON payload, where a Windows path's backslashes are doubled
+        fields.append(case["raw"].replace("\\\\", "\\"))
     fields += list(case.get("tool_input", {}).values())
+    fields += list((case.get("env") or {}).values())
     text = slash(" ".join(str(f) for f in fields if f is not None))
     for key, once in list(LAZY.items()):
         if key in text:
             once()
+    for key in lazy_named(case.get("cwd"), text):
+        LAZY[key]()
 
 
 def materialize_all():
@@ -1276,24 +1349,13 @@ def build_fixtures():
     make_fake_gh(GHRUNNONE, "main", others=batch_other(runs=[{"name": "ci-checks", "status": "queued", "conclusion": None}]))
     make_fake_gh(GHRUNDONE, "main", others=batch_other(("checks", "pass"), runs=[{"name": "ci-checks", "status": "completed", "conclusion": "success"}]))
     make_fake_gh(GHRUNIGNORED, "main", others=batch_other(("checks", "pass"), runs=[{"name": "sync", "status": "in_progress", "conclusion": None}]))
-    # merge.py's shared_deadline splits one budget across the read's calls (c53: four on REST: the pull request, the check
-    # runs, the commit statuses, the workflow runs), so a delay only a little past the per-call figure that used to be the
-    # cutoff no longer exhausts it. 20s per call outruns the whole shared budget on its own, whichever call absorbs the
-    # time: keep it above MERGE_READ_TIMEOUT.
-    make_fake_gh(GHSLOW, "main", delay=20)
+    # head_read makes four REST calls or more (c53). 7 s each is far under the silence window of a hook read, and together over 25 s.
+    make_fake_gh(GHSLOW, "main", delay=7)
     # 3.5s per call stands in for real gh latency (3.0-3.9s, measured on Windows for gh's GraphQL calls): nowhere near a hang.
-    # c53: the read makes four REST calls, 4 * 3.5s = 14s, which fits the 25s MERGE_READ_TIMEOUT (the slowest measured call, 3.9s,
-    # makes 15.6s). The latency of a REST call is unmeasured, so the figure stays the measured one.
     make_fake_gh(GHWARM, "main", delay_s=3.5)
-    # A `gh` that never answers at all. MEASURED on Windows: this fake is a `.cmd`, so the
-    # process subprocess.run actually kills on timeout is cmd.exe, never the ping (or python)
-    # it spawned for the wait -- Windows hands that child a full set of inherited handles
-    # REGARDLESS of its own `>nul 2>&1` redirection, so the real captured pipe stays open and
-    # communicate() blocks for the WHOLE configured wait, not just until the kill. One gh call
-    # is all head_read ever attempts before an exception ends the read (see merge_hang_timeout_case
-    # below), so 10s bounds the real wait on this fixture's worst case here, and bounds it far
-    # more tightly still on a platform (POSIX CI) where the kill lands cleanly.
-    make_fake_gh(GHHANG, "main", delay=10)
+    # Each call says nothing for 12 s and then answers green: far past the 1 s window of section 16449's short copy. A guard that
+    # waits makes four calls. They must end under the 120 s that decide() allows, or it never shows its allow.
+    make_fake_gh(GHHANG, "main", delay_s=12)
     make_fake_gh(GHEMPTY, "main", checks=[], runs=[])
     make_fake_gh(GHCWD, "main", cwd_name="ctxrepo")
     make_fake_gh(GHSTATPEND, "main", statuses=[{"name": "deploy", "bucket": "pending", "link": ""}])
@@ -1309,44 +1371,50 @@ def build_fixtures():
     # mutant can flip (GHMAIN and GHNONE both expect "logged" either way), so it is the one fixture
     # whose instant reply could race that mutant's shrunk timeout. See make_fake_gh's docstring.
     make_fake_gh(GHDEV, "dev", delay=1)
-    # lane-closes-after-records. `need` pins the repo the guard reads: from the lane's cs-repo tag, as `repos/o/r/...`.
-    # A call that names another repo, or `{owner}/{repo}`, answers as a broken tool.
+    # lane-closes-after-records. `repos` pins the repo the guard reads: the one the lane's start call names, as
+    # `repos/o/r/...`. A call that names another repo, or `{owner}/{repo}`, answers as a broken tool.
     slug_head = {"number": 13, "head": "d" * 40, "ref": ARCHIVE_HEAD}
-    make_fake_gh(ARCHOPEN, "main", need=["o/r"], others=[slug_head])
-    make_fake_gh(ARCHCLOSED, "main", need=["o/r"], others=[dict(slug_head, state="closed")])
-    make_fake_gh(ARCHMERGED, "main", need=["o/r"], others=[dict(slug_head, state="closed", merged=True)])
+    done = {"main...claude/done-x1": "behind"}  # ARCH_DONE_BRANCH: a record with no known step names it
+
+    def arch_gh(folder, others, compares=None, tips=None, **kw):
+        """One repo, o/r: its pull requests and containment reads. Its own read answers the default branch, main."""
+        make_fake_gh(folder, "main", repos={"o/r": {"others": others, "compares": compares or {}, "tips": tips or {}}}, **kw)
+
+    arch_gh(ARCHOPEN, [slug_head], done)
+    arch_gh(ARCHCLOSED, [dict(slug_head, state="closed")], done)
+    # The branch's tip is that merged pull request's head, so the pull request covers the branch.
+    arch_gh(ARCHMERGED, others=[dict(slug_head, state="closed", merged=True)], tips={ARCHIVE_HEAD: slug_head["head"]})
     # The same lane's pull request on the `lane/<slug>` head form (decision session-tiers names both forms).
-    make_fake_gh(ARCHOPEN_LANE, "main", need=["o/r"], others=[dict(slug_head, ref="lane/" + ARCHIVE_SLUG)])
+    arch_gh(ARCHOPEN_LANE, others=[dict(slug_head, ref="lane/" + ARCHIVE_SLUG)])
     # The agent record's step has the open pull request, and the main record's step has none (see the agent cases).
-    make_fake_gh(ARCHOPEN_AGENT, "main", need=["o/r"], others=[dict(slug_head, ref=ARCH_AGENT_SLUG)])
+    arch_gh(ARCHOPEN_AGENT, others=[dict(slug_head, ref=ARCH_AGENT_SLUG)])
     # Page two of the open list (two rows a page): the slug's pull request is the third row, so only a read of
     # every page sees it. The two rows before it name other lanes.
-    make_fake_gh(ARCHPAGE, "main", need=["o/r"], page_cap=2, others=[
+    arch_gh(ARCHPAGE, page_cap=2, others=[
         {"number": 13, "head": "1" * 40, "ref": "claude/other-lane-x1"},
         {"number": 14, "head": "2" * 40, "ref": "claude/other-lane-x2"},
         dict(slug_head, number=15, head="3" * 40)])
     # Open pull requests on a near-miss head, one per fake. Each holds a lane's id or slug as a substring only: an
     # exact read of the open list allows an archive of the lane named in the case beside it.
-    make_fake_gh(ARCHNEAR_C10, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="c10")])
-    make_fake_gh(ARCHNEAR_C10X, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="claude/c10-x1")])
-    make_fake_gh(ARCHNEAR_CI, "main", need=["o/r"], others=[dict(slug_head, number=13, ref="claude/fix-ci-retry-x1")])
+    arch_gh(ARCHNEAR_C10, others=[dict(slug_head, number=13, ref="c10")])
+    arch_gh(ARCHNEAR_C10X, others=[dict(slug_head, number=13, ref="claude/c10-x1")])
+    arch_gh(ARCHNEAR_CI, others=[dict(slug_head, number=13, ref="claude/fix-ci-retry-x1")])
     # The containment read is keyed "main...<head sha>" (the base's name, then the head's sha, as the compare API takes them).
     draft_pair = "main..." + slug_head["head"]
     draft_rows = [dict(slug_head, draft=True)]
-    make_fake_gh(ARCHDRAFT_BEHIND, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "behind"})
-    make_fake_gh(ARCHDRAFT_IDENT, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "identical"})
-    make_fake_gh(ARCHDRAFT_AHEAD, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "ahead"})
-    make_fake_gh(ARCHDRAFT_DIVERGED, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "diverged"})
+    arch_gh(ARCHDRAFT_BEHIND, others=draft_rows, compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_IDENT, others=draft_rows, compares={draft_pair: "identical"})
+    arch_gh(ARCHDRAFT_AHEAD, others=draft_rows, compares={draft_pair: "ahead"})
+    arch_gh(ARCHDRAFT_DIVERGED, others=draft_rows, compares={draft_pair: "diverged"})
     # A ready pull request, not a draft: its head behind main does not release it, so the refusal stands.
-    make_fake_gh(ARCHREADY_BEHIND, "main", need=["o/r"], others=[dict(slug_head)], compares={draft_pair: "behind"})
-    make_fake_gh(ARCHDRAFT_READFAIL, "main", need=["o/r"], others=draft_rows, compares={draft_pair: "server"})
+    arch_gh(ARCHREADY_BEHIND, others=[dict(slug_head)], compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_READFAIL, others=draft_rows, compares={draft_pair: "server"})
     # A draft based on integration/b1, whose head is behind both main and integration/b1. The rule refuses it, because
     # its base is not the repo's default branch. A guard that compares against the base's name would release it here.
-    make_fake_gh(ARCHDRAFT_INTEG, "main", need=["o/r"], others=[dict(slug_head, draft=True, base="integration/b1")],
+    arch_gh(ARCHDRAFT_INTEG, others=[dict(slug_head, draft=True, base="integration/b1")],
                  compares={draft_pair: "behind", "integration/b1..." + slug_head["head"]: "behind"})
     # An open draft on the `lane/<slug>` head form, its head behind main: released as the bare-slug draft is.
-    make_fake_gh(ARCHDRAFT_LANE_BEHIND, "main", need=["o/r"],
-                 others=[dict(slug_head, draft=True, ref="lane/" + ARCHIVE_SLUG)], compares={draft_pair: "behind"})
+    arch_gh(ARCHDRAFT_LANE_BEHIND, others=[dict(slug_head, draft=True, ref="lane/" + ARCHIVE_SLUG)], compares={draft_pair: "behind"})
     # The branch read: each fake names both repos of the incident (`repos`), so no call may name another.
     make_fake_gh(ARCHINC_NOPR, "main", repos=arch_pair())
     make_fake_gh(ARCHINC_OTHERPR, "main", repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH_OTHER, 21)]}))
@@ -1387,13 +1455,24 @@ def build_fixtures():
                                                                             ARCH_COPY_REF + "-2": "ahead"})})
     make_fake_gh(ARCHCOPY_LOOKALIKE, "main", repos={"o/r": arch_copies({ARCH_COPY_REF + "y": "identical"})})
     make_fake_gh(ARCHCOPY_SUFFIX_R2, "main", repos={"o/r": arch_copies({ARCH_COPY_REF + "-r2": "identical"})})
+    make_fake_gh(ARCHINC_TWO, "main", repos=arch_pair(
+        settings={"compares": {"main..." + ARCH_BRANCH: "missing", "main..." + ARCH_BRANCH_OTHER: "missing"}},
+        qmax={"compares": {"main..." + ARCH_BRANCH: "ahead", "main..." + ARCH_BRANCH_OTHER: "behind"}}))
     make_fake_gh(ARCHINC_OPEN, "main", repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH, 24)]}))
     make_fake_gh(ARCHINC_BEHIND, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHINC_BEHIND_BOTH, "main", repos=arch_pair(settings={"compares": {"main..." + ARCH_BRANCH: "behind"}},
+                                                               qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHNT_DRAFT, "main", repos={"o/r": {
+        "others": [dict(arch_row(ARCH_COPY_BRANCH, 31), draft=True)],
+        "compares": {"main..." + ARCH_COPY_BRANCH: "behind", "main...%040d" % 31: "behind"}}})
+    make_fake_gh(ARCHNT_MAINHEAD, "main", repos={"o/r": {"others": [arch_row("main", 32)]}})
     make_fake_gh(ARCHINC_IDENT, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "identical"}}))
     # The default branch is judged by no compare: an unlisted pair is diverged (ahead), so a guard that judged it would refuse.
     make_fake_gh(ARCHINC_DEFAULT, "main", repos=arch_pair(qmax={"compares": {}}, settings={"compares": {}}))
     make_fake_gh(ARCHINC_ARCHIVE, "main", repos=arch_pair(qmax={"compares": {"main...archive/claude/x": "ahead"}}))
     make_fake_gh(ARCHINC_404ALL, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "missing"}}))
+    make_fake_gh(ARCHINC_GONE_MERGED, "main", repos=arch_pair(qmax={
+        "compares": {"main..." + ARCH_BRANCH: "missing"}, "others": [arch_row(ARCH_BRANCH, 22, state="closed", merged=True)]}))
     make_fake_gh(ARCHINC_COMPARE500, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "server"}}))
     make_fake_gh(ARCHINC_NETWORK, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "network"}}))
     make_fake_gh(ARCHINC_PULLS500, "main", repos=arch_pair(qmax={"pulls_error": ["all", "server"]}))
@@ -1416,12 +1495,12 @@ def build_fixtures():
     make_fake_gh(ARCHINC_PULLS404, "main", repos=arch_pair(qmax={"pulls_error": ["all", "missing"]}))
     make_fake_gh(ARCHINC_REPO403, "main", repos=arch_pair(qmax={"repo_error": "forbidden"}))
     make_fake_gh(ARCHINC_COMPARE403, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "forbidden"}}))
-    # Each compare of q_max sleeps 13s, under MERGE_READ_TIMEOUT (25s) alone. The two branches are behind main, so a
-    # read that runs both sums past one budget. A delay on every call would stretch the run past a minute.
+    # Each compare of q_max sleeps 13s. The two branches are behind main, so a read that runs both takes over 25 s in all, with
+    # no one call silent for long. A delay on every call would stretch the run past a minute.
     make_fake_gh(ARCHINC_SLOW, "main", repos=arch_pair(qmax={
         "compares": {"main..." + ARCH_SLOW_A: "behind", "main..." + ARCH_SLOW_B: "behind"}, "compare_delay_s": 13}))
-    # One read budget runs across the slug draft's containment read and the branch read after it. Each compare of q_max
-    # sleeps 13s, under MERGE_READ_TIMEOUT (25s) alone. The draft's head is behind main, so only the branch read can refuse.
+    # The slug draft's containment read, then the branch read, each 13s: over 25 s together. The draft's head is behind main,
+    # so only the branch read can refuse.
     make_fake_gh(ARCHDRAFT_SLOW, "main", repos=arch_pair(qmax={
         "others": [dict(slug_head, draft=True)],
         "compares": {"main..." + slug_head["head"]: "behind", "main..." + ARCH_BRANCH: "ahead"}, "compare_delay_s": 13}))

@@ -588,6 +588,9 @@ def _assign(table: dict, name: str, plus: str, parts, opens_group: bool) -> None
         table[name] = value
 
 
+_HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)")   # `<<` or `<<-`, never the here-string `<<<`
+
+
 def _heredoc_at(parts) -> int:
     """Offset in the word of an unquoted `<<` that opens a heredoc (not `<<<`), or -1."""
     offset = 0
@@ -595,7 +598,7 @@ def _heredoc_at(parts) -> int:
         if kind != "p":
             offset += len(text) + 2   # the quotes around the span
             continue
-        found = re.search(r"(?<!<)<<(?!<)", text)
+        found = _HEREDOC_MARK.search(text)
         if found:
             return offset + found.start()
         offset += len(text)
@@ -1143,6 +1146,20 @@ def _holds_frozen(path: str, cwd: str) -> bool:
                for target, root in readings)
 
 
+_CLOSERS = frozenset(("done", "fi", "esac"))
+
+
+def _output_may_be_taken(parsed, scans) -> bool:
+    """True when something outside a segment's own pipeline may take what it prints: a group or a compound,
+    whose pipe or redirect stands after it, a heredoc whose body a shell runs (the shell's pipe or redirect
+    stands on the header line), or an `exec` that redirects the shell. Read over the whole command,
+    since a function or a redirect can carry the output far from the segment."""
+    return (any(_GROUP_MARK.search(_FD_DUP.sub("", plain)) or _HEREDOC_MARK.search(plain)
+                for _unsafe, plain in scans)
+            or any(words[:1] and words[0] in _CLOSERS for words in parsed)
+            or any(_unquoted(word).replace("\\", "") == "exec" for words in parsed for word in words))
+
+
 def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                      command_position=False, predicate_command=False, script_data=False, protected=False) -> str:
     """Return the path a shell command writes to that `predicate(path, cwd)` accepts, else ''.
@@ -1167,11 +1184,13 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     kinds = ["" if closed else _kind(words, plain) for words, (_u, plain) in zip(parsed, scans)]
     quiet = all(kind in ("printer", "cd") or not words for kind, words in zip(kinds, parsed))
     inner = []
+    taken = _output_may_be_taken(parsed, scans)
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
             return linked
         data = set() if closed else _copy_reads(raw, predicate, cwd)
+        searches = False   # a plain grep whose output goes only to printers: its words are no program names
         found = None if closed or not script_data else _inline_script_at([_unquoted(word) for word in raw])
         if found:
             data.add(found[1])
@@ -1184,6 +1203,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             chain = range(number, last + 1)
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
+            searches = raw[0] == "grep" and not to_file and not taken and all(
+                kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
             if runs_nowhere and (quiet or not to_file):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
@@ -1213,6 +1234,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         text = " ".join(shown)
         at = (dir_before_segment(segments, number, cwd, ends) or cwd) if follow_cd else cwd
         verb = _segment_command(words)[0] if predicate_command else ""
+        position = ("grep", ()) if searches else _segment_command(script) if command_position else ()
         for nested in _powershell_scripts_of(segments[number]):
             # a script pwsh, `cmd /c` or iex runs is PowerShell text: judge it by PowerShell's rules too
             hit = _shell_write_hit(nested, at, predicate, holds, follow_cd, command_position, predicate_command,
@@ -1224,7 +1246,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 continue
             if not word or word in (">", ">>"):
                 continue
-            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *(_segment_command(script) if command_position else ()), protected=protected):
+            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 return word
     for text in inner:
         hit = _shell_write_hit(text, cwd, predicate, holds, follow_cd, command_position, protected=protected)
@@ -1416,6 +1438,9 @@ _PATH_REMOVE_METHODS = ("unlink", "rmdir", "touch")           # Path(...).unlink
 _PY_WRITE_CALL = re.compile(
     r"""open\s*\([^)]*['"][rwabt]*[wax+][rwabt+]*['"]|write_text|write_bytes|shutil\s*\.\s*(?:copy|move)"""
     r"""|os\s*\.\s*(?:replace|rename)""")
+# `interpreter_may_write` also lets one call stand inside `open(...)`. `_PY_WRITE_CALL` reads a body that does not
+# parse too, so it takes no nested call.
+_PY_NESTED_OPEN = re.compile(r"""open\s*\((?:[^()]|\([^()]*\))*['"][rwabt]*[wax+][rwabt+]*['"]""")
 # The removals and `touch` only the protected-path rule counts (`protected=True`).
 _PY_REMOVE_CALL = re.compile(r"""\b(?:remove|unlink|rmdir|removedirs|rmtree|touch)\s*\(""")
 _STRING_LITERAL = re.compile(r"""'([^'\n]+)'|"([^"\n]+)\"""")
@@ -1435,19 +1460,72 @@ def _py_call_name(node):
     return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
 
 
+_PY_BOUND = "\0bound"   # the env key of the body's length, which bounds the text a join may spell; no name holds a NUL
+
+
+def _py_plain_field(node) -> bool:
+    """True for an f-string field with no conversion (`!r`) and no format (`:>8`), so its text is its value's."""
+    import ast
+    return isinstance(node, ast.FormattedValue) and node.conversion == -1 and node.format_spec is None
+
+
+def _py_join_pieces(node):
+    """The expressions a `+` chain or an f-string joins, left to right; None for an f-string with a conversion or
+    a format. A loop, so a long chain does not recurse."""
+    import ast
+    if isinstance(node, ast.JoinedStr):
+        if not all(isinstance(each, ast.Constant) or _py_plain_field(each) for each in node.values):
+            return None
+        return [each if isinstance(each, ast.Constant) else each.value for each in node.values]
+    pieces, stack = [], [node]
+    while stack:
+        each = stack.pop()
+        if isinstance(each, ast.BinOp) and isinstance(each.op, ast.Add):
+            stack.extend((each.right, each.left))
+        else:
+            pieces.append(each)
+    return pieces
+
+
+def _py_concat(pieces, env, protected: bool):
+    """Each text the pieces make, joined exactly: no slash is added. Empty when a piece is unknown, a temp folder
+    stands after other text, or the values spell more text than the body does (`_PY_BOUND`). Growth does that,
+    as `s = s + s` or `s = s + 'x'` in many `if` blocks. A short body that joins a long folder to several names bound
+    under `if` can too: its write is not read."""
+    out = [""]
+    for piece in pieces:
+        options = _py_paths(piece, env, protected)
+        if not options:
+            return []
+        joined, spelled = [], 0
+        for head in out:
+            for tail in options:
+                temp = head == _PY_TEMP or head == "" and tail == _PY_TEMP
+                if tail == _PY_TEMP and not temp:
+                    continue
+                spelled += len(head) + len(tail)
+                if spelled > env.get(_PY_BOUND, 0):
+                    return []
+                joined.append(_PY_TEMP if temp else head + tail)
+        out = list(dict.fromkeys(joined))
+    return [text for text in out if text]
+
+
 def _py_temp_head(node, env):
     """True when the first piece of a path expression is a folder a temp call made: the call itself, a
-    name bound to one, its `.name`, or a join or `/` that starts with one. Any other head, such as
+    name bound to one, its `.name`, or a join, `/`, `+` or f-string that starts with one. Any other head, such as
     `sys.argv[1]` or `Path(__file__).parents[1]`, may name a folder of the repo, so it is no temp head.
     A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo.
     `_test_temp.run_folder()` counts as a temp call when it is given no argument."""
     import ast
+    while isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Div)):
+        node = node.left
+    if isinstance(node, ast.JoinedStr):
+        return bool(node.values) and _py_plain_field(node.values[0]) and _py_temp_head(node.values[0].value, env)
     if isinstance(node, ast.Name):
         return env.get(node.id) == [_PY_TEMP]
     if isinstance(node, ast.Attribute) and node.attr == "name":   # `TemporaryDirectory().name`
         return _py_temp_head(node.value, env)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        return _py_temp_head(node.left, env)
     if isinstance(node, ast.Call):
         name = _py_call_name(node)
         if name == "run_folder":   # `_test_temp.run_folder()` makes a fresh folder under the system temp; a root given to it may be the repo
@@ -1474,8 +1552,8 @@ def _py_up(paths, steps: int):
 
 
 def _py_paths(node, env, protected: bool = False):
-    """The path strings an expression can hold: a string, `Path(...)`, `a / b`, `os.path.join`, a
-    name bound to one of those, or a chain of path calls. A part it cannot tell (`Path.cwd()`,
+    """The path strings an expression can hold: a string, `Path(...)`, `a / b`, `os.path.join`, a `+` or
+    f-string join (`_py_concat`: every piece known), a name bound to one of those, or a chain of path calls. A part it cannot tell (`Path.cwd()`,
     `os.getcwd()`, `__file__`) is left out, so the literal pieces still join: `Path.cwd() / 'tests'`
     reads `tests`. A join that starts with a temp folder (`_py_temp_head`) holds only that folder.
     Empty when no piece is known. `protected` also reads `joinpath`, which only the protected-path rule counts."""
@@ -1484,6 +1562,11 @@ def _py_paths(node, env, protected: bool = False):
         return [node.value] if isinstance(node.value, str) else []
     if isinstance(node, ast.Name):
         return list(env.get(node.id, ()))
+    if isinstance(node, ast.JoinedStr) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        if _py_temp_head(node, env):
+            return [_PY_TEMP]
+        pieces = _py_join_pieces(node)
+        return [] if pieces is None else _py_concat(pieces, env, protected)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         if _py_temp_head(node.left, env):
             return [_PY_TEMP]
@@ -1546,11 +1629,12 @@ def _py_bindings(tree):
     return sorted(out, key=lambda event: event[0])
 
 
-def _py_env_at(tree, script: str = "", protected: bool = False):
+def _py_env_at(tree, length: int, script: str = "", protected: bool = False):
     """A function `env_at(node)`: the path each `name = <path>` binding gave, as it stands where `node`
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
     `if`, loop, `try` or function adds to it, since either may not run. `script` is the file the body
-    came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
+    came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder. `length` is the body's,
+    for `_PY_BOUND`."""
     import ast
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
@@ -1564,6 +1648,7 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        env[_PY_BOUND] = length + len(script)
         where = (call.lineno, call.col_offset)
         for end, name, value, node in events:
             if end > where:
@@ -1680,7 +1765,7 @@ def _py_hit(body: str, cwd: str, predicate, script: str = "", cut: bool = False,
                 if predicate(text, cwd):
                     return text
         return ""
-    env_at = _py_env_at(tree, script, protected)
+    env_at = _py_env_at(tree, len(body), script, protected)
     for call, expression in _py_written(tree, env_at, protected):
         for path in _py_paths(expression, env_at(call), protected):
             if predicate(path, cwd):
@@ -1697,6 +1782,7 @@ _PY_ACTING = ("os", "subprocess", "shutil", "pty", "asyncio", "posix", "nt", "sy
               "multiprocessing", "pathlib", "builtins", "runpy", "_posixsubprocess")
 _OS_SPOT = re.compile(r"system|popen|startfile|exec\w*|spawn\w*|posix_spawn\w*")
 _SUBPROCESS_SPOTS = ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput")
+_PY_FILE_ONLY = ("pathlib", "shutil")
 _PY_INERT = ("subprocess.PIPE", "subprocess.DEVNULL", "subprocess.STDOUT")
 _PY_DYNAMIC = ("eval", "exec", "compile", "__import__", "__builtins__", "import_module", "globals", "locals",
                "vars")
@@ -1993,7 +2079,7 @@ def _py_read_targets(node, dotted, literals, env):
     return [] if path is None else _py_rm_targets(path, literals, env)
 
 
-def _py_shell_lines(tree):
+def _py_shell_lines(tree, length: int):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
     the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
     (`_py_exec_words`, and the string of a `sh -c` argv as a line of its own), `rm` for a removal of a path it can
@@ -2016,7 +2102,7 @@ def _py_shell_lines(tree):
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
             counts[node.target.id] = counts.get(node.target.id, 0) + 2
     literals = {name: value for name, value in literals.items() if counts[name] == 1}
-    env_at = _py_env_at(tree)
+    env_at = _py_env_at(tree, length)
     out = []
 
     def add(line):
@@ -2070,14 +2156,16 @@ def _py_shell_lines(tree):
     return out
 
 
-def py_spots(script: str, lines: bool = False):
+def py_spots(script: str, lines: bool = False, files: bool = True):
     """The shell text of each call of a python script that hands a string to a shell, as `os.system('...')`,
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
     runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None, and
     [] for a script that does not parse: the reader of inline code (`inline_code_lines`) reads those as typed
-    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse"."""
+    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse". With `files` False the
+    caller asks only what reaches a shell, so a module that acts on files alone (`_PY_FILE_ONLY`) makes no script
+    untold."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
@@ -2088,10 +2176,12 @@ def py_spots(script: str, lines: bool = False):
             return []
         raise
     if lines:
-        return _py_shell_lines(tree)
+        return _py_shell_lines(tree, len(source))
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
+    if not files:
+        bound = {name: dotted for name, dotted in bound.items() if dotted.split(".")[0] not in _PY_FILE_ONLY}
     calls, callee_names, parents = [], set(), {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
@@ -2618,7 +2708,7 @@ def interpreter_may_write(raw: str) -> bool:
     """True when `raw` holds a heredoc or an inline flag and a write call an interpreter body could make:
     the cheap match that gates `interpreter_write_hit` for a caller that pays to learn its predicate."""
     return ("<<" in raw or any(flag in raw for flag in _INLINE_FLAG_WORDS)) and bool(
-        _PY_WRITE_CALL.search(raw) or _JS_ONE.search(raw) or _JS_TWO.search(raw))
+        _PY_WRITE_CALL.search(raw) or _PY_NESTED_OPEN.search(raw) or _JS_ONE.search(raw) or _JS_TWO.search(raw))
 
 
 def interpreter_write_hit(raw: str, cwd: str, predicate, script_files: bool = False, protected: bool = False) -> str:

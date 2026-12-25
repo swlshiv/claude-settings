@@ -15,7 +15,7 @@ The check is a predicate beside `cannot_problem` in `lint/report_guard.py`. It b
 - names an act outside the table, so `cannot_problem` skips it, and
 - sits in a turn with zero tool calls.
 
-The turn is the records after the last message. A peer's ack of a send of the turn starts no turn. Each peer acks a send to its own session id. Only the parent, by the id in the lane record, also acks a send to `@parent` (`_turn_acks`, `lint/report_guard.py`).
+The turn is the records after the last message. A peer's ack of a send of the turn starts no turn. Each peer acks a send to its own session id. Only the parent, by the parent id in this session's own `get_session` record, also acks a send to `@parent` (`_turn_acks`, `lint/report_guard.py`).
 
 Status: built in `cannot_problem` (`lint/report_guard.py`). Its cases are in `lint/test_report_guard_cannot.py`, which CI runs.
 
@@ -29,13 +29,13 @@ The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refus
 
 - the turn holds a failed call, a ToolSearch, a call of a tool whose name shares a word with the sentence, or a read of a rule file;
 - the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;
-- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, production, send, message, email, deploy, live or device.
+- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, send, message or email. A deploy or live change is no stake (owner, 2026-12-23 03:50 and 04:01 CST, decision `questions-go-to-owner`).
 
 Each block writes a guard.log `block` line with the id `owner-wait`, apart from the other claims' id (`check_ids` in `lint/report_guard.py`), so a false alarm is claimed with `guard-outcome owner-wait false-alarm --why "<reason>"` and counted at the cull.
 
 It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no process or timer, and no write but the block line.
 
-Owner, 2026-12-23 01:02 CST, typed, on two gaps the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"), and "devices" does not count as a stake, so such a claim is refused ("might not be worth fixing this one can drop"). Neither is to be fixed.
+Owner, 2026-12-23 01:02 CST, typed, on a gap the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"). It is not to be fixed.
 
 Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-samples-never-refuses`), which only notes.
 
@@ -92,7 +92,7 @@ If the transcript reader does not load, the check prints UNKNOWN to stderr and d
 
 ## Cost
 
-Every Stop that holds a human message runs the ack scan (report_guard.py _turn_acks), whether or not the reply holds a cannot-phrase. That scan reads the whole transcript for peer messages and sends to a parent. It reads the transcript again for the session's own record only when it finds both (report_guard.py _own_lane_read). The caller then finds the last incoming message (_transcript.py last_incoming_index). The turn's tool calls are read only for a reply sentence that holds a cannot-phrase (report_guard.py cannot_problem). The check starts no process, writes no file, and starts no timer or log.
+Every Stop that holds a human message runs the ack scan (report_guard.py _turn_acks), whether or not the reply holds a cannot-phrase. That scan reads the whole transcript for peer messages and sends to a parent. It reads the transcript again for the session's own record only when it finds both (own_session.py own_parent). The caller then finds the last incoming message (_transcript.py last_incoming_index). The turn's tool calls are read only for a reply sentence that holds a cannot-phrase (report_guard.py cannot_problem). The check starts no process, writes no file, and starts no timer or log.
 
 Rule `outcomes-mechanize-rules` (each check states its cost and a test proves it) applies. No test proves zero process starts and zero file writes, so the cost is stated, not proven.
 

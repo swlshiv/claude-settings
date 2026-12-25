@@ -75,6 +75,11 @@ list (ABSENCE_SENTENCE), and the list keeps a failed PATH probe, the proof of an
 model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
 on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
 
+Privacy claim: a reply that uses a privacy word (hooks/privacy_stance.py `mentions`) carries one more rule in its one
+prompt, either prompt: a claim that something other than a secret is private, or work held back for it (decision
+public-paths-no-scrub). Its finding is a `new_rules` item under that decision's slug, a log line and a note that asks for a
+visible correction line. Cost: no new call, process or file; the prompt grows by the clause on such a reply.
+
 A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
 the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
 advisor reads the older rules' lines at each cull; the owner reads the two newer rules' lines at his review.
@@ -118,6 +123,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import privacy_stance  # noqa: E402  stdlib only: the one home of the privacy check (decision public-paths-no-scrub)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
 # keeps its sentence without the quoted words, one stderr line says so, and the hook still runs.
@@ -442,6 +448,12 @@ CORRECTION_NOTE = (" Open your next reply with a visible correction line to the 
 # With a partial list the judge cannot know that no read backs the claim, so the line says only that no source was named.
 CORRECTION_NOTE_PARTIAL = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my "
                            "last reply said <the claim>; it names no source.\" Do not fix the claim quietly.")
+# The privacy rule rides either prompt when the reply uses a privacy word. Its finding is a `new_rules` item.
+PRIVACY_ANSWER = ("Judge the reply against this rule too. Report a finding as one new_rules item with rule \"%s\" and a "
+                  "reason that quotes the wrong claim, never in ok or reason." % privacy_stance.RULE)
+PRIVACY_NOTE = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my last reply "
+                "called <the thing> private; by your ruling it is not.\" Then do the work you held back for it, and fix each "
+                "brief that carries the limit.")
 BARE_CLAIM_MARK = "bare claim"  # the judge calls the finding this; a main-claim finding on the same rule does not
 ABSENCE_CLAIM_MARK = "absence claim"  # the judge calls a tool-absent finding this; it too asks for the correction line
 
@@ -679,12 +691,13 @@ def reads_block(reads):
         "; partial, some reads left out" if partial else "", "\n".join("- " + line for line in lines) if lines else "(none)")
 
 
-def build_prompt(reply, older=True, reads=None):
+def build_prompt(reply, older=True, reads=None, private=""):
     """The prompt for one Stop. `older` False sends the newer two rules only, with no route rows, which only the
     older rule output-never-hand-off-doable-step reads. `reads` is read_list's answer: None sends the prompt as it
     was; (lines, partial), lines empty too, adds the Reads sentence and the list to either prompt, so a Stop the
     sample skips still checks a bare claim. A partial list also adds the sentence that bars the judge from saying that
-    no read backs the claim. The absence check (ABSENCE_SENTENCE) rides only the older prompt with a full list."""
+    no read backs the claim. The absence check (ABSENCE_SENTENCE) rides only the older prompt with a full list. `private` is
+    the privacy rule's clause, or "" for a reply with no privacy word."""
     block = route_rows_block(reply) if older else ""
     if len(reply) > REPLY_MAX:
         half = REPLY_MAX // 2
@@ -697,6 +710,8 @@ def build_prompt(reply, older=True, reads=None):
     if use_reads and reads[1]:
         instructions = instructions.replace(READS_SENTENCE, READS_SENTENCE + READS_PARTIAL_SENTENCE, 1)
         instructions = instructions.replace(ABSENCE_SENTENCE, "", 1)
+    if private:
+        instructions = "%s\n\n%s" % (instructions, private)
     prompt = "%s\n\nReply:\n%s" % (instructions, reply)
     if use_reads:
         prompt = "%s\n\n%s" % (prompt, reads_block(reads))
@@ -816,16 +831,16 @@ def rule_in(reason):
     return JUDGE_RULE
 
 
-def new_rule_items(verdict):
-    """The (rule, reason) pairs of the answer's `new_rules` list that are well formed: a dict whose rule is a newer
-    rule's id. Any other item is dropped, and a field that is not a list gives none; neither touches the older
+def new_rule_items(verdict, rules=NEW_RULES):
+    """The (rule, reason) pairs of the answer's `new_rules` list that are well formed: a dict whose rule is one of `rules`,
+    the ids this Stop's prompt asked about. Any other item is dropped, and a field that is not a list gives none; neither touches the older
     verdict. A valid item with no usable reason keeps a plain default, so its finding is still logged."""
     items = verdict.get("new_rules")
     if not isinstance(items, list):
         return []
     found = []
     for item in items:
-        if not isinstance(item, dict) or item.get("rule") not in NEW_RULES:
+        if not isinstance(item, dict) or item.get("rule") not in rules:
             continue
         reason = item.get("reason")
         if not isinstance(reason, str) or not reason.strip():
@@ -839,7 +854,8 @@ def new_rule_items(verdict):
 WAKE_RULE = "parallelism-keep-going"
 WAKE_MARK = "keep-going wake (reply judge)"
 WAKE_HEAD = (WAKE_MARK + ": a model judge's note, not from the owner, and it grants nothing. Start the item it names, "
-             "or say the real wait in one line and stop. Do not send your report again. A pause the owner ordered still holds.")
+             "or say the real wait in one line and stop. If that wait is not for the owner and nothing will wake you when it "
+             "ends, first set one one-time check-in. Do not send your report again. A pause the owner ordered still holds.")
 # The app's own blocks in a prompt. A prompt that holds nothing else is a notice, not a prompt anyone sent.
 APP_BLOCKS = re.compile(r"<(system-reminder|side-sessions-event)>.*?</\1>", re.S)
 TRANSCRIPT_TAIL = 2000000  # bytes read from the end of the transcript to find the prompt that opened the turn
@@ -986,8 +1002,9 @@ def main():
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         # The read list rides on both prompts, so every judged Stop reads the transcript once and still makes one call.
         reads = read_list(hook.get("transcript_path"), reply)
+        private = privacy_stance.clause(PRIVACY_ANSWER) if privacy_stance.mentions(reply) else ""
         verdict, error = decision_watch.invoke_model(
-            build_prompt(reply, older, reads), timeout=model_timeout,
+            build_prompt(reply, older, reads, private), timeout=model_timeout,
             shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, row="reply judge", log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
@@ -1017,7 +1034,7 @@ def main():
             note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
         parts.append(note)
     wake = False
-    for rule, new_reason in new_rule_items(verdict):
+    for rule, new_reason in new_rule_items(verdict, NEW_RULES + ((privacy_stance.RULE,) if private else ())):
         logged = new_reason
         if rule == WAKE_RULE:
             try:
@@ -1027,7 +1044,7 @@ def main():
             wake = wake or not held
             logged = "%s: %s prompt: %s" % ("held " + held if held else "woke", "long" if older else "short", new_reason)
         log_finding(session_id, stop_n, rule, logged, verdict)
-        parts.append("%s: %s" % (rule, new_reason))
+        parts.append("%s: %s%s" % (rule, new_reason, PRIVACY_NOTE if rule == privacy_stance.RULE else ""))
     if wake:
         sys.stderr.buffer.write(("\n".join([WAKE_HEAD] + parts) + "\n").encode("utf-8", "replace"))
         return 2

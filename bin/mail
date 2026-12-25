@@ -13,6 +13,7 @@
 # wait exits 0 on new mail; 2 not started (MAILBOX_REPO unset, no address, a waiter already runs, the lock cannot be taken,
 # the mailbox unreadable at start for about 5 minutes, or a bad --interval or --max-seconds); 3 ended with no mail.
 import argparse
+import json
 import os
 import secrets
 import sys
@@ -23,7 +24,7 @@ import local_time  # noqa: E402  hooks/local_time.py
 import mail  # noqa: E402  hooks/mail.py
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
-TRIES = 6  # the first push and at most 5 retries, each only after a non-fast-forward
+TRIES = 6  # the first push and at most 5 retries, each only after another writer moved the ref
 WAIT_CEILING = 7000  # the most --max-seconds a wait may ask for, in seconds
 CAPTURE_KINDS = ("answer", "ask", "read", "undo")  # the page's mail, each in host/core.mjs SEND_KINDS; page.html sends none yet
 
@@ -75,19 +76,61 @@ def show(env, addrs, mid):
     return 0
 
 
-def capture(text, mid, branch, addr):
+def save_note(session_id, addr, target, body):
+    """The note of a captured answer goes to the inbox of the session that runs the take (decision owner-feedback-inbox).
+    The answer is already in the store, so a failure is one stderr line and the take goes on."""
+    try:
+        failures = local_time.save_page_notes(session_id, addr, [(target, json.loads(body))])
+    except Exception as error:  # nothing here may stop the take
+        failures = [" ".join(str(error).split())]
+    if failures is None:
+        failures = ["no session id in CLAUDE_CODE_SESSION_ID"]
+    if failures:
+        print(local_time.not_saved("page note", "; ".join(failures)), file=sys.stderr)
+
+
+def waiting_store():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "waiting-page"))
+    import store_write  # skills/waiting-page/store_write.py; loaded only for a page mail
+    return store_write
+
+
+def uncapture(env, tip, addrs, mid, branch):
+    """Take a taken-back page mail's record out of the waiting store. False after a refusal."""
+    cache = mail.cache_path(env)
+
+    def open_mail(addr):
+        for path in mail.must(["ls-tree", "--name-only", tip, "--", "mail/%s/" % addr], env, cache).split():
+            if path.endswith(".md"):
+                head, _, body = mail.must(["show", "%s:%s" % (tip, path)], env, cache).replace("\r\n", "\n").partition("\n\n")
+                match = mail.HEADER.match(head)
+                if match:
+                    yield match.group(2), match.group(4), body
+
+    store_write = waiting_store()
+    try:
+        store_write.uncapture(branch, mid, addrs, open_mail)
+    except store_write.Refused as refused:
+        print("refused: %s\n%s" % (refused.code, refused.detail))
+        return False
+    return True
+
+
+def capture(text, mid, branch, addr, session_id):
     """Write a page mail into the waiting store before its take. False after a refusal, which leaves the mail open."""
     head, _, body = text.replace("\r\n", "\n").partition("\n\n")
     match = mail.HEADER.match(head)
     if not match or match.group(4) not in CAPTURE_KINDS:
         return True
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "waiting-page"))
-    import store_write  # skills/waiting-page/store_write.py; loaded only for a page mail
+    store_write = waiting_store()
     try:
         store_write.capture(branch, mid, match.group(4), addr, match.group(2), match.group(5), body)
     except store_write.Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return False
+    # A rerun saves it too: a first run may have stored the answer and saved no note. The saved keys stop a repeat.
+    if match.group(4) == "answer":
+        save_note(session_id, addr, match.group(5), body)
     return True
 
 
@@ -100,12 +143,16 @@ def take(env, addrs, mid, store_branch=None):
         if not left:
             gone = ["done/%s/%s.md" % (addr, mid) for addr in addrs]
             done = mail.must(["ls-tree", "--name-only", tip, "--"] + gone, env, mail.cache_path(env)).split() if tip else []
+            # In neither folder, the page took it back: what a capture of it wrote comes out of the store.
+            if tip and not done and store_branch and not uncapture(env, tip, addrs, mid, store_branch):
+                return 1
             print("taken by another" if done else "no open message %s" % mid, file=sys.stderr)
             return 1
         text = mail.must(["show", "%s:%s" % (tip, left[0])], env, mail.cache_path(env))
         # The store write lands before the mail moves: the other order can lose an answer.
         if not captured:
-            if not capture(text, mid, store_branch, left[0][len("mail/"):left[0].rindex("/")]):
+            if not capture(text, mid, store_branch, left[0][len("mail/"):left[0].rindex("/")],
+                           env.get("CLAUDE_CODE_SESSION_ID")):
                 return 1
             captured = True
         moved = "done/" + left[0][len("mail/"):]

@@ -28,7 +28,7 @@ import _test_temp  # noqa: E402  the one home of the run folder and its sweep (l
 from workflow_steps import job_block, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser (lint/workflow_steps.py)
 
 CHECK = "lint/check_guardset_lists.py"
-CONTROL = "lint/check_unknown_reads_contract.py"  # a step that job checks already runs: the locator's green control
+CONTROL = "lint/check_unknown_reads_contract.py"  # a step that job checks-9 already runs: the locator's green control
 CHECKS_YML = os.path.join(REPO, ".github", "workflows", "checks.yml")
 PROBE = "zz_guardset_probe.py"  # a flat module that no guard-set list names
 MANIFEST = os.path.join("hooks", "guard-set.txt")  # the one list of the guard set's files
@@ -59,14 +59,14 @@ def tail(text, lines=30):
 
 
 def checks_steps():
-    """(name, run text) of each step of job checks, read by line."""
+    """(name, run text) of each step of job checks-9, read by line."""
     with open(CHECKS_YML, encoding="utf-8") as fh:
-        block = job_block(fh.read(), "checks") or ""
+        block = job_block(fh.read(), "checks-9") or ""
     return [(step_key(step, "name") or "", run_body(step) or "") for step in step_blocks(block)]
 
 
 def find_step(script):
-    """(name, command) of the step of job checks whose run is `python3 <script>` alone, or None."""
+    """(name, command) of the step of job checks-9 whose run is `python3 <script>` alone, or None."""
     line = re.compile(r"^python3 %s[ \t]*$" % re.escape(script), re.M)
     for name, body in checks_steps():
         m = line.search(body)
@@ -181,16 +181,16 @@ class WiringPin(Base):
 
     def test_ci_job_plan_lists_the_check_step(self):
         name, _ = self.locate()
-        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ci-job"), "checks", "--plan"],
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ci-job"), "checks-9", "--plan"],
                               cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
         listed = re.search(r"^would run[ \t]+%s[ \t]*$" % re.escape(name), done.stdout, re.M)
-        self.assertIsNotNone(listed, "bin/ci-job checks --plan does not list the step %r as `would run` (exit %d)"
+        self.assertIsNotNone(listed, "bin/ci-job checks-9 --plan does not list the step %r as `would run` (exit %d)"
                              % (name, done.returncode))
 
 
 class LocatorControl(unittest.TestCase):
     def test_locator_finds_a_step_that_job_checks_already_runs(self):
-        self.assertIsNotNone(find_step(CONTROL), "the locator finds no step in job checks that runs `python3 %s`" % CONTROL)
+        self.assertIsNotNone(find_step(CONTROL), "the locator finds no step in job checks-9 that runs `python3 %s`" % CONTROL)
 
 
 class GuardSetCheck(Base):

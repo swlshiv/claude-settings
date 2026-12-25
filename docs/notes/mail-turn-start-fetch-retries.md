@@ -1,0 +1,1 @@
+- mail-turn-start-fetch-retries: At turn start `fetch` may now run 3 times at FETCH_BOUND, so two slow lock losses and a hang take about 30 s, and the comment over the four turn-start bounds in hooks/mail.py no longer gives the longest hold. Fix when hit: retry only within the one bound. Decision: session-messages. Seen: 2026-12-23 x1

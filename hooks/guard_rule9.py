@@ -12,26 +12,25 @@ import json
 import os
 import re
 
-import git_reads
 import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, REPO_TAG,
-    grant_line_holds_words, is_lane_create_session, lane_source_repo, lane_tags, repo_tag_names,
+    CREATE_SESSION_TOOL, LANE_EFFORT,
+    grant_line_holds_words, is_lane_create_session,
 )
 
 
 SPAWN_TOOLS = ("Agent", "Task")
 # The desktop start. No PreToolUse matcher in settings.json lists it: any hook on it makes the desktop app show the
 # "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
-# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, lane-start model). The
+# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, cloud lane with no lane branch, lane-start model). The
 # judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
     "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
-    "watches, pull request subscriptions, repos, computer folders or the owner's trust card. The session that spawned this agent does "
-    "that. Finish your own work and put the request in your report so that session can act on it. "
+    "watches, pull request subscriptions or repos. The session that spawned this agent does "
+    "that. No session opens the owner's trust card or folder card. Finish your own work and put the request in your report so that session can act on it. "
     "(decision lanes-start-as-agents, an agent is not a lane)"
 )
 AGENT_NO_MCP_REASON = (
@@ -124,21 +123,12 @@ LANE_EFFORT_REASON = (
     "first non-blank line is `Grant: <the grant>, <time>`, the owner's grant that starts this lane. Set the "
     "effort field, and put the Grant line first in the prompt (decision agent-model-cap)." % LANE_EFFORT
 )
-# A template: %s is the tag the call must carry, `cs-repo:` plus the checkout's repo, or `cs-repo:<owner>/<name>`
-# when no repo reads. A start with no tags is judged by its source_url instead (lane_repo_tag_hit).
-LANE_REPO_TAG_REASON = (
-    "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
-    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags). "
-    "A lane start with no tags carries that repo in its `source_url` instead: `" + LANE_SOURCE_HOST + "<owner>/<name>` of the checkout that starts it."
-)
 # A lane start names the model and the repo it works in. The reason names both fields and says why.
 LANE_START_SETTINGS_REASON = (
     "A lane's start names `model` and `source_url`. With no repo a lane has nothing to work in; with no "
     "model it starts on the coordinator's model, not the model its row in decision agent-model-cap names. Pass "
     "`model` (the model that row names) and `source_url` (the repo) on create_session."
 )
-# A repo tag with no origin to compare to: the full form, one owner and one name.
-FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
 # The one list of roles that may run Haiku. lint/check_agent_models.py reads it from here.
 HAIKU_ROLES = ("Explore", "record-writer")
 MODEL_FLOOR_REASON = (
@@ -330,7 +320,7 @@ def floor_call(tool: str, tool_input) -> tuple:
 # guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
+# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff, a cloud lane with no lane branch and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
 def held_model(payload):
     """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
     the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
@@ -344,12 +334,10 @@ def held_model(payload):
 
 
 def lane_effort_hit(tool: str, tool_input) -> str:
-    """What breaks the lane start of a create_session call that is a lane start (is_lane_create_session: it tags a lane,
-    or its prompt's first non-blank line after the Grant line is the Lane brief line), or "": the effort field when it
+    """What breaks the lane start of a create_session call that is a lane start (is_lane_create_session: a line of its
+    prompt opens the Lane brief marker), or "": the effort field when it
     is not exactly LANE_EFFORT, else the prompt's first non-blank line when it is not a Grant line
-    (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A lane tag is any tag that, stripped and casefolded, is
-    LANE_TAG; `tags` may be one string. A call that is no lane start is not judged. A missing prompt has no
-    Grant line."""
+    (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A call that is no lane start is not judged."""
     if not is_lane_create_session(tool, tool_input):
         return ""
     effort = tool_input.get("effort")
@@ -360,32 +348,6 @@ def lane_effort_hit(tool: str, tool_input) -> str:
     if grant_line_holds_words(first):
         return ""
     return "prompt: " + (first[:80] or "(none)")
-
-
-def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
-    """(tags, repo) of a lane `create_session` call that carries no repo tag for the calling checkout's GitHub repo, or
-    ("", None). The repo is git_reads.github_repo of cwd, the one reading the roadmap build shares: the extras' "github"
-    key first, then the origin's path. A lane start is judged as in lane_effort_hit. With no readable repo, any full
-    `cs-repo:<owner>/<name>` tag passes. A start with no tags (a brief-line start) is judged by the repo its source_url
-    names (lane_source_repo) the same way, and a start with tags is judged by its tags alone, whatever its source_url
-    says. One read of the repo feeds both the verdict and the deny reason."""
-    if not is_lane_create_session(tool, tool_input):
-        return "", None
-    tags = lane_tags(tool_input)
-    repo = git_reads.checkout_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
-    if not tags:
-        named = lane_source_repo(tool_input)
-        if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):
-            return "", None
-        url = tool_input.get("source_url")
-        return "source_url: " + ((url.strip()[:80] if isinstance(url, str) else "") or "(none)"), repo
-    # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.
-    for tag in tags:
-        if repo and repo_tag_names(tag, repo):
-            return "", None
-        if not repo and isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(tag[len(REPO_TAG):]):
-            return "", None
-    return ", ".join(str(t) for t in tags), repo
 
 
 def lane_start_settings_hit(tool: str, tool_input) -> str:

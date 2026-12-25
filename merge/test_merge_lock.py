@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Lock cases of the merge tool (decision merge-split-by-family): the merge lock's backends, its expiry and extensions, its release
-and its prose, moved out of merge/test_merge.py. Their bodies are unchanged, but for one qualifier: a body that named its base
-class Env now names it as tm.Env.
+"""Lock cases of the merge tool (decision merge-split-by-family): the merge lock's backends, its expiry and extensions, its release,
+its prose, its take through a cloud proxy, a take race and the unlock act, moved
+out of merge/test_merge.py. Their bodies are unchanged, but for one qualifier: a body that named its base class Env now names it as
+tm.Env.
 
 Run: python3 merge/test_merge_lock.py
 One class: python3 merge/test_merge_lock.py LockTtlFixed
@@ -18,6 +19,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 
@@ -27,8 +29,8 @@ import merge  # noqa: E402  merge/merge.py: the tool under test, the same module
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
     Clock, FakeHost, NET_HOST, PLAIN_403_API, RATE_403, RATE_API_403, RATE_API_SECONDARY_403, RATE_LADDER, STDERR_HINT,
-    assert_one_rate_wait_line, confirmed_takes, cpu_wait, disk_floor, gh_i, http_code_of, install_model_guard, merge_stamp_text,  # glossary-ok: the helper names .github/stamp.json
-    push_base, put_shim, run_folder, sh, tool_sources, without_include,
+    assert_cites, assert_one_rate_wait_line, confirmed_takes, cpu_wait, disk_floor, gh_i, http_code_of, install_model_guard, merge_stamp_text,  # glossary-ok: the helper names .github/stamp.json
+    printed, push_base, put, put_shim, run_folder, sh, tool_sources, without_include,
 )
 
 
@@ -1392,6 +1394,187 @@ class LockTtlFixed(tm.Env):
         named = [(rel, node.lineno) for rel, text in tool_sources() for node in ast.walk(ast.parse(text, rel))  # the parser reads names, so a comment or string cannot pass
                  if isinstance(node, ast.Name) and node.id == "WAITS"]
         self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes the take's TTL from waits that are gone, at (file, line) %s" % named)
+
+
+class Race(tm.Env):
+    def test_two_runs_one_lock(self):
+        lock2 = merge.GitLock(self.other, now=lambda: self.now)
+        for _ in range(6):
+            res = []
+            bar = threading.Barrier(2)
+            def go(lk):
+                bar.wait()
+                try:
+                    res.append(lk.acquire("main", 600))
+                except merge.Held:
+                    res.append(None)
+            ts = [threading.Thread(target=go, args=(lk,)) for lk in (self.lock, lock2)]
+            [t.start() for t in ts]; [t.join() for t in ts]
+            self.assertEqual(len([r for r in res if r]), 1, res)
+            merge.GitLock(self.co).unlock("main")
+
+    def test_a_stale_read_still_loses_at_the_push(self):
+        # Both runs read "no lock" before either wrote. Only the create-only push can tell them apart.
+        self.lock.acquire("main", 600)
+        lock2 = merge.GitLock(self.other, now=lambda: self.now)
+        real_read, stale = lock2.read, [True]
+        def stale_first_read(b, ref=None):  # the stale view answers the first read of the main ref only; the re-read after the push is real
+            if stale and ref is None:
+                stale.clear()
+                return None
+            return real_read(b, ref)
+        lock2.read = stale_first_read
+        with self.assertRaises(merge.Held):
+            lock2.acquire("main", 600)
+
+    def test_a_failed_reread_after_a_refused_lock_push_keeps_the_push_output(self):
+        # The first read sees no lock, the push is refused, and the re-read after the refused push fails.
+        self.refuse_pushes()
+        real_read, reads = self.lock.read, []
+        def read_then_fail(b, ref=None):  # the second read of the main ref is the re-read, and it fails
+            if ref is None:
+                reads.append(ref)
+                if len(reads) > 1:
+                    raise merge.Stop("cannot read the merge lock: the re-read failed")
+            return real_read(b, ref)
+        self.lock.read = read_then_fail
+        with self.assertRaises(merge.Stop) as got:
+            self.lock.acquire("main", 600)
+        self.assertIn(self.PUSH_REFUSAL, str(got.exception))
+
+    def test_a_netstop_from_the_reread_after_a_refused_lock_push_keeps_its_class_and_the_push_output(self):
+        # The first read sees no lock, the push is refused, and the re-read after the refused push hits a network error.
+        self.refuse_pushes()
+        real_read, reads = self.lock.read, []
+        def read_then_net_fail(b, ref=None):  # the second read of the main ref is the re-read, and it is a network NetStop
+            if ref is None:
+                reads.append(ref)
+                if len(reads) > 1:
+                    raise merge.NetStop("cannot read the merge lock: the network failed on the re-read")
+            return real_read(b, ref)
+        self.lock.read = read_then_net_fail
+        with self.assertRaises(merge.NetStop) as got:
+            self.lock.acquire("main", 600)
+        self.assertIs(type(got.exception), merge.NetStop, "the re-read's NetStop was re-raised as another class")
+        self.assertIn(self.PUSH_REFUSAL, str(got.exception), "the re-read's error replaced the push output")
+
+    def test_a_held_lock_stops_a_full_run_and_touches_nothing(self):
+        # A PUT merge (no queue rule) meets a live lock and refuses at once: the take pauses for no other try. A queue run's bounded wait,
+        # ENQUEUE_LOCK_WAIT_SECONDS, comes before its enqueue span, and a PUT merge has none.
+        merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        pauses = []
+        self.lock.pause = pauses.append
+        before = self.refs()
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 1)
+        self.assertIn("held", out)
+        assert_cites(self, "lock-held", printed(out, "is held by"))
+        self.assertEqual(self.refs(), before)
+        self.assertEqual(pauses, [], "a PUT merge waited on a live merge lock before it refused")
+
+    def test_a_lock_that_is_not_ours_never_expires(self):
+        sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "not ours")
+        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/merge-lock/main")
+        self.now += 10 ** 9
+        with self.assertRaises(merge.Held):
+            self.lock.acquire("main", 600)
+
+
+class CloudProxy(tm.Env):
+    """The cloud proxy, measured on throwaway branches (c53): a push to refs/heads/* passes, any other ref and any ref delete get
+    HTTP 403, and every REST write under git/ is refused. A pre-receive hook on the origin refuses the same pushes."""
+    def setUp(self):
+        super().setUp()
+        hook = os.path.join(self.bare, "hooks", "pre-receive")
+        put(hook, "#!/bin/sh\nwhile read old new ref; do\n"
+                  "  case $new in 0000000000000000000000000000000000000000) echo 'proxy: 403 delete' >&2; exit 1;; esac\n"
+                  "  case $ref in refs/heads/*) ;; *) echo 'proxy: 403 ref' >&2; exit 1;; esac\n"
+                  "done\n")
+        os.chmod(hook, 0o755)
+
+    def test_a_full_merge_through_the_proxy_lands_and_leaves_an_expired_lock(self):
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, out)
+        self.assertNotRegex(self.refs(), r"\trefs/merge-lock/")  # the ref the proxy refuses
+        self.assertLessEqual(merge.expiry_of(self.lock_text()), self.now, out)  # released by a swap to an expired commit, never deleted
+        self.assertNotIn("lock release failed", out)
+
+    def test_a_second_run_is_held_while_the_first_holds_then_takes_the_released_lock(self):
+        lock2 = merge.GitLock(self.other, now=lambda: self.now)
+        token = self.lock.acquire("main", 600)
+        with self.assertRaises(merge.Held):
+            lock2.acquire("main", 600)
+        self.lock.release("main", token)
+        self.assertTrue(lock2.acquire("main", 600))
+
+    def test_unlock_through_the_proxy_leaves_a_lock_anyone_may_take(self):
+        merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        self.assertTrue(self.lock.unlock("main"))
+        self.assertEqual(merge.expiry_of(self.lock_text()), 0)
+        self.assertFalse(self.lock.unlock("main"))  # a released lock is no lock: nothing is pushed again
+        self.assertEqual(merge.expiry_of(self.lock_text()), 0)
+        self.assertTrue(self.lock.acquire("main", 600))
+
+    def test_unlock_with_no_lock_reports_none_and_writes_nothing(self):
+        before = self.refs()
+        self.assertFalse(self.lock.unlock("main"))
+        self.assertEqual(self.refs(), before)
+
+    def test_a_release_never_touches_a_lock_another_run_took(self):
+        token = self.lock.acquire("main", 600)
+        self.now += 601  # expired: another run takes it by a leased push
+        rival = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        self.lock.release("main", token)
+        self.assertEqual(self.refs().split("\trefs/heads/merge-lock/main")[0].split("\n")[-1], rival)
+
+    def test_a_live_lock_under_the_old_name_holds_a_new_run_off(self):
+        old = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", merge.lock_message(600, self.now))
+        hook = os.path.join(self.bare, "hooks", "pre-receive")
+        os.rename(hook, hook + ".off")  # the old name was pushed by a Mac run, past no proxy
+        sh(self.co, "git", "push", "-q", "origin", f"{old}:refs/merge-lock/main")
+        os.rename(hook + ".off", hook)
+        with self.assertRaisesRegex(merge.Held, "old name"):
+            self.lock.acquire("main", 600)
+        self.now += 601
+        self.assertTrue(self.lock.acquire("main", 600))
+
+    def test_a_cloud_session_picks_the_git_lock_and_a_mac_the_api_lock(self):
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
+            self.assertIsInstance(merge.default_lock(self.co), merge.GitLock)
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
+            self.assertIsInstance(merge.default_lock(self.co), merge.GhLock)
+
+
+class Unlock(tm.Env):
+    def test_unlock_removes_a_live_lock_and_reads_nothing_first(self):
+        sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "unreadable, not ours")
+        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/merge-lock/main")
+        rc, out = self.run_merge("--unlock")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(self.lock_ref())
+
+    def test_unlock_with_no_lock_is_fine(self):
+        self.assertEqual(self.run_merge("--unlock")[0], 0)
+
+    def test_a_lock_ref_that_cannot_be_read_stops_the_read_and_names_it(self):
+        sh(self.co, "git", "remote", "set-url", "origin", os.path.join(self.t, "gone.git"))
+        with self.assertRaises(merge.Stop) as caught:
+            self.lock.read("main")
+        assert_cites(self, "lock-acquire-unreadable", str(caught.exception))
+
+    def test_an_unlock_that_the_remote_refuses_stops_and_names_the_push(self):
+        sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "held, not ours")
+        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/merge-lock/main")
+        self.refuse_pushes()
+        with self.assertRaises(merge.Stop) as caught:
+            self.lock.unlock("main")
+        assert_cites(self, "unlock-failed", str(caught.exception))
+
+    def test_unlock_of_a_missing_ref_says_so_and_never_says_the_lock_was_removed(self):  # the ref is absent, nothing was removed
+        rc, out = self.run_merge("--unlock", "main")
+        self.assertEqual(rc, 0, out)
+        self.assertNotRegex(out, r"lock on main removed")
+        self.assertRegex(out, r"(?i)no (merge )?lock|not found|does not exist|nothing to remove")
 
 
 if __name__ == "__main__":

@@ -145,7 +145,7 @@ const ageLive = (literal) => JSON.stringify({ readAt: new Date().toISOString(), 
   pulls: [{ number: 7, title: "Pull seven", branch: "feat-seven" }, { number: 8, title: "Pull eight", branch: "feat-eight" }],
   ledger: { readAt: new Date().toISOString(), rows: [
     { number: 7, act: "lane round 2", owner: "lane", ageHours: 3, red: false, blockedOn: null },
-    { number: 8, act: "batch", owner: "batch runner", ageHours: "@AGE@", red: true, blockedOn: null }] } }).replace('"@AGE@"', literal);
+    { number: 8, act: "batch", owner: "lane", ageHours: "@AGE@", red: true, blockedOn: null }] } }).replace('"@AGE@"', literal);
 for (const [name, literal] of [["NaN", "NaN"], ["Infinity", "Infinity"], ["minus Infinity", "-Infinity"], ["minus 3 hours", "-3"]]) {
   test(`an ageHours of ${name} reads act unknown on its row, and the live panel never prints NaN or Infinity`, async (t) => {
     const page = await open(t, builtPage({ liveText: ageLive(literal) })); if (!page) return;

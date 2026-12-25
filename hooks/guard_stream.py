@@ -16,7 +16,7 @@ from guard_core import (
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
-    wrapped_commands,
+    wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
 )
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
@@ -108,7 +108,6 @@ TRUNCATING_FILTERS = ("tail", "head")
 # its file is the only copy of the stream, as with `> file`.
 # Compared on the word `basename` gives, with `.exe` stripped as in `_roster_word`.
 FILE_WRITER_STAGES = ("tee", "tee-object", "out-file")
-SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
 
 
 def narrating_stage(segment: str) -> str:
@@ -256,36 +255,15 @@ NARRATED_TAIL_REASON = (
 CHECK_COMMANDS = ("ci-job", "ci-job.cmd")
 CHECK_FLAGS = ("--lane-lint", "--review-record", "--release-check")
 CHECK_SCRIPT_TAIL = "bin/ci-job"
-# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
-# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
-UV_VALUE_FLAGS = frozenset((
-    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
-    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
-    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
-    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
-    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
-    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
-    "--package", "--prerelease", "--project", "--python", "--python-platform",
-    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
-    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
-    "-C", "-P", "-f", "-i", "-p", "-w",
-))
-
-
 def _skip_uv_run(tokens, index: int) -> int:
     """The index of the command `uv [flags] run [flags] ...` starts, read through `resolve_command`
     again, else `index`. `uv` is no entry of COMMAND_WRAPPERS: adding it would move every rule that
-    reads the command word, and only the check rule needs it."""
+    reads the command word. `wrapped_commands` reads its command too."""
     index = _skip_redirects(tokens, index)
     while index < len(tokens) and basename(tokens[index]) == "uv":
-        run = index + 1
-        while run < len(tokens) and tokens[run].startswith("-"):
-            run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
-        if tokens[run:run + 1] != ["run"]:
+        start = uv_run_start(tokens, index)
+        if start is None:
             break
-        start = run + 1
-        while start < len(tokens) and tokens[start].startswith("-"):
-            start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
         at = resolve_command(tokens[start:])
         if at is None:
             break
@@ -719,11 +697,6 @@ CHECK_TIMEOUT_REASON = (
 CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
 
 
-# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
-# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
-THROUGH_RUNNERS = ("red-run", "compile-queue")
-
-
 def _unwrap_runner(tokens, index: int):
     """(tokens, index) of the command a THROUGH_RUNNERS word at `index` runs after its first `--`, read through `resolve_command` and `_skip_uv_run` like a
     command at the start of a segment, and again for a runner inside a runner. (tokens, index) unchanged when the word is none of them or has no `--`;
@@ -765,8 +738,8 @@ def _full_lint_stage(segment: str) -> str:
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
-# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
-# three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
+# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 427 s on a 4-CPU Linux box
+# (one run; unmeasured on a runner or a Mac since its members run side by side). Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
 # measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
 LONG_GUARD_FAMILIES = ("fixtureless",)
 GUARD_NARROWING = re.compile(
@@ -1116,11 +1089,12 @@ LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
-# The red run of a file that takes no case name and no narrowing flag is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
-# forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
-LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
-                          "`Red-run: ci-pending: <file>`, waits for that run to end (the next push cancels it), reads it, then pushes an empty commit with "
-                          "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
+# The red run of a file that takes no case name and no narrowing flag is a CI run of the test-only commit. The trailer forms are read by lint/check_red_run.py
+# (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
+LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is a CI run on the old product code: a test-author commits the test with no product change, with "
+                          "`Red-run: ci-pending: <file>`, and pushes it. In a repo that holds .github/scripts/pending-red-runs.py the `checks` run proves it, "
+                          "with no second commit. In a repo without that script, or for a file Linux cannot run, it waits for the draft run to end (the next "
+                          "push cancels it), reads it, then pushes an empty commit with `Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
 LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                           "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
 
@@ -2148,14 +2122,14 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
 # names; importing merge/merge.py for its parser would load the whole tool on each long-capable call). Whether an
-# option takes a value is read from build_parser() in merge/merge.py: -C/--repo-dir, --session and --head do;
-# --ready, --confirm and --express do not. A renamed option drops out of these sets, so the call is refused, never exempt.
-FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm", "--express"))
+# option takes a value is read from build_parser() in merge/merge_args.py: -C/--repo-dir, --session and --head do;
+# --ready and --confirm do not. A renamed option drops out of these sets, so the call is refused, never exempt.
+FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm"))
 FG_MERGE_EXEMPT_VALUE_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--repo-dir", "--session", "--head")) | {"-C"}
 
 
 def _fg_merge_exempt(segment: str) -> bool:
-    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`, `--express`,
+    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`,
     `--head SHA`, `--session NAME` and `-C PATH` (or `--repo-dir PATH`) in any order. guard_merge's one reader says which
     segment runs the merge tool (a git merge, or merge text in a string or heredoc, is not one). Any other option, such as
     `--lane-lint` (a long local test run), or a value that is missing or starts with `-`, is not exempt."""

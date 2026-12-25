@@ -235,14 +235,16 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 # settings.json env sets MAILBOX_REPO for every session; the hook under test would read the live mailbox and print a second
-# line. These cases check the Central line alone, so no child sees a store.
-for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
+# line. These cases check the Central line alone, so no child sees a store. A cloud or desktop session's own variables
+# would add a title line, so no child sees those either.
+for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
     app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import store_proof_test  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
 import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
@@ -2004,6 +2006,28 @@ def case_page_artifactdata_n_proof_passes():
         p = page_run(new_cfg(), "page-artifact", [("98: a", (PAGE_ITEM,))],
                      [owner_rec("98: a"), used_rec(name, tool_input)])
         expect_silent("page: %s, %s, passes" % (name, label), p)
+    # The hosted page: the store writer's printed line is the write. n 98 is filed in this repo's copy.
+    cwd = record_repo("filed", copy_files(FILED))
+
+    def run(command, content, is_error=False, blocks=((NEUTRAL, (PAGE_ITEM,)),), text=NEUTRAL):
+        return page_run(new_cfg(), "page-store", list(blocks),
+                        [owner_rec(text), used_rec("Bash", {"command": command}, tool_id="w1"),
+                         result_rec("w1", content, is_error=is_error)], cwd=cwd)
+
+    written = store_proof_test.output(store_proof_test.line())
+    expect_silent("page: a store write of item 98 proves the send", run(store_proof_test.COMMAND, written))
+    note = (("98 b", ("- fb-0958-8 [note] -> noted",)),)
+    expect_silent("page: a store write of item 98 proves the send of the chat answer 98 b",
+                  run(store_proof_test.COMMAND, written, blocks=note, text="98 b"))
+    refused = [("an errored run", store_proof_test.COMMAND, written, True),
+               ("a run that wrote n 9", store_proof_test.COMMAND,
+                store_proof_test.output(store_proof_test.line("items/q9", 9)), False),
+               ("a delete of item 98", store_proof_test.COMMAND,
+                store_proof_test.output(store_proof_test.line(op="delete")), False)]
+    refused += [(label, command, written, False) for label, command in store_proof_test.NOT_RUNS]
+    for label, command, content, is_error in refused:
+        expect_send_missing("page: %s does not prove item 98" % label, run(command, content, is_error),
+                            "fb-0958-7", "98")
 
 
 def case_page_without_a_send_blocks():
@@ -2248,23 +2272,25 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None, step=False):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
     `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
-    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
+    of `files`: a case that reads commit times needs every commit dated (commit_files). `step` puts one roadmap step file
+    in the first commit, so a step read has a blob to fetch. Built once per run for each key."""
     def build():
+        extra = {STEP_DIR + "wheel-speed.json": STEP_JSON} if step else {}
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
         if history is None:
-            commit_files(root, files, "record branch")
-        for when, changes in history or ():
-            commit_files(root, changes, "waiting copy " + when, when)
+            commit_files(root, dict(files, **extra), "record branch")
+        for index, (when, changes) in enumerate(history or ()):
+            commit_files(root, changes if index else dict(changes, **extra), "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -2765,6 +2791,40 @@ def case_page_claude_artifacts_db_write_proves_the_send():
                  [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", write, tool_id="w1"),
                   result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
     expect_silent("page send: a claude-artifacts db_write of items with n 98 proves the send", p)
+
+
+def files_write_sends_98(label, collection, text, **extra):
+    """The Stop result of a claude-artifacts db_write_files of one document `collection`/disk-cleanup after the owner's
+    message. The document sits in a file that holds `text` (None makes no file). `extra` goes into the file entry."""
+    path = os.path.join(new_cfg(), "disk-cleanup.json")
+    if text is not None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    write = {"slug": PAGE_URL, "files": [dict({"op": "set", "path": collection + "/disk-cleanup", "file_path": path}, **extra)]}
+    return page_run(new_cfg(), "page-ca-files-" + label, [(NEUTRAL, (PAGE_ITEM,))],
+                    [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write_files", write, tool_id="w1"),
+                     result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+
+
+def case_page_claude_artifacts_db_write_files_proves_the_send():
+    """A db_write_files of the waiting page's items whose file holds n 98 proves the send of item 98, as a db_write of
+    the same document does. The copy holds item 98, so only the send check can block."""
+    expect_silent("page send: a db_write_files whose file holds n 98 proves the send",
+                  files_write_sends_98("proves", "items", json.dumps({"n": 98})))
+
+
+def case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send():
+    """A file of another item, a file outside items, and a file that is gone or holds no JSON object prove nothing, and
+    an inline `data` sent beside the file is never read in its place."""
+    for label, collection, text, extra in (
+            ("another item", "items", json.dumps({"n": 97}), {}),
+            ("a file of answers", "answers", json.dumps({"n": 98}), {}),
+            ("a file that is gone", "items", None, {}),
+            ("a file that is not JSON", "items", "{ not json", {}),
+            ("a file that holds a list", "items", "[98]", {}),
+            ("inline data 98 beside a file of item 97", "items", json.dumps({"n": 97}), {"data": {"n": 98}})):
+        expect_send_missing("page send: a db_write_files of %s does not prove 98" % label,
+                            files_write_sends_98(label.replace(" ", "-"), collection, text, **extra), "fb-0958-7", "98")
 
 
 def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
@@ -3789,9 +3849,9 @@ def case_checkin_in_the_queued_sends_own_record_does_not_count():
 # unreadable copy and a time that is no time leave the send held. A page answer with no send clears nothing.
 
 
-def answer_copy(key, items):
+def answer_copy(key, items, step=False):
     """The waiting copy on the record branch: one item file per (slug, n, fields) row, the export's shape."""
-    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items})
+    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items}, step=step)
 
 
 def answer_doc(slug, n, **fields):
@@ -4185,9 +4245,17 @@ def starts_with(lines, word):
 
 
 def step_starts(lines):
-    """The logged starts that read the step folder: lint/ruled_store.py's one `git -C <repo> cat-file --batch`. It takes
-    no --literal-pathspecs prefix, which every read of the items takes through ruling_home."""
-    return [ln for ln in lines if "cat-file" in ln.split() and "--literal-pathspecs" not in ln.split()]
+    """The logged starts that read the step folder: lint/ruled_store.py's `ls-tree` of the folder, then its
+    `cat-file --batch`. Neither takes the --literal-pathspecs prefix that every read of the items takes through
+    ruling_home."""
+    return [ln for ln in lines if "--literal-pathspecs" not in ln.split()
+            and ("cat-file" in ln.split() or ("ls-tree" in ln.split() and ln.split()[-1].endswith(":roadmap/data/steps")))]
+
+
+def one_step_read(lines):
+    """True when the step read is its two starts and no third: the tree, then the blobs."""
+    steps = step_starts(lines)
+    return len(steps) == 2 and "ls-tree" in steps[0].split() and "cat-file" in steps[1].split()
 
 
 def copy_starts(lines):
@@ -4201,37 +4269,37 @@ def case_held_refusal_git_starts_match_the_docs():
     """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
     unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
     log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root start of a Stop is
-    not counted here; the step read is counted apart, as one git cat-file. Red under the mutant that starts a second git
+    not counted here; the step read is counted apart, as one git ls-tree and one git cat-file. Red under the mutant that starts a second git
     cat-file in the history read."""
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
-                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))]))
+                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))], step=True))
     expect_held("cost, tip holds item 98: the send stays held", p)
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
           and starts_with(tip, "grep") == 1, repr(lines))
-    check("cost, tip holds item 98: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, tip holds item 98: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
-                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z")))
+                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z"), step=True))
     expect_held("cost, deleted answer read from history: the send stays held", p)
     deleted = copy_starts(lines)
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
           and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
           and starts_with(deleted, "cat-file") == 1, repr(lines))
-    check("cost, deleted answer: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, deleted answer: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
     p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
                          + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
                                      tool_id="rb1"),
                             result_rec("rb1", response_of([("disk-cleanup", answered)], form="string"))],
-                         record_repo("unfiled", copy_files(UNFILED)))
+                         record_repo("cost-read-back", copy_files(UNFILED), step=True))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
-    check("cost, read-back answers first: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, read-back answers first: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6279,7 +6347,7 @@ def git_lines(env, since=0):
 
 
 def cat_file_starts(lines):
-    """The git starts that read the step folder: one `git cat-file --batch` per step read (lint/ruled_store.py step_records)."""
+    """The git cat-file starts: one per step read, its second start (lint/ruled_store.py step_records)."""
     return sum(1 for ln in lines if "cat-file" in ln.split())
 
 
@@ -6475,7 +6543,7 @@ def case_repeat_backlog_debt_text_is_in_the_prompt():
 
 
 def case_repeat_cost_one_call_one_grep_and_two_files():
-    """Two new items cost one model call, one `git grep` and no more than one other git start beyond a
+    """Two new items cost one model call, one `git grep`, the step read and no more than one other git start beyond a
     Stop with nothing to judge. A flagged judging Stop writes the turn state and the inbox only. A Stop
     with no new item makes no call, starts no grep, and writes the turn state only."""
     root = repeat_repo("repeat-cost", step=True, debt=True)
@@ -6494,7 +6562,7 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: one model call covers both new items",
           len(calls1) == 1 and ITEM_ID in prompt and ITEM_ID_2 in prompt
           and MSG_ONE.split("\n")[0] in prompt and MSG_TWO.split("\n")[0] in prompt, len(calls1))
-    check("cost: the judging Stop starts exactly one git cat-file, the step read", cat_file_starts(lines1) == 1, lines1)
+    check("cost: the judging Stop starts one git ls-tree and one git cat-file, the step read", one_step_read(lines1), lines1)
     files1 = written_between(before, snapshot(cfg))
     check("cost: a flagged judging Stop writes the turn state and the inbox, nothing else",
           files1 == {turns_rel(sid), inbox_rel(sid)}, sorted(files1))
@@ -6505,8 +6573,8 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: a Stop with no new item starts no git cat-file", cat_file_starts(lines2) == 0, lines2)
     check("cost: a Stop with no new item writes the turn state only",
           written_between(mid, snapshot(cfg)) <= {turns_rel(sid)}, sorted(written_between(mid, snapshot(cfg))))
-    extra = len(lines1) - len(lines2) - cat_file_starts(lines1)
-    check("cost: the judging Stop starts at most one non-cat-file git process beyond a Stop with nothing to judge",
+    extra = len(lines1) - len(lines2) - len(step_starts(lines1))
+    check("cost: the judging Stop starts at most one git process beyond the step read and a Stop with nothing to judge",
           extra <= 1, "judging=%d quiet=%d cat-file=%d" % (len(lines1), len(lines2), cat_file_starts(lines1)))
 
 
@@ -7138,7 +7206,7 @@ def case_step_path_is_read_through_ruled_store_at_call_time():
     """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
     feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
     A step_path that the case patches moves the path each reader looks up. feedback_guard reads the step text through
-    ruled_store.step_texts, with ruling_home.GIT_TIMEOUT as it is at the call, and starts no process of its own."""
+    ruled_store.step_texts and starts no process of its own."""
     from unittest import mock  # patches the module attribute that the readers read at call time
     store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
     ruling = importlib.import_module("ruling_home")
@@ -7154,14 +7222,14 @@ def case_step_path_is_read_through_ruled_store_at_call_time():
             starts.append(list(argv))
             raise FileNotFoundError("no process is expected here")
 
-        with mock.patch.object(store, "step_texts", texts), mock.patch.object(ruling, "GIT_TIMEOUT", 7), \
+        with mock.patch.object(store, "step_texts", texts), \
                 mock.patch.object(ruling._nowindow, "run", start), mock.patch.object(ruling._nowindow, "Popen", start):
             try:
                 named = guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
             except ruling._GitFailure as exc:
                 named = "raised _GitFailure: %s" % exc
-        check("step path: feedback_guard reads the steps through ruled_store.step_texts, with the timeout read at call time",
-              reads == [(ROOT, 7)], reads)
+        check("step path: feedback_guard reads the steps through ruled_store.step_texts",
+              [repo for repo, _timeout in reads] == [ROOT], reads)
         check("step path: feedback_guard starts no process beside ruled_store's read", starts == [], starts)
         check("step path: feedback_guard looks up the file at the path ruled_store.step_path gives",
               named is True, named)
@@ -7906,6 +7974,8 @@ CASES = (
     case_page_claude_artifacts_read_back_proves_the_filing,
     case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing,
     case_page_claude_artifacts_db_write_proves_the_send,
+    case_page_claude_artifacts_db_write_files_proves_the_send,
+    case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send,
     case_export_scan_counts_a_claude_artifacts_db_write_of_items,
     case_export_scan_counts_a_claude_artifacts_db_delete_of_items,
     case_export_scan_counts_a_claude_artifacts_db_write_batch_naming_items,
@@ -8137,12 +8207,12 @@ class CostTests(unittest.TestCase):
         changed = bytes_written(before, snapshot(cfg))
         return (captured.code, stopped.code), calls, git_lines(env, start), changed
 
-    def test_the_judging_stop_starts_one_cat_file_and_one_other_git_process(self):
+    def test_the_judging_stop_starts_one_step_read_and_one_other_git_process(self):
         codes, calls, lines, _ = self.judging_stop("cost-argv")
         self.assertEqual(codes, (0, 0), "the capture and the judging Stop both exit 0; got %r" % (codes,))
         self.assertEqual(len(calls), 1, "the judging Stop makes one model call; got %d" % len(calls))
-        self.assertEqual(cat_file_starts(lines), 1, "the judging Stop starts one git cat-file, the step read; got %r" % lines)
-        others = [ln for ln in lines if "cat-file" not in ln.split()]
+        self.assertTrue(one_step_read(lines), "the step read is one git ls-tree and one git cat-file; got %r" % lines)
+        others = [ln for ln in lines if ln not in step_starts(lines)]
         self.assertEqual(len(others), 1, "one other git start; got %r" % others)
         self.assertIn("rev-parse", others[0].split(), "the other start reads the repo root: %r" % others)
         self.assertIn("--show-toplevel", others[0].split(), "the other start reads the repo root: %r" % others)

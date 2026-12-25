@@ -57,7 +57,7 @@ archive_guard_refused("archive push to the taken name archive/feat-2, then --del
 archive_guard_refused("archive push from origin/feat to the taken name archive/feat-2, then --delete feat is refused",
                      VCS + " push origin origin/feat:refs/heads/archive/feat-2 | tail -1; " + ARCHIVE_GUARD_DELETE)
 archive_guard_refused("incident loop: origin/$b archive push piped to tail, then --delete of $b after ; is refused",
-                     'for b in a; do ' + VCS + ' push origin "origin/$b:refs/heads/archive/$b" 2>&1 | tail -1; '
+                     'for b in a; do ' + VCS + ' push origin "origin/${b}:refs/heads/archive/$b" 2>&1 | tail -1; '
                      + VCS + ' push origin --delete $b; done')
 
 archive_guard_allowed("archive push, then --delete joined by && is allowed",

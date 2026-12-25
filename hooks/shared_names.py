@@ -20,6 +20,10 @@ MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running
 # hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
 MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 
+# The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
+# hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
+BATCH_PREFIX = "batch-"
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
@@ -66,6 +70,10 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
+# The calls that set a session's own check-in, each with the input field that holds the text its fire hands back
+# (hooks/override.py session_wrote; hooks/local_time.py capture).
+CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
+
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
 # guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
 # line and the agent self-model scan read this tuple, never a copy of it.
@@ -85,7 +93,7 @@ _HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 PEER_FRAME_NAME = "cross-session-message"
 _PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
 # lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
-# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
+# repeats none of them. It spells only local-command-caveat (override.py also names it).
 SYSTEM_REMINDER_TAG = "<system-reminder>"
 MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
@@ -137,9 +145,20 @@ NOTICE_FRAMES = tuple("<" + name + end
 # two heads. It is that session's words, not the owner's.
 SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
+# The event frames a cloud session is sent, the one home (decision owner-override). The hook's payload has no `source` for one
+# (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word counts only with
+# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from
+# NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that list, and an event may ask for work
+# that a longer reply reports.
+CHILD_SESSION_EVENT_NAME = "child-session-event"
+EVENT_NAME = "event"
+CLOUD_EVENT_HEADS = tuple("<" + name + end
+                          for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
+                          for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
-# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
-BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
+# started session's seed, and a cloud event frame. The inbox skip reads it only behind an app block, so a prompt with no
+# block is saved unless MACHINE_TAGS marks it. The `typed` result of local_time.capture reads it for every prompt.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS + CLOUD_EVENT_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
@@ -151,7 +170,8 @@ FIX_CHECK_MARKER = "Fix check"
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
 # marker: (kind, regex text, position). guard.marker_hits is the one scanner that reads it. Cost: a pure scan of the
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
-#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
+#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed. A line
+#     between paired ``` fence lines does not count; with an odd number of fence lines every line counts.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
 #     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
@@ -204,21 +224,11 @@ WIDENING_DEFINITION = (
 )
 TEMPLATE_DIR = "skills/waiting-page"
 
-# The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
-# the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
-REPO_TAG = "cs-repo:"
-STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
-# session carries LANE_TAG.
-TOPIC_TAG = "cs-topic:"
-BUILD_TAG = "cs-build:"
-LANE_TAG = BUILD_TAG + "lane"
-# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
-# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
-ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
-CONSULTANT_TAG = BUILD_TAG + "consultant"
+# The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
+# (ruling own-eliminate-batch-runner).
+LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
+                   "Send that session the pull request number and head commit.")
+
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -247,20 +257,6 @@ _SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#]
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
-
-
-def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
-    """The `tags` of a call as a list: one string is a list of one; anything else that is not a list is empty."""
-    tags = tool_input.get("tags")
-    if isinstance(tags, str):
-        return [tags]
-    return tags if isinstance(tags, list) else []
-
-
-def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
-    reading of the lane tag; the lane checks and the floor's remedy choice share it."""
-    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
 def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
@@ -293,11 +289,13 @@ def lane_source_repo(tool_input: dict[str, Any]) -> str:
 
 
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that is a lane start: it tags a lane (is_lane_tagged), or its prompt's first
-    non-blank line after the Grant line is the Lane brief line (lane_brief_first_line)."""
-    if tool == CREATE_SESSION_TOOL and lane_brief_first_line(tool_input):
-        return True
-    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
+    """True for a create_session call that is a lane start: any line of its prompt opens the Lane brief marker
+    (LANE_BRIEF_MARKER_LINE). Tags are not read. A marker below the first line counts, so the guard can refuse its
+    place (lane_brief_first_line reads the one line that names the step)."""
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if tool != CREATE_SESSION_TOOL or not isinstance(prompt, str):
+        return False
+    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
 
 
 def grant_line_holds_words(line: str) -> bool:
@@ -321,11 +319,6 @@ def opens_fence(stripped: str) -> bool:
 def lane_title(slug: str, topic: str) -> str:
     """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
     return "%s: %s" % (slug, topic)
-
-
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
 
 
 def lane_brief_line(slug: str, topic: str) -> str:
@@ -369,12 +362,6 @@ def step_lease_name(slug: str) -> str:
     return "step-" + slug
 
 
-def repo_tag_names(tag: object, slug: str) -> bool:
-    """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. The one
-    reading of a repo tag: no strip, the exact prefix, so a tag one reader accepts the other accepts."""
-    return isinstance(tag, str) and tag.startswith(REPO_TAG) and tag[len(REPO_TAG):].lower() == slug.lower()
-
-
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
 DATA_TOOL = "ArtifactData"
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
@@ -382,6 +369,10 @@ COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
+
+# The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
+# lint/_transcript.py store_writes, share it.
+STORE_WRITE_PREFIX = "store_write: "
 
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"
@@ -453,7 +444,7 @@ def relay_line_re() -> "re.Pattern[str]":
 
 
 def merge_role_file() -> str:
-    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
+    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge_role.py role_path and by the guard, which
     loads the merge tool for the lane role only when this file exists."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
 

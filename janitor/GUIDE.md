@@ -89,7 +89,7 @@ or a folder inside it. The three mode flags exclude each other.
 
     sweep.py --root PATH --tier1               stale registrations and husks
     sweep.py --root PATH --branches --confirm  branches only
-    sweep.py --root PATH --fast --confirm      worktrees already in main only
+    sweep.py --root PATH --fast --confirm      merged or pushed idle trees only
 
 `--tier1` acts for real and needs no `--confirm`. It prunes stale worktree
 registrations and deletes husks. It removes no worktree, reaps no branch, and
@@ -100,12 +100,14 @@ stops no process. It runs no process tier.
 branch that a worktree checks out stays held. When git gives no worktree
 list, it refuses the repository.
 
-`--fast` removes only a worktree whose HEAD is already in the default branch. It
-needs a remote-tracking default branch, such as `origin/main`, and refuses the
-repository without one. It makes no fetch, no remote read and no branch work, and it
-prunes no registration. It keeps the clean, lock, live-session, 1 hour idle and
-process keeps, and a tree it cannot prove merged stays. It previews without
-`--confirm`.
+`--fast` removes a worktree whose HEAD is already in the default branch. It also
+removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
+and whose HEAD is on a remote. It reads the remote once per repository, and only
+when such a tree could go. When that read fails, the tree stays. It needs a
+remote-tracking default branch, such as `origin/main`, and refuses the repository
+without one. It makes no fetch and no branch work, pushes nothing and prunes no
+registration. It keeps the clean, lock, live-session and process keeps, and the
+1 hour idle keep for a merged tree. It previews without `--confirm`.
 
 ## What it refuses
 
@@ -130,18 +132,32 @@ fails, the sweep locks the worktree again with the old reason, and the report
 says whether that worked. The preview lists the worktree as `REAP` and unlocks
 nothing.
 
-The sweep keeps a worktree with a commit that is on no remote branch, and the
-reason is `unpushed`. This holds for every worktree, locked or not. A detached
-HEAD counts. A repository with no remote keeps every worktree. A failed fetch
-adds `: fetch failed` to the reason of a tree kept as `unreadable-subject`. A
-SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
-throttled` instead, and keeps a branch that only a remote-tracking ref proves
-safe. It keeps no other tree. The sweep judges other trees on the refs as they stand.
+A commit that is on no remote branch is `unpushed`. A detached HEAD counts. A
+full sweep with no deadline pushes the commits of an unlocked, idle tree
+under `.claude/worktrees/` to `archive/<branch>` (detached:
+`archive/<folder name>`), then removes the tree and its local branch. A dirty
+tree's dirty state is archived on top of those commits before the removal. The
+agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
+failed push, or any other run keeps the tree, and the reason starts `unpushed`.
+The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
+commits". A repository with no remote keeps every worktree. A tree kept by a
+failed read of its own state has the reason `unreadable-subject: <what> could not
+be read`. Other failed reads keep a bare `unreadable-subject`; decision
+`when-a-worktree-may-be-removed` lists them. A tree whose index holds an unmerged
+path is kept as `dirty`. A failed fetch is one `git fetch failed:` line for the
+repository, with git's error text or the sweep's own reason. No tree's reason
+names it. The sweep judges the other trees on the refs as they stand. A
+SessionEnd run that skipped the fetch inside its 10-minute window runs no
+`ls-remote` either. It keeps every tree that reaches the pushed check, with the
+reason `unreadable-subject: the pushed check could not be read: fetch throttled`.
+It adds `: fetch throttled` to the reason of any other tree kept by a failed
+read. It keeps a branch that only a remote-tracking ref proves safe, with the
+reason `unreadable-subject: fetch throttled`.
 
 Every `--confirm` run adds two more keeps. A tree that is not merged is kept
 until it has been idle long enough, and the reason is `unmerged`. A tree with
 git activity inside the idle limit is kept, and the reason is `recently-active`.
-A time that cannot be read keeps the tree (`unreadable-subject`). The limits,
+A time that cannot be read keeps the tree (`unreadable-subject: the idle time could not be read`). The limits,
 and what idle means, are in decision `when-a-worktree-may-be-removed`
 (when a worktree may be removed). Strict is the default, so a
 job that an older installer wrote is strict with no reinstall. A person passes
@@ -149,7 +165,9 @@ job that an older installer wrote is strict with no reinstall. A person passes
 
 An agent worktree is removed at agent end, and by the session-end sweep, under
 its own limits. See decision `when-a-worktree-may-be-removed`
-(when a worktree may be removed).
+(when a worktree may be removed). At agent end one run per repository judges the trees, and a second one
+skips them. It writes its place after each tree it keeps. It runs no patch read, so a squash-merged tree
+on no live remote head waits for the daily run.
 
 The sweep keeps a worktree that any process sits inside, not only a
 listener. It names the pids. This check runs right before the removal
@@ -309,8 +327,8 @@ daily sweep stays clean too. The sweep above is the backstop, not the only clean
 | `ci-job-*.log` in the temp folder | `bin/ci-job` | start of a run with no `VERDICT_LOG` | over 1 day old |
 | `ci-job-lint-*` folder and `ci-job-pin-*` trees | `bin/ci-job` | exit | the run's own, always |
 | `merge-wt-*` tree of a finished run | `merge/merge.py` | exit | the run's own, always |
-| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead |
-| `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge.py` (`add_worktree`) | job start | the pid in the name is dead |
+| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead |
+| `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | the pid in the name is dead |
 | test run folder `<pid>-<uuid>` (a `bin/red-run` copy left by a run that died without its exit too) | `lint/_test_temp.py` | job start (the next test run) | pid dead and over 1 hour old; pid alive and over 1 day old |
 | session scratch `<temp>/claude/...` (Windows) and `<tmp>/claude-<uid>/...` (POSIX) | `janitor/temp_sweep.py`, through `janitor/sweep.py` | each sweep, on every OS | transcript idle over 24 hours, and no live session |
 

@@ -14,7 +14,7 @@ Coordinator, 2026-11-07 12:33 CST: the proposal is accepted as written (the owne
 
 The intake rule:
 
-- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so.
+- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so. That role is retired (ruling `own-eliminate-batch-runner`), and no role takes hand-ins now.
 - A PR joins a batch only through its review record (owner ruling 113 a, waiting-page item 113 a, 2026-11-01 04:26 CST; decision `pr-review-record`).
 
 Later coordinator rulings, Nov 7:
@@ -58,9 +58,10 @@ One ledger. Home: `merge/merge_pr_ledger.py`. It extends `merge --reviewed`, whi
 Each open PR gets exactly one next act. The tool reads it from GitHub alone. The first match wins:
 
 - Done review log for the live head, with a lane-lint PASS at that head: `batch`. Without the PASS: `lane lint`, owner the lane (coordinator pick, 12:01 CST Nov 12). A PR whose lane lint was skipped because its CI is green reads `batch`. A clean merge of main keeps a record for the live head (decision pr-review-record, The review a changed head owes). Not built.
-- Review record open: `lane round n`, n the next round owed: one past the top round of the record and the earlier ones, also after a failed fix verifier. With no round left (the final round is spent): `new pull request`, as record `hold-unsafe-after-round-3` sets it.
+- Review record open: `lane round n`, n the next round owed: one past the top round of the record and the earlier ones, also after a failed fix verifier. With no round left (the final round is spent, or a fix verifier failed after a passed round 2, or after a failed round 2 whose fix check passed): `new pull request`, as record `hold-unsafe-after-round-3` sets it.
 - Review log stale, newest record has no Fix check line: fix verifier.
 - Review log stale, newest record has a PASS Fix check, and the live head is a conflicted merge of main into the fixed head: one more fix verifier (decision pr-review-record). Its prior record must be a PASS that `review_state` accepts. Not built.
+- Review log stale, and its fix verifier failed after a passed round 2, or after a failed round 2 whose fix check passed: `new pull request`.
 - Review log stale, in any other case: the fresh full review at the live head, as decision pr-review-record (The review a changed head owes) sets it.
 - Label `held`, `parked` or `replaced`, with a `Waits on: debt:<slug>` or `Waits on: page:<item id>` comment line: `waits on` that debt or item. With no valid `Waits on:` line, the label holds nothing: no next act, shown red, even on a draft (lane pick, 12:13 CST Nov 12). This check runs after the stacked rule.
 - Label `batch` on an integration PR: `batch run`. It counts against the batch limit, aged from the label's last `labeled` event. An integration PR still forms when the situation calls for one (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Whether this rule stays is an open owner pick.
@@ -97,9 +98,8 @@ Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 
 
 Readers:
 
-- Batch runner, at each wake. It reads the ready PRs from the ledger and takes one only as the intake rule above sets. The ledger replaces its private list.
 - Triage, at each roadmap publish, from part 3b. `skills/roadmap/build.py` prints a `stalled pr:` line for each red PR. The line is red, like a stalled step. From part 4, the Stop hook in `lint/report_guard.py` holds triage until each line is disposed. Triage disposes a `stalled pr:` line the way it disposes a stalled step (decision `stalled-steps`): it gives the PR a next act, or names it under Input Needed, which escalates it to the coordinator.
-- Coordinator and batch runner reports carry the two numbers.
+- Coordinator reports carry the two numbers.
 - Lane side, part 2: `lint/report_guard.py` refuses a lane's final report that claims a round PASS with no review record for the live head.
 
 Build order. Part 3b starts only after part 1 merges. This record sets no other order.
@@ -155,7 +155,7 @@ Known gap: a closed pull request whose only pointer predates the date floor read
 Per rule `outcomes-mechanize-rules`:
 
 - Process starts: one `gh api` call per read, and git starts for the checkout, a fetch of main, and reads of the config and main's workflow files (`git ls-tree` and `git show`). The git count grows with the number of workflow files and is not measured. Files written: none. Timers: none. Logs: none.
-- How often: at each batch runner wake. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
+- How often: at each `merge --reviewed` call. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
 - Reads per `merge --reviewed` run, all from GitHub:
   - the open-PR list, and the repo's comments since the oldest open PR (one list each);
   - one `issues/<n>/events` list for each PR that reaches the hold rule with the `batch` label, or with a hold label and a valid `Waits on:` line;
@@ -172,7 +172,7 @@ Per rule `outcomes-mechanize-rules`:
 - Batch runner 8 activity from 2026-11-06 15:15 CST to 2026-11-07 05:00 CST: unknown.
 - The q_max PRs were not sampled.
 - A `review_ready` lane stays live (14:40 ruling), so its draft hides from the draft row. Unknown whether part 3b's `stalled pr:` line covers it.
-- Dated by: a change to how the batch runner reads its queue, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
+- Dated by: a change to how the queue is read, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
 
 Kind: build
 Plan: docs/decisions/pr-ledger.md#the-ruling (all)

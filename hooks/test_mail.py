@@ -329,6 +329,19 @@ class Store:
         update = ["update-ref", REFUSED, commit] + ([tip] if tip is not None else [])
         git(self.path, update, self.env)
 
+    def without(self, addr, mid):
+        """A commit on the tip that deletes the open message, as the page's Undo does; no ref moves."""
+        env = dict(self.env, GIT_INDEX_FILE=os.path.join(self.path, "drop.index"))
+        tip = self.tip()
+        git(self.path, ["read-tree", tip], env)
+        gone = "0 %s\tmail/%s/%s.md\n" % ("0" * len(tip), addr, mid)  # mode 0 drops the path; no work tree needed
+        git(self.path, ["update-index", "--index-info"], env, input_text=gone.encode("utf-8"))
+        tree = git(self.path, ["write-tree"], env).strip()
+        return git(self.path, ["commit-tree", tree, "-m", "page undo %s" % mid, "-p", tip], self.env).strip()
+
+    def drop(self, addr, mid):
+        git(self.path, ["update-ref", REFUSED, self.without(addr, mid)], self.env)
+
 
 class Machine:
     """One machine: its own home, its own cache, and a scratch checkout as its working directory."""
@@ -1570,6 +1583,91 @@ class PushRefusedRetry(MailCase):
         self.assertEqual(len(landed), 1, "the send's message did not land once on the store: %r" % landed)
         header = store.read(landed[0]).splitlines()[0]
         self.assertEqual(header.split()[-2:], ["try", "2"], "the message did not land on try 2: %r" % header)
+
+
+def write_hook(path, body):
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("#!/bin/sh\n" + body)
+    os.chmod(path, 0o755)
+
+
+class RefRaceRetried(MailCase):
+    """Another writer moves the mail ref while this command holds its old value, so git answers "cannot lock ref".
+    Both races are real git, not a printed text: the store's own ref update fails, or the cache's does."""
+
+    def seeded(self):
+        store = self.store()
+        store.seed("cloud/sess-b", "0a1b2c3d4ea1", "request", "cloud/sess-x", "Body marker: base\n")
+        return store
+
+    def lose_the_push(self, store):
+        """The store's pre-receive hook moves the ref once, after the push read it and before the push updates it."""
+        other = git(store.path, ["commit-tree", "%s^{tree}" % store.tip(), "-p", store.tip(), "-m", "other writer"],
+                    store.env).strip()
+        ran = os.path.join(self.case, "push-raced")
+        marker = ran.replace("\\", "/")
+        write_hook(os.path.join(store.path, "hooks", "pre-receive"),
+                   "cat >/dev/null\n[ -e '%s' ] && exit 0\n: > '%s'\n"
+                   "env -u GIT_QUARANTINE_PATH git update-ref %s %s\n" % (marker, marker, REFUSED, other))
+        return ran
+
+    def lose_the_fetch(self, store, machine):
+        """A second fetch into the machine's one cache lands while this command's fetch is downloading, as when two
+        sessions of one machine read at once. The cache is filled first, so it holds an old value to lose."""
+        filled = run_cli(machine, "read", "--addr", "cloud/sess-b")
+        self.assertEqual(filled.returncode, 0, "control: the cache was not filled: %r" % combined(filled))
+        store.seed("cloud/sess-b", "0a1b2c3d4ea2", "inform", "cloud/sess-x", "Body marker: moved\n")
+        ran = os.path.join(self.case, "fetch-raced")
+        hook = os.path.join(self.case, "pack-hook")
+        write_hook(hook, "if [ ! -e '%s' ]; then\n: > '%s'\n"
+                   "env -u GIT_DIR git --git-dir='%s' fetch -q '%s' '+%s:%s' >&2\nfi\nexec \"$@\"\n"
+                   % (ran.replace("\\", "/"), ran.replace("\\", "/"), machine.cache.replace("\\", "/"), store.url,
+                      REFUSED, REFUSED))
+        config = os.path.join(self.case, "race.gitconfig")
+        with open(config, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("[uploadpack]\n\tpackObjectsHook = %s\n" % hook.replace("\\", "/"))
+        machine.env["GIT_CONFIG_GLOBAL"] = config  # git reads this hook key only from protected config
+        return ran
+
+    def assert_sent_once(self, store, sent, ran):
+        self.assertTrue(os.path.exists(ran), "control: the other writer never ran: %r" % combined(sent))
+        self.assertEqual(sent.returncode, 0, "the send that lost the ref race exited %d: %s"
+                         % (sent.returncode, combined(sent)))
+        landed = [path for path in store.files("mail/cloud/sess-r/")]
+        self.assertEqual(len(landed), 1, "the send's message did not land once: %r" % landed)
+        self.assertIn("sent %s " % message_id(landed[0]), sent.stdout, "the landed id is not the printed one")
+
+    def assert_taken(self, store, taken, ran):
+        mid = "0a1b2c3d4ea1"
+        self.assertTrue(os.path.exists(ran), "control: the other writer never ran: %r" % combined(taken))
+        self.assertEqual(taken.returncode, 0, "the take that lost the ref race exited %d: %s"
+                         % (taken.returncode, combined(taken)))
+        self.assertIn("taken %s" % mid, taken.stdout)
+        self.assertIn("done/cloud/sess-b/%s.md" % mid, store.files("done/"), "the taken message is not under done/")
+
+    def test_send_whose_push_loses_the_ref_lock_is_retried(self):
+        store = self.seeded()
+        sender = self.machine("a", store, session="sess-a")
+        ran = self.lose_the_push(store)
+        self.assert_sent_once(store, self.send(sender, "cloud/sess-r", "request", "push-lock"), ran)
+
+    def test_take_whose_push_loses_the_ref_lock_is_retried(self):
+        store = self.seeded()
+        taker = self.machine("b", store, session="sess-b")
+        ran = self.lose_the_push(store)
+        self.assert_taken(store, run_cli(taker, "take", "0a1b2c3d4ea1"), ran)
+
+    def test_send_whose_fetch_loses_the_cache_ref_lock_is_retried(self):
+        store = self.seeded()
+        sender = self.machine("a", store, session="sess-a")
+        ran = self.lose_the_fetch(store, sender)
+        self.assert_sent_once(store, self.send(sender, "cloud/sess-r", "request", "fetch-lock"), ran)
+
+    def test_take_whose_fetch_loses_the_cache_ref_lock_is_retried(self):
+        store = self.seeded()
+        taker = self.machine("b", store, session="sess-b")
+        ran = self.lose_the_fetch(store, taker)
+        self.assert_taken(store, run_cli(taker, "take", "0a1b2c3d4ea1"), ran)
 
 
 class TakeBothFromOneTip(MailCase):

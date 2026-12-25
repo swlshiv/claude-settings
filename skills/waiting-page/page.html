@@ -77,6 +77,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
   .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
   /* The replies strip takes a row of its own, so the rail's height holds the rail and list row only. */
   .main:has(> .replies:not(:empty)) { grid-template-rows: auto minmax(var(--rail-full, 0px), auto); }
+  /* The failed-read strip and the replies strip each take a row. */
+  .main:has(> .unread:not(:empty)):has(> #replies:not(:empty)) { grid-template-rows: auto auto minmax(var(--rail-full, 0px), auto); }
   .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
 }
 .ov-prog { display: grid; gap: 8px; }
@@ -132,7 +134,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
   .rail .ov-head .ct { margin-left: 0; padding-left: 0; }
 }
 
-.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
+/* A long word wraps in every text a card holds, by this one inherited rule. Text meant for one line keeps its own nowrap. */
+.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; overflow-wrap: anywhere; }
 @media (max-width: 960px) { .list { grid-column: 1; } }
 /* One reading column, about 75 characters (--col): every block of the list holds to it. A card with pictures, and a box around one, take the list's whole width, so its pictures still grow with the window. */
 .main :is(.list, .tier, .subgrp, .bundle, .rlist) > :not(:has(.opts.pics, .dprev)) { max-width: var(--col); }
@@ -145,7 +148,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .tier > header { display: flex; align-items: center; }
 .tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
 .tier > header .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
-.empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
+.empty { color: var(--muted); overflow-wrap: anywhere; padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
 
 /* Item card */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4vw, 24px); display: grid; gap: 14px; align-content: start; scroll-margin-top: 64px; min-width: 0; }
@@ -401,6 +404,56 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .fsel.on select { border: 2.5px solid var(--acc); font-weight: 700; }
 .fcount { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 44px; font-size: 14.5px; color: var(--muted); }
 .fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* The Find box, its count and Clear are one kept block between the progress and the tiers. The parts before and after it are rebuilt; this one never is, so it keeps its caret. */
+.railpart { display: contents; }
+.rfind { display: grid; gap: 6px; min-width: 0; }
+.rfbox { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rfbox label { flex: none; font-size: 14px; font-weight: 600; }
+/* 16px text: an iPhone zooms the page into a field with less. */
+.rfbox input { flex: 1 1 0; width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); font: 400 16px var(--body); appearance: none; -webkit-appearance: none; }
+/* One Clear: the browser's own cross is off, because Clear sits right below. */
+.rfbox input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+.rfbox input::placeholder { color: var(--muted); opacity: 1; }
+.rfind.on input { border: 2.5px solid var(--acc); padding: 5px 9px; }
+.rfind .fcount { flex-wrap: nowrap; justify-content: space-between; gap: 8px; line-height: 1.3; }
+/* At rest the line holds no words and takes no room, but stays in the page, so a screen reader hears its first count. */
+.rfind .fcount.rest { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.rfind .fcount .btn { flex: none; padding-inline: 12px; }
+@media (min-width: 961px) {
+  .rfind { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  /* The rail's top padding moves to its first part. A stuck box stops at the rail's padding, so rows would show above it. */
+  .main > .rail:has(> .rfind:not([hidden])) { padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) .ov-prog { padding-top: 16px; }
+  .rail > .rfind:not([hidden]) + .railpart > .ov-tier:first-child { border-top: 0; padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) { scroll-padding-top: var(--find-h, 72px); }
+  /* While he searches, the row is at least a window tall, so a short result never pulls the box down the screen. */
+  .main.finding > .list { min-height: calc(100vh - 60px); min-height: calc(100dvh - 60px); align-content: start; }
+}
+@media (max-width: 960px) {
+  .main > .rail:not([hidden]) { row-gap: 8px; }
+  .rail .ov-prog { margin-bottom: 0; }
+  .rfind { position: relative; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .rfbox { flex: 1 1 16rem; max-width: 26rem; }
+  .rfind .fcount { flex: 1 1 14rem; justify-content: flex-start; gap: 12px; }
+}
+@media (max-width: 520px) { .rfbox { max-width: none; } .rfind .fcount { justify-content: space-between; } }
+@media (min-width: 961px) and (pointer: fine) { .rfind .fcount { min-height: 36px; } .rfind .fcount .btn { min-height: 32px; padding-block: 2px; } }
+/* A row in a search shows its whole title, and says where the words are when they are not in it. */
+@media (min-width: 961px) {
+  .nchip.hit, .pairchips .nchip.hit { height: auto; min-height: 32px; padding-block: 6px; align-items: flex-start; text-align: start; line-height: 1.35; }
+  @media (pointer: coarse) { .nchip.hit, .pairchips .nchip.hit { min-height: 44px; } }
+  .nchip.hit .nt { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
+}
+.nchip .nw { display: block; margin-top: 2px; font: 500 13px/1.35 var(--body); color: var(--muted); overflow-wrap: anywhere; }
+.nchip.ready .nw, .nchip.sent .nw { color: inherit; }
+.nchip.out { border-style: dashed; background: transparent; color: var(--muted); }
+/* The match is bold and underlined, never a colour alone, so it reads on each chip fill and in a contrast theme. A card's own words take the highlight, which can only underline. */
+mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+::highlight(found) { text-decoration: underline; text-decoration-thickness: 2px; }
+/* The rows are hidden under 961px, so the card says where the words are. */
+.fwhy { display: block; margin: 0; font-size: 14.5px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.frow .fwhy { grid-column: 2; }
+@media (min-width: 961px) { .fwhy { display: none; } }
 /* A group mate the filter does not match: shown with its group, muted, with the words. */
 .card.outside { background: transparent; border-style: dashed; }
 .card.outside .title { color: var(--muted); }
@@ -672,12 +725,12 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dfitwrap .dsizer { display: block; position: relative; overflow: hidden; }
 /* .dcue is the cue that more lies below: a picture that scrolls has it, and so does the overview rail on the wide layout. */
 .dfitwrap .dtop, .dcue { display: none; }
-/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own. */
+/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own, at the side of a box that scrolls and at the foot of one that slides. */
 .dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
-.dfitwrap.scroll::-webkit-scrollbar { width: 8px; }
-.dfitwrap.scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
-@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb { background: CanvasText; } }
-@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll { scrollbar-width: thin; } }
+.dfitwrap.scroll::-webkit-scrollbar, .dfitwrap.slide::-webkit-scrollbar { width: 8px; height: 8px; }
+.dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
+@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: CanvasText; } }
+@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll, .dfitwrap.slide { scrollbar-width: thin; } }
 .dfitwrap.scroll .dtop { display: block; position: sticky; top: 0; z-index: 1; height: 12px; margin-bottom: -12px; background: linear-gradient(rgb(22 27 34 / 0.28), rgb(22 27 34 / 0)); opacity: 0; pointer-events: none; }
 .dfitwrap.scroll.scrolled .dtop { opacity: 1; }
 .scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
@@ -690,6 +743,14 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .rail.spent { visibility: hidden; }
 }
 .dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
+/* A wide picture on a phone keeps reading size and slides sideways in its box (fitFrame, READING). */
+.dfitwrap.slide, .dfitwrap.scroll.slide { overflow-x: auto; overscroll-behavior-x: contain; }
+.dfitwrap.slide:not(.scroll) { overflow-y: hidden; }
+/* A 28px fade at the right edge while more lies there. The mask reaches 2px past the box, so the picked card's ring stays. */
+.dfitwrap.slide:not(.at-right) { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; }
+/* The top shade and the More cue stay in view while the picture slides. */
+.dfitwrap.slide .dtop, .dfitwrap.slide .dcue { left: 0; }
+.opt .opic .ofold { justify-self: center; font-size: 13.5px; color: var(--muted); }
 .samptag { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
 .dsheet { position: fixed; inset: 0; z-index: 20; background: var(--ground); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -1222,7 +1283,7 @@ body.sheet-open { overflow: hidden; }
 }
 #askList { display: grid; gap: 8px; }
 .asklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.askc { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: grid; gap: 8px; min-width: 0; }
+.askc { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .ahead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; font-size: 14px; color: var(--muted); }
 .ahead .aby { min-width: 0; }
 .ahead .morebtn { margin-inline-start: auto; min-height: 44px; padding-inline: 4px; }
@@ -1314,7 +1375,9 @@ body.sheet-open { overflow: hidden; }
 .frow .freply { grid-column: 2; grid-row: 2; min-width: 0; font-size: 14.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askc.folded.rline .frow .fgo { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 /* The home: a neutral pill, its word "Home:" in a .sr span. A line with no home says so on a dashed edge. */
-.hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+/* A folded row keeps its home on one line; an opened row shows it whole. */
+.frow .hometag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hometag.none { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--muted); }
 .frow .newmark { min-height: 22px; font-size: 13px; line-height: 19px; }
 /* Mark read keeps the box of its widest label (.fixw), so "Marking…" moves nothing. */
@@ -1327,11 +1390,20 @@ body.sheet-open { overflow: hidden; }
 /* The replies strip, above the rail and the tiers. Outlined in the green of the New reply mark: the strip is that mark, at page scale. */
 .replies { grid-column: 1 / -1; min-width: 0; }
 .replies:empty { display: none; }
+/* The failed-read strip's live region stays in the page while empty, so a screen reader hears what arrives in it. Out of the grid's flow, it takes no row and no gap. */
+.replies.unread:empty { display: block; position: absolute; }
+.rstrip.unk { border-color: var(--due); }
+.rstrip.unk .rs-h h2 { color: var(--due); }
+.rs-empty { margin: 0; padding: 12px 16px 14px; font-weight: 400; color: var(--muted); }
+.linkbtn { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* In a sentence the button keeps its 44px target and does not push the lines apart. */
+.rs-empty .linkbtn { margin-block: -12px; }
 .rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
 .rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
 .rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
 .rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
-.rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
+.rs-h p { margin: 0; min-width: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
 /* A long strip shows the rows that fit about 60svh (fitStrip), so it never pushes the open questions far down and holds no scroll box that would trap a swipe. 60svh picked by eye. */
 .rs-room { position: fixed; top: 0; left: 0; width: 0; height: 60vh; height: 60svh; visibility: hidden; pointer-events: none; }
@@ -1347,6 +1419,7 @@ body.sheet-open { overflow: hidden; }
 .rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
 .rs-lead { font-size: 15px; }
 .rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-lead .uns b { color: var(--due); font-weight: 600; }
 .rs-when { font-size: 14px; white-space: nowrap; }
 .rs-chev { font-size: 13px; }
 .rs-chev::before { content: "\25B8"; }
@@ -1422,6 +1495,7 @@ body.sheet-open { overflow: hidden; }
 
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
+  <div class="replies unread" id="unread" role="status"></div>
   <div class="replies" id="replies"></div>
   <nav class="rail" id="rail" aria-label="Overview"></nav>
   <div class="list" id="list"><div class="empty">Loading the items waiting on you…</div></div>
@@ -1440,7 +1514,7 @@ body.sheet-open { overflow: hidden; }
   <button class="fab" type="button" id="askFab" aria-expanded="false" aria-controls="askSheet"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t" id="askFabAbout"></span></span><span class="fab-w" id="askFabWait" hidden></span></button>
   <div class="asksheet" id="askSheet" role="dialog" aria-label="Ask" hidden>
     <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn quiet" type="button" id="askClose">Close</button></div>
-    <form class="askform" id="askForm" onsubmit="return false"><div class="askflow">
+    <form class="askform" id="askForm"><div class="askflow">
       <div class="askfields" id="askFields">
       <fieldset class="askabout" id="askAbout" hidden><legend>About</legend>
         <label><input type="radio" name="askabout" id="askAboutItem"><span id="askAboutLbl"></span></label>
@@ -1497,7 +1571,7 @@ body.sheet-open { overflow: hidden; }
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -1689,7 +1763,15 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, failed: new Set() };
+// What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
+const UNREAD_SAYS = {
+  items: "Your questions are missing here.",
+  answers: "A question you already sent may show as open.",
+  receipts: "A sent answer may not show that it was read or filed.",
+  groups: "Questions that belong together may show apart.",
+  meta: "The list may be out of order.",
+};
 const metaSettled = () => feed.meta || feed.metaFailed;
 // The repo split reads the meta only when it arrived before the page settled. A meta that arrives after a failed read or after the wait below is ignored
 // here until reload, so no drawn card or head moves; the identity (brand, name in the header) still reads it.
@@ -1843,15 +1925,86 @@ const drawnAbove = new Set();
 const stays = (key, now) => { if (now && feed.answers) drawnAbove.add(key); return now || drawnAbove.has(key); };
 // A filter that would change nothing is absent: it needs two values among the open items. One that is set stays, so it can be cleared.
 const filterShown = (f, list) => stays("filter " + f.k, filterValues(f, list).length > 1) || isSet(f);
-const filterOn = () => FILTERS.some(isSet);
-const matchesFilter = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
+const byFilters = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
+/* ---------- Find: the words narrow the list with Step and Repo, in one test. They last one visit, are stored nowhere, and read only what the page holds. ---------- */
+// Each UTF-16 unit folds to one unit, so a place in the folded text is the same place in the shown text.
+// A phone types a curly quote, and it matches a straight one.
+const CURLY = { "‘": "'", "’": "'", "“": '"', "”": '"' };
+const fold = (t) => [...String(t)].map((c) => { const f = CURLY[c] || c.normalize("NFD")[0].toLowerCase(); return f.length === c.length ? f : c; }).join("");
+// "No. 41", "no 41" and "#41" name a number only. A bare 41 is a number or a word.
+const findWords = () => fold(state.q).replace(/\bno\.?\s*(?=\d)/g, "#").split(/\s+/).filter((w) => w && w !== "#");
+// With no item left the box is hidden, so its words narrow nothing.
+const searching = () => state.items.length > 0 && findWords().length > 0;
+const answerTexts = (it) => { const sv = savedOf(it) || lastOf(it); return sv ? [pickLine(it).replace(/^You picked: /, ""), ...messagesOf(sv).map((m) => m.text).filter((x) => x !== LEGACY_NOTE)] : []; };
+// Each place a word may be, with the name the row shows for it. The title comes first and needs no name.
+const FIND_IN = [
+  ["", (it) => [it.title]],
+  ["Short name", (it) => [it.short]],
+  ["Text", (it) => [it.context, ...(Array.isArray(it.steps) ? it.steps : [])]],
+  ["Option", (it) => (Array.isArray(it.options) ? it.options : []).map((o) => o && o.label)],
+  ["Your note", (it) => [(state.draft[it.id] || {}).note, state.add[it.id]]],
+  ["Your answer", answerTexts],
+  ["Step", (it) => [stepOf(it)]],
+  ["Repo", (it) => [repoLabel(repoKey(it))]],
+];
+const byNumber = (it, w) => (/^#\d+$/.test(w) ? String(it.n).startsWith(w.slice(1)) : /^\d+$/.test(w) && String(it.n).startsWith(w));
+// Where a word is: [the place's name, its text], or null.
+function placeOf(it, w) {
+  if (w[0] === "#") return null;
+  for (const [name, of] of FIND_IN) { const text = of(it).find((x) => typeof x === "string" && fold(x).includes(w)); if (text) return [name, text]; }
+  return null;
+}
+// The words around the first match, cut at spaces.
+function around(text, w) {
+  const at = fold(text).indexOf(w), gap = /\s/;
+  let a = Math.max(0, at - 18), z = Math.min(text.length, at + w.length + 18);
+  while (a > 0 && !gap.test(text[a - 1])) a--;
+  while (z < text.length && !gap.test(text[z])) z++;
+  return (a ? "…" : "") + text.slice(a, z).trim() + (z < text.length ? "…" : "");
+}
+// A question is tested once per search and the answer is held, so a note he edits, or the redraw each second, takes no card away. A question that arrives later is tested then.
+// One that the page writer rewords is tested again, which can bring its card in and never takes it away.
+const found = new Map();
+function findOf(it) {
+  const was = found.get(it.id);
+  if (was && was.it !== it && was.rec === JSON.stringify(it)) was.it = it;
+  if (!was || was.it !== it) {
+    const ws = findWords(), at = ws.map((w) => (byNumber(it, w) ? ["", it.title] : placeOf(it, w))), ok = at.every(Boolean);
+    const i = ok ? at.findIndex((p) => p[0] !== "") : -1;
+    found.set(it.id, { it, rec: JSON.stringify(it), ok: ok || !!was && was.ok, why: i < 0 ? "" : at[i][0] + ": " + around(at[i][1], ws[i]) });
+  }
+  return found.get(it.id);
+}
+const byWords = (it) => !searching() || findOf(it).ok;
+// The text with each found word in a mark. It builds nodes, so an item's own text is never markup.
+function marked(text) {
+  const t = String(text), f = fold(t), on = new Array(t.length).fill(false), out = [];
+  findWords().filter((w) => w[0] !== "#").forEach((w) => { for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + w.length)) on.fill(true, i, i + w.length); });
+  for (let i = 0, j; i < t.length; i = j) { j = i; while (j < t.length && on[j] === on[i]) j++; const part = t.slice(i, j); out.push(on[i] ? h("mark", { class: "fm" }, part) : part); }
+  return out;
+}
+const whyEl = (it) => (searching() && findOf(it).ok && findOf(it).why ? h("span", { class: "fwhy" }, marked(findOf(it).why)) : null);
+// Marks the words in the cards without a change to any card. A browser with no highlight shows none.
+function paintFound() {
+  if (!window.CSS || !CSS.highlights || typeof Highlight !== "function") return;
+  if (!searching()) { CSS.highlights.delete("found"); return; }
+  const ws = findWords().filter((w) => w[0] !== "#"), ranges = [];
+  $("list").querySelectorAll(".title, .ctx, .opt .lab, .wt, .ftext, .rtitle").forEach((e) => {
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const n = walk.currentNode, f = fold(n.data); ws.forEach((w) => { for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + w.length)) { const r = new Range(); r.setStart(n, i); r.setEnd(n, i + w.length); ranges.push(r); } }); }
+  });
+  CSS.highlights.set("found", new Highlight(...ranges));
+}
+// The name filterOn covers the words too: whatever narrows the list.
+const filterOn = () => FILTERS.some(isSet) || searching();
+const matchesFilter = (it) => byFilters(it) && byWords(it);
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
 const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
 // The open cards a head counts: with a filter on, only those it matches, as "Showing N of M" counts. An outside group mate is drawn but not counted.
 const counted = (it) => !isAnswered(it) && matchesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "step c1", "no step", "repo y".
-const outsideWhy = (it) => FILTERS.filter((f) => isSet(f) && f.of(it) !== state.filter[f.k]).map((f) => f.k === "step" ? (f.of(it) ? "step " + f.of(it) : "no step") : "repo " + repoLabel(f.of(it))).join(" and ");
+const outsideWhy = (it) => { const f = FILTERS.filter((x) => isSet(x) && x.of(it) !== state.filter[x.k]).map((x) => x.k === "step" ? (x.of(it) ? "step " + x.of(it) : "no step") : "repo " + repoLabel(x.of(it))).join(" and "); return [byWords(it) ? "" : "search", f && "filter: " + f].filter(Boolean).join(", "); };
 // An item with no valid time counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its latest member, as the Answered section does.
 const born = (x) => K(x).activity;
 // The order of two items that share a tier, group and age: latest activity, then higher n. A decision comes before other kinds in the calm tier.
@@ -1948,7 +2101,8 @@ const superseded = (it, a, ignoreFiled) => {
   if (isRuling(it) || it.status === "closed" || "waits" in it || (a.followup !== true && routedTo(it, a)) || (!ignoreFiled && a.commentOnly !== true && a.followup !== true && filedFor(it, a)) || !asksBack(it, a)) return false;
   return repliedSince(it, a);
 };
-const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined; };
+const savedAs = (it, a) => (a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined);
+const savedOf = (it) => savedAs(it, state.answers[it.id]);
 // The superseded record: "Your last answer" shows it when the item has no lastAnswer of its own.
 const supersededOf = (it) => { const a = state.answers[it.id]; return a && !isRuling(it) && !staleAnswer(it, a) && superseded(it, a) ? a : null; };
 const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
@@ -1963,8 +2117,9 @@ const keptBack = (it) => !!keptOf(it) && !savedOf(it) && !answeredByWait(it);
 // Change on a kept pick: its options are open again, until Send or Keep my pick.
 const keptChange = (it) => (state.changing[it.id] ? keptOf(it) : null);
 // An item he closed with That answers it is drawn nowhere, as a closed one is, before the writer sets it closed (owner, 13:05 CST Dec 13, 2026).
-const closedByAnswer = (it) => { const a = state.answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
-const settleItems = () => { state.items = feed.all.filter((i) => i.status !== "closed" && !closedByAnswer(i)); };
+const closedByAnswer = (it, answers) => { const a = answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
+const openOf = (items, answers) => items.filter((i) => i.status !== "closed" && !closedByAnswer(i, answers));
+const settleItems = () => { state.items = openOf(feed.all, state.answers); };
 // Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed question stays, since triage still owes the reply.
 // An item that waits on a run or a PR, a routed answer (a busy lane holds it) and a ruling never join.
 const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && (a.followup === true || !routedTo(it, a)) && asksBack(it, a) && !repliedSince(it, a); };
@@ -2020,25 +2175,29 @@ function draftReady(it) {
 // Whether a mockup holds an element for the selector, read as a page, never as text.
 // DOMParser's document is inert (no script, handler or load runs) and only a boolean leaves it. Escaped, the mockup would hold no elements.
 const finds = (html, sel) => { try { return !!new DOMParser().parseFromString(html, "text/html").querySelector(sel); } catch (e) { return false; } };
+// The key a design's mockup is held under: its slug. On the hosted page it is the file at its commit, so an old and a new drawing never mix, and "" where
+// the entry lacks either. drawnAs adds whether the mockup is held, so a redraw follows both.
+const designKey = (d) => (!hostConfig() ? d.slug : typeof d.file === "string" && typeof d.commit === "string" ? d.file + "@" + d.commit : "");
+const drawnAs = (d) => designKey(d) + (DESIGN_HTML[designKey(d)] != null ? "+" : "");
 // A mockup marks made-up data with data-sample. Its question's card says so, in one badge.
 const SAMPLES = {};
-const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : (SAMPLES[slug] = DESIGN_HTML[slug] != null && finds(DESIGN_HTML[slug], "[data-sample]")));
+const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : DESIGN_HTML[slug] != null && (SAMPLES[slug] = finds(DESIGN_HTML[slug], "[data-sample]")));
 // An option's picture must show that option's own difference. Two options whose card pictures are one slug, or one mockup, with one focus, show the same thing.
 // A focus that finds nothing in its mockup shows nothing of what is being decided. A missing mockup is warned in the frame, so it is not flagged here.
 function pictureProblem(it) {
   const withPic = (it.options || []).map((o) => ({ o, ds: optionDesigns(it, o) })).filter((x) => x.ds.length);
   for (let i = 0; i < withPic.length; i++) for (let j = i + 1; j < withPic.length; j++) {
-    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[a.slug], hb = DESIGN_HTML[b.slug];
+    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[designKey(a)], hb = DESIGN_HTML[designKey(b)];
     if ((a.focus || "") === (b.focus || "") && stateOf(a) === stateOf(b) && (a.slug === b.slug || (ha != null && ha === hb)))
       return "Options " + letterOf(it, withPic[i].o.key) + " and " + letterOf(it, withPic[j].o.key) + " share one picture, so neither shows its own difference.";
   }
-  const drawsState = (d) => finds(DESIGN_HTML[d.slug], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
+  const drawsState = (d) => finds(DESIGN_HTML[designKey(d)], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
   for (const { o, ds } of withPic) for (const d of ds) {
-    if (DESIGN_HTML[d.slug] == null) continue;
-    if (d.focus && !finds(DESIGN_HTML[d.slug], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
+    if (DESIGN_HTML[designKey(d)] == null) continue;
+    if (d.focus && !finds(DESIGN_HTML[designKey(d)], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
     if (stateOf(d) && !drawsState(d)) return "The picture of option " + letterOf(it, o.key) + " names a state its mockup does not draw.";
   }
-  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[d.slug] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
+  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[designKey(d)] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
   return null;
 }
 // What is wrong with an item, as { text, blocks }, or null. One home for every check.
@@ -2290,9 +2449,13 @@ function optPic(it, o, dif) {
   if (!has && !it.look) return h("span", { class: "opic" });
   if (!has) return h("p", { class: "stake due dwarn", role: "status" }, glyph("due"), h("span", {}, "No picture for this option. Ask the session for one design per option."));
   const open = (e) => { e.preventDefault(); e.stopPropagation(); openViewer(it, o); };
-  const pic = fitFrame(mine[0].slug, o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480);
+  const pic = fitFrame(designKey(mine[0]), o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
   // A press on the scrollbar is no press on the picture. The click that follows it, wherever a drag ends, opens nothing and picks nothing.
-  const onBar = (e) => { const r = pic.getBoundingClientRect(); return pic.classList.contains("scroll") && e.clientX >= r.left + pic.clientLeft + pic.clientWidth && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+  const onBar = (e) => {
+    const r = pic.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+      && ((pic.classList.contains("scroll") && e.clientX >= r.left + pic.clientLeft + pic.clientWidth) || (pic.classList.contains("slide") && e.clientY >= r.top + pic.clientTop + pic.clientHeight));
+  };
   pic.addEventListener("pointerdown", (e) => {
     // Only the main button fires a click, so another button arms nothing.
     if (e.button !== 0 || !onBar(e)) return;
@@ -2497,7 +2660,7 @@ function placementProblem(it) {
 }
 const unknownFields = (it) => (ITEM_FIELDS ? Object.keys(it).filter((k) => !ITEM_FIELDS.includes(k) && !PAGE_ADDED.includes(k)) : []);
 function designPreview(it) {
-  const list = looseDesigns(it), box = h("div", { class: "dprev" }); let i = 0;
+  const list = looseDesigns(it), box = h("div", { class: "dprev", "data-d": hostConfig() ? list.map(drawnAs).join() : null }); let i = 0;
   const draw = () => {
     const d = list[i];
     const bar = h("div", { class: "dbar" }, h("span", {}, d.label));
@@ -2507,7 +2670,7 @@ function designPreview(it) {
         h("button", { class: "btn quiet", type: "button", "aria-label": "Next design", onclick: () => { i = (i + 1) % list.length; draw(); } }, "Next"));
     }
     bar.append(h("span", { class: "sp" }), h("button", { class: "btn quiet", type: "button", "aria-label": stateOf(d) ? "Open the " + stateWords(stateOf(d)) + " state in the viewer" : null, onclick: () => openShown(it, d) }, stateOf(d) ? "Open this state" : "Open full size"));
-    box.replaceChildren(bar, fitFrame(d.slug, designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
+    box.replaceChildren(bar, fitFrame(designKey(d), designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
   };
   draw(); return box;
 }
@@ -2722,6 +2885,7 @@ function buildLine(it) {
     h("span", { class: "wlast" }, kept ? h("span", { class: "kp" }, standsShort(it, kept) + " ") : null, h("span", { class: "you" }, h("b", {}, "You:"), " " + last.text)),
     h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
     h("span", { class: "chev", "aria-hidden": "true" })));
+  const fw = whyEl(it); if (fw) el.append(fw);
   if (open) el.append(lineBody(it, a, msgs, kept));
   return el;
 }
@@ -2738,7 +2902,7 @@ function lineBody(it, a, msgs, kept) {
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
   const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (lane ? "." : "") : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
-    outsideFilter(it) ? h("span", { class: "outtag" }, "Outside filter: " + outsideWhy(it)) : null,
+    outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
     kept ? keptBand(it, kept) : null,
     threadEl(it, same, sent, [waiting, h("div", { class: "msgrow msgbox" }, ta)], kept),
@@ -2753,8 +2917,10 @@ const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = 
 // the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
 const rowNote = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowNote") || "{}"); } catch (e) { return {}; } })();
 const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem("waiting.rowNote", JSON.stringify(rowNote)); } catch (e) {} };
+// A route is sure once the feeds are read and no write or Undo is under way.
+function routeSure() { return !!(feed.items && feed.answers && feed.receipts) && !holdingForMeta() && !state.sending && !state.sentPanels.some((p) => p.busy); }
 function carryWords() {
-  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sending || state.sentPanels.some((p) => p.busy)) return false;
+  if (!routeSure()) return false;
   let carried = false;
   state.items.forEach((it) => {
     if (state.adding[it.id]) return;
@@ -2892,16 +3058,16 @@ function buildCard(it) {
   const about = aboutOf(it);
   if (about) top.append(h("span", { class: "inrepo" }, "about " + about));
   if (showsAlone(it)) top.append(h("span", { class: "alone" }, svgEl(ALONE_SVG), placeFirst(it, showsAlone) ? "Stands alone" : h("span", { class: "sr" }, "Stands alone")));
-  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside filter: " + outsideWhy(it)));
+  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside " + outsideWhy(it)));
   // A lane and a wait share one span, so "waits on" is said once. The link is the wait only.
   const wt = waitsOf(it);
   const showLane = !!laneOf(it);
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
-  if (!saved && designsOf(it).some((d) => isSample(d.slug))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
+  if (!saved && designsOf(it).some((d) => isSample(designKey(d)))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
   if (!saved) top.append(h("span", { class: "hline" }, ...[...top.childNodes].slice(1)));
-  card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title), ...warnEls(it));
+  card.append(top, h("h3", { class: "title", id: "t-" + it.id, tabindex: "-1" }, it.title), whyEl(it) || "", ...warnEls(it));
   // The reason the item sits where it does is a fact behind Details. What is missing stays in sight. It blocks nothing, so the box is no alert and
   // no status (it is not .status.broken).
   let why = null;
@@ -2968,7 +3134,7 @@ function buildCard(it) {
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
-    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "")).join("+")).join() : null });
+    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "") + (hostConfig() ? "=" + drawnAs(d) : "")).join("+")).join() : null });
     (it.options || []).forEach((o) => opts.append(optCard(it, o, d.choice)));
     const rec = recLine(it);
     if (rec) put(rec);
@@ -3089,7 +3255,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3112,10 +3278,12 @@ function syncOpts(old, nu) {
 }
 function patch(old, nu) {
   const active = document.activeElement, focusId = active && old.contains(active) ? active.id : "";
+  const caret = focusId && hostConfig() && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const keeps = [];
-  for (const [sel, sync, same] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts, (a, b) => a.dataset.d === b.dataset.d]]) {
+  const same = (a, b) => a.dataset.d === b.dataset.d;
+  for (const [sel, sync] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts]]) {
     const k = old.querySelector(sel), n = nu.querySelector(sel);
-    if (k && n && (!same || same(k, n))) keeps.push([k, n, sync]);
+    if (k && n && same(k, n)) keeps.push([k, n, sync]);
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
@@ -3126,7 +3294,7 @@ function patch(old, nu) {
   if (keeps.length) graft(old, keeps, nu); else old.replaceChildren(...nu.childNodes);
   old.style.minHeight = minH;
   if (minH && !wasReceipt) heldWatch.observe(old);
-  if (focusId) { const f = $(focusId); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+  if (focusId) { const f = $(focusId); if (f && !f.disabled) { f.focus({ preventScroll: true }); if (caret) f.setSelectionRange(...caret); } }
 }
 function cardFor(it) {
   const sig = signature(it), rec = cards[it.id];
@@ -3257,7 +3425,7 @@ function lineEl(it, dl) {
   if (!open) return h("article", { class: "askc folded withd rline", id: "line-" + n, "aria-labelledby": "lt-" + n },
     h("button", { class: "frow", type: "button", id: "lrow-" + k, "aria-expanded": "false", onclick: toggle }, glyph("done"),
       h("span", { class: "fhead" }, h("span", { class: "fno" }, "No. " + n), h("span", { class: "ftext", id: "lt-" + n }, shortOf(it)), mark, homeTag(it.home)),
-      pick ? h("span", { class: "fpick" }, pick) : null, h("span", { class: "freply" }, lineReply(it)), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
+      pick ? h("span", { class: "fpick" }, pick) : null, h("span", { class: "freply" }, lineReply(it)), whyEl(it), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
     side, markRowLine(g));
   // Opened in place, as an open ask: the answer, the reply and where it went. An open item keeps Change on its answer line.
   const rp = replyOf(it), answer = receipt(it, false);
@@ -3304,9 +3472,9 @@ function answeredEl(items, place, read) {
     reconcile(sub.el, [sub.head, ...part]);
     body.push(sub.el);
   });
-  if (!items.length && read.length) body.push(h("p", { class: "allread" }, "All read."));
+  if (!items.length && read.length && !searching()) body.push(h("p", { class: "allread" }, "All read."));
   body.push(...readItemsEls(read));
-  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Sent", count: items.filter((it) => !itemDropped(it)).length, open: on, listId: "ab", btnId: "b-answered", body,
+  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Sent", count: items.filter((it) => !itemDropped(it)).length + (searching() ? read.length : 0), open: on, listId: "ab", btnId: "b-answered", body,
     toggle: () => { state.answeredOpen = !state.answeredOpen; render(); },
     sub: repoFirst(plan) + (SENT_MOVE === "sink" ? "Your sent answers, newest first." : "Sent before this visit, newest first.") + (on ? " Read items clear on their own at the next load." : stamps.length ? " Newest " + fmt(new Date(Math.max(...stamps)).toISOString()) + "." : "") });
 }
@@ -3315,9 +3483,7 @@ function answeredEl(items, place, read) {
 const holdingForMeta = () => state.items.length > 0 && !metaSettled();
 /* ---------- The filter bar ---------- */
 // The bar's elements are kept, so a select keeps its focus across a render. Option text is "<value> (<count over all open items>)". An option's value is "=" and the filter value, so the no-value choice ("=") is distinct from All ("").
-const fbar = { el: null, sels: {}, count: null };
-function clearFilters() { FILTERS.forEach((f) => { state.filter[f.k] = null; }); state.cleared = true; render(); if (fbar.count) fbar.count.focus({ preventScroll: true }); }
-const clearBtn = (id) => h("button", { class: "btn alt", type: "button", id, onclick: clearFilters }, "Clear filters");
+const fbar = { el: null, sels: {} };
 function setOptions(e, opts, value) {
   const sig = JSON.stringify(opts);
   if (e.sig !== sig) { e.sel.replaceChildren(...opts.map(([v, t]) => h("option", { value: v }, t))); e.sig = sig; }
@@ -3327,13 +3493,10 @@ function filterBar() {
   const open = openItems(), fs = FILTERS.filter((f) => filterShown(f, open));
   // With no open item the bar stays only for a filter drawn or set on this visit: a set one still hides answered items.
   if (!fs.length) return null;
-  if (!fbar.el) {
-    fbar.count = h("p", { class: "fcount", role: "status", tabindex: "-1" });
-    fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
-  }
+  if (!fbar.el) fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
   const selectOf = (key, name, set) => {
     let e = fbar.sels[key];
-    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + (key === "step" ? " fstep" : "") }, h("span", {}, name), sel) }; }
+    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => narrow(() => set(sel.value)) }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + (key === "step" ? " fstep" : "") }, h("span", {}, name), sel) }; }
     return e;
   };
   const kids = [];
@@ -3345,12 +3508,98 @@ function filterBar() {
     e.el.classList.toggle("on", val !== null);
     kids.push(e.el);
   });
-  const on = filterOn();
-  fbar.count.replaceChildren(...(on ? [h("span", {}, "Showing ", h("b", {}, String(open.filter(matchesFilter).length)), " of ", h("b", {}, String(open.length)), "."), clearBtn("fb-clear")]
-    : [h("span", {}, state.cleared ? "Filters cleared. Showing all " : "Showing all ", h("b", {}, String(open.length)), ".")]));
-  kids.push(fbar.count);
   reconcile(fbar.el, kids);
   return fbar.el;
+}
+/* ---------- The Find box ---------- */
+const finder = { back: 0, went: "", before: "", sentOpen: true, readOpen: false };
+const findBox = h("input", { id: "findq", type: "search", placeholder: "No. or words", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
+const findSays = h("span", { role: "status" }), findCount = h("p", { class: "fcount rest", tabindex: "-1" }, findSays);
+const findEl = h("div", { class: "rfind", role: "search" }, h("div", { class: "rfbox" }, h("label", { for: "findq" }, "Find"), findBox), findCount);
+const railTop = h("div", { class: "railpart" }), railBody = h("div", { class: "railpart" });
+// A read question sits behind Show N read items. Words find it there. Step and Repo alone leave it out, as they leave that list whole.
+const readFound = () => (searching() ? state.items.filter((i) => isSunk(i) && itemAway(i) && matchesFilter(i)) : []);
+const inReach = (i) => searching() || !itemAway(i);
+const sentFound = () => state.items.filter((i) => isAnswered(i) && inReach(i) && matchesFilter(i));
+// The count and the one Clear for the words, Step and Repo. It changes only when its words do, so a screen reader hears each count once.
+function renderFind() {
+  const on = filterOn(), open = openItems(), n = open.filter(matchesFilter).length, sent = on ? sentFound().length : 0;
+  findEl.classList.toggle("on", searching());
+  $("qView").classList.toggle("finding", searching());
+  const says = on ? "on " + n + " " + open.length + " " + sent : state.cleared ? "cleared " + open.length : "";
+  if (findCount.dataset.says === says) return;
+  findCount.dataset.says = says;
+  findCount.classList.toggle("rest", !says);
+  const words = on ? h("span", {}, "Showing ", h("b", {}, String(n)), " of ", h("b", {}, String(open.length)), ...(sent ? [", and ", h("b", {}, String(sent)), " sent"] : []), ".")
+    : says ? h("span", {}, "Cleared. Showing all ", h("b", {}, String(open.length)), ".") : null;
+  // Clear stays the same button while the count changes, so it keeps its focus.
+  const clear = $("fb-clear") || h("button", { class: "btn alt", type: "button", id: "fb-clear", onclick: clearFilters }, "Clear");
+  // Only the count is announced: Clear sits outside the part a screen reader hears.
+  reconcile(findSays, [words].filter(Boolean));
+  reconcile(findCount, [findSays, on ? clear : null].filter(Boolean));
+}
+// Every change of the words, Step or Repo runs through here.
+function narrow(change) {
+  const was = filterOn(), looked = searching(), at = scrollY;
+  change();
+  found.clear();
+  const on = filterOn(), top = parseFloat(getComputedStyle($("rail")).top) || 0;
+  // Once nothing narrows the list, the line says so where Clear was, so a second press lands on nothing.
+  state.cleared = !on && (was || state.cleared);
+  if (!was && on) { finder.back = at; finder.went = finder.before = ""; }
+  // In a search, went names only a question he went to in it. The one he went to before it waits in before.
+  const went = was && !on ? finder.went || finder.before : looked && !searching() ? finder.went : "";
+  const kept = went ? $(went) : null, y = kept ? kept.getBoundingClientRect().top : 0;
+  // A search opens the Sent part and its read questions. Each goes back to how he left it, unless he went to a question in it.
+  if (!looked && searching()) { finder.before = finder.went; finder.went = ""; finder.sentOpen = state.answeredOpen; finder.readOpen = state.showReadItems; state.answeredOpen = state.showReadItems = true; }
+  else if (looked && !searching()) {
+    const sought = went === finder.went ? kept : null;
+    state.answeredOpen = finder.sentOpen || !!(sought && sought.closest("#tier-answered"));
+    state.showReadItems = finder.readOpen || !!(sought && sought.closest("#readItemList"));
+    finder.went ||= finder.before;
+  }
+  render();
+  const now = kept && $(went), instant = (px) => scrollTo({ top: px, behavior: "instant" });
+  if (now) instant(scrollY + now.getBoundingClientRect().top - y);
+  else if (was && !on) instant(finder.back);
+  // Typing deep in the page shortens it, so the list's top comes under the header and the box does not jump.
+  else if (on && matchMedia("(min-width: 961px)").matches) { const to = $("list").getBoundingClientRect().top + scrollY - top; if (scrollY > to) instant(to); }
+  $("rail").scrollTop = 0;
+  fitRail();
+}
+function clearFilters() { narrow(() => { findBox.value = state.q = ""; FILTERS.forEach((f) => { state.filter[f.k] = null; }); }); findCount.focus({ preventScroll: true }); }
+// Goes to a question: its card, or its line in the Sent part, which opens first.
+function goItem(it, focus) {
+  const away = itemAway(it) && !state.showReadItems;
+  if (away || (isSunk(it) && !withTriage(it) && !state.answeredOpen)) { state.answeredOpen = true; if (away) state.showReadItems = true; render(); }
+  finder.went = $("item-" + it.id) ? "item-" + it.id : "line-" + it.n;
+  jump(finder.went);
+  const f = focus && ($("wl-" + it.id) || $("lrow-" + it.id) || $("t-" + it.id));
+  if (f) f.focus({ preventScroll: true });
+}
+const typed = () => narrow(() => { state.q = findBox.value; });
+// A composed character (an accent, a Japanese word) narrows once it is whole.
+findBox.addEventListener("input", (e) => { if (!e.isComposing) typed(); });
+findBox.addEventListener("compositionend", typed);
+findBox.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if (e.key === "Escape" && findBox.value) { e.preventDefault(); findBox.value = ""; typed(); }
+  if (e.key !== "Enter" || !searching()) return;
+  e.preventDefault();
+  // The exact number first, else the first match as the list draws it.
+  const ws = findWords(), exact = ws.length === 1 ? state.items.find((i) => String(i.n) === ws[0].replace("#", "") && inReach(i) && matchesFilter(i)) : null;
+  const first = railBody.querySelector(".nchip.hit:not(.out)"), it = exact || (first && state.items.find((i) => "c-" + i.id === first.id));
+  if (it) goItem(it, true);
+});
+$("list").addEventListener("focusin", (e) => { const c = filterOn() && e.target.closest("[id^='item-'], [id^='line-']"); if (c) finder.went = c.id; });
+// The sentence of a list the words and the filters leave empty.
+function emptyWords() {
+  if (!searching()) return ["No open item matches these filters. Clear shows every item again."];
+  const sent = sentFound().length;
+  if (sent) return ["No open question matches. " + (sent === 1 ? "One that you sent does" : sent + " that you sent do") + ", below."];
+  const f = FILTERS.filter(isSet).map((x) => (x.k === "step" && !state.filter.step ? "no step" : x.name.toLowerCase() + " " + x.word(state.filter[x.k]))).join(" and ");
+  const more = f ? state.items.filter(byWords).length : 0;
+  return ["No question matches ", h("b", {}, state.q.trim()), f ? " in " + f : "", ". ", more ? "Without the filter, " + more + (more === 1 ? " does." : " do.") : "Clear shows every question again."];
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const svgEl = (markup) => { const d = document.createElement("span"); d.innerHTML = markup; return d.firstChild; };
@@ -3375,8 +3624,9 @@ function renderList() {
   // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
   const anyTier = TIERS.some((T) => by[T.k].length);
   if (anyTier) { const pl = placedLine(); if (pl) want.push(pl); }
-  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, "No open item matches these filters. Clear filters above shows every item again.")));
-  else if (!state.items.length || !anyTier) {
+  if (filterOn() && !anyTier && (openItems().length || searching())) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
+  // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
+  else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
     want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
   }
   const live = new Set();
@@ -3431,7 +3681,7 @@ function renderList() {
     reconcile(te.el, [te.head, ...body]);
     want.push(te.el);
   }
-  const read = state.items.filter((it) => isSunk(it) && itemAway(it));
+  const read = searching() ? readFound() : state.items.filter((it) => isSunk(it) && itemAway(it));
   if (by.answered.length || read.length) want.push(answeredEl(by.answered, place, read));
   if (state.rulings.length) want.push(rulingsEl());
   const open = new Set(answerable().map((i) => i.id));
@@ -3517,7 +3767,7 @@ const stripAll = h("button", { class: "btn alt rs-all", type: "button", id: "rs-
   if (li) li.firstElementChild.focus({ preventScroll: true });
 } });
 const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList, stripAll, stripRoom);
-// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none, and an open or focused row is never hidden.
+// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none. An open or focused row, or one with words not sent, is never hidden.
 // A hidden tab has no layout, so nothing is hidden there; the list's size observer fits it once it shows.
 function fitStrip() {
   const rows = [...stripList.children];
@@ -3528,7 +3778,7 @@ function fitStrip() {
     let used = 0;
     const past = rows.findIndex((li, i) => (used += li.firstElementChild.offsetHeight) > room && i > 0);
     if (past >= 0) cut = past;
-    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body") || li.contains(document.activeElement))) cut = i + 1; });
+    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body, .uns") || li.contains(document.activeElement))) cut = i + 1; });
   }
   rows.forEach((li, i) => { li.hidden = i >= cut; });
   stripAll.hidden = cut >= rows.length;
@@ -3545,10 +3795,24 @@ function focusRow(id) {
 }
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
+// The row keys he typed in from the strip, in this browser. Such a row stays while its box holds words, so words typed on a card or in the Ask area bring none back.
+const rowTyped = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowTyped") || "{}"); } catch (e) { return {}; } })();
+const setRowTyped = (key, on) => { if (!!rowTyped[key] === on) return; if (on) rowTyped[key] = 1; else delete rowTyped[key]; try { localStorage.setItem("waiting.rowTyped", JSON.stringify(rowTyped)); } catch (e) {} };
+// The words a row holds and has not sent, from the draft its route sends.
+function unsentWords(r) {
+  if (!rowTyped[r.key]) return "";
+  const route = r.it ? stripRoute(r.it) : "about";
+  const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
+  return String(raw || "").trim();
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
-  return [...items, ...asks].filter((r) => r.unread || strip.kept[r.key]).sort((a, b) => b.at - a.at);
+  const all = [...items, ...asks];
+  // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
+  if (routeSure() && !askState.busy)
+    all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
+  return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3601,6 +3865,12 @@ function stripTarget(r) {
     },
   };
 }
+// What is typed in a row's box marks the row, and an emptied box unmarks it.
+function markTyped(t) {
+  const input = t.input;
+  t.input = (v) => { setRowTyped(t.k, !!v.trim()); input(v); };
+  return t;
+}
 function openStripBox(r) {
   const s = askState, a = s.sent, box = stripBox(r.key);
   // As openReply does: a result line that is over, or an Undo that is not live, is dropped at the next Reply press.
@@ -3637,7 +3907,7 @@ function paintStripLines(sp = lineSpec()) {
 // `named` puts the sender on the row: the first row of each run from one sender. A sender that every row shares is named in the strip's head instead.
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
-  const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
+  const unsent = unsentWords(r), pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
   const kept = !!it && !!keptOf(it);
   // Before the filing receipt a kept pick is only on its way: the row says what the card says.
@@ -3664,7 +3934,8 @@ function replyRow(r, named) {
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
+        h("span", { class: "rs-lead" }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
+          : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       pick ? h("p", { class: "rs-you" }, pick) : null,
@@ -3675,7 +3946,7 @@ function replyRow(r, named) {
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(stripTarget(r)) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
@@ -3692,8 +3963,9 @@ function renderStrip() {
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
   const caret = focusId && a0.tagName === "TEXTAREA" ? [a0.selectionStart, a0.selectionEnd] : null;
   const shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
-  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || replyFrom(list[i - 1]) !== replyFrom(r))));
-  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
+  // A row that reads "Not sent" names no sender, so the next row from that sender names it.
+  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || !!unsentWords(list[i - 1]) || replyFrom(list[i - 1]) !== replyFrom(r))));
+  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it" + (rows.some(unsentWords) ? ", unless a reply is not sent." : ".")));
   stripList.replaceChildren(...run(rows));
   stripAll.textContent = "Show all " + rows.length + " replies";
   if (!stripEl.isConnected) $("replies").append(stripEl);
@@ -3713,17 +3985,33 @@ function readReplies() {
   jump("rstrip"); stripEl.focus({ preventScroll: true });
 }
 
+// One strip for the failed reads. It is built once and only its sentences change, so a redraw announces nothing again.
+const unreadWords = h("span", {});
+const unreadEl = h("section", { class: "rstrip unk", "aria-labelledby": "unreadH" },
+  h("div", { class: "rs-h" }, h("h2", { id: "unreadH" }, "Part of this page could not be read")),
+  h("p", { class: "rs-empty" }, unreadWords, " ", h("button", { class: "linkbtn", type: "button", onclick: () => location.reload() }, "Try again")));
+function renderUnread() {
+  // With no question drawn, only the first sentence is true. With the questions drawn before their read failed, none is missing but a newer one.
+  const none = feed.failed.has("items") && !state.items.length;
+  const says = Object.keys(UNREAD_SAYS).filter((k) => feed.failed.has(k) && (!none || k === "items")).map((k) => (k === "items" && !none ? "A newer question may be missing here." : UNREAD_SAYS[k])).join(" ");
+  if (!says) { unreadEl.remove(); return; }
+  if (unreadWords.textContent !== says) unreadWords.textContent = says;
+  if (!unreadEl.isConnected) $("unread").append(unreadEl);
+}
+
 /* ---------- Overview ---------- */
 function jump(id) { const el = $(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 // The wide rail chip shows `short` when it is a text of 24 characters or fewer, else the title (cut with an ellipsis by the chip).
 const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.short.trim().length <= 24 ? it.short.trim() : it.title;
 function renderRail() {
   if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
-  const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && rail.contains(active) ? active.id : "";
+  const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && (railTop.contains(active) || railBody.contains(active)) ? active.id : "";
+  // The parts and the Find box go in once. After that only the two parts are filled again.
+  if (railTop.parentNode !== rail) rail.replaceChildren(railTop, findEl, railBody, scrollCue());
   // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
   // A kept pick is sent though its question is open, unless a change of it is ready to go.
   const keptSent = (i) => !!keptOf(i) && !(state.changing[i.id] && draftReady(i));
-  const total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
@@ -3732,7 +4020,9 @@ function renderRail() {
   // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (isSunk(it) && !withTriage(it) && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
+    h("span", { class: "no" }, looking && findWords().some((w) => byNumber(it, w)) ? h("mark", { class: "fm" }, String(it.n)) : String(it.n)),
+    h("span", { class: "nt" }, looking ? marked(it.title) : shortOf(it), looking && findOf(it).ok && findOf(it).why ? h("span", { class: "nw" }, marked(findOf(it).why)) : null), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -3758,17 +4048,20 @@ function renderRail() {
   });
   if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
   // The Sent row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
-  const ans = answeredOrder(by.answered).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
+  const ans = answeredOrder([...by.answered.filter((it) => !itemDropped(it)), ...readFound()]), ansPlan = answeredPlan(ans);
   if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " sent", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Sent", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
   // One row for the rulings: no chips, so a ruling never counts as open or sent.
   if (state.rulings.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-ruled", "aria-label": state.rulings.length + (state.rulings.length === 1 ? " ruling" : " rulings") + ", Arbiter rulings", onclick: (e) => { e.preventDefault(); state.rulingsOpen = true; render(); jump("tier-ruled"); } }, glyph("ruled"), "Arbiter rulings", h("span", { class: "ct" }, String(state.rulings.length)))));
   kids.push(askRailRow());
   // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
   if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
-  const was = rail.innerHTML;
-  rail.replaceChildren(...kids, scrollCue());
+  const was = railTop.innerHTML + railBody.innerHTML + findCount.dataset.says;
+  findEl.hidden = !total;
+  renderFind();
+  railTop.replaceChildren(...kids.slice(0, total ? 1 : 0));
+  railBody.replaceChildren(...kids.slice(total ? 1 : 0));
   // A render that changes nothing reads no layout: the page renders once a second.
-  if (rail.innerHTML !== was) fitRail();
+  if (railTop.innerHTML + railBody.innerHTML + findCount.dataset.says !== was) { rail.style.setProperty("--find-h", findEl.offsetHeight + 8 + "px"); fitRail(); }
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
 // The rail ends above the send bar and no lower than the row it shares with the list. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
@@ -3806,7 +4099,7 @@ function renderBar() {
     h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
     const needs = answerable().filter((i) => !isAnswered(i) && needsNote(i));
-    if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your filters"); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
+    if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your " + [searching() && "search", FILTERS.some(isSet) && "filters"].filter(Boolean).join(" and ")); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
     if (needs.length) parts.push(nList(needs.map((i) => i.n)) + (needs.length === 1 ? " needs a note before it can go. " : " need a note before they can go. "));
     if (left) parts.push(h("b", {}, String(left)), left === 1 ? " stays open." : " stay open.");
     if (state.items.length && !open.length) parts.push(h("b", {}, "All answered."));
@@ -3921,14 +4214,27 @@ async function sendAll(list, solo, words) {
   // The rows whose box this Send closes, so its Undo opens them again.
   const boxed = new Set([...st, ...adds].filter((it) => stripBox("i-" + it.id).open).map((it) => it.id));
   const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
+  // With the answers not yet read, or their read failed, the page cannot tell what is saved, so each answer is read again before its write.
+  const unseen = !feed.answers || feed.failed.has("answers"), held = [];
   try {
     const can = await canTell();
     const at = new Date().toISOString();
     let refused = false;
     for (const it of st) {
-      const d = words ? { note: state.draft[it.id].note } : eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
-      try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
-      catch (e) {
+      const d = words ? { note: state.draft[it.id].note } : eff(it);
+      let body, prior = state.answers[it.id] || null;
+      try {
+        if (unseen) {
+          const cur = await state.db.collection("answers").doc(it.id).get(), live = cur.exists ? cur.data() : null;
+          // A saved answer the page does not show is left alone. The page then shows it.
+          if (savedAs(it, live) && !(prior && newestTime(prior) === newestTime(live))) { state.answers[it.id] = live; held.push(it.n); continue; }
+          // A close keeps the kept pick of the stored record, so the body is built from what was just read.
+          if (live) state.answers[it.id] = live;
+          prior = live;
+        }
+        body = answerBody(it, d, at);
+        await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body));
+      } catch (e) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
@@ -3940,7 +4246,7 @@ async function sendAll(list, solo, words) {
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
       // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
       const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
-      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      wrote.push({ it, prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
       state.answers[it.id] = body; delete state.notice[it.id];
       if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
       delete state.changing[it.id];
@@ -3954,11 +4260,16 @@ async function sendAll(list, solo, words) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), changing: done.changing, added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
     saveDraft();
+    if (held.length) {
+      const says = nList(held) + (held.length === 1 ? " already has a saved answer, so it was not sent." : " already have saved answers, so they were not sent.");
+      if (Array.isArray(state.barNote)) state.barNote.push(h("span", { class: "rest" }, " " + says));
+      else state.barNote = state.barNote ? state.barNote + " " + says : says;
+    }
     const folded = wrote.find((w) => w.folds);
     const panel = wrote.length ? openSent(wrote, at, folded && folded.it, !solo) : null;
     // A line that took added text stays where it is, and so does a folded card, so no hold follows either.
@@ -4271,6 +4582,7 @@ async function undoSend(p) {
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
     if (w.added) state.add[w.it.id] = w.added;
+    if (w.typed) setRowTyped("i-" + w.it.id, true);
     if (w.boxed) { const k = "i-" + w.it.id; stripBox(k).open = true; strip.open[k] = strip.kept[k] = true; }
     undone.push(w);
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
@@ -5025,6 +5337,9 @@ async function sendAsk(rk, row) {
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
   const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
   if (sent) {
+    // The strip row he typed these words in, if any, so Undo marks it again.
+    const marked = row ? row.key : rp ? "a-" + rk : "";
+    if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
     askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
@@ -5075,6 +5390,7 @@ async function undoAsk() {
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
     clearInterval(askTimer); s.sent = null; s.line = { kind: "undone", n: gone.length, where: a.where };
+    if (a.typed) setRowTyped(a.typed, true);
     if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; if (row) { stripBox(row).open = true; strip.open[row] = strip.kept[row] = true; } else rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
     else $("askText").focus({ preventScroll: true });
   }
@@ -5092,6 +5408,8 @@ async function copyAsk(only) {
 }
 $("askAdd").addEventListener("click", addAsk);
 $("askSend").addEventListener("click", () => sendAsk());
+// The form sends nothing itself, so a submit must not reload the page. A listener, as the hosted page's policy runs no inline handler.
+$("askForm").addEventListener("submit", (e) => e.preventDefault());
 $("askText").addEventListener("input", () => { clearAskNotes(); saveAskDraft(); renderAskForm(); renderLine(); renderStack(); });
 
 /* ---------- Designs: each mockup is stored whole in this page and shown in a sandboxed frame ---------- */
@@ -5104,16 +5422,113 @@ const stateWords = (s) => s.replace(/-/g, " ");
 const designTitle = (d) => d.label + (stateOf(d) ? ", " + stateWords(stateOf(d)) : "");
 const stateHash = (s) => "s=" + encodeURIComponent(s);
 // The script goes after the doctype, never before it, so the mockup keeps standards mode.
-function withState(html, state) {
+function withState(html, state, own = (text) => text) {
   if (!state) return html;
-  const sc = "<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>", m = /^\s*<!doctype[^>]*>/i.exec(html);
+  const sc = own("<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>"), m = /^\s*<!doctype[^>]*>/i.exec(html);
   return m ? m[0] + sc + html.slice(m[0].length) : sc + html;
 }
 const allDesigns = () => state.items.filter((it) => !isAnswered(it)).flatMap((it) => designsOf(it).map((d) => ({ ...d, it })));
+/* The hosted page's mockups: a design entry names a git file at a commit, and GET /design gives its text, which goes into DESIGN_HTML for the
+   readers of designData. The claude.ai page calls none of this. */
+// The served page's policy runs only a script that carries this load's nonce, in a srcdoc frame too.
+const NONCE = (document.currentScript && document.currentScript.nonce) || "";
+// One attribute of a start tag, from after the tag's name or the attribute before.
+const TAG_ATTR = /[\s\/]*([^\s\/>][^\s\/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?/y;
+// `doc` with the nonce on each script tag, in place of any it had, and no other change. The browser's parser says which "<script" is a tag: each one is marked in a
+// copy, and only a mark that parses as a script element's attribute counts.
+function withNonce(doc) {
+  if (!NONCE) return doc;
+  const ends = [...doc.matchAll(/<script(?=[\s\/>])/gi)].map((m) => m.index + m[0].length);
+  const insert = (at, text) => at.reduceRight((out, i, n) => out.slice(0, i) + text(n) + out.slice(i), doc);
+  const tags = new Set(), look = (root) => {
+    root.querySelectorAll("script").forEach((e) => [...e.attributes].forEach((a) => { if (a.name.startsWith("data-wpn-")) tags.add(+a.name.slice(9)); }));
+    root.querySelectorAll("template").forEach((t) => look(t.content));
+  };
+  look(new DOMParser().parseFromString(insert(ends, (n) => " data-wpn-" + n), "text/html"));
+  // A tag that keeps a nonce of its own beside the page's has two, and the browser then takes neither: its own goes.
+  return ends.filter((end, n) => tags.has(n)).reduceRight((out, i) => {
+    const rest = out.slice(i);
+    let kept = "", to = 0, a;
+    TAG_ATTR.lastIndex = 0;
+    while ((a = TAG_ATTR.exec(rest))) { if (a[1].toLowerCase() !== "nonce") kept += a[0]; to = TAG_ATTR.lastIndex; }
+    return out.slice(0, i) + ' nonce="' + NONCE + '"' + kept + rest.slice(to);
+  }, doc);
+}
+// One of this page's own scripts, with the nonce. Each one starts with "<script>".
+const ownScript = (text) => (NONCE && hostConfig() ? '<script nonce="' + NONCE + '"' + text.slice("<script".length) : text);
+// Each mockup held, as a card frame draws it: with the nonce, put on once, when it is read.
+const FRAMED = {};
+/* The hosted page's mockups go into DESIGN_HTML under designKey. MOCKS holds each one asked for and not held: `read` is its read in flight, or null
+   once it failed, and `first` says it is the first try. */
+const MOCKS = new Map(), MOCK_READS = 4, FIRST_TRY_MS = 5000, MOCK_MISSING = "This design is missing from the page.";
+let mockBusy = 0;
+const mockQueue = [];
+// What a frame says in place of a mockup not held.
+const noteOf = (key) => (MOCKS.has(key) ? "This design was not read" : MOCK_MISSING);
+const noteDoc = (text) => "<p style='font:15px system-ui;padding:20px'>" + text + "</p>";
+/* On the hosted page a "#" link in a srcdoc frame resolves against the hosting page and would load it into the frame. It sets the frame's own
+   hash instead, unless the mockup's own handler keeps the click. */
+const LINK_SCRIPT = '<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href^=\'#\'],area[href^=\'#\']");if(!a)return;var own=e.defaultPrevented;e.preventDefault();e.preventDefault=function(){own=true};setTimeout(function(){if(!own)location.hash=a.getAttribute("href").slice(1)},0)},true)<\/script>';
+/* The full-size windows still to fill: each GET /frame window this page opened, with the design it shows. A window is sent only the mockup's
+   HTML with its state, or the words that stand in for it, and is forgotten once it has the mockup. */
+let FULL = [];
+function fillFull() {
+  FULL = FULL.filter((x) => {
+    if (x.win.closed) return false;
+    if (!x.ready) return true;
+    const html = DESIGN_HTML[x.key];
+    x.win.postMessage(html != null ? { wframe: "mockup", html: withState(html, x.state) } : { wframe: "note", note: noteOf(x.key) }, location.origin);
+    return html == null;
+  });
+}
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.wframe !== "ready") return;
+  const x = FULL.find((f) => f.win === e.source);
+  if (x) { x.ready = true; fillFull(); }
+});
+// One read, four at a time. Anything but a 200 in time is a failed read.
+async function readMock(m, item, d, key) {
+  if (mockBusy < MOCK_READS) mockBusy++; else await new Promise((go) => mockQueue.push(go));
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), m.first ? FIRST_TRY_MS : HOST_POLL_MS);
+  let html = null;
+  try {
+    const q = new URLSearchParams({ addr: hostConfig().addr, item, design: d.slug, commit: d.commit });
+    const res = await fetch("/design?" + q, { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store", signal: stop.signal });
+    const text = await res.text(); // read on every status: an unread body leaves the request open
+    if (res.status === 200) html = text;
+  } catch (e) {}
+  clearTimeout(timer);
+  const next = mockQueue.shift(); if (next) next(); else mockBusy--;
+  if (html === null) { m.read = null; return; }
+  FRAMED[key] = withNonce(html); DESIGN_HTML[key] = html; MOCKS.delete(key);
+  if (state.loaded) { render(); fillFull(); }
+}
+// Reads each mockup the items name that is not held, and shares a read in flight. Resolves once the first tries have ended: a retry is not waited for.
+function holdDesigns(items) {
+  const wait = [];
+  for (const it of items) {
+    const seen = new Set(); // GET /design answers with the item's first design of a slug
+    for (const d of Array.isArray(it.designs) ? it.designs : []) {
+      if (!d || seen.has(d.slug)) continue;
+      seen.add(d.slug);
+      const key = designKey(d);
+      if (!key || DESIGN_HTML[key] != null) continue;
+      const was = MOCKS.get(key), m = was && was.read ? was : { first: !was };
+      if (m !== was) { MOCKS.set(key, m); m.read = readMock(m, it.id, d, key); }
+      if (m.first) wait.push(m.read);
+    }
+  }
+  return Promise.all(wait);
+}
 // A mockup is drawn FIT_W wide, as a phone is, and scaled to the width it has. It reports its own height, so none of it is cut.
 const MIN_PIC = 120; // a capped picture is never narrower than this, however tall the mockup
 const PHONE_H = 844; // a picture that scrolls draws as wide as a FIT_W x PHONE_H phone picture gets in its box
 const FIT_W = 390;
+const READING = 0.68; // below this scale a mockup's text cannot be read on a phone
+const onPhone = () => window.matchMedia("(max-width: 520px)").matches;
+// A two-screen device shows two halves, with the fold at half its drawn width.
+const twoScreen = (device) => /\bduo\b.*\b(open|unfolded)\b/i.test(String(device || ""));
+const crossesFold = (box, dw) => !box || (box.x < dw / 2 && box.x + box.w > dw / 2);
 // The smallest box that holds every box given, or null for none.
 const unionBox = (bs) => (bs.length ? bs.reduce((a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; }) : null);
 let FITS = [];
@@ -5129,66 +5544,97 @@ const fitScript = (focus) => '<script>(function(){var F=' + JSON.stringify(focus
 // `size` ({w, h}) is the declared size of what the card shows: the focused element, else the whole mockup. It holds the height until the mockup reports its own.
 // `drawn` is the width in mockup pixels the design is laid out at (default FIT_W). The frame has that width, and the scale is the width it has divided by it.
 // `head` (the viewer's) runs before each fit, and the same observer watches the viewer title, so a caption shown or hidden is fitted around.
-function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH) {
+function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH, device) {
   const DW = drawn > 0 ? drawn : FIT_W, key = slug + "|" + (focus || "") + (state ? "|" + state : "");
+  // `last` is the key without its commit, so a new drawing starts at the size of the one before. A note in place of a hosted mockup takes no size.
+  const last = key.replace(/@[0-9a-f]{40}\|/, "|"), note = !!hostConfig() && DESIGN_HTML[slug] == null;
   const f = h("iframe", { class: "dframe dfit", title, sandbox: "allow-scripts" });
-  f.srcdoc = withState(DESIGN_HTML[slug] || "<p style='font:15px system-ui;padding:20px'>This design is missing from the page.</p>", state) + LIGHT_SCRIPT + fitScript(focus);
+  f.srcdoc = note ? noteDoc(noteOf(slug))
+    : withState((hostConfig() ? FRAMED : DESIGN_HTML)[slug] || noteDoc(MOCK_MISSING), state, ownScript) + ownScript(LIGHT_SCRIPT) + ownScript(fitScript(focus)) + (hostConfig() ? ownScript(LINK_SCRIPT) : "");
   f.style.width = DW + "px";
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
   const wrap = h("div", { class: "dfitwrap" + (inert ? " inert" : ""), ...(maxH ? { tabindex: "-1", "aria-hidden": "true" } : {}) }, ...(maxH ? [h("div", { class: "dtop" }), sizer, scrollCue()] : [f]));
-  if (maxH) { f.inert = true; wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true }); }
+  if (maxH) f.inert = true;
+  wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true });
   let po;
   const fit = () => {
     if (head) head();
-    const c = FIT[key], ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
-    let box = focus ? (c && c.f) || (size ? { x: 0, y: 0, w: size.w, h: size.h } : null) : null;
+    const c = note ? null : FIT[key] || FIT[last], sz = note ? null : size, ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
+    let box = focus ? (c && c.f) || (sz ? { x: 0, y: 0, w: sz.w, h: sz.h } : null) : null;
+    // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
+    const crosses = !window.__noSlide && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
+    const folded = !!maxH && crosses;
+    if (folded) box = null;
     // The viewer's Whole screen drops the part; a wipe gives both its pictures one box.
     if (wrap.pair) box = unionBox(wrap.pair.map((k) => FIT[k] && FIT[k].f).filter(Boolean));
     if (wrap.whole) box = null;
-    const ht = c ? c.h : (!focus && size ? size.h : 200);
+    const ht = c ? c.h : (!focus && sz ? sz.h : 200);
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
+    // On a phone, a picture drawn wider than a phone keeps reading size and slides, on its card and in the view, where its width alone would take it under. Height never decides this.
+    // A card that says to open its shot does not slide, and Whole screen fits the picture. wrap.wide holds whether it slides with Whole screen off, for the viewer's button.
+    // The design check sets __noSlide, which turns off this slide and the fold rule above, so its floor judges each part
+    // fitted to the card width, as a wide screen draws it. No reader's page sets it.
+    wrap.wide = !window.__noSlide && !folded && DW > FIT_W && onPhone() && ww / bw < READING;
+    const slide = wrap.wide && !wrap.whole;
+    if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
     const scroll = !!maxH && Math.ceil(Math.max(box ? box.h : ht, 1) * sc) > maxH + 1;
     if (maxH) wrap.classList.toggle("scroll", scroll);
+    wrap.classList.toggle("slide", slide);
+    if (!slide) wrap.scrollLeft = 0;
     const g = scroll && wrap.isConnected ? Math.max(wrap.offsetWidth - wrap.clientWidth - 2, 0) : 0; // the scrollbar's gutter, plus any border past 1px; the box grows by it so the scrollbar takes none of the picture's width
     // At the floor scale a tall picture is too narrow to read, so it widens to a phone picture's width. The column is floored, as clientWidth rounds up and the box would pass it.
-    const room = scroll && wrap.parentElement ? Math.max(Math.floor(wrap.parentElement.getBoundingClientRect().width) - 2 - g, 1) : Infinity;
-    if (scroll) sc = Math.min(maxScale || 1, room / bw, maxH * FIT_W / PHONE_H / bw);
+    const room = scroll && !slide && wrap.parentElement ? Math.max(Math.floor(wrap.parentElement.getBoundingClientRect().width) - 2 - g, 1) : Infinity;
+    if (scroll && !slide) sc = Math.min(maxScale || 1, room / bw, maxH * FIT_W / PHONE_H / bw);
     const pw = Math.min(Math.ceil(bw * sc), room); // ceil can pass the room by 1px from float error
+    let bar = 0; // the sideways scrollbar's height, which the box grows by
     if (maxH) {
-      wrap.style.width = pw + 2 + g + "px";
+      wrap.style.width = (slide ? ww + 2 : pw + 2 + g) + "px";
       sizer.style.width = pw + "px"; sizer.style.height = Math.ceil((box ? box.h : ht) * sc) + "px";
-      const o = wrap.closest(".opic"); if (o) picHint(o, scroll);
+      const o = wrap.closest(".opic"); if (o) { foldNote(o, folded); picHint(o); }
       if (!po && wrap.parentElement && window.ResizeObserver) { po = new ResizeObserver(fit); po.observe(wrap.parentElement); }
     }
+    if (slide && wrap.isConnected) bar = Math.max(wrap.offsetHeight - wrap.clientHeight - 2, 0);
     f.style.height = ht + "px";
     // The viewer centres a part narrower than its stage.
     const mid = box && !maxH ? Math.max((ww - box.w * sc) / 2, 0) : 0;
     f.style.transform = (box ? "translate(" + (mid - box.x * sc) + "px," + -box.y * sc + "px) " : "") + "scale(" + sc + ")";
     if (scroll) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = maxH + "px"; }
-    else if (c || !size) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + "px"; }
+    else if (c || !sz || slide) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + bar + "px"; }
     else {
       // Declared size only: the height follows the width by aspect ratio, so the first paint is already the right height.
-      const dw = focus ? size.w : DW;
-      wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + size.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(size.h * (maxScale || 1))) + "px";
+      const dw = focus ? sz.w : DW;
+      wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + sz.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(sz.h * (maxScale || 1))) + "px";
     }
-    if (scroll) picEdges(wrap);
+    if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
-  FITS.push({ f, key, fit });
+  FITS.push({ f, key, last, fit });
   if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(wrap); if (head) ro.observe($("dTitle")); }
   fit(); return wrap;
 }
 const SCROLL_HINT = ". Arrow keys scroll its picture";
-// A picture that scrolls says so in its button's name. A repaint copies the plain name back, so it is set again.
-function picHint(o, on = !!o.querySelector(".dfitwrap.scroll")) { const l = (o.getAttribute("aria-label") || "").replace(SCROLL_HINT, "") + (on ? SCROLL_HINT : ""); if (l !== o.getAttribute("aria-label")) o.setAttribute("aria-label", l); }
+const FOLD_HINT = "Open to read across the fold";
+// A picture that scrolls or slides, or one to open to read, says so in its button's name. A repaint copies the plain name back, so it is set again.
+function picHint(o) {
+  const w = o.querySelector(".dfitwrap"), on = !!w && (w.classList.contains("scroll") || w.classList.contains("slide"));
+  const l = (o.getAttribute("aria-label") || "").replace(SCROLL_HINT, "").replace(". " + FOLD_HINT, "") + (o.querySelector(".ofold") ? ". " + FOLD_HINT : "") + (on ? SCROLL_HINT : "");
+  if (l !== o.getAttribute("aria-label")) o.setAttribute("aria-label", l);
+}
+// The line under a two-screen shot whose part does not fit one half.
+function foldNote(o, on) {
+  const old = o.querySelector(".ofold"), view = o.querySelector(".view");
+  if (!on) { if (old) old.remove(); } else if (!old && view) view.before(h("span", { class: "ofold", "aria-hidden": "true" }, FOLD_HINT));
+}
 function scrollCue() { return h("div", { class: "dcue", "aria-hidden": "true" }, h("span", { class: "dmore" }, "↓ More")); }
-// Marks a box that scrolls: a picture's shade at the top shows once it is scrolled, and the cue (a picture's or the rail's) goes at its end.
-function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); }
+// Marks a box that scrolls or slides: a picture's shade at the top shows once it is scrolled, the cue (a picture's or the rail's) goes at its end, and the right edge's fade goes once slid to the end.
+function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); w.classList.toggle("at-right", w.scrollLeft + w.clientWidth >= w.scrollWidth - 1); }
 // While the picture's button has focus, the arrow, page and end keys scroll a picture that scrolls. At an end the key is left to the page.
 function picKeys(e, w) {
+  const across = w.classList.contains("slide") && { ArrowLeft: -40, ArrowRight: 40 }[e.key];
+  if (across) { const sl = w.scrollLeft; w.scrollLeft = sl + across; if (w.scrollLeft !== sl) e.preventDefault(); return; }
   if (!w.classList.contains("scroll")) return;
   const st = w.scrollTop, pg = w.clientHeight - 40;
   const to = { ArrowDown: st + 40, ArrowUp: st - 40, PageDown: st + pg, PageUp: st - pg, Home: 0, End: w.scrollHeight }[e.key];
@@ -5200,7 +5646,7 @@ window.addEventListener("message", (e) => {
   const d = e.data; if (!d || d.dfit !== 1 || typeof d.h !== "number") return;
   FITS = FITS.filter((x) => x.f.isConnected);
   const m = FITS.find((x) => x.f.contentWindow === e.source); if (!m) return;
-  FIT[m.key] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
+  FIT[m.key] = FIT[m.last] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
   FITS.filter((x) => x.key === m.key).forEach((x) => x.fit());
 });
 // The sheet's frames are built once and only shown or hidden, so paging never reloads a mockup and closing leaves the list where it was.
@@ -5213,7 +5659,7 @@ const openStateLabel = (d) => "Open the " + stateWords(stateOf(d)) + " state of 
 let dWhole = false, dWipe = false, wipeAt = 0.5;
 const wideView = window.matchMedia("(min-width: 961px)");
 const stageHead = () => { capFit(); requestAnimationFrame(wipeSize); };
-function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label; if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d)); $("dStage").append(STAGE[k]); } return STAGE[k]; }
+function stageFrame(d) { const k = drawnAs(d) + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(designKey(d), designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
 // The design a wipe compares with: the next option's, at the same width where it has one. Only the viewer of one item knows its options.
 function wipeOther(d) {
   const keys = [...new Set(dList.map((x) => x.optKey).filter(Boolean))];
@@ -5247,20 +5693,22 @@ function showDesign(i) {
   const other = wideView.matches ? wipeOther(d) : null, wiping = dWipe && !!other;
   Object.values(STAGE).forEach((f) => { f.classList.add("off"); f.classList.remove("dover"); f.pair = null; });
   const a = stageFrame(d), b = wiping ? stageFrame(other) : null;
-  [a, b].forEach((f) => { if (f) { f.classList.remove("off"); f.whole = dWhole; if (b) f.pair = [a.fitKey, b.fitKey]; } });
+  [a, b].forEach((f) => { if (f) { f.classList.remove("off"); f.scrollLeft = 0; f.whole = dWhole; if (b) f.pair = [a.fitKey, b.fitKey]; } });
   if (b) b.classList.add("dover");
   $("dStage").classList.toggle("wiping", wiping); $("dLine").hidden = !wiping;
   $("dTagA").textContent = wiping ? d.label : ""; $("dTagB").textContent = wiping ? other.label : "";
   $("dHint").textContent = wiping ? "Drag the line to wipe between two options." : "";
   $("dWipe").hidden = !other; $("dWipe").textContent = wiping ? "End wipe" : "Wipe";
-  $("dWhole").hidden = !d.part; $("dWhole").textContent = dWhole ? "Back to the part" : "Whole screen";
-  $("dFoot").hidden = !other && !d.part;
   setWipe(wipeAt);
   FITS.forEach((x) => x.fit()); // a frame fitted while hidden has no width; fit now, not at a later resize callback
+  // Whole screen shows where there is a part to drop or a slide to fit. Only a fitted frame knows whether it slides.
+  $("dWhole").hidden = !d.part && !a.wide; $("dWhole").textContent = !dWhole ? "Whole screen" : d.part ? "Back to the part" : "Reading size";
+  $("dFoot").hidden = !other && $("dWhole").hidden;
 }
 $("dWhole").onclick = () => { dWhole = !dWhole; showDesign(dAt); };
 $("dWipe").onclick = () => { dWipe = !dWipe; showDesign(dAt); };
-wideView.addEventListener("change", () => { if (!$("dsheet").hidden) showDesign(dAt); });
+// Each width that changes what the foot offers draws the view again, so a turned phone keeps no stale button.
+[wideView, window.matchMedia("(max-width: 520px)")].forEach((q) => q.addEventListener("change", () => { if (!$("dsheet").hidden) showDesign(dAt); }));
 $("dSep").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
@@ -5284,6 +5732,8 @@ function openViewer(it, o) {
 }
 $("dFull").onclick = () => {
   const d = dList[dAt]; if (!d) return;
+  // The hosted page's full size is the Worker's GET /frame. It asks this page for the mockup.
+  if (hostConfig()) { const win = window.open("/frame", "_blank"); if (win) FULL.push({ win, key: designKey(d), state: stateOf(d), ready: false }); return; }
   try { window.open(URL.createObjectURL(new Blob([DESIGN_HTML[d.slug] || ""], { type: "text/html" })) + (stateOf(d) ? "#" + stateHash(stateOf(d)) : ""), "_blank", "noopener"); } catch (e) {}
 };
 // A card keeps its click closures while its content is unchanged, but the items are rebuilt as new objects, so match by id, never by object.
@@ -5330,6 +5780,8 @@ $("tabs").addEventListener("keydown", (e) => {
 // Words typed in a card's box, or in the Ask area's reply box, show in a row's box for the same draft.
 document.addEventListener("input", (e) => {
   const at = e.target.id && /^(n|add|rt)-(.+)$/.exec(e.target.id); if (!at) return;
+  // A marked row reads these words on its second line. A row's own writes are not trusted events, so they rebuild no box under the typing.
+  if (e.isTrusted && rowTyped[(at[1] === "rt" ? "a-" : "i-") + at[2]]) renderStrip();
   stripList.querySelectorAll(".replyform").forEach((form) => {
     const ta = form.querySelector("textarea"), k = form.tgt.k;
     if ((at[1] === "rt" ? k === "a-" + at[2] : k === "i-" + at[2]) && ta.value !== form.tgt.state().text) { ta.value = form.tgt.state().text; syncReplyForm(form); }
@@ -5342,17 +5794,19 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) { if (!rf.querySelector(".askgo").disabled) rf.tgt.send(); } else if (e.target.closest && e.target.closest("#askSheet")) sendAsk(); else sendAll(); return; }
   if (e.key === "Escape" && !$("askSheet").hidden) { closeSheet(); return; }
   if (e.target.closest && e.target.closest("#askSheet")) return;
-  if (e.target.closest && e.target.closest("textarea,input[type=text]")) return;
+  // A letter typed in a field is text, whatever the kind of field. An option's own radio or checkbox still takes its letter.
+  if (e.target.closest && e.target.closest("textarea,select,input:not([type=radio],[type=checkbox])")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
-  const it = byId(fc ? fc.id.replace("item-", "") : hoverItem);
+  // A card the mouse crossed takes a letter only while it is drawn: a filter, a search or another tab can hide it.
+  const c = fc || $("item-" + hoverItem), it = c && c.getClientRects().length ? byId(c.id.replace("item-", "")) : null;
   if (!it || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
   const k = e.key.toLowerCase();
   if ((it.options || []).some((o) => o.key === k)) { e.preventDefault(); if (isMulti(it)) toggle(it, k); else choose(it, k); const r = $("o-" + it.id + "-" + k); if (r) r.focus({ preventScroll: true }); }
 });
 
 function render() {
-  settleItems(); carryWords(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
+  settleItems(); carryWords(); renderList(); paintFound(); renderUnread(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
@@ -5361,57 +5815,146 @@ function render() {
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
 }
 
-// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
-// the calls the page makes on that database. It reads only: every write rejects. Decision page-moves-off-claude-artifacts, "The hosted page's reads".
+// The hosted page (marked by #hostConfig, which the Worker's GET / adds) has no artifact database. hostDb answers the calls the page makes on that
+// database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
 const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
-function newestTime(answer) {
+// The newest of a record's `at` and messages[].at, as the string it is written in, or null.
+function newestStamp(answer) {
   if (!isDoc(answer)) return null;
   const nodes = [answer, ...(Array.isArray(answer.messages) ? answer.messages : [])];
-  const times = nodes.map((n) => (isDoc(n) ? mailTime(n.at) : null)).filter((t) => t !== null);
-  return times.length ? Math.max(...times) : null;
+  const stamps = nodes.map((n) => (isDoc(n) && mailTime(n.at) !== null ? n.at : null)).filter(Boolean);
+  return stamps.sort((a, b) => mailTime(b) - mailTime(a))[0] || null;
+}
+const newestTime = (answer) => mailTime(newestStamp(answer));
+const notNewer = (record, held) => newestTime(held) !== null && newestTime(record) <= newestTime(held);
+const own = (map, id) => (Object.hasOwn(map, id) ? map[id] : undefined);
+function parkedLine(view, id) {
+  const parked = view.meta.page && view.meta.page.parked;
+  return Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id);
+}
+const answerTarget = (view, id) => (id.startsWith("park.") ? parkedLine(view, id) : !!own(view.items, id));
+const parseMail = ({ id, text }) => {
+  const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
+  let body = null;
+  try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
+  return head && at >= 0 && isDoc(body) ? { id: String(id), from: head[2], kind: head[4], re: head[5], body } : null;
+};
+function undoBody(body) {
+  const act = body.act ?? null, prior = body.prior;
+  if ((body.coll !== "answers" && body.coll !== "asks") || prior === undefined || ![null, "withdraw", "unwithdraw"].includes(act)) return false;
+  if (body.coll === "asks") { if (act !== null || prior !== null) return false; }
+  else if (prior !== null && newestTime(prior) === null) return false;
+  return act === "unwithdraw" ? prior !== null : mailTime(body.of) !== null;
+}
+// The port of store_write.py undo_writes.
+function undoMail(view, id, body) {
+  const { coll, prior } = body, act = body.act ?? null, docs = view[coll], stored = own(docs, id);
+  const item = own(view.items, id), last = item && item.lastAnswer;
+  const used = prior !== null && notNewer(prior, last);
+  if (act === "unwithdraw") {
+    const isOpen = id.startsWith("park.") ? parkedLine(view, id) : !!item && (item.status !== "closed" || (item.arbiter === true && prior.choice === "overturn"));
+    if (stored === undefined && isOpen && !used) docs[id] = prior;
+    return;
+  }
+  if (stored === undefined || newestTime(stored) !== mailTime(body.of)) return;
+  if (act !== "withdraw" && prior !== null) {
+    const kept = used && prior.followup === true && mailTime(prior.at) === mailTime(last.at);
+    if (kept || !used) docs[id] = prior; else delete docs[id];
+    return;
+  }
+  // A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
+  if (act === null && coll === "answers" && mailTime(stored.at) === newestTime(stored) && stored.act !== "close") delete view.receipts[id];
+  delete docs[id];
 }
 // A second copy of store_write.py capture and captured_writes, which the page cannot import: one case list (overlay_cases.json) runs against both.
-function overlayMail(view, mail) {
-  const messages = mail.map(({ text }) => {
-    const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
-    let body = null;
-    try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
-    return head && at >= 0 && isDoc(body) ? { from: head[2], kind: head[4], re: head[5], body } : null;
-  }).filter(Boolean);
+// The messages apply in the order given.
+function overlayMail(view, messages) {
   // Asks first: capture refuses a read mark whose ask is not stored yet and leaves it open, so the mark lands after the ask.
-  messages.sort((a, b) => (b.kind === "ask") - (a.kind === "ask"));
-  for (const { from, kind, re, body } of messages) {
+  for (const { from, kind, re, body } of [...messages].sort((a, b) => (b.kind === "ask") - (a.kind === "ask"))) {
     if (!from.startsWith("page/")) continue;
     const id = kind === "answer" ? re : body.id;
     if (typeof id !== "string" || !MAIL_DOC_ID.test(id)) continue;
     if (kind === "answer") {
-      const item = Object.hasOwn(view.items, id) ? view.items[id] : null;
-      const parked = view.meta.page && view.meta.page.parked;
-      const held = [Object.hasOwn(view.answers, id) ? newestTime(view.answers[id]) : null, newestTime(item && item.lastAnswer)];
-      const target = id.startsWith("park.") ? Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id) : !!item;
-      const sent = newestTime(body);
-      if (!target || sent === null || held.some((t) => t !== null && sent <= t)) continue;
+      const item = own(view.items, id), sent = newestTime(body);
+      if (!answerTarget(view, id) || sent === null || notNewer(body, own(view.answers, id)) || notNewer(body, item && item.lastAnswer)) continue;
       view.answers[id] = body;
     } else if (kind === "ask") {
       if (!Object.hasOwn(view.asks, id)) view.asks[id] = body;
     } else if (kind === "read" && (body.coll === "items" || body.coll === "asks") && Object.hasOwn(view[body.coll], id)) {
       if (body.dismissed === null || mailTime(body.dismissed) !== null) view[body.coll][id] = { ...view[body.coll][id], dismissed: body.dismissed };
-    }
+    } else if (kind === "undo" && undoBody(body)) undoMail(view, id, body);
   }
+}
+// True once the view holds what a kept send says, or has moved past it, so the page lets the send go.
+function settled(view, { kind, re, body, was }) {
+  if (kind === "answer") {
+    const item = own(view.items, re);
+    return !answerTarget(view, re) || notNewer(body, own(view.answers, re)) || notNewer(body, item && item.lastAnswer);
+  }
+  if (kind === "ask") return Object.hasOwn(view.asks, body.id);
+  if (kind === "read") {
+    const doc = own(view[body.coll], body.id);
+    // A value that is neither this mark's nor the one it was sent over is a later mark, from another device.
+    const now = doc && (doc.dismissed ?? null);
+    return doc ? now === body.dismissed || now !== was : body.coll === "items";
+  }
+  if (body.coll !== "answers") return false;
+  if (!answerTarget(view, body.id)) return true;
+  const stored = own(view.answers, body.id), item = own(view.items, body.id);
+  if (body.act === "unwithdraw") return notNewer(body.prior, stored) || notNewer(body.prior, item && item.lastAnswer);
+  return newestTime(stored) !== null && newestTime(stored) > mailTime(body.of);
 }
 function hostDb(addr) {
   // One read's snapshots go out in this order, whatever order the page subscribed in: the meta before the answers (keepRouted reads the answers
   // held before this read), the receipts and the items before the answers.
   const ORDER = ["meta", "groups", "receipts", "items", "answers", "asks"];
+  const STORE_KEY = "waiting.sent." + addr;
   const subs = [];
-  let docs = null, etag = null, reads = 0, applied = 0, polling = false;
+  let raw = null, docs = null, etag = null, reads = 0, applied = 0, polling = false, writes = 0, seenWrites = 0, stamp = 0;
+  // What this device sent that the view does not show yet, laid over the view over a reload too, until a read that started after /mail said
+  // capture took it. `receipts` holds each receipt an Undo deleted, which no mail kind carries, so it stays hidden while the view still has
+  // that one.
+  let kept = { sends: [], receipts: {} };
+  try { const k = JSON.parse(localStorage.getItem(STORE_KEY)); if (k && Array.isArray(k.sends) && isDoc(k.receipts)) kept = k; } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
+  const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
+  // Whether the latest /state read to end was good (applied, or a 304). An overtaken read says nothing.
+  let asking = false, good = false, ended = 0;
+  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; } };
+  const done = []; // each answer write of this visit, which an Undo takes back
+  const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
+  // The mockups of the items a view draws.
+  const holdOf = (view) => holdDesigns(openOf(Object.entries(view.items).map(([id, v]) => ({ ...v, id })), view.answers));
+  // The view's text has sorted keys and a mail body does not, so two records are compared with their keys sorted.
+  const canon = (v) => JSON.stringify(v, (k, x) => (isDoc(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
+  const laid = (mail, sends) => {
+    const view = structuredClone(raw.view), ids = new Set(mail.map((m) => m.id));
+    // Mail ids sort by send time, the order capture takes them in.
+    overlayMail(view, [...mail, ...sends.filter((s) => !ids.has(s.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+    return view;
+  };
+  const openMail = () => raw.mail.map(parseMail).filter((m) => m && !taken.has(m.id));
+  const derive = () => {
+    if (!raw) return;
+    const view = laid(openMail(), kept.sends.map((s) => ({ ...s, from: "page/" })));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(view.receipts, id)) === was) delete view.receipts[id];
+    feed.lastSend = view.meta.lastSend;
+    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+  };
+  const prune = () => {
+    const open = new Set(raw.mail.map((m) => String(m.id)));
+    kept.sends = kept.sends.filter((s) => open.has(s.id) || !settled(raw.view, s));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(raw.view.receipts, id)) !== was) delete kept.receipts[id];
+    save();
+  };
+  const emitAll = () => [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
   // A subscriber hears of a read only when its own collection or doc changed, as the artifact database does.
   const emit = (sub) => {
     const now = JSON.stringify((sub.id === null ? docs[sub.c] : held(sub.c, sub.id)) ?? null);
@@ -5419,28 +5962,67 @@ function hostDb(addr) {
     sub.last = now;
     sub.next(sub.id === null ? { docs: Object.entries(docs[sub.c]).map(([id, data]) => ({ id, ...snap(data) })) } : snap(held(sub.c, sub.id)));
   };
+  // /state lists open mail only, so GET /mail tells a kept send that is off that list and not yet in the view: "gone" (taken back, so it is let
+  // go) from "taken" (the writer has it, noted on the send so it is never asked about again). A "gone" send is only forgotten, not put in `taken`:
+  // the reply can be wrong, and a later read that lists the mail shows it again. Only the sends in `known`, confirmed before the
+  // good read began, are asked about. One ask at a time, so many kept sends make no burst. Lost GitHub access also reads "gone", so a failed
+  // /state read stops the asks. A failed or lost reply keeps the send, and the next good read asks again.
+  const unshown = (s) => good && kept.sends.includes(s) && !s.captured && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
+  const askState = async (id) => {
+    try {
+      const res = await fetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+      const text = await res.text();
+      return res.status === 200 ? JSON.parse(text).state : null;
+    } catch (e) { return null; }
+  };
+  const askGone = async (known) => {
+    if (asking) return;
+    asking = true;
+    try {
+      for (const s of kept.sends.filter((s) => known.has(s.id))) {
+        if (!unshown(s)) continue;
+        const state = await askState(s.id);
+        if (state === "taken") { s.captured = true; save(); }
+        if (state === "gone" && unshown(s)) { forget((x) => x === s); derive(); emitAll(); }
+      }
+    } finally { asking = false; }
+  };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
-    const n = ++reads;
+    const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
+    // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
+    const past = new Set(kept.sends.filter((s) => s.captured).map((s) => s.id));
+    const letGo = () => forget((s) => past.has(s.id));
     let got, tag;
     try {
       const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
       if (etag) headers["if-none-match"] = etag;
       const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
+      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
+      else if (res.status !== 200) readEnded(n, false);
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
-    } catch (e) { return; }
+    } catch (e) { return readEnded(n, false); }
     const view = got && got.view, mail = got && got.mail;
-    if (n < applied || !isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return;
-    if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return;
+    if (!isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return readEnded(n, false);
+    if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return readEnded(n, false);
+    // A view is drawn with its pictures: the one on screen stays until they are read.
+    await holdOf(view);
+    if (n < applied) return;
     applied = n;
-    overlayMail(view, mail);
-    feed.lastSend = view.meta.lastSend;
-    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
-    [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
-    etag = tag;
+    readEnded(n, true);
+    raw = { view, mail };
+    letGo();
+    prune();
+    derive();
+    // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
+    if (writes !== seenWrites) subs.forEach((s) => { delete s.last; });
+    seenWrites = before;
+    emitAll();
+    etag = writes === before ? tag : null;
+    askGone(known); // not awaited: what /state gave is drawn already
   };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
@@ -5450,11 +6032,150 @@ function hostDb(addr) {
     setInterval(() => { if (!document.hidden) read(); }, HOST_POLL_MS);
     window.addEventListener("focus", read);
   };
+  // One POST. A lost reply (no reply, or a 5xx) is sent once more at once, with the same payload.
+  const post = async (path, payload) => {
+    const once = async () => {
+      try {
+        const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, body: JSON.stringify(payload) });
+        await res.text();
+        return res.status;
+      } catch (e) { return 0; }
+    };
+    const status = await once();
+    return status === 0 || status >= 500 ? { status: await once(), retried: true } : { status, retried: false };
+  };
+  const fail = (status) => ({ code: status ? String(status) : "offline" });
+  const mailId = () => { stamp = Math.max(Date.now(), stamp + 1); return "p-" + stamp.toString(36) + "-" + Math.random().toString(36).slice(2, 10); };
+  // Sends one mail and keeps it. Returns the mail id.
+  const send = async (kind, body, re = null, extra = {}) => {
+    const id = mailId(), { status } = await post("/send", { addr, id, re, kind, body: JSON.stringify(body) });
+    if (status !== 200) throw fail(status);
+    kept.sends.push({ id, kind, re, body: structuredClone(body), ...extra });
+    save();
+    return id;
+  };
+  // Takes one open mail back: "done", "taken" (capture has it) or "gone" (neither open nor taken).
+  const unsend = async (id) => {
+    const { status, retried } = await post("/undo", { addr, id });
+    if (status === 409) return "taken";
+    if (status === 200 || (status === 404 && retried)) return "done";
+    if (status === 404) return "gone";
+    throw fail(status);
+  };
+  const forget = (gone) => { kept.sends = kept.sends.filter((s) => !gone(s)); save(); };
+  const drop = (id) => { taken.add(id); forget((s) => s.id === id); };
+  const takeBack = async (id) => {
+    const got = await unsend(id);
+    if (got === "gone") throw fail(404);
+    if (got === "done") drop(id);
+    return got;
+  };
+  const undoSendOf = (coll, id, of, prior, act) => send("undo", { coll, id, of, prior, at: new Date().toISOString(), ...(act ? { act } : {}) });
+  const unwithdrawn = (s, id) => s.kind === "undo" && s.body.act === "unwithdraw" && s.body.id === id;
+  // An Undo of one answer write. A failure leaves the entry in `done`. The page offers no second press: undoSend closes the Sent panel.
+  const undoWrite = async (h) => {
+    const id = h.id;
+    if (h.type === "send") {
+      if (await takeBack(h.mail) === "taken") { await undoSendOf("answers", id, newestStamp(h.after), h.before ?? null); drop(h.mail); }
+    } else {
+      // A withdrawn answer that was open mail is sent again first, as only a new send gives the writer that answer, and no failure below then loses it.
+      if (h.open) { await send("answer", h.before, id); h.open = false; }
+      // Each open withdraw mail is taken back. Taken ones are answered by one unwithdraw, which restores the record.
+      const captured = [];
+      for (const mail of [...h.mails]) {
+        if (await takeBack(mail) === "taken") captured.push(mail); else h.mails.splice(h.mails.indexOf(mail), 1);
+      }
+      if (captured.length) {
+        await undoSendOf("answers", id, null, h.before, "unwithdraw");
+        captured.forEach(drop);
+      }
+    }
+    done.splice(done.indexOf(h), 1);
+  };
+  const withdraw = async (id) => {
+    const before = held("answers", id), mails = new Map();
+    if (raw) openMail().filter((m) => m.from.startsWith("page/") && m.kind === "answer" && m.re === id).forEach((m) => mails.set(m.id, m));
+    kept.sends.filter((s) => s.kind === "answer" && s.re === id).forEach((s) => mails.set(s.id, { ...s, from: "page/" }));
+    let open = false, named;
+    const captured = [], sent = [];
+    // Sends withdraw mail for the answer the store holds once it has captured all it took (the view, then the mail it has that the view may not
+    // show, then any open Undo of it that this call did not send), unless that answer is named already. It goes out before an open mail is
+    // taken back, so a failed send loses no pick.
+    const name = async () => {
+      const rest = kept.sends.filter((s) => !mails.has(s.id) && !sent.includes(s.id)).map((s) => ({ ...s, from: "page/" }));
+      const undos = () => openMail().filter((m) => m.from.startsWith("page/") && m.kind === "undo" && m.body.id === id && !sent.includes(m.id));
+      const stored = raw ? own(laid([...captured, ...undos()], rest).answers, id) : undefined;
+      if (!stored || JSON.stringify(stored) === named) return;
+      sent.push(await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw"));
+      named = JSON.stringify(stored);
+    };
+    try {
+      // Oldest first, so a failure leaves the newest pick open or taken.
+      for (const [mid, m] of [...mails].sort((a, b) => newestTime(a[1].body) - newestTime(b[1].body))) {
+        await name();
+        // An open mail whose answer is stored already is captured, though not yet moved: taking it back would not take the answer back.
+        const got = raw && canon(own(raw.view.answers, id)) === canon(m.body) ? "taken" : await unsend(mid);
+        if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
+      }
+      await name();
+    } catch (e) {
+      // Not withdrawn, so no withdraw mail of this call stays to act on the store.
+      for (const mail of sent) try { if (await unsend(mail) === "done") drop(mail); } catch (x) {}
+      throw e;
+    }
+    captured.forEach((m) => taken.add(m.id));
+    forget((s) => (s.kind === "answer" && s.re === id) || unwithdrawn(s, id));
+    // An Undo sends `before` again only when no withdraw mail names it: an open withdraw of it would delete the answer sent again.
+    done.push({ id, type: "withdraw", before, mails: sent, open: open && JSON.stringify(before) !== named });
+  };
+  const setAnswer = async (id, data) => {
+    const want = JSON.stringify(data), undone = done.findLast((h) => h.id === id && JSON.stringify(h.before) === want);
+    if (undone) return undoWrite(undone);
+    const before = held("answers", id), mail = await send("answer", data, id);
+    forget((s) => unwithdrawn(s, id));
+    done.push({ id, type: "send", before, after: structuredClone(data), mail });
+  };
+  const deleteAsk = async (id) => {
+    const found = kept.sends.find((s) => s.kind === "ask" && s.body.id === id), m = found ? { mail: found.id, at: found.body.at } : askMails.get(id);
+    if (!m) throw { code: "no-mail" };
+    if (await takeBack(m.mail) === "taken") { await undoSendOf("asks", id, m.at, null); drop(m.mail); }
+    forget((s) => s.kind === "read" && s.body.coll === "asks" && s.body.id === id);
+  };
+  const write = async (run) => {
+    writes++;
+    etag = null;
+    try { return await run(); }
+    finally { writes++; etag = null; derive(); }
+  };
   const readOnly = () => Promise.reject({ code: "read-only" });
-  return { collection: (c) => ({
-    onSnapshot: (next) => subscribe(c, null, next),
-    doc: (id) => ({ onSnapshot: (next) => subscribe(c, id, next), get: async () => snap(held(c, id)), set: readOnly, update: readOnly, delete: readOnly }),
-  }) };
+  const docRef = (c, id) => {
+    // Undo and Withdraw both delete an answer. Withdraw alone reads the record first.
+    let looked = false;
+    const ref = { onSnapshot: (next) => subscribe(c, id, next), get: async () => { looked = true; return snap(held(c, id)); }, set: readOnly, update: readOnly, delete: readOnly };
+    if (c === "answers") {
+      ref.set = (data) => write(() => setAnswer(id, data));
+      ref.delete = () => write(async () => {
+        if (looked) return withdraw(id);
+        const last = done.findLast((h) => h.id === id && h.type === "send");
+        if (!last) throw { code: "no-mail" };
+        return undoWrite(last);
+      });
+    } else if (c === "asks") {
+      ref.set = (data) => write(async () => { const mail = await send("ask", data); askMails.set(id, { mail, at: data.at }); });
+      ref.delete = () => write(() => deleteAsk(id));
+    } else if (c === "receipts") {
+      ref.delete = () => write(async () => { const was = raw && own(raw.view.receipts, id); if (was) { kept.receipts[id] = JSON.stringify(was); save(); } });
+    }
+    if (c === "items" || c === "asks") ref.update = ({ dismissed }) => write(async () => {
+      const was = (raw && own(raw.view[c], id)?.dismissed) ?? null;
+      const mail = await send("read", { coll: c, id, dismissed, at: new Date().toISOString() }, null, { was });
+      forget((s) => s.id !== mail && s.kind === "read" && s.body.coll === c && s.body.id === id);
+    });
+    return ref;
+  };
+  // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
+  const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
+  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
@@ -5464,20 +6185,23 @@ render(); renderAsks();
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = db; renderAskForm();
-  try { state.comments = (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
+  try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
+  // A failed read is named on the page until a snapshot of it arrives.
+  const readFailed = (name) => () => { feed.failed.add(name); render(); };
   db.collection("items").onSnapshot((s) => {
+    feed.failed.delete("items");
     const all = s.docs.map((d) => { const v = d.data(); return v && { ...v, id: d.id, ...(v.options != null && !Array.isArray(v.options) ? { options: [], optionsBad: true } : {}) }; }).filter(Boolean);
     // A closed item is drawn nowhere, read or not. An arbiter ruling is the exception: it keeps its own section.
     feed.all = all; settleItems(); state.rulings = all.filter(isRuling); state.loaded = true;
     // The lines read at load are worked out once, so a mark this visit leaves its line in place until the next load.
     if (state.hidItems === null) state.hidItems = new Set(all.filter(isRead).map((i) => i.id));
     feed.items = true; freezeSeen(); freezeSunk(); armMetaWait(); render();
-  }, () => {});
-  db.collection("answers").onSnapshot((s) => { state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, () => {});
-  db.collection("groups").onSnapshot((s) => { state.groups = map(s); render(); }, () => {});
-  db.collection("receipts").onSnapshot((s) => { state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, () => {});
-  db.collection("meta").doc("page").onSnapshot((s) => { const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); render(); });
+  }, readFailed("items"));
+  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, readFailed("answers"));
+  db.collection("groups").onSnapshot((s) => { feed.failed.delete("groups"); state.groups = map(s); render(); }, readFailed("groups"));
+  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, readFailed("receipts"));
+  db.collection("meta").doc("page").onSnapshot((s) => { feed.failed.delete("meta"); const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); readFailed("meta")(); });
   db.collection("asks").onSnapshot((s) => { askState.map = map(s); askState.bad = false; renderAsks(); }, () => { askState.bad = true; renderAsks(); });
 })();
 </script>
@@ -5486,10 +6210,9 @@ render(); renderAsks();
 /* Status tab (read only): three lists, Work in progress, Recently landed and Open items. It reads window.ROADMAP_DATA and
    window.ROADMAP_BUILD, the block the roadmap build bakes in (roadmap:data above), and never the artifact database: with no record
    branch the block holds ROADMAP_DATA = null, and the tab says the plan is unknown. A part that was not read says so and why, and
-   never reads as none, zero or To do. The page draws it the first time the tab opens. */
+   never reads as none, zero or To do. The page draws it the first time the tab opens. The hosted page (#hostConfig) takes both
+   from GET /status instead, read at that first opening; until a read succeeds the tab says the status was not read. */
 (() => {
-const D = window.ROADMAP_DATA, B = window.ROADMAP_BUILD;
-const hasData = !!D && typeof D === "object";
 const root = $("sView");
 
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
@@ -5528,7 +6251,10 @@ const GLY = {
 // The mark names its state for a screen reader, so the word shows once. A status the page does not know gets the dashed ring.
 const rgl = (s) => (GLY[s] ? `<span class="rg" role="img" aria-label="${LBL[s]}">${GLY[s]}</span>` : '<span class="rg" role="img" aria-label="Status not known"><span class="rg unk"></span></span>');
 
-/* ---------- data: baked, never read from the database ---------- */
+/* ---------- the drawing: D and B are ROADMAP_DATA and ROADMAP_BUILD. Called once ---------- */
+function draw(D, B) {
+/* ---------- data: the block's or the status file's, never read from the database ---------- */
+const hasData = !!D && typeof D === "object";
 const byOrder = (a, b) => (isNum(a.order) ? a.order : 1e9) - (isNum(b.order) ? b.order : 1e9) || String(a.id).localeCompare(String(b.id));
 const steps = hasData && D.steps && typeof D.steps === "object" ? Object.entries(D.steps).map(([id, v]) => ({ id, ...v })).sort(byOrder) : [];
 const byId = new Map(steps.map((s) => [s.id, s]));
@@ -5572,6 +6298,15 @@ const ui = { open: new Set(), notes: new Set(), page: 0, find: "", stallAll: fal
 // A step updated since the last visit draws open. A press after that wins.
 openItems.filter(stepNew).forEach((s) => ui.open.add(s.id));
 
+/* ---------- the live rows the status file left out (build.py status_build). A block baked into the page has none ---------- */
+const isLeft = (e) => /^\d+ (open|landed) pull rows? left out/.test(e);
+const leftOut = (w, kind) => (Array.isArray(w.skipped) ? w.skipped : []).find((e) => isLeft(e) && e.split(" ")[1] === kind);
+const skippedNote = (w) => [["Skipped, wrong shape in the live file", false], ["Left out of the status file", true]].map(([label, left]) => {
+  const rows = (w.skipped || []).filter((e) => isLeft(e) === left);
+  return rows.length ? `<p class="asof unk" style="padding:4px 14px">${label}: ${esc(rows.join(", "))}</p>` : "";
+}).join("");
+const noName = (read) => /^unknown \(the repo's GitHub name/.test(read);
+
 /* ---------- read-at stamps, one per list ---------- */
 function readAt() {
   const panels = B && Array.isArray(B.panels) ? B.panels : null;
@@ -5579,10 +6314,11 @@ function readAt() {
   const w = B.live || {}, live = w.read || "unknown (the build gave no live read)";
   const unk = (name, why) => `<li class="unk">${RING} ${name}: ${esc(reason(why))}</li>`;
   const stepsRead = panels.find((p) => p.name === "Steps"), merges = panels.find((p) => p.name === "Merges");
+  const openLeft = !Array.isArray(w.pulls) && leftOut(w, "open"), landedLeft = leftOut(w, "landed");
   const rows = [
-    unknownRead(live) ? unk("Work in progress", live) : `<li>Work in progress: live file, read at <span class="num">${esc(live)}</span></li>`,
+    unknownRead(live) || openLeft ? unk("Work in progress", unknownRead(live) ? live : `unknown (${openLeft})`) : `<li>Work in progress: live file, read at <span class="num">${esc(live)}</span></li>`,
     Array.isArray(w.landedPulls) && !unknownRead(live) ? `<li>Recently landed: live file, landedPulls, read at <span class="num">${esc(live)}</span></li>`
-      : unk("Recently landed", unknownRead(live) ? live : "unknown (the live file has no landedPulls list)"),
+      : unk("Recently landed", unknownRead(live) ? live : landedLeft ? `unknown (${landedLeft})` : "unknown (the live file has no landedPulls list)"),
     !stepsRead || unknownRead(stepsRead.read) ? unk("Open items", stepsRead ? stepsRead.read : "unknown (the build read no steps)")
       : `<li>Open items: ${stepsRead.home ? esc(stepsRead.home) + ", " : ""}read at <span class="num">${esc(stepsRead.read)}</span></li>`,
   ];
@@ -5634,9 +6370,11 @@ function liveWork() {
   // Gate on pulls, as the roadmap page does: a live file with no threads list is still a valid read, and only the thread count is unknown.
   if (!Array.isArray(w.pulls)) {
     // Nothing was read and there is no body, so this is a line, not a disclosure. The build's own words sit behind one.
-    const plain = !w.read ? "this page holds no roadmap build yet" : /--live/.test(w.read) ? "the build had no live file" : "the build could not read it";
+    const left = leftOut(w, "open");
+    const plain = !w.read ? "this page holds no roadmap build yet" : left ? "every open pull row was left out" : /--live/.test(w.read) ? "the build had no live file"
+      : noName(w.read) ? "the repo's GitHub name is unknown" : "the build could not read it";
     return `<div class="livenone"><p><span class="lh">Live work</span> <span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: ${plain}</span></p>`
-      + (w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>";
+      + (left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>";
   }
   const day = (iso) => { const d = when(iso); return d ? fmt(d.toISOString()) : ""; };
   const link = (url, text) => (/^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : text);
@@ -5647,12 +6385,12 @@ function liveWork() {
   return `<details class="live"><summary><span class="lh">Live work</span>${counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
     // A .tag pill would read as a thread state (failed and stopped share --due), so an unknown count takes the panel's not-read ring.
     + (threads ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
-    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
+    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}${leftOut(w, "open") ? ' <span class="unk">some left out</span>' : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
     + `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`
     + (done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
     + `${pr.head}<ul>${pulls.length ? pr.rows.map((p) => `<li${pr.red(p) ? ' class="red"' : ""}><span class="num">#${esc(p.number)}${p.draft ? " draft" : ""}</span><span>${link(p.url, esc(p.title))}<span class="nm">${[p.branch || "", p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span>${pr.line(p)}</span></li>`).join("") : "<li><span></span><span>No pull request is open.</span></li>"}</ul>`
     + (branches.length ? `<h4>Branches with no open pull request</h4><ul>${branches.map((r) => `<li><span class="num">${esc(day(r.updatedAt))}</span><span class="nm">${esc(r.name)}</span></li>`).join("")}</ul>` : "")
-    + (w.skipped && w.skipped.length ? `<p class="asof unk" style="padding:4px 14px">Skipped, wrong shape in the live file: ${esc(w.skipped.join(", "))}</p>` : "") + "</details>";
+    + skippedNote(w) + "</details>";
 }
 
 const stepLine = (cls, state, id, sub, more = "") => `<li class="ws ${cls}">${rgl(state)}<span><button type="button" class="tx" data-go="${esc(id)}"><span class="ttl">${esc(titleOf(byId.get(id)))}</span><span class="nm">${esc(sub)}</span></button>${more}</span></li>`;
@@ -5706,13 +6444,15 @@ function renderWip() {
 
 /* ---------- Recently landed: the live file's merged landedPulls rows, newest merge first ---------- */
 function renderLanded() {
-  const w = (B && B.live) || {}, rows = w.landedPulls;
+  const w = (B && B.live) || {}, rows = w.landedPulls, left = leftOut(w, "landed");
   const head = (extra) => `<div class="bx-h"><h2>Recently landed</h2>${extra}</div>`;
   if (!Array.isArray(rows)) {
     // A live file the build could not use has no pulls list here; one it used may still have no landed list.
     const [plain, why] = !w.read ? ["this page holds no roadmap build yet", "unknown (this page's build holds no live read)"]
-      : Array.isArray(w.pulls) ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
-      : [/^unknown \(no --live file/.test(w.read) ? "the build had no live file" : "the build could not read the live file", w.read];
+      : left ? ["every landed pull row was left out", `unknown (${left})`]
+      : Array.isArray(w.pulls) || leftOut(w, "open") ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
+      : [/^unknown \(no --live file/.test(w.read) ? "the build had no live file" : noName(w.read) ? "the repo's GitHub name is unknown"
+        : "the build could not read the live file", w.read];
     $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + notRead(`Not read: ${plain}, so the last merged pull requests are not known.`, reason(why));
     return;
   }
@@ -5736,7 +6476,8 @@ function renderLanded() {
   const fold = ordered.length > LANDED_SHOWN ? `<button type="button" class="morelink" data-landed-more>${ui.landedAll ? "Show fewer" : `Show the other ${ordered.length - LANDED_SHOWN}`}</button>` : "";
   const read = when(w.read), stampAt = read ? `<span class="asof">read <span class="num">${esc(fmt(read.toISOString()))}</span></span>` : "";
   $("svLanded").innerHTML = head(`<span class="ct">last ${LANDED_KEPT}</span>${stampAt}`)
-    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : '<p class="bx-lead">No merged pull request is in the live file.</p>')
+    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : `<p class="bx-lead">No merged pull request is ${left ? "listed" : "in the live file"}.</p>`)
+    + (left ? `<p class="bx-lead unk">${RING} Not listed: ${esc(left)}.</p>` : "")
     + (noFlag ? `<p class="bx-lead unk">${RING} Not listed: ${noFlag} closed pull request${noFlag === 1 ? "" : "s"} with no merged flag.</p>` : "");
 }
 
@@ -5818,6 +6559,8 @@ function build() {
     + '<section class="box oi" id="svOpen" aria-label="Open items"></section></div>';
   renderWip(); renderLanded(); renderOpen();
 }
+// The listeners go on only after a whole drawing: a failed one leaves none behind for the next read to double.
+build();
 function toast(msg) { const t = $("svToast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2800); }
 function copyText(txt, btn, fallback) {
   const label = btn.textContent;
@@ -5854,8 +6597,31 @@ root.addEventListener("click", (e) => {
   if ((n = hit("[data-row]"))) { const li = n.closest("li"), o = !li.classList.contains("open"); li.classList.toggle("open", o); n.setAttribute("aria-expanded", String(o)); o ? ui.open.add(n.dataset.row) : ui.open.delete(n.dataset.row); }
 });
 root.addEventListener("input", (e) => { if (e.target.id === "ofq") { ui.find = e.target.value; ui.page = 0; renderList(); } });
+}
 
-let built = false;
-document.addEventListener("statusshown", () => { if (!built) { built = true; build(); } });
+/* ---------- when the tab opens ---------- */
+let drawn = false, reading = false;
+const host = hostConfig();
+// The hosted page's one read of the status file. A failed read or drawing leaves `drawn` unset, so the next opening reads again.
+async function readStatus() {
+  reading = true;
+  root.innerHTML = notRead("Status not read yet: reading it now.");
+  let got = null;
+  try {
+    const res = await fetch("/status?addr=" + encodeURIComponent(host.addr), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+    const text = await res.text(); // read on every status: an unread body leaves the request open
+    if (res.status === 200) got = JSON.parse(text);
+  } catch (e) {}
+  reading = false;
+  const failed = () => { root.innerHTML = notRead("Status not read. Open this tab again to retry."); };
+  if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
+  try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
+}
+document.addEventListener("statusshown", () => {
+  if (drawn || reading) return;
+  if (host) { readStatus(); return; }
+  drawn = true;
+  draw(window.ROADMAP_DATA, window.ROADMAP_BUILD);
+});
 })();
 </script>

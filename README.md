@@ -24,7 +24,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line, and `session-setup`, which sets up a checkout's untracked state from the steps the repo names in `.session-setup.json`. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
-| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`, `phone-install`). Callers pin them by commit SHA. |
+| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`, `phone-install`). Callers pin them at `@stable`. |
 | `mods/`, `.claude-plugin/` | The vendored mods, and the marketplace file that lists them. |
 | `githooks/` | Git hooks for a repo, such as `main-ref`. |
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
@@ -91,23 +91,29 @@ rm -f "$f"
 exit 0
 ```
 
-Also paste these as environment variables in the same cloud environment menu. They are
-the `env` keys of `settings.json` (read `settings.json` `env`; decision `agent-model-cap`),
-but a session can start without them. Measured in another session: the SessionStart refresh
-rewrites `settings.json` after Claude Code reads it.
+These two environment variables are optional. The cloud host ignores them in `settings.json`, so a
+session has them only from the cloud environment menu. Without them, each
+agent file still names its model, and the guard refuses an agent spawn that names none (measured in a cloud
+session with neither variable, Dec 24 2026; decision `agent-model-cap`). With them, such a spawn runs on
+Sonnet instead of being refused. A Workflow agent with no role and no model is untested without them.
 
 ```text
 CLAUDE_CODE_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
-CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
-PLAYWRIGHT_SKIP_BROWSER_GC=1
-MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
-CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
 ```
 
-The last three belong to decisions `playwright-install-once`, `session-messages` and
-`idle-resume-compacts`. Cloud sessions set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` themselves;
-the value set here generally wins (the owner, 14:34 CST Dec 13, 2026).
+`install.sh` adds two more `env` keys to the cloud `settings.json`, with no menu entry:
+`CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`. They make a new
+session load the mods before its first turn (decision `cloud-mods-before-launch`).
+
+The other four `settings.json` `env` keys need no menu entry. They are
+`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, `PLAYWRIGHT_SKIP_BROWSER_GC=1`,
+`MAILBOX_REPO` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`. Their decisions are
+`playwright-install-once`, `session-messages` and `idle-resume-compacts`. Measured in one
+cloud session, Dec 23 2026: `settings.json` delivers `MAILBOX_REPO`, `PLAYWRIGHT_SKIP_BROWSER_GC`
+and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. The autocompact value 85 won over the cloud's own 92.
+The compaction came at 558,379 tokens, against 556,750 predicted. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
+is 1 with no menu entry. A start from an old snapshot is untested.
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -183,9 +189,9 @@ Run it from inside the repo, or name the repo's checkout with `-C PATH` (`--repo
 
 ```
 merge <pr>              preview: what it would claim and merge. Presses nothing.
-merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, push, merge, move the local main, clean up.
+merge <pr> --confirm [--session NAME]   lock, claim, push, merge, move the local main, clean up.
                         A confirm that pushes a claim commit stops there: run it again to merge. NAME shows in the lock to a waiting run.
-merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
+merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then the mark. Pushes nothing, merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
 ~/.claude/bin/merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...] [--net-value V] [--post]
@@ -235,7 +241,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   neither, it clones the public repo into a temporary folder. The checkout must have `origin`
   set to `swlshiv/claude-settings`. Any other result stops before a pull request read. A
   repo's own wrapper, such as a `make merge` target, may hold the same lookup instead.
-* **Another checkout.** A batch runner that merges in a second checkout runs
+* **Another checkout.** A session that merges in a second checkout runs
   `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd <checkout> && merge ...`. The flag
   is `-C` (or `--repo-dir`); the tool refuses a prefix such as `--repo`. It runs in the
   foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03
@@ -244,7 +250,9 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
   (read `hooks/guard_merge.py` `_merge_target_dir`). It allows `--confirm` on two arms, and no
   tag proves either (read `hooks/guard_merge.py` `_unproved_confirm`). The lane arm: the checkout
-  is on one of its step's lane branches in `swlshiv/claude-settings` (`_lane_branch_proves`). The
+  is on one of its step's lane branches in claude-settings or another listed repo of the owner's
+  (`_lane_branch_proves`); outside claude-settings that branch is also the pull request's own head
+  (`_lane_pr_is_checkout`). The
   lease arm: the session holds a live hat lease on that checkout's origin. Guard rule
   `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
@@ -259,10 +267,10 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
 * **After a stop.** The message on stderr names the cause. A held lock names its holder and
   says if the holder is alive, dead, or unknown. `--unlock` is for a dead holder only.
   A rerun on a branch that already holds its own claim resumes at the wait.
-* **Where the rest is written.** The flow is `confirm` in `merge/merge.py`. The rulings are
+* **Where the rest is written.** The flow is `confirm` in `merge/merge_confirm.py`. The rulings are
   in these decisions:
   * ci-wait-reads-run-status (the wait reads status, never `gh run watch`)
-  * records-index-at-merge (the merge rebuilds the records page)
+  * records-index-at-merge (CI writes the records page to the branch `pages`; the merge tool does not touch it)
 
 Exit codes:
 
@@ -306,7 +314,7 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
   installers back up the old file as `*.bak.<timestamp>` before writing. Fold anything you want
   into the repo's own `CLAUDE.md` or `settings.json`, then commit.
-* **A cloud session looks stale.** Anthropic snapshots the VM for about 7 days and reuses it.
+* **A cloud session looks stale.** Anthropic snapshots the VM for about two days and reuses it.
   The `SessionStart` hook the setup script installs re-fetches on every session, so this should
   self-heal. When it does not, check the environment's network access is not blocking the three
   hosts above.
@@ -382,7 +390,7 @@ Linux runner. Its caller builds the `.ipa` on a Mac job first. The caller's repo
 record and the Tailscale OAuth client. The action's inputs and the tailnet grant it needs are in its `action.yml`.
 
 ```yaml
-- uses: swlshiv/claude-settings/actions/phone-install@<sha>
+- uses: swlshiv/claude-settings/actions/phone-install@stable
   with:
     host: ${{ vars.PHONE_HOST }}
     ipa: ${{ runner.temp }}/ipa/App.ipa
@@ -405,7 +413,7 @@ After its own boot it tries to disable the Siri, intelligence, Mail and Spotligh
 ## Session tiers and a roadmap record for a repo
 
 The `project-ops` skill packages how the claude-settings project on claude.ai runs. It holds the
-session roles (a coordinator that starts triage and the batch runner, then lanes), one roster,
+session roles (a coordinator that starts triage, then lanes), one roster,
 rotation of a standing session that goes stale or breaks, and autopilot deferral. It also holds a record branch for the roadmap data, briefs and role handoff notes. Its
 `scripts/scaffold.py` writes the record-branch skeleton. Its `templates/` hold the operating model,
 the roster, a brief and a role handoff note. A repo adopts it only on the owner's grant. See

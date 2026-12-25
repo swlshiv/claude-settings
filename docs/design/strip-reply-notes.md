@@ -62,7 +62,7 @@ A closed item has no row in the strip, so it has no Reply.
    Undo send for 8 seconds, in main's words ("Message added. Waiting on triage."). Departs from:
    `addToQuestion`, the card's own Send reply, which has no Undo. Pick: keep.
 5. **His sent words stay in the row (`f-item-sent`, `f-ask-sent`).** Under the reply, with "Waiting for cs
-   triage". The row leaves at Close, as today. Gain: he sees what he sent where he sent it. Loss: the row
+   triage". The row leaves at Close, as today. A row with words still in its box stays (choice 7). Gain: he sees what he sent where he sent it. Loss: the row
    is taller until he closes it. Pick: keep.
 6. **His words above the answer (`f-item-back`).** An item row shows the last thing he wrote, then the
    reply to it. Gain: "Yes." makes sense with no trip to the card. Loss: two or three lines more.
@@ -74,7 +74,7 @@ A closed item has no row in the strip, so it has no Reply.
    the keys of the rows he typed in beside the drafts, in this browser. Gain: a typed reply is never lost
    from sight. Loss: Close does not remove that row until he sends or clears the words. Departs from: the
    `replyRows` filter and `close` in `replyRow`, and item 3 of `replies-and-settled-notes.md` (a row leaves
-   at Close), which he settled. Owner grant: yes. Hide: Not sent line. Pick: keep.
+   at Close), which he settled. Owner grant: yes, 13:46 CST Dec 24, 2026, page card 1249: "oh nice if the ewords can be preserved then yes do so great approved". Hide: Not sent line. Pick: keep.
 8. **Weights of the presses.** Reply is outlined, Mark unread is quiet, Close is solid. On a kept pick, Go
    to its card stays outlined and Close stays quiet, as today. Departs from: `replyRow`, where Mark unread
    is outlined; `askReplyEnd` has it quiet beside Reply. Pick: keep.
@@ -89,12 +89,12 @@ A closed item has no row in the strip, so it has no Reply.
     ask sent alone with `about`, and its Undo in the row, which puts the words back in the row's box. Pick:
     keep.
 
-Only choice 7 needs an owner grant. Without it, Close removes the row. Unsent words on a question still his,
-a kept pick or a waiting question stay in the card's box, and an ask's stay in the Ask area. On an answer in Sent,
-or an item with `waits` or parked, they stay in this browser only: no other box shows them. The bar's Send takes words on
-an answer in Sent only while the row's box is open, and never takes those on an item with `waits` or parked. They are
-in the row's box again if a new reply brings the row back. When a new reply gives an item back to him as a question to
-answer, its unsent words move to the card's comment box, and the bar's Send takes them. The rest can be built meanwhile.
+Choice 7 is the only one that needed an owner grant, and it has it. Unsent words on a question still his,
+a kept pick or a waiting question are also in the card's box, and an ask's in the Ask area. On an answer in Sent,
+or an item with `waits` or parked, they stay in this browser only: only the row's box shows them. The bar's Send takes words on
+an answer in Sent only while the row's box is open, and never takes those on an item with `waits` or parked.
+When a new reply gives an item back to him as a question to answer, its unsent words move to the card's comment box,
+and the bar's Send takes them.
 
 ## For the builder
 

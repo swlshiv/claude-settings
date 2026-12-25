@@ -28,7 +28,8 @@ done
 ```
 
 Read the billed minutes each week. In this repo, the `user` scope worked for this endpoint. The
-docs name no scope. The endpoint works only for accounts on the enhanced billing platform:
+docs name no scope. The endpoint works only for accounts on the enhanced billing platform. For a repo that an
+organization owns, use `/organizations/<org>/settings/billing/usage` (not tried here):
 
 ```sh
 gh auth refresh -s user
@@ -44,7 +45,8 @@ personal token. Set the budget alarm in the billing settings (Budgets and alerts
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  schedule: [{cron: "0 3 * * *"}]   # nightly full run
+  merge_group:
+  schedule: [{cron: "47 3 * * *"}]   # daily full run, off the hour: GitHub starts late at the top of the hour
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,32 +57,52 @@ jobs:
     outputs:
       slow: ${{ steps.d.outputs.slow }}
     steps:
-      - uses: actions/checkout@<full-sha>  # v4.x.x
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      # depth 0: the diff below reads the queue group's base commit
+      - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {fetch-depth: 0, persist-credentials: false}
       - id: d
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           slow=true                                   # fail safe: run
-          if [ "$EVENT" = pull_request ]; then
-            if files=$(git diff --name-only "$BASE" HEAD) && [ -n "$files" ]; then
-              grep -Eq '^(src/|slow-check/)' <<< "$files" || slow=false
-            fi
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;              # the merge commit's first parent: the base as it is now
+            merge_group) base=$QUEUE_BASE ;;
+            *) base= ;;
+          esac
+          if [ -n "$base" ] && files=$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD) && [ -n "$files" ]; then
+            grep -Eq '^(src/|slow-check/)' <<< "$files" || slow=false
           fi
           echo "slow=$slow" >> "$GITHUB_OUTPUT"
   slow-check:
     needs: detect
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}   # a failed detect job still runs the check
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - name: Slow check
-        if: ${{ needs.detect.outputs.slow == 'true' }}   # the scope skip sits on the CI step
+        if: ${{ needs.detect.outputs.slow != 'false' }}   # the scope skip sits on the CI step
         run: echo "run the slow check here"
 ```
 
 Replace the grep pattern with the paths the check reads. Schedule and manual runs skip
 detection, so `slow` stays true. If `slow` is false, the job still starts, so it bills its
 setup minutes (step 19).
+
+- `--no-renames` lists the old path of a moved file too. Without it, a file that moves out of `src/` starts no check.
+  `core.quotePath=false` prints a path with non-ASCII letters as it is.
+- `github.event.pull_request.base.sha` is the base when the event fired. It goes stale when the base moves, and it is empty
+  in a merge queue run.
+- When the detection is a script of the repo, run the copy from the base commit, not the pull request's own copy. Run
+  everything when the base has none.
+- A merge queue run may use this narrowing only where every PR of the group is judged by it. Else drop the
+  `merge_group)` line, and the queue runs everything.
 
 ## 3b. Required checks
 
@@ -113,16 +135,19 @@ python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --
 
 # Set it: the same command with --confirm. Do not run it until the code change lands: it writes the removed one-check form. Ask the owner.
 python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --check all-jobs-passed --branch <branch> --confirm
+
+# A merge queue (merge.md, "Move a repo to a queue"): preview, then the same with --confirm
+python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --check all-jobs-passed --branch main --queue
 ```
 
 With no ruleset on the branch, the script creates one (POST): the one check (the removed form, until the code changes), deletion and force-push
 blocked, and the Admin role able to bypass on pull requests only. A ruleset that differs from that
 form is updated in place (PUT): its other rules, its conditions and its strict value stay. The PUT sets the bypass list to the Admin role alone, so any other bypass actor is dropped. A ruleset
-already in the form is left alone. The script never reads or writes classic protection.
-`merge.requiredChecks` in `.github/stamp.json` needs no edit for this write. It says `"protection"` for a repo that names its checks there, and `"none"` on claude-settings `main`, which names none. A repo that
+already in the form is left alone. A ruleset that holds a merge queue is never updated: the shared ruleset is updated or created beside it. With no shared ruleset, and a queue ruleset already in the ruled form, nothing is written. The script never reads or writes classic protection.
+`merge.requiredChecks` in `.github/stamp.json` needs no edit for this write. `SKILL.md`, "Before you skip a job", says which value a repo sets. A repo that
 pins a list there edits it too. The write needs an admin login. Push rights are not enough on the
 classic write, and the ruleset write is unmeasured (decision `main-branch-protection`). Do not write
-the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner, except to add a merge queue under the standing grant "Switch on merge queues". With `"protection"`, merge refuses a base that names no required check, so the code change must land before any repo moves to the no-check form. With `"none"`, merge does not stop.
+the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner, except to add a merge queue under the standing grant "Switch on merge queues". With `"protection"`, merge refuses a base that names no required check, so a repo with CI and no named check sets `"first-proof"`. With `"none"`, merge reads no run at all, so only a repo with no CI sets it.
 
 ## 4. Cancel superseded runs
 
@@ -136,12 +161,86 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+Nothing in that block cancels the runs of a PR that closes or returns to draft. This workflow does. It runs claude-settings'
+own script from the copy that GitHub downloads for a claude-settings `uses:`, so you copy no script (the same way as the
+hang stop, next section):
+
+```yaml
+name: cancel-on-close
+on:
+  pull_request:
+    types: [closed, converted_to_draft]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Download claude-settings
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      - name: Cancel the PR's unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python3 "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/.github/scripts/cancel_closed_pr_runs.py" "$PR_NUMBER" "$REPO"
+```
+
+- Add the `defaults.run.shell` line of the next section.
+- On a return to draft, the script cancels only runs of a workflow whose `name:` is `checks` (`CHECKS_WORKFLOW`). Name your
+  main CI workflow so.
+- On a close, it cancels every unfinished pull request run of that branch, whatever the workflow. So a repo with a workflow of
+  its own that runs on `closed`, such as a preview teardown, does not use this one as it is.
+- No child has run it yet. Read its first run's log: a path error there means the download lacks the script.
+
+## Hang stop in a child repo
+
+A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a claude-settings `uses:` at `@stable`
+(decision `hang-stop`). Put this at the top level of each workflow:
+
+```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+```
+
+- A Windows job's line starts `python`, not `python3`.
+- A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
+- No job or step sets `timeout-minutes`.
+- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
+  on an `if:` that came out false, not on a literal `false`: decision `hang-stop`). A job with a `run:` step and no
+  claude-settings `uses:` at `@stable` adds this step:
+
+```yaml
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+```
+
+- A composite action takes no default. Each of its `run:` steps names the line in its own `shell:`, with `bash` or
+  `pwsh` before `{0}`.
+
+The `ci` probe's `hang-stop` item reads each workflow and each local action that a job uses.
+
 ## 5a. Skip every job on a draft
+
+Only for a repo that has not moved to claude-settings' split, which is "Child form on a merge queue" below (decision
+`child-ci-split`).
 
 ```yaml
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
 jobs:
   static:
     if: ${{ !github.event.pull_request.draft }}
@@ -152,10 +251,13 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@<full-sha>  # v4.x.x
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x
-        with: {node-version: 22, cache: npm}
+        with: {node-version-file: .nvmrc, cache: npm}
       - run: npm ci
   all-jobs-passed:
     # Lists every other job. Its draft guard keeps a draft run skipped.
@@ -168,14 +270,143 @@ jobs:
           needs: ${{ toJSON(needs) }}
 ```
 
+Each `run:` step in this file's child templates runs under the line of "Hang stop in a child repo", above.
+
 A skipped `needs` job skips the job that needs it, so `if:` on `shards` stays: a draft skips both.
 The rollup needs `always()`. Without it, GitHub skips the rollup when a needed job fails, and a
 skipped required check reads as green. Without the draft guard, the rollup fails on a draft,
 because every needed job is skipped there.
 
+### Child form on a merge queue
+
+The stages follow claude-settings' own (`.github/workflows/checks.yml`). `SKILL.md`, "Where each check runs", has the table.
+It works with a queue and without one. A draft runs the lint jobs. Ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers:
+
+| Output | Is `true` when | Read by |
+| --- | --- | --- |
+| `pr_full` | the heavy jobs run now. It is `false` on a draft, and on a ready PR whose base has a queue | each heavy job |
+| `draft_unqueued` | this is a draft, and no queue is known on its base | the rollup, which then skips |
+| `draft_proven` | the PR just went ready on a queued base, and its draft run passed on this head | each lint job, which then skips |
+
+The workflow file is `checks.yml`, and the job names `scope` and `all-jobs-passed` are fixed: `draft_proven` reads them.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # draft_proven reads the earlier run of this head
+    outputs:
+      pr_full: ${{ steps.stage.outputs.pr_full }}
+      draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
+      draft_proven: ${{ steps.stage.outputs.draft_proven }}
+    steps:
+      - id: stage
+        uses: swlshiv/claude-settings/actions/queue-scope@stable
+  # A lint job.
+  static:
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    runs-on: ubuntu-latest
+    steps: []
+  # A heavy job: a failed scope runs it.
+  shards:
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
+    runs-on: ubuntu-latest
+    steps: []
+  # Says this head had no full run. The merge tool reads this job by name, and refuses a direct merge of such a head when the base has no queue.
+  # Keep the name. all-jobs-passed does not need it.
+  queue-deferred:
+    needs: [scope]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      - run: echo "queue-deferred - this head runs its full checks in the merge queue"
+  all-jobs-passed:
+    needs: [scope, static, shards]
+    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
+        with:
+          needs: ${{ toJSON(needs) }}
+          scope-skips: '{"shards":["pr_full"]}'
+```
+
+- `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
+- `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
+- A `mutation-report` job takes the `pr_full` clause too. With a merge queue, a draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
+
+### Child's edited-tests job
+
+The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its one input is `profile`, a `REPLAY_PROFILES` name.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ format('{0}-{1}', github.ref, github.event.pull_request.draft) }}
+  cancel-in-progress: true
+jobs:
+  touched:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}
+      # The action sets up neither Python nor Node. Before it, set up the versions this repo's CI pins:
+      # - uses: actions/setup-python@<full-sha>  # v5.x.x
+      #   with: {python-version: <the version the CI pins>}
+      # - uses: actions/setup-node@<full-sha>  # v4.x.x
+      #   with: {node-version: <the version the CI pins>}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+```
+
+- This is a workflow file of its own. Its `types:` leave out `ready_for_review`, so they never replace those of the main CI file.
+- The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
+- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red. A repo whose tests read git history uses `fetch-depth: 0`, which keeps both parents too (swlshiv/mailaudit does).
+- No `secrets:` and no secret in `env:`.
+- A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
+
+A repo whose tests need Windows, such as PowerShell scripts, uses this form of the job. The triggers, the permissions, the `concurrency` block and the notes above stay.
+
+```yaml
+jobs:
+  touched:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}  # 0 only where tests read history
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
+        with: {python-version: <the version the CI pins>}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+```
+
+- The action starts `python` on Windows, so `setup-python` puts it on PATH.
+- The draft state is in the concurrency group, as in `lane-touched-tests.yml`. A run on a ready PR then cancels no draft run.
+
 ## 5b. Prove the head after `gh pr ready`
 
-Read the head's runs first:
+Read the head's runs first. The fields are those `merge/merge_host.py` maps from `gh run list`, and `merge/test_merge_head_runs.py` fakes the `--commit` form:
 
 ```sh
 gh run list --commit <head-sha> --json name,status,conclusion
@@ -208,11 +439,15 @@ git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git pus
 A new branch at the same commit does not help. It marks the same commit. Decision
 `dispatch-not-on-pr-head` (a manual run stays off a PR head) holds this rule.
 
-`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
-`all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run
+The run on the new branch tests the same tree, but it proves nothing for the PR's head. To prove the head itself, return the
+PR to draft, push a new commit, and run `merge <pr> --ready`.
+
+`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. In the merge queue form, a manual run skips
+`all-jobs-passed`, which runs on a pull request and in the merge queue. In a repo that requires it, run
 `merge <pr> --ready` (a repo with no merge tool: `gh pr ready`), or push anew instead. In a cloud
-session, mark it with MCP `update_pull_request` and `draft: false` (`gh` gets 403 there): after
-`merge <pr> --ready` says it stays a draft, or at once with no merge tool.
+session, `merge <pr> --ready` makes the mark itself; a cloud lane never marks by MCP, which the guard
+refuses. With no merge tool, a session that is not a lane marks by MCP `update_pull_request` and
+`draft: false` (`gh` gets 403 there).
 
 ## 6. Read every run after a merge
 
@@ -232,17 +467,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if any,
-bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -270,11 +507,15 @@ Audit with zizmor. Run the CI command from the repo root. The zizmor CI step of
 ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh
 ```
 
+A child's CI uses `swlshiv/claude-settings/actions/zizmor@stable`. On your machine, run the same script from a claude-settings
+checkout, in the child's root: `ZIZMOR_PATHS=.github/ bash <claude-settings checkout>/actions/zizmor/run.sh`. The Markdown lint
+there is `~/.claude/bin/ste-changed origin/main`.
+
 ## 9. Wait without loops
 
 ```sh
 ~/.claude/bin/merge <pr-number> --ready               # the CI-wake hook waits and wakes you
-# cloud session: when it says "stays a draft (", MCP update_pull_request with draft: false (gh gets 403 there)
+# cloud session: it marks by REST; when it says "stays a draft (", do what the reason says
 # a repo with no merge tool: gh pr ready <pr-number>
 gh run view <run-id> --json status,conclusion         # one read, after the notice
 ```
@@ -289,13 +530,16 @@ to `/dev/null`.
 ~/.claude/bin/red-run HEAD --replace <file> <pinned SHA> <tag> -- env ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh   # must not exit 0
 ```
 
+That is claude-settings' own zizmor command. Put your own check there. It must go red, and its output must name the defect
+you planted. A missing file or a tool error also exits non-zero, and proves nothing.
+
 Decide a commit on the check's own exit code. A pipe takes the exit code of its last command:
 
 ```sh
 # Wrong: tail's exit code is the pipe's. A red check still commits.
 <check> | tail -1 && git commit -m "<subject>"
-# Right: the check's exit code decides. Its output goes to a log.
-if <check> > check.log 2>&1; then git commit -m "<subject>"; else tail -n 20 check.log; exit 1; fi
+# Right: the check's exit code decides. verdict prints the answer and keeps the log.
+if ~/.claude/bin/verdict <check>; then git commit -m "<subject>"; fi
 ```
 
 In bash, `set -o pipefail` makes a pipe fail when any stage fails.
@@ -304,10 +548,10 @@ In bash, `set -o pipefail` makes a pipe fail when any stage fails.
 
 Docs checked 2026-10-12.
 
-Read the visibility first. The answer is `PUBLIC`, `PRIVATE` or `INTERNAL`:
+Read the visibility first. The answer is `public`, `private` or `internal`:
 
 ```sh
-gh repo view --json visibility
+gh api repos/<owner>/<repo> --jq .visibility
 ```
 
 Fork PRs. Secrets are not passed to a fork's `pull_request` run, except `GITHUB_TOKEN`. That token is
@@ -315,7 +559,7 @@ read-only there.
 Source: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request
 
 Least privilege. Set `permissions` at the top level, and raise it on one job only when that job needs
-more. An unset key inherits the repo or org default.
+more. With no `permissions` key at all, the repo or org default applies.
 Source: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#permissions
 
 ```yaml
@@ -327,7 +571,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@<full-sha>  # v4.x.x
+      - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
 ```
 
@@ -357,22 +601,28 @@ Source: https://docs.github.com/en/billing/managing-billing-for-github-actions/a
 ## 19. Scope skip on a CI step
 
 Each job that needs `scope` carries the scope flag on its CI step. Five macOS jobs,
-`shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and `checks-macos-sweep`, also carry a flag in a job-level `if`, because
-a step-level skip still starts a runner.
+`shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and `checks-macos-sweep`, also carry an event guard in a job-level `if`, because
+a step-level skip still starts a runner. A flag beside that guard must not be joined by `||` with a test the guard already
+makes true: it then skips nothing. For a Mac job that a pull request can start, see `platforms.md`, Mac runners.
 
 ```yaml
   shell-suite:
     needs: scope
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - name: Shell suite
-        if: ${{ needs.scope.outputs.shell_suite == 'true' || github.event_name != 'pull_request' }}
+        if: ${{ needs.scope.outputs.shell_suite != 'false' || github.event_name != 'pull_request' }}
         run: echo "run the shell suite here"
 ```
 
-The scope flag comes from the scope job's outputs. The scope job runs on a draft PR too. A heavy job
+The scope flag comes from the scope job's outputs. Compare it with `!= 'false'`: a missing or empty
+output then runs the step, where `== 'true'` skips it silently. (claude-settings' own `checks.yml` mostly uses `== 'true'`, and a test
+pins each condition. Do not copy that form without such a test.) The scope job runs on a draft PR too. A heavy job
 that needs it carries `needs.scope.outputs.pr_full != 'false'` in its job-level `if`, so it skips on a
 draft (step 11). A job that runs only off pull requests skips at its CI steps the same way. A skipped job fails the rollup unless `scope-skips` names it. That input takes
 `{job: [scope flag, ...]}`, and passes a listed job only when the scope job succeeded and each
@@ -381,10 +631,15 @@ listed flag is exactly `"false"`.
 ## 20. Skip a push whose tree a PR run already proved
 
 The `push-skip` job asks the shared action whether the pushed commit's tree is the head tree of a
-merged PR whose run passed. `scope` waits on the job. The suite jobs need `scope`, so a skip
+merged PR whose run passed, or whether a merge queue run of that commit passed. `scope` waits on the job. The suite jobs need `scope`, so a skip
 reaches every job through `needs`, and the run ends green. The job starts on every event and its
 steps run on a push only. A job-level `if` would leave it skipped on a pull request. A skipped
 needed job fails the rollup unless `scope-skips` names it (step 19).
+
+- A job whose `if:` holds `!cancelled()` runs even when `scope` was skipped. Add `needs.scope.result != 'skipped' &&` to it.
+- The rollup's `if:` is false on a push. Copy the line from `actions/all-jobs-passed/action.yml`.
+- The action finds each suite job by its exact check name. A matrix job shows as `suite (1)`, and a called workflow as
+  `x / y`, so neither is found and the push never skips. Write such shards as separate, named jobs.
 
 ```yaml
   push-skip:
@@ -396,6 +651,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       actions: read
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
+      base: ${{ steps.decide.outputs.base }}
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         if: ${{ github.event_name == 'push' }}
@@ -403,7 +659,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -420,6 +676,9 @@ The action reads your suite jobs from your own `.github/workflows/checks.yml`: t
 the file has another name. A step that scope skips in a suite job does not stop the skip: a narrowed
 PR run that passed still skips the push. A `schedule` or manual run never skips on this action.
 
+The `base` output is the newest proven push head on main. A scope job may diff a push from it, after it checks that `base` is an
+ancestor of `HEAD`. Empty means run everything.
+
 ## 21. Shard a suite
 
 Use the runner's own shard flag first. It puts each case in exactly one shard, so it needs no list and
@@ -435,8 +694,18 @@ no guard of yours. Shards count from 1.
 Of these, only pytest-split balances by seconds. `pytest --store-durations` writes the times, and the repo
 keeps that file. The others split by file or by case count.
 
-`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. Both tests
-read `!= 'false'`, so an output that is missing runs the suite and never skips it in silence.
+Where the runner cannot balance by time, or cannot shard one long script, keep a list of seconds per file or per case. One
+command refreshes it from a CI log, never from a laptop's times. A cheap job reads the list, prints the matrix, and gives each
+job the count it must run, under the guard of `SKILL.md`, step 16. A new cut changes which cases run together, so a case
+that leaned on another can go red.
+
+`xcodebuild` has no shard flag: see `../ios-apps/ci.md`, Shards.
+
+`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. The job's
+`if:` reads `pr_full`, and the suite step's `if:` reads `tests`. Each output skips the suite only when it is
+`'false'`, so a missing output runs the suite. A job in `needs:` that failed or was skipped also skips the
+suite. The rollup is then red for a failed job, and for a skip that its inputs do not allow (`scope-skips`,
+section 19).
 
 ```yaml
   suite:
@@ -447,9 +716,12 @@ read `!= 'false'`, so an output that is missing runs the suite and never skips i
       fail-fast: false  # one red shard does not cancel the others
       matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
-      - uses: actions/setup-node@<full-sha>  # your runner's setup and install
+      - uses: actions/setup-node@<full-sha>  # v4.x.x; this and npm ci are Node's: use your language's setup and install
         with: {node-version-file: .nvmrc, cache: npm}
       - run: npm ci
       - name: Suite
@@ -461,8 +733,8 @@ read `!= 'false'`, so an output that is missing runs the suite and never skips i
 ```
 
 With no such flag, each shard lists the test files from the tree and takes every n-th one. All shards
-read the same list, so each file is in exactly one of them, and a new file needs no edit. Set the file
-pattern and the last line, and replace the `run:` above:
+read the same list, so each file is in exactly one of them, and a new file needs no edit. Set the test folder,
+the file pattern and the last line, and replace the setup step, the install step and the `run:` above:
 
 ```bash
 set -euo pipefail
@@ -473,5 +745,108 @@ mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort |
 printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 ```
 
-Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
-file, or use a runner that balances by seconds.
+When one file holds most of the cases, a split by file cannot cut it. Node's own `--test-shard` splits files, not the
+cases of one file. Take every n-th case inside the file. For `node:test`, wrap `test` at the top of the file. This
+form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
+would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
+for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
+of the workflow file (`lint/test_windows_split.py`) checks each job's value instead.
+
+```js
+import { test as everyCase } from "node:test";
+const value = process.env.CASE_SHARD || (process.env.CI ? "" : "1/1");  // a laptop runs the whole file
+const [i, n] = value.split("/").map(Number);
+if (!/^[1-9][0-9]*\/[1-9][0-9]*$/.test(value) || i > n) throw new Error("CASE_SHARD: want <i>/<n>");
+let seen = 0, kept = 0;
+const test = (...args) => (seen++ % n === i - 1 ? (kept++, everyCase(...args)) : undefined);
+// ... every test(...) of the file ...
+if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last line of the file
+```
+
+Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
+
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check of
+`hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
+
+Read each shard's time over several runs (section 1). When the run still waits on one, split or move the file
+that takes most of its time, or use a runner that balances by seconds.
+
+A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
+compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:
+
+```yaml
+  shard-1:
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+  proof:
+    needs: [scope, shard-1]  # list every shard
+    if: ${{ !cancelled() && needs.scope.result == 'success' }}  # a red or skipped shard must not skip this job
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Run what the shards did not prove
+        # for each shard: its result and its tree. `tests` is the flag that says the shards ran.
+        if: ${{ !(needs.scope.outputs.tests == 'true' && needs.shard-1.result == 'success' && needs.shard-1.outputs.tree == steps.tree.outputs.tree) }}
+        run: npm test
+```
+
+Suites side by side in one job (step 15). Keep the checkout, the setup and the install as normal steps
+above these:
+
+```yaml
+      - name: Unit suite
+        background: true
+        run: npm run test:unit
+      - name: API suite
+        background: true
+        run: npm run test:api
+      - name: Wait for every suite
+        wait-all:  # no `if:` here: GitHub refuses the whole file
+```
+
+A normal step after the first background step and before the wait does not wait for the suites, so it runs
+beside them. A red suite turns the wait step red. A step after the wait needs `!cancelled()` in its `if:` to run then.
+
+## 22. A service beside the tests
+
+For a suite that needs a database (`platforms.md`, Containers). The job runs on Linux. Put your steps in, and name the job
+in the rollup's `scope-skips` with `["pr_full"]`.
+
+```yaml
+  store-tests:
+    needs: scope
+    if: ${{ needs.scope.outputs.pr_full != 'false' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:<version>@sha256:<digest>  # production's version; an image that holds its extensions
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust  # loopback only, so no password exists
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps: []
+```
+
+## 23. Keep a browser suite's evidence
+
+```yaml
+      - name: Upload the results of a red run
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@<full-sha>  # v4.x.x
+        with:
+          name: browser-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 5
+```
+
+Set the runner to record a trace on failure (Playwright: `trace: 'retain-on-failure'`). Where the job holds a secret, scan the
+folder in a step with `id: scan` and `if: ${{ failure() }}`, and give the upload
+`if: ${{ failure() && steps.scan.outcome == 'success' }}` (`platforms.md`, Releases and secrets).

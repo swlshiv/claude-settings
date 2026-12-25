@@ -123,6 +123,7 @@ def _rvw_build():
     _rvw_need(parse(rvw_body()) is not None, "parse_review refuses the tool-form record the cases allow")
     _rvw_need(parse(rvw_body(rows=RVW_FULL_ROWS, fix=RVW_FIX)) is not None,
               "parse_review refuses the full-size record the cases allow")
+    _rvw_need(parse(RVW_ROUND_FOUR) is not None, "parse_review refuses the old round 4 log, so the case would be refused by form alone")
     for label, body in RVW_HAND_BODIES:
         _rvw_need(parse(body) is None, "parse_review accepts the hand-typed record with %s" % label)
 
@@ -193,6 +194,10 @@ def rvw_stdin_api(name, expected, body, rule=None, carries=()):
 # footer follows a rule line, and parse_review stops reading at that rule line.
 RVW_TOOL_OUT = _rvw_merge_module().review_body(12, RVW_HEAD, [(1, "reviewer", "sonnet", "PASS")],
                                                "not owed").rstrip("\n")
+# The old form with a fourth round: a Grant line under Head and four round lines. parse_review still reads it, for history.
+RVW_ROUND_FOUR = _rvw_merge_module().review_body(
+    12, RVW_HEAD, [(n, "reviewer", "sonnet", "PASS" if n == 4 else "FAIL") for n in (1, 2, 3, 4)], "not owed").replace(
+    "Head: %s\n" % RVW_HEAD, "Head: %s\nGrant: #12, item 1 a, owner, 2026-11-08 06:08 CST\n" % RVW_HEAD)
 
 # ---- review-log-form: a body whose first line is the marker must parse. Refused forms, then the controls.
 rvw_add("review-log-form: a record whose Kind is free text is refused", "deny", RVW_HAND_KIND,
@@ -212,6 +217,9 @@ rvw_add("review-log-form: a 10-character Head is refused by form", "deny", rvw_b
 # The same hand-typed log, posted with gh from the Bash tool, is judged the same way.
 rvw_gh_pr_comment("review-log-form: a Bash gh pr comment that posts a hand-typed review log is refused", "deny",
                   RVW_HAND_KIND, rule=RVW_FORM, carries=RVW_REMEDY)
+
+rvw_add("review-log-form: a hand-posted log with a round 4 is refused", "deny", RVW_ROUND_FOUR,
+        rule=RVW_FORM, carries=("There is no round 4",))
 
 rvw_add("review-log-form: a tool-form record for a head that resolves is allowed", "allow", rvw_body())
 rvw_update("review-log-form: an update with a tool-form record for a head that resolves is allowed", "allow",

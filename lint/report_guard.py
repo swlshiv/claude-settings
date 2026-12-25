@@ -57,14 +57,21 @@ incoming message, a peer's included; the ack of a send this turn made to the wri
 starts no turn. Owner-facing session: a send to
 the page writer (the `writer` in the newest meta/page read, else the send id of the repo's live lease/triage row, else its extras
 key `page-writer`), or an ArtifactData set, update or batch under
-collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record tagged cs-build:lane, or with a
-parent, and not tagged cs-build:triage, the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
-repo with no waiting page gets a systemMessage and no block, unless the session is a lane. This check
+collection items to this repo's page; the question box (main session) counts only in a repo with no page. A session whose own
+get_session record names a parent also passes by a send to @parent or the parent id; @parent counts only then. A lane is a session whose checkout at the hook's cwd is on a
+lane/ branch (no session tag is read). For a session with a parent, the branch
+matters only when no send to the parent counted. A lane with a parent that does not hold lease/triage (the page writer) passes by a
+send to the writer a meta/page read names, with no chat-form check, and is else told to send to its parent; an items write and the box
+do not pass it. Every other session is judged on the page writer path. A promise or a page link passes nothing. A
+repo with no waiting page gets a systemMessage and no block, unless the session is a lane with a parent
+that does not hold lease/triage. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
-own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A lane
-reads no layout; an owner-facing turn that asks, when the transcript has no meta/page read, reads the lease/triage row first
-(one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
+own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id, and, for a session with a parent whose send did not count,
+the guard_merge import and one git start for the branch, shared with the review check, and
+on a lane branch one more for the lease read. A lane with a parent
+that does not hold lease/triage reads no layout; any other turn with no counted send, when the transcript has no meta/page read, reads the lease/triage row first
+(one local `git for-each-ref` start), then the extras file for the writer key when no row has a send id, then for the page;
 a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
@@ -141,8 +148,8 @@ tool counts by its full name. Each tool the reply names is cleared, on a
 stop_hook_active rewrite too, which never blocks on a refusal (decision refusals-reach-the-owner).
 Cost: one stat per Stop when the session had no refusal.
 
-The triage hold (a roadmap build's `stalled step:` lines): a session whose own newest get_session record carries
-cs-build:triage (hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
+The triage hold (a roadmap build's `stalled step:` lines): a session that holds lease/triage
+(hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
 transcript (the result of a Bash run of build.py) has an entry line, `stalled step: <id> (...)` or
 `stalled step: item <n> (...)`. An unknown line is no entry. The hold also covers a Stop after a refusal
 (stop_hook_active), which it releases only when the report's Input Needed section names every entry's id and item
@@ -150,7 +157,7 @@ number. An owner `override` typed for the session lifts it, taken as guard_core'
 it lifts spends a one-act override. A build run through
 verdict is read from the log file verdict printed (a missing log reads as no entries for that run). Cost: no
 transcript read of its own on a plain Stop (it shares main's read). Only when a Bash run of build.py is in it: the
-build module's import, and one log read for a verdict run. Only when an entry prints: the own-record read and one
+build module's import, and one log read for a verdict run. Only when an entry prints: the lease read and one
 override read.
 
 Route-row flags (hooks/route_match.py holds the rows, the surface and the match): a refused call that a "works" row
@@ -192,7 +199,7 @@ on a claim with a slug in parentheses, one read of the rule files per run; no fi
 Probe check (decision cant-claim-needs-probe, rule output-never-hand-off-doable-step): a prose sentence that says this session
 cannot do an act outside the table (the cannot-claim check's phrases, which also hold "have no access", "no access to" and
 "unable") passes only when the turn after the last incoming message holds a main-session tool call (a peer's ack of a send of
-the turn starts no turn; only the parent, by the id in the lane record, acks a send to @parent), or the sentence is in the past tense (could not) with no hand-off to the owner in it or in the next sentence, names its check (an
+the turn starts no turn; only the parent, by the id in its own record, acks a send to @parent), or the sentence is in the past tense (could not) with no hand-off to the owner in it or in the next sentence, names its check (an
 exit code, a status form such as HTTP 500 or 500 error, or a backtick span or tool name beside a result word; a span alone
 names the object, and a bare word such as failed names none), says `unchecked` as a whole word or carries a route or measured
 cite. A claim whose object is a fact, a choice or a size (_clause.judged_object: "can't see why", "can't fix this in one
@@ -214,7 +221,7 @@ notice or peer note starts a relay turn; only this check counts a queued message
 is judged by the landing rules above, and owes no second report after an accepted one. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
-Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
+Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (checkout on a lane/ branch, with or without a parent), a reply line outside fences
 that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS, in either order; an inline code span counts. A PASS a negation governs ("not PASS",
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
 history word in another clause hides no claim. The line claims it for each PR it names, as
@@ -225,11 +232,10 @@ PR on its line is refused and asks for the PR. With no record for the live head,
 review log) and never the live head; a record live_review_state reads open or held is refused with that state and its why, and no post act. A newest record that exists but does not parse is refused in its own words (PR named, "does not parse", the same
 remedy as a missing record, with the post as a new comment), not as a missing record; it names the CI line as the cause only when text follows that line before the first `---` line. merge/merge.py is loaded by hooks/guard_merge.py merge_module: beside the hooks' real path (the installed symlink), then in the
 checkout the global rules file names (the copied cloud layout); a tool it cannot load is UNKNOWN. Reads: `gh api` REST only, two per claimed PR
-(the PR, then its issue comments, every page); a Stop with no claim, or in an owner-facing session, reads nothing. A failed read, or an error in the check, never
-blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, plus the guard_merge and merge module imports; no file,
+(the PR, then its issue comments, every page); a Stop with no claim reads nothing, and a session that is not a lane runs no `gh` read. A failed read, or an error in the check, never
+blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, plus the guard_merge and merge module imports and the one git start for the branch; no file,
 process kept or timer. A stale record adds the clean-merge read (merge/merge_review_read.py clean_merges_after): one commit read and one compare per merge
-commit, local git starts, and at most one `git fetch origin`, all inside the review check's REVIEW_CHECK_BUDGET. A records-page commit in the walk adds one
-temporary worktree, one `git show` and one run of the records generator, once per such commit. A stop_hook_active rewrite is not checked.
+commit, local git starts, and at most one `git fetch origin`. No read has a total time (decision hang-stop). A stop_hook_active rewrite is not checked.
 """
 import bisect
 import datetime
@@ -243,7 +249,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -312,12 +318,12 @@ def _hooks_on_path():
 
 _hooks_on_path()
 from shared_names import MAKE_VALUE_FLAGS  # noqa: E402
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS  # noqa: E402  the one home of the check-in tool names, shared with hooks/stall_watch.py
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
 from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them (TASK_NOTIFICATION_TAG comes in below)
-    CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
-    TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
+    CHILD_SESSION_EVENT_NAME, CI_MONITOR_EVENT_NAME, EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME,
+    SYSTEM_REMINDER_TAG, TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check derives its frames from the lists, and the turn start reads a queued notice by them
 
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
@@ -1486,9 +1492,9 @@ NOTIFICATION_TAGS = {
     SIDE_SESSIONS_EVENT_NAME: None,
     CI_MONITOR_EVENT_NAME: None,
     "local-command-caveat": None,
-    "child-session-event": None,
+    CHILD_SESSION_EVENT_NAME: None,
     WAKE_NAME: "reason",
-    "event": "source",
+    EVENT_NAME: "source",
 }
 NOTIFICATION_RE = re.compile(
     "|".join(
@@ -2814,7 +2820,7 @@ def consult_problem(records, turn, text, hook):
     so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
     read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
     backs it: the lease reads (one local git start each), and, for a turn that sent something, one read of the session's
-    own record for a lane's parent id."""
+    own record for its parent id."""
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
@@ -2825,6 +2831,8 @@ def consult_problem(records, turn, text, hook):
     if writes:
         if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
             return ""
+    if _stored_item(records, uses):
+        return ""
     if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""
     _hooks_on_path()
@@ -2834,10 +2842,11 @@ def consult_problem(records, turn, text, hook):
              if reply_offers_a_pick(q)]
     if not guard_search_claim.consult_gap(records, units):  # a refuter run backs it: no git read
         return ""
-    if any(sends):  # a send to a lane's parent id, or to the lease or key writer, is a relay too
+    if any(sends):  # a send to the session's parent id, or to the lease or key writer, is a relay too
         from override import remote_session_id
         own_id = remote_session_id()
-        _, parent = _own_lane_read(hook.get("transcript_path"), own_id) if own_id else (False, None)
+        import own_session
+        parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
         writers = {_triage_send_id(root), layout.page_writer_key(root)} if root else set()
         relay = (writers | {parent}) - {None, ""}
         if any(t & relay for t in sends):
@@ -2913,32 +2922,25 @@ def mistake_problem(text):
     return MISTAKE_REASON % repr(clause[:80])
 
 
-def _own_lane_read(path, own_id):
-    """(is_lane, parent id): this session's own get_session record in the transcript. A lane carries the
-    tag cs-build:lane or a parent_session_id. No record reads as owner-facing, and so does the consultant tag
-    even with a parent id, unless the lane tag is there too."""
-    import own_session
-    tags, _tagged_after, parent = own_session.own_session_read(path, own_id)
-    if tags is None or (CONSULTANT_TAG in tags and LANE_TAG not in tags):
-        return False, None
-    return LANE_TAG in tags or bool(parent), parent
+def _on_lane_branch(hook):
+    """True when the checkout at the hook's cwd is on a lane/ branch. A detached HEAD, no checkout and a failed branch
+    read are each False; a failed import raises. Cost: one git start a Stop, kept on `hook` for the second asker."""
+    if "_on_lane_branch" not in hook:
+        _hooks_on_path()
+        from guard_merge import LANE_BRANCH_PREFIX, _lane_branch_of  # the one reader of a lane's branch
+        hook["_on_lane_branch"] = (_lane_branch_of(repo_root(hook.get("cwd"))) or "").startswith(LANE_BRANCH_PREFIX)
+    return hook["_on_lane_branch"]
 
 
 PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting page
 
 
-def _is_page_writer(path, root=None):
-    """True when this session is the repo's page writer: its own newest get_session record carries cs-build:triage (whatever
-    parent id the record names; guard_merge's one triage reader), or it holds the live lease/triage of the checkout `root`
-    (a departure from the tag alone: tag OR lease, so a lease holder with no tag newly passes). A lease read that fails, and
-    no `root`, leave the tag read alone to decide. Cost: the tag read, then one local git start when the tag is absent."""
-    _hooks_on_path()
-    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
-    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
-    if tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags:
-        return True
+def _is_page_writer(root):
+    """True when this session is the repo's page writer: it holds the live lease/triage of the checkout `root`. No session tag
+    is read (decision page-writer-only). False with no `root`, no own id, or a lease read that fails. Cost: one local git start."""
     if not root:
         return False
+    _hooks_on_path()
     try:
         import lease
         import own_session
@@ -3041,7 +3043,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
     layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
     A key path turn reads the lease row before the extras file (`_triage_send_id`: one local git start, on that path
-    and no other); a lane reads no lease. With a lease send id the extras file is never read for the writer key,
+    and no other); a lane with a parent that does not hold lease/triage
+    never reaches that read. With a lease send id the extras file is never read for the writer key,
     and a send to that id returns before the page read: the Cost lines on the key below are for a turn with none.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
@@ -3056,18 +3059,27 @@ def question_problem(records, turn, text, hook, relayed=False):
     no row, or one that cannot be read, the session takes it for the write. A meta/page read whose result names no
     writer keeps the refusal's old text, since neither the key nor the lease is read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
-    Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
-    newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
-    parent: it is owner-facing, so its items write to this repo's page passes.
+    Parent: a session on any branch whose record names a parent passes by a send to it; a send to @parent counts only
+    then. Lane (`_on_lane_branch`) with a parent: a send to the page writer passes too, and an unsent question from
+    one that does not hold lease/triage gets the lane text. A session that holds lease/triage is the page writer, so its items write to this repo's page passes.
+    Any other session, a lane with no parent included, is judged on the owner-facing path.
     Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
     (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
     Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
-    import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
+    import and a transcript read, only in a session with a remote id; with a parent and no send to it, one branch read
+    (`_on_lane_branch`), and on a lane branch one lease read (`_is_page_writer`). A lane with a parent that does not hold lease/triage reads no layout; any other
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (relayed or offers_a_pick(text) or asks_a_question(text)):
         return "", ""
     return _question_route(records, turn, hook, text)
+
+
+def _stored_item(records, uses):
+    """True when one of `uses` is a store writer run that wrote an item (_transcript.store_writes): the question is on the
+    page, as after an ArtifactData items write."""
+    stored = store_writes(records)
+    return any(u.get("id") in stored and items_write(stored[u.get("id")]) for u in uses)
 
 
 def box_problem(records, hook):
@@ -3102,24 +3114,30 @@ def _question_route(records, turn, hook, text=None):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    lane, parent = _own_lane_read(hook.get("transcript_path"), own_id) if own_id else (False, None)
-    if lane:
-        if parent:
-            acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
-        wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
+    import own_session
+    parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
+    if parent:
+        to_parent = {parent} | PARENT_TARGETS
+        acks[parent] = to_parent
+        uses, sends = _turn_acts(records, turn, acks)
         # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
         # The alias @parent, the form the remedy names, is the parent's id there.
-        parent_queued, parent_confirmed = (_queued_to(records, uses, sends, {parent} | PARENT_TARGETS,
-                                                      {a: parent for a in PARENT_TARGETS}) if parent else (set(), set()))
+        parent_queued, parent_confirmed = _queued_to(records, uses, sends, to_parent,
+                                                     {a: parent for a in PARENT_TARGETS})
         held = (queued - confirmed) | (parent_queued - parent_confirmed)
-        if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
+        if any(t & to_parent and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
-        if not _is_page_writer(hook.get("transcript_path"), repo_root(hook.get("cwd"))):
+        try:
+            lane = _on_lane_branch(hook)
+        except Exception:  # unread branch: the owner-facing path still judges
+            lane = False
+        # A lane that holds lease/triage is the page writer, so the owner-facing path below judges it.
+        if lane and not _is_page_writer(repo_root(hook.get("cwd"))):
+            if writer and any(writer in t and u.get("id") not in held for u, t in zip(uses, sends)):
+                return "", ""
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
-            sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
+            sent_held = any(t & to_parent and u.get("id") in held for u, t in zip(uses, sends))
             return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
-        # The triage session names a parent id in its record but is the page writer: its items write counts too.
     if sent_to_writer:
         return form, ""
     root = repo_root(hook.get("cwd"))
@@ -3147,6 +3165,8 @@ def _question_route(records, turn, hook, text=None):
         if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
             return ("" if here is None else chat_form()), ""
+    if _stored_item(records, uses):
+        return ("" if here is None else chat_form()), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
@@ -4498,7 +4518,7 @@ def _prior_names_check(prior, act):
 # A stake that keeps an act for the owner: the sentence that names one passes.
 OWNER_STAKE_RE = re.compile(
     r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
-    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+    r"\bsign[- ]?in\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*", re.I)
 ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
 RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
 OWNER_WAIT_HEAD = "Owner-wait guard"
@@ -4624,8 +4644,8 @@ def _names_probe_check(sentence):
 
 def _turn_acks(records, hook):
     """The ack map of last_incoming_index for the cannot-claim turn: each peer sender acks a send to its own session id.
-    Only the parent, whose id this session's lane record names (_own_lane_read), also acks a send to @parent. A send to
-    @parent that another peer answers is no ack, so that peer's message starts a turn. The lane record is read only when
+    Only the parent, whose id this session's own record names (own_session.own_parent), also acks a send to @parent. A send to
+    @parent that another peer answers is no ack, so that peer's message starts a turn. The own record is read only when
     the transcript holds a peer message and a send to a parent target."""
     senders = {sender for sender in map(peer_sender, records) if sender}
     acks = {sender: {sender} for sender in senders}
@@ -4635,7 +4655,8 @@ def _turn_acks(records, hook):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    parent = _own_lane_read(hook.get("transcript_path"), own_id)[1] if own_id else None
+    import own_session
+    parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
     if parent in senders:
         acks[parent] = {parent} | PARENT_TARGETS
     return acks
@@ -4724,8 +4745,6 @@ REVIEW_HISTORY_RE = re.compile(
     r"|\b(?:was|were)\s+(?:\w+\s+){0,2}(?:before|prior|earlier)\b)")
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
-REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`~/.claude/bin/merge <pr> --review-record ... --post` posts it on the PR)."
@@ -4748,6 +4767,9 @@ REVIEW_UNPARSED = (
 )
 REVIEW_UNPARSED_CI = (" Cause: the CI line must be the last line before `---`, and nothing may follow it; a line after the CI "
                       "line makes the record unreadable.")
+
+
+REVIEW_UNREAD = "Review-record guard: UNKNOWN, the check read nothing for PR #%d (%s)."
 
 
 def review_claims(text):
@@ -4773,23 +4795,21 @@ def review_claims(text):
     return claims
 
 
-def _time_left(end):
-    """Seconds left of the whole-check budget that ends at `end`, or raises: no time left is a read that could not run."""
-    import time
-    left = end - time.monotonic()
-    if left <= 0:
-        raise TimeoutError("the review check's time budget is spent")
-    return left
+def _review_window():
+    """The silence window of the review check's reads (hooks/git_reads.py silence_window)."""
+    _hooks_on_path()
+    import git_reads
+    return git_reads.silence_window()
 
 
-def _gh_json(args, cwd, end):
-    """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read ends at REVIEW_READ_TIMEOUT or
-    at `end`, the end of the whole check's budget, whichever is first."""
+def _gh_json(args, cwd):
+    """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read has no total
+    time: a silent one is stopped on the hook's window and raises _nowindow.ChildHung (decision hang-stop)."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
     # By full path, as merge/merge.py's sh() starts it: Windows CreateProcess reads no PATHEXT, so a bare `gh` skips a gh.cmd shim ahead on PATH.
     # Every argument here is a fixed REST route or flag (a PR number is an int), so a .cmd start through cmd.exe meets no & | < > ^ %.
     run = _nowindow.run([_nowindow.resolve_program("gh"), "api", *args], cwd=cwd or None, capture_output=True, text=True,
-                        timeout=min(REVIEW_READ_TIMEOUT, _time_left(end)))
+                        hang=_review_window())
     if run.returncode:
         raise RuntimeError("gh api exited %d" % run.returncode)
     return json.loads(run.stdout)
@@ -4813,38 +4833,41 @@ def _text_after_ci_line(body, merge_mod):
 
 
 def review_record_problem(hook, text):
-    """(refusal, note) for a lane reply that claims a review PASS. A reply with no claim, or a session that is not a lane,
-    reads nothing. A claim with no PR is refused. Else two REST reads (the PR's live head, its issue comments); the newest
+    """(refusal, note) for a lane reply that claims a review PASS. A reply with no claim reads nothing; a session that is not a lane
+    runs no `gh` read. A claim with no PR is refused. Else two REST reads (the PR's live head, its issue comments); the newest
     review log must name the PR, and merge's live_review_state must call it done for the live head (_live_state). A read
     of the PR or its comments that could not run, or a merge tool that could not load, is a note with UNKNOWN, never a block.
-    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so."""
+    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so. The first hung
+    read ends the group, and each PR left unread gets an UNKNOWN note: a hung read of a PR or its comments leaves that PR unread
+    too, and a hung clean-merge read leaves only the later ones."""
     claims = review_claims(text)
     if not claims:
         return "", ""
-    import time
-    end = time.monotonic() + REVIEW_CHECK_BUDGET  # one budget for every claimed PR and every read, so the hook ends under its timeout
     _hooks_on_path()
-    from override import remote_session_id
-    own_id = remote_session_id()
-    if not own_id or not _own_lane_read(hook.get("transcript_path"), own_id)[0]:
+    import _nowindow
+    if not _on_lane_branch(hook):
         return "", ""
     unnamed = [c for c in claims if not c[1]]
     numbers = list(dict.fromkeys(n for _line, nums in claims for n in nums))
     reasons, notes = ([REVIEW_NO_PR] if unnamed else []), []
-    for n in numbers:
+    hung = []  # the clean-merge reads a hang stop ended
+    for at, n in enumerate(numbers):
         try:
             from guard_merge import merge_module  # the one home of the merge tool lookup (hooks/guard_merge.py)
             merge_mod = merge_module()
             if merge_mod is None:
                 raise ImportError("merge/merge.py not found")
             cwd = hook.get("cwd")
-            live = _gh_json(["repos/{owner}/{repo}/pulls/%d" % n], cwd, end)["head"]["sha"]
+            live = _gh_json(["repos/{owner}/{repo}/pulls/%d" % n], cwd)["head"]["sha"]
             pages = _gh_json(["repos/{owner}/{repo}/issues/%d/comments" % n, "-X", "GET", "-f", "per_page=100",
-                              "--paginate", "--slurp"], cwd, end)
+                              "--paginate", "--slurp"], cwd)
             comments = [c for page in pages for c in (page if isinstance(page, list) else [page])]
             rec, body = _newest_record(n, comments, merge_mod)
+        except _nowindow.ChildHung as err:  # one silence window a reply, not one a PR: the rest are unknown unread
+            notes += [REVIEW_UNREAD % (left, type(err).__name__) for left in numbers[at:]]
+            break
         except Exception as err:  # a read that could not run is UNKNOWN, never clear and never a block
-            notes.append("Review-record guard: UNKNOWN, the check read nothing for PR #%d (%s)." % (n, type(err).__name__))
+            notes.append(REVIEW_UNREAD % (n, type(err).__name__))
             continue
         if rec is None and body is not None:
             cause = REVIEW_UNPARSED_CI if _text_after_ci_line(body, merge_mod) else ""
@@ -4852,24 +4875,27 @@ def review_record_problem(hook, text):
         elif not rec or rec["n"] != n:
             reasons.append(REVIEW_NO_RECORD % (n, n, n))
         else:
-            state, why = _live_state(merge_mod, rec, live, cwd, end)
+            state, why = _live_state(merge_mod, rec, live, cwd, hung)
             if state == "open":
                 reasons.append(REVIEW_NOT_DONE % (n, state, why))
             elif state != "done":
                 reasons.append(REVIEW_NO_RECORD % (n, n, n))
             if getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", None) and merge_mod.REVIEW_SURVIVAL_UNKNOWN in why:
                 notes.append("Review-record guard: PR #%d reads stale: %s." % (n, why))
+        if hung:  # one silence window a reply: the later PRs are unknown unread
+            notes += [REVIEW_UNREAD % (left, _nowindow.ChildHung.__name__) for left in numbers[at + 1:]]
+            break
     return " ".join(reasons), " ".join(notes)
 
 
-def _live_state(merge_mod, rec, live, cwd, end):
+def _live_state(merge_mod, rec, live, cwd, hung):
     """(state, why) of `rec` for the live head, from merge/merge_review_read.py live_review_state: the one read `merge --reviewed` makes, so the guard and
-    the list agree on a record that survives clean merges of main. Its reads share the time left of the whole check's budget (`end`). Any error reads as stale, so
-    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read."""
+    the list agree on a record that survives clean merges of main. Any error reads as stale, so
+    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read. `hung` takes each
+    read that a hang stop ends. The tool is in its hook mode (merge_module enters it), so each read stops on silence alone."""
     try:
-        with merge_mod.shared_deadline(_time_left(end)):
-            host = merge_mod.Host(cwd=cwd or None)
-            return merge_mod.live_review_state(host, rec, live, host.base)  # a fresh Host: its base is main, as `merge --reviewed` reads it
+        host = merge_mod.Host(cwd=cwd or None)
+        return merge_mod.live_review_state(host, rec, live, host.base, hung=hung)  # a fresh Host: its base is main, as `merge --reviewed` reads it
     except Exception as err:  # never a pass: the record is not proven done
         return "stale", "%s: %s" % (getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", "the clean-merge read is unknown"), type(err).__name__)
 

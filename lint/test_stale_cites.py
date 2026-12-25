@@ -1224,8 +1224,9 @@ class PinTests(unittest.TestCase):
 
 # The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
 # drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
-# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
-# list can move to a derived form, with one home for the import walk, without these cases moving.
+# repo, a copy of this tree at a pinned commit, and read what it reports. The case that covers every import runs it once
+# and reads, from the git trace, the paths its pin diff compares. No case reads the list, so the list can move to a
+# derived form, with one home for the import walk, without these cases moving.
 PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
 PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
                "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
@@ -1418,6 +1419,60 @@ class PinnedSetTests(unittest.TestCase):
         self.assertTrue(pin_drifted(rc, out, pinned),
                         "hooks/limits.json, which hooks/limits.py reads for the step's stale-cites script, drifts no CI pin "
                         "of ste-lint (bin/ste-changed exit %d):\n%s" % (rc, out))
+
+
+class PinRemedyTests(unittest.TestCase):
+    """What a drift line tells the session to do (decision action-pins-follow-sessions): pin the action at `@stable`,
+    never at a commit. Each case judges the one drift line, which holds the pin's own short sha."""
+
+    FILES = {"ste-lint": "lint/ste_lint.py", "zizmor": "actions/zizmor/run.sh"}  # one file CI runs for each action
+    GRANT = "with no question"
+    EQUAL_CLAIM = r"stable (holds|has|matches|equals|is the same)|same (lint|zizmor run)"
+
+    def drift_line(self, action, main_has_it, stable=None):
+        """A fixture whose `action` pin is older than HEAD, with origin/main at HEAD when `main_has_it`, and
+        origin/stable at the pinned commit when `stable` is "differs", else absent. Returns the drift line."""
+        repo, pinned = pin_repo("remedy", action=action)
+        head = change_commit(repo, self.FILES[action])
+        if main_has_it:
+            git(repo, "update-ref", "refs/remotes/origin/main", head)
+        if stable == "differs":
+            git(repo, "update-ref", "refs/remotes/origin/stable", pinned)
+        main = git(repo, "rev-parse", "refs/remotes/origin/main")
+        self.assertEqual(git(repo, "diff", "--name-only", main, head, "--", self.FILES[action]),
+                         "" if main_has_it else self.FILES[action], "scope: origin/main is not where the case puts it")
+        refs = git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/stable")
+        self.assertEqual(bool(refs), stable == "differs", "scope: origin/stable is not where the case puts it")
+        rc, out = run_pin(repo)
+        lines = [l for l in out.splitlines() if l.startswith("ste-changed: CI pins %s at %s" % (action, pinned[:7]))]
+        self.assertEqual((rc, len(lines)), (3, 1), "scope: not exit 3 with one drift line:\n%s" % out)
+        self.assertNotRegex(lines[0], r"[0-9a-f]{40}", "the drift line names a commit to move to")
+        self.assertNotIn(head[:7], lines[0], "the drift line names HEAD as a commit to move to")
+        return lines[0]
+
+    def test_a_drift_on_main_says_pin_stable_and_claims_nothing_unread(self):
+        for action, stable in (("ste-lint", "differs"), ("ste-lint", None), ("zizmor", "differs")):
+            with self.subTest(action=action, stable=stable or "absent"):
+                line = self.drift_line(action, True, stable)
+                self.assertIn("@stable", line, "the remedy does not say to pin at @stable")
+                self.assertIn("lane of its own", line, "the remedy does not ask for a lane of its own")
+                self.assertEqual(self.GRANT in line, action == "ste-lint",
+                                 "the grant clause is for ste-lint pins, and for those only")
+                self.assertNotRegex(line, self.EQUAL_CLAIM, "the line claims stable equals this copy, unread")
+
+    def test_a_drift_not_on_main_says_stable_and_that_the_change_is_not_on_it(self):
+        line = self.drift_line("ste-lint", False)
+        self.assertIn("@stable", line, "the remedy does not say to pin at @stable")
+        self.assertRegex(line, r"\bnot on\b.*\byet\b", "the line does not say this copy's change is not on it yet")
+
+    def test_a_stable_pin_gets_no_verdict_line(self):
+        repo, _ = pin_repo("at-stable", action=None)
+        write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n" + "".join(
+            "      - uses: swlshiv/claude-settings/actions/%s@stable\n" % a for a in self.FILES))
+        commit(repo)
+        rc, out = run_pin(repo)
+        self.assertIn("ste-lint: ", out, "scope: the run did not reach the lint:\n%s" % out)
+        self.assertEqual((rc, "CI pins" in out), (0, False), "a @stable pin got a verdict line:\n%s" % out)
 
 
 class CostTests(StaleCase):

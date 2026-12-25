@@ -67,7 +67,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
-                  skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
+                  skipped on the Linux leg only, with its reason: the leg installs no Playwright browser and no pinned tools (and node_modules only for the files its install step names), and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
                   Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a
@@ -153,11 +153,17 @@ FUZZED_MODULES = (
     "hooks/swlshiv_precompaction.py",
 )
 
+# The suite that checks that merge.py rebinds each name of its family files, and the files it reads as text: merge.py, the
+# families and the merge tests.
+SPLIT_LOADER_SUITE = "merge/test_merge_split_loader.py"
+MERGE_FAMILY_FILES = ("merge/merge.py", "merge/merge_*.py", "merge/test_*.py")
+
 # The suites that build their cases from product code, each with the product paths (a path or a glob) it is built from. A change
 # that touches or deletes one lists the suite on the Linux leg, edited or not. GUARD_FUZZ_SUITE's command there also names the
 # changed modules after `--modules`, unless the pull request edits the suite itself, which then runs whole.
 REACHED_SUITES = (
     (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
+    (SPLIT_LOADER_SUITE, MERGE_FAMILY_FILES),
 )
 
 # The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the
@@ -175,17 +181,19 @@ HEAVY = {
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "merge/test_merge_prose_judge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "merge/test_merge_main_run.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
-    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
-    "merge/test_merge_queue.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
-    "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
+    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
+    "merge/test_merge_queue.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
+    "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
+    "merge/test_merge_records.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
+    "merge/test_merge_head_runs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep, checks-windows-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
 # imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
 PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
                "merge/test_merge_main_run.py", "merge/test_merge_queue.py",
-               "merge/test_merge_ready_pass.py")
+               "merge/test_merge_ready_pass.py", "merge/test_merge_records.py", "merge/test_merge_head_runs.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
@@ -200,7 +208,7 @@ POSIX_ONLY = {
 
 # Suites that need a browser or a tool this workflow does not install (glob -> reason).
 NEEDS_SETUP = {
-    "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or checks-waiting-page (waiting page) on Linux only",
+    "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or in shards in checks-waiting-page and checks-page-2 (waiting page) on Linux only",
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
@@ -210,8 +218,6 @@ NEEDS_SETUP = {
 # Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
 LINUX_NEEDS_SETUP = {
     "actions/code-check/test_action.py": "needs the pinned tools its checks job installs (pipx pins, npm ci of the code-check tools), which the draft Linux leg does not",
-    "hooks/test_mutate_replay.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
-    "hooks/test_mutate_js.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
     "lint/test_zero_case_runs.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
     "lint/test_check_comment_narration.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
     "lint/test_retired_names.py": "needs the full git history (its real-id cases read an old store commit, as lint/check_retired_names.py's exemption does); its checks job checks out fetch-depth 0 and the draft Linux leg fetch-depth 50",
@@ -255,6 +261,9 @@ def shared_on_macos(test):
 
 MAP_DIR = "skills/plain-english-map/"
 MAP_TESTS = MAP_DIR + "tests/"
+# Suites that load a package of the root `npm ci` (glob -> reason). The draft Linux leg installs it for these paths
+# (lane-touched-tests.yml). The pending red run step runs a test in a copy with no node_modules, so its red would prove nothing.
+ROOT_NPM_SUITES = {MAP_DIR + "*": "needs the root `npm ci` (typescript), which the draft Linux leg runs for it and the pending red run step does not"}
 
 
 def fail(message):
@@ -1183,6 +1192,26 @@ def green_head_skip(tracked, cache):
         return False
     print(f"touched-tests: green head {green}: the change since it ({', '.join(paths)}) has no test that maps to it, so this run selects none")
     return True
+
+
+def linux_command(path, root_npm=False):
+    """(command, None) when Linux CI can run the whole file `path` (from the repo root, the current folder), else
+    (None, why). The one home of that read: the queue's `draft_run_takes` and `ci_proves_red`, and pending-red-runs.py, ask it.
+    `root_npm` says the run asked about has the root `npm ci` packages: the draft run does, a red run in a copy does not."""
+    heavy = reason(path, HEAVY)
+    if not is_test(path):
+        return None, "it is not a test file by name"
+    if heavy and path not in PLAIN_HEAVY:
+        return None, heavy
+    setup = reason(path, NEEDS_SETUP) or reason(path, LINUX_NEEDS_SETUP) or (None if root_npm else reason(path, ROOT_NPM_SUITES))
+    if setup:
+        return None, setup
+    command, env = command_for(path, os_runs()["linux"], env_ok=True)
+    if command is None:
+        return None, f"no Linux job of {CI_PATH} runs it"
+    if env:
+        return None, LINUX_ENV_PREFIX_WHY.format(words=" ".join(env))
+    return command, None
 
 
 def diff_base():

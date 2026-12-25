@@ -1,0 +1,1 @@
+- confirm-docs-omit-head: merge/merge.py's usage text, README.md and docs/decisions/session-tiers.md show `merge <pr> --confirm` with no `--head`. A cloud session with a merge role is refused without `--head`, so they mislead it. The same refusal also meets a draft's records step, where nothing merges, and costs one retry. Decision: auto-mode-owner-acts Seen: 2026-12-23 x1

@@ -65,6 +65,8 @@ Process checks use os.killpg and so run on POSIX only, as the CI step does (ubun
 import ast
 import contextlib
 import fnmatch
+import importlib.machinery
+import importlib.util
 import io
 import json
 import os
@@ -1338,25 +1340,204 @@ def action_step(name):
     return text[start:] if ends is None else text[start:after + ends.start()]
 
 
-class ReplayBaseWiringTests(unittest.TestCase):
-    """The replay step of actions/mutation-report/action.yml passes `--base "origin/$BASE_REF"` to --known-defects, and its
-    own env sets BASE_REF. Only that step's block is read: the catch-share step sets BASE_REF and passes --base too."""
+REPLAY_STEP = "Replay the known defects"
+ACTION_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 
-    def replay_step(self):
-        block = action_step("Replay the known defects")
-        self.assertIn("      run: |\n", block, "the replay step has no run block:\n" + block)
-        self.assertIn("--known-defects", block, "the replay step runs no --known-defects command:\n" + block)
-        return block
 
-    def test_the_replay_step_passes_base_origin_base_ref_and_sets_base_ref(self):
-        env, _, run = self.replay_step().partition("      run: |\n")
-        joined = run.replace("\\\n", " ")  # a command continued on the next line is one command
-        commands = [line for line in joined.splitlines() if "--known-defects" in line]
-        self.assertEqual(len(commands), 1, "the replay step must run one --known-defects command:\n" + run)
-        self.assertRegex(commands[0], r'--base\s+"?origin/\$BASE_REF"?',
-                         "the replay command passes no --base origin/$BASE_REF:\n" + commands[0])
-        self.assertRegex(env, r"(?m)^        BASE_REF: ",
-                         "the replay step's env does not set BASE_REF:\n" + env)
+def action_value(expression, context):
+    """One `${{ }}` expression of the action's env: names and quoted strings joined by `||`, `&&`, `==` and `!=`, which
+    bind as GitHub binds them. A name the context does not hold reads empty. Any other form raises."""
+    for operator in ("||", "&&"):
+        if operator in expression:
+            values = [action_value(part, context) for part in expression.split(operator)]
+            if operator == "||":
+                return next((v for v in values if v), values[-1])
+            return next((v for v in values if not v), values[-1])
+    for operator in ("==", "!="):
+        if operator in expression:
+            left, right = [action_value(part, context) for part in expression.split(operator, 1)]
+            return "true" if (left == right) == (operator == "==") else ""
+    term = expression.strip()
+    if re.fullmatch(r"'[^']*'", term):
+        return term[1:-1]
+    if re.fullmatch(r"(github|inputs|runner)(\.[A-Za-z_][\w-]*)+", term):
+        return context.get(term, "")
+    raise AssertionError("this harness cannot evaluate the action expression %r" % expression)
+
+
+def run_step(name, event, repo, tool=None, profile="claude_settings", base_sha="", path_first=None):
+    """Run the step `name` of the action as the runner runs its script (bash with -e and pipefail, from a file) in `repo`,
+    for a run of `event`. The step's own env block is evaluated, so TOOL is the real hooks/mutate_guard.py unless `tool`
+    names another file. A queue run has no base_ref and does have `base_sha`, its queue's base commit.
+    -> (the process, the job summary it wrote)."""
+    folder = fresh()
+    temp = os.path.join(folder, "temp")
+    os.makedirs(temp)
+    context = {"github.event_name": event, "github.action_path": os.path.dirname(ACTION),
+               "github.base_ref": "main" if event == "pull_request" else "",
+               "github.event.repository.default_branch": "main",
+               "github.event.merge_group.base_sha": base_sha if event == "merge_group" else "",
+               "inputs.profile": profile, "inputs.known-defects": KNOWN_DEFECTS_FILE, "inputs.limit": "10",
+               "runner.temp": temp}
+    block, marker, run = action_step(name).partition("      run: |\n")
+    if not marker:
+        raise AssertionError("the step %s has no run block" % name)
+    summary = os.path.join(folder, "summary.md")
+    env = dict(os.environ, GITHUB_STEP_SUMMARY=summary, GITHUB_EVENT_NAME=event)
+    for key, value in re.findall(r"(?m)^        (\w+): (.*)$", block.partition("      env:\n")[2]):
+        env[key] = ACTION_EXPR.sub(lambda found: action_value(found.group(1), context), value)
+    if tool is not None:
+        env["TOOL"] = tool
+    if path_first:
+        env["PATH"] = path_first + os.pathsep + env["PATH"]
+    script = os.path.join(folder, "step.sh")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(textwrap.dedent(run))
+    bash = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows
+    proc = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
+                          capture_output=True, text=True, encoding="utf-8", timeout=CLI_LIMIT)
+    text = ""
+    if os.path.isfile(summary):
+        with open(summary, encoding="utf-8") as handle:
+            text = handle.read()
+    return proc, text
+
+
+def fake_tool(code, output):
+    """(a tool that prints `output` and exits `code`, the file it creates when it runs)."""
+    folder = fresh()
+    tool, ran = os.path.join(folder, "tool.py"), os.path.join(folder, "ran")
+    with open(tool, "w", encoding="utf-8") as handle:
+        handle.write("import sys\nopen(%r, 'w').close()\nsys.stdout.write(%r)\nsys.exit(%d)\n" % (ran, output, code))
+    return tool, ran
+
+
+def said(proc, summary):
+    return "exit %d\n%s%s\nsummary:\n%s" % (proc.returncode, proc.stdout, proc.stderr, summary)
+
+
+def queued_repo(entries, message, ahead=(DROP, KEEP)):
+    """A queue run's checkout: (repo, the queue's base commit). origin/main lists KEEP only. An entry queued ahead made the
+    list `ahead`, and its commit is the queue's base. HEAD then commits `entries` (None deletes the list) as `message`. A
+    comparison with origin/main therefore cannot see what HEAD does to an entry that the queue ahead added."""
+    repo = base_list_repo([KEEP])
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    head_list(repo, list(ahead), "Queued ahead: list the planted defects")
+    base_sha = rev(repo, "HEAD")
+    head_list(repo, entries, message)
+    return repo, base_sha
+
+
+class ReplayStepTests(unittest.TestCase):
+    """The replay step of actions/mutation-report/action.yml, run by run_step. It runs on a pull request and in the merge
+    queue, and it skips a schedule. In the queue it compares the list with the queue's base commit."""
+
+    def step_on_a_fake(self, event, code):
+        tool, ran = fake_tool(code, "known defects: fake\n")
+        proc, summary = run_step(REPLAY_STEP, event, new_repo(), tool=tool, base_sha="0" * 40)
+        return proc, summary, os.path.exists(ran)
+
+    def test_a_queue_run_fails_when_the_tool_exits_1(self):
+        proc, summary, _ran = self.step_on_a_fake("merge_group", 1)
+        self.assertEqual(proc.returncode, 1, "a queue run must fail on the tool's exit 1: " + said(proc, summary))
+
+    def test_a_queue_run_runs_the_tool_and_passes_when_it_exits_0(self):
+        proc, summary, ran = self.step_on_a_fake("merge_group", 0)
+        self.assertTrue(ran, "a queue run never ran the tool: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 0, said(proc, summary))
+
+    def test_a_pull_request_run_fails_when_the_tool_exits_1(self):
+        proc, summary, _ran = self.step_on_a_fake("pull_request", 1)
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+
+    def test_a_scheduled_run_skips_the_replay(self):
+        proc, summary, ran = self.step_on_a_fake("schedule", 1)
+        self.assertFalse(ran, "a schedule ran the tool: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 0, said(proc, summary))
+
+    def test_on_a_pull_request_a_dropped_id_is_read_against_origin_base_ref(self):
+        repo = base_list_repo([DROP, KEEP])
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        head_list(repo, [KEEP], "Drop kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "pull_request", repo)
+        self.assertEqual(missing_of(summary), {"kb-drop"}, said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+
+    def test_a_queue_run_fails_on_an_id_dropped_from_the_queues_base_commit(self):
+        repo, base_sha = queued_repo([KEEP], "Drop kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertEqual(missing_of(summary), {"kb-drop"},
+                         "the queue's base commit lists kb-drop and HEAD does not: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+
+    def test_a_queue_run_with_no_base_commit_is_red_and_says_the_base_was_not_read(self):
+        repo, _base_sha = queued_repo([KEEP], "Drop kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha="")
+        self.assertEqual(proc.returncode, 1, "an empty base_sha must not skip the base list: " + said(proc, summary))
+        self.assertRegex(summary, r"(?m)^UNKNOWN .*base ref does not resolve",
+                         "the run does not say that the base could not be read: " + said(proc, summary))
+
+    def test_a_queue_run_fails_on_an_entry_changed_from_the_queues_base_commit(self):
+        repo, base_sha = queued_repo([dict(DROP, name="re-pointed"), KEEP], "Re-point kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertEqual(changed_of(summary), {"kb-drop"},
+                         "HEAD changes an entry of the queue's base commit: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+
+    def test_a_queue_run_passes_a_drop_that_its_commit_names_and_replays_the_rest(self):
+        repo, base_sha = queued_repo([KEEP], "Drop kb-drop\n\nKnown-defect-removed: kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertEqual(caught_of(summary), {"kb-keep"}, "the queue run replayed nothing: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 0, said(proc, summary))
+
+    def test_a_queue_run_fails_on_a_defect_that_no_suite_catches(self):
+        missed = defect("kb-miss", "return a + b", "return b + a", "test_calc.py")
+        repo, base_sha = queued_repo([DROP, KEEP, missed], "Add kb-miss to the list")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertIn("MISS kb-miss", summary, said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+
+    @unittest.skipUnless(os.name == "posix", "the fake npm is a shell script")
+    def test_a_queue_run_whose_install_fails_stays_red_and_names_the_install(self):
+        repo = base_list_repo([KEEP])
+        put(repo, {"package-lock.json": "{}\n", "package.json": "{}\n"})
+        commit(repo, "Add a lockfile")
+        base_sha = rev(repo, "HEAD")
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(repo, "commit", "--allow-empty", "-q", "-m", "Queued change")
+        shims = fresh()
+        npm = os.path.join(shims, "npm")
+        with open(npm, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho 'npm error network ETIMEDOUT' >&2\nexit 1\n")
+        os.chmod(npm, 0o755)
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, profile="mailaudit", base_sha=base_sha,
+                                 path_first=shims)
+        self.assertRegex(summary, r"(?m)^UNKNOWN kb-keep.*install",
+                         "the queue run does not say that the install failed: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, "a failed install is UNKNOWN, and UNKNOWN is red: " + said(proc, summary))
+
+    def test_a_queue_run_with_no_list_stays_red_and_says_to_commit_an_empty_one(self):
+        repo = defect_repo()
+        base_sha = rev(repo, "HEAD")
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(repo, "commit", "--allow-empty", "-q", "-m", "Queued change")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertRegex(summary, r"(?m)^UNKNOWN .*known-defects\.json.*\[\]",
+                         "the UNKNOWN line does not say to commit an empty list `[]`: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+        head_list(repo, [], "List no known defect")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
+        self.assertIn("no known defects listed", summary, "an empty list was not read: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 0, "an empty list, with a base that names no entry, passes: " + said(proc, summary))
+
+    def test_the_logs_are_uploaded_on_a_queue_run(self):
+        from test_windows_split import eval_if  # the one home of reading an `if:` (lint/test_windows_split.py)
+        found = re.search(r"(?m)^      if: (.*)$", action_step("Upload the logs"))
+        self.assertTrue(found, "the upload step has no if:")
+        for event, want in (("pull_request", True), ("schedule", False), ("merge_group", True)):
+            with self.subTest(event=event):
+                self.assertEqual(eval_if(found.group(1), event, "true"), want,
+                                 "the upload step on %s: %s" % (event, found.group(1)))
 
 
 CATCH_STEP = "Report the catch share of the changed lines"
@@ -1376,34 +1557,22 @@ class ReportSummaryTests(unittest.TestCase):
 
     def summary_for(self, code, output):
         """The job summary the step writes when the tool prints `output` and exits `code`."""
-        folder = fresh()
         repo = new_repo()
         git(repo, "commit", "--allow-empty", "-q", "-m", "Base")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        tool = os.path.join(folder, "tool.py")
-        with open(tool, "w", encoding="utf-8") as handle:
-            handle.write("import sys\nsys.stdout.write(%r)\nsys.exit(%d)\n" % (output, code))
-        _env, marker, run = action_step(CATCH_STEP).partition("      run: |\n")
-        self.assertTrue(marker, "the catch-share step has no run block")
-        script = os.path.join(folder, "step.sh")
-        with open(script, "w", encoding="utf-8") as handle:
-            handle.write(textwrap.dedent(run))
-        summary = os.path.join(folder, "summary.md")
-        env = dict(os.environ, TOOL=tool, PROFILE="claude_settings", LIMIT="10", BUDGET="300", SUITE_TIMEOUT="180",
-                   BASE_REF="main", EVENT="pull_request", OUT=os.path.join(folder, "out"), GITHUB_STEP_SUMMARY=summary)
-        bash = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows
-        proc = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
-                              capture_output=True, text=True, encoding="utf-8")
-        text = ""
-        if os.path.isfile(summary):
-            with open(summary, encoding="utf-8") as handle:
-                text = handle.read()
+        proc, text = run_step(CATCH_STEP, "pull_request", repo, tool=fake_tool(code, output)[0])
         self.assertIn("### Mutation catch share", text,
                       "the step wrote no job summary; its output:\n" + proc.stdout + proc.stderr)
         self.assertEqual(proc.returncode, 0,
                          "the step exits 0 whatever the tool exits, got %d; its output:\n%s%s"
                          % (proc.returncode, proc.stdout, proc.stderr))
         return text
+
+    def test_a_queue_run_skips_the_catch_share_report(self):
+        tool, ran = fake_tool(1, NO_MUTANT_OUTPUT)
+        proc, summary = run_step(CATCH_STEP, "merge_group", new_repo(), tool=tool, base_sha="0" * 40)
+        self.assertFalse(os.path.exists(ran), "a queue run ran the catch-share report: " + said(proc, summary))
+        self.assertEqual((proc.returncode, summary), (0, ""), said(proc, summary))
 
     def test_a_run_that_exits_1_shows_its_no_mutant_ran_line_in_the_summary(self):
         summary = self.summary_for(1, NO_MUTANT_OUTPUT)
@@ -1918,11 +2087,11 @@ CHAIN_LOADS = {"import": "import leaf\n\nVALUE = leaf.V\n",  # entry.py loads le
                "importlib": "import importlib\n\nleaf = importlib.import_module(\"leaf\")\n"}  # or by importlib
 
 
-def chain_repo(entry_text, lane):
-    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`) and hooks/leaf.py. The branch `lane` then
-    writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
+def chain_repo(entry_text, lane, base=None):
+    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`), hooks/leaf.py and the files of `base`
+    (path -> text). The branch `lane` then writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
     repo = new_repo()
-    put(repo, {CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": "V = 1\n"})
+    put(repo, {CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": "V = 1\n", **(base or {})})
     commit(repo, "base")
     git(repo, "checkout", "-qb", "lane")
     put(repo, lane)
@@ -1977,6 +2146,109 @@ class LintSuitesChainTests(unittest.TestCase):
         self.assertEqual(self.picked(repo), [],
                          "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the repository"
                          % CHAIN_SUITE)
+
+
+def tool_text(body, first="#!/usr/bin/env python3"):
+    """The text of a tool with no extension: its first line, the hooks folder put on sys.path, then `body`."""
+    return ('%s\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))\n%s'
+            % (first, body))
+
+
+def tool_suite(name):
+    """The text of a suite that runs bin/`name` by its path."""
+    return ('import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+            'TOOL = os.path.join(HERE, "..", "bin", "%s")\n\n\ndef test_tool():\n    subprocess.run([TOOL], check=True)\n' % name)
+
+
+def load_file(name, path):
+    """The repository file `path` as a module, whatever its extension."""
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(REPO, path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+class LintSuitesToolTests(unittest.TestCase):
+    """The queue pick follows a suite into a tool that has no extension and a Python first line, when the suite names the tool by
+    its path: a module the tool imports directly picks that suite. `queue_pick` does this by default, `--lint-suites` only with
+    `--queue`. Each fixture's link runs hooks/zz_leaf.py <- bin/zz-tool <- lint/test_zz_tool.py."""
+
+    LEAF = "hooks/zz_leaf.py"
+    SUITE = "lint/test_zz_tool.py"
+    LINK = {LEAF: "V = 1\n", "bin/zz-tool": tool_text("import zz_leaf\n"), SUITE: tool_suite("zz-tool")}
+
+    def repo(self, extra=None, leaf="V = 2\n"):
+        """The link plus `extra`; the lane changes LEAF alone, to the text `leaf`."""
+        return chain_repo(CHAIN_LOADS["import"], {self.LEAF: leaf}, base={**self.LINK, **(extra or {})})
+
+    def queued(self, repo, path=LEAF):
+        return mutate_guard.queue_pick([("M", path)], repo)
+
+    def assertLinked(self, picked):
+        self.assertIn(self.SUITE, picked, "the queue pick for %s lacks %s, which runs bin/zz-tool, and that tool imports it: %r"
+                      % (self.LEAF, self.SUITE, sorted(picked)))
+
+    def test_a_module_that_a_tool_imports_picks_the_suite_that_runs_the_tool_with_the_option_on_only(self):
+        repo = self.repo()
+        self.assertLinked(self.queued(repo))
+        code, out, err = run_cli(["--lint-suites", "main", "--queue"], cwd=repo)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn(self.SUITE, out.splitlines(), "--lint-suites --queue does not pick the suite of the tool")
+        code, out, err = run_cli(["--lint-suites", "main"], cwd=repo)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertNotIn(self.SUITE, out.splitlines(), "--lint-suites with no --queue must keep the pick it had")
+        self.assertNotIn(self.SUITE, mutate_guard.queue_pick([("M", self.LEAF)], repo, tools=False), "queue_pick with tools=False")
+        tracked = git(repo, "ls-files").split("\n")
+        for given, holds in (({}, False), ({"tools": True}, True)):
+            found = mutate_guard.suites_for_paths([self.LEAF], tracked, union=True, chain=True, root=repo, **given)
+            self.assertEqual(self.SUITE in found, holds, "suites_for_paths with %r gives %r" % (given, sorted(found)))
+
+    def test_a_module_two_imports_behind_a_tool_does_not_pick_its_suite(self):
+        imports = "import zz_deep\n"  # the lane keeps it, so the second import is still there when the pick is read
+        repo = self.repo({self.LEAF: imports, "hooks/zz_deep.py": "V = 1\n"}, leaf=imports + "V = 2\n")
+        self.assertLinked(self.queued(repo))
+        self.assertNotIn(self.SUITE, self.queued(repo, "hooks/zz_deep.py"),
+                         "hooks/zz_deep.py is two imports behind the tool: only what the tool imports itself picks the suite")
+
+    def test_an_import_of_a_module_does_not_enter_a_tool_of_the_same_name(self):
+        importer = "lint/test_zz_importer.py"
+        repo = self.repo({"bin/zzshared": tool_text("import zz_leaf\n"), "lib/zzshared.py": "V = 1\n",
+                          "lint/test_zz_runs_shared.py": tool_suite("zzshared"),
+                          importer: "import zzshared\n\n\ndef test_value():\n    assert zzshared.V\n"})
+        picked = self.queued(repo)
+        self.assertIn("lint/test_zz_runs_shared.py", picked, "the queue pick lacks the suite that runs bin/zzshared by its path")
+        self.assertNotIn(importer, picked, "%s imports the module lib/zzshared.py, never the tool bin/zzshared" % importer)
+
+    def test_the_text_of_a_tool_is_never_read_as_an_import(self):
+        ghosts = ("zz_hash", "zz_slash", "zz_block", "zz_multi", "zz_from", "zz_comment")
+        body = ('import zz_leaf\nA = "# "; B = "#\\nimport zz_hash"\nC = "//\\nimport zz_slash"\nD = "/*\\nimport zz_block */"\n'
+                'E = """\nimport zz_multi\nfrom zz_from import thing\n"""\nF = "don\'t"  # it\'s not: import zz_comment\n'
+                'import zz_after\n')
+        repo = self.repo({"bin/zz-tool": tool_text(body), "hooks/zz_after.py": "V = 1\n",
+                          **{"hooks/%s.py" % name: "V = 1\n" for name in ghosts}})
+        self.assertLinked(self.queued(repo))
+        self.assertIn(self.SUITE, self.queued(repo, "hooks/zz_after.py"), "the import after the strings and comments is not read")
+        for name in ghosts:
+            with self.subTest(name=name):
+                self.assertNotIn(self.SUITE, self.queued(repo, "hooks/%s.py" % name), "%s stands only in a string or a comment" % name)
+
+    def test_a_shell_tool_and_a_tool_that_does_not_parse_link_no_module(self):
+        repo = self.repo({"bin/zz-shell": "#!/bin/sh\nimport zz_leaf\n", "lint/test_zz_shell.py": tool_suite("zz-shell"),
+                          "bin/zz-broken": tool_text("import zz_leaf\ndef (:\n"), "lint/test_zz_broken.py": tool_suite("zz-broken")})
+        picked = self.queued(repo)
+        self.assertLinked(picked)
+        self.assertNotIn("lint/test_zz_shell.py", picked, "bin/zz-shell has a shell first line: it is not read as Python")
+        self.assertNotIn("lint/test_zz_broken.py", picked, "bin/zz-broken does not parse: it links no module")
+
+    def test_the_draft_picker_and_ci_job_keep_their_pick_where_the_queue_follows_a_tool(self):
+        beside = "hooks/test_zz_leaf.py"  # both pickers pick it today, so an empty pick from a failed read cannot pass
+        repo = self.repo({beside: "def test_leaf():\n    pass\n"})
+        self.assertLinked(self.queued(repo))
+        tracked = git(repo, "ls-files").split("\n")
+        touched = load_file("touched_tests_under_test", ".github/scripts/touched-tests.py")
+        self.assertEqual(touched.candidates(self.LEAF, tracked, root=repo), {beside}, "the pick of touched-tests.py changed")
+        picked, why = load_file("ci_job_under_test", "bin/ci-job").select_suites(repo, "main")
+        self.assertEqual((picked, why), ({beside}, None), "the pick of bin/ci-job changed")
 
 
 class GuardGlobSuites(unittest.TestCase):
@@ -2282,6 +2554,30 @@ class AddedFileSuites(unittest.TestCase):
         commit(repo, "head")
         self.assertIn(self.READER, self.diff_picks(repo, base),
                       "--lint-suites does not pick %s for the added %s, which is not under docs/" % (self.READER, self.README))
+
+    def test_queue_pick_on_another_root_gives_what_lint_suites_prints(self):
+        gone, gone_reader = "lint/gone.py", "lint/test_reads_gone.py"
+        repo, _ = self.base_repo()
+        put(repo, {gone: "V = 1\n", gone_reader: "import gone\n"})
+        base = commit(repo, "more").strip()
+        put(repo, {self.NEW: "V = 1\n", self.UNRELATED: "def test_nothing():\n    assert 1\n", gone: None})
+        commit(repo, "head")
+        printed = self.diff_picks(repo, base)
+        for suite in (self.READER, gone_reader, self.UNRELATED):
+            self.assertIn(suite, printed, "the fixture: the added, deleted and changed file each pick a suite")
+        self.assertTrue(hasattr(mutate_guard, "queue_pick"), "mutate_guard has no queue_pick(changes, root)")
+        changes = [tuple(line.split("\t")) for line in
+                   git(repo, "diff", "--name-status", "--no-renames", base + "...HEAD").split("\n") if line]
+        self.assertEqual(sorted(status for status, _ in changes), ["A", "D", "M"], changes)
+        elsewhere = os.getcwd()
+        for folder, cause in ((repo, "queue_pick and --lint-suites pick differently for one diff in one folder"),
+                              (fresh(), "queue_pick reads the current folder, not root")):  # an empty folder
+            os.chdir(folder)
+            try:
+                picked = mutate_guard.queue_pick(changes, repo)
+            finally:
+                os.chdir(elsewhere)
+            self.assertEqual(None if picked is None else set(picked), printed, cause)
 
     def test_the_scope_script_reads_an_added_md_under_docs_as_mapped(self):
         # The selector's docs test copies the script's `docs/*.md` arm. Named failure: the script reads the path as unmapped (suites=all),
@@ -2598,18 +2894,20 @@ class GuardModuleFamilyTests(unittest.TestCase):
                                             "copy and never kills a mutant" % name)
 
     def test_a_suite_that_loads_a_table_module_inside_a_function_is_kept(self):
-        """lint/test_hook_catalog.py imports guard_merge inside a test method, so the import walk finds it only
+        """lint/test_guard_merge_imports.py imports guard_merge inside a test method, so the import walk finds it only
         through a function-bound load. The union keeps it beside the family line. The scope is asserted first, then
         the print."""
-        target, suite = "hooks/guard_merge.py", "lint/test_hook_catalog.py"
+        target, suite = "hooks/guard_merge.py", "lint/test_guard_merge_imports.py"
         self.assertIn(target, guard_table(), "the fixture: %s keeps its GUARD_MODULE_FAMILIES row" % target)
         self.assertIn(suite, row_walk_suites(target), "the fixture: the import walk reaches %s for %s" % (suite, target))
         tree = ast.parse(show(REPO, "HEAD", suite))
-        module_level = [node for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == "guard_merge"]
+        def loads(node):
+            return (isinstance(node, ast.ImportFrom) and node.module == "guard_merge"
+                    or isinstance(node, ast.Import) and any(alias.name == "guard_merge" for alias in node.names))
+        module_level = [node for node in tree.body if loads(node)]
         self.assertEqual(module_level, [], "the fixture: %s has no module-level import of guard_merge" % suite)
         in_def = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                  and any(isinstance(inner, ast.ImportFrom) and inner.module == "guard_merge"
-                          for inner in ast.walk(node))]
+                  and any(loads(inner) for inner in ast.walk(node))]
         self.assertTrue(in_def, "the fixture: %s imports guard_merge inside a def" % suite)
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))

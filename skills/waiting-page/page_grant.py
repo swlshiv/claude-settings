@@ -27,7 +27,8 @@ Verdict, one line on stdout, then exit:
   unknown: REASON                                exit 2. No readable registry or waiting-page entry, a fetched file that is
                                                  not one JSON object, or a crash.
 Counted only when all hold:
-  1. Rule 2's stamp is used up first. Then --page-url is the same artifact (layout.artifact_id) as the registry's `waiting-page` entry.
+  1. Rule 2's stamp is used up first. Then --page-url names the repo's page (layout.is_waiting_page_url): the registry's
+     claude.ai artifact or its hosted address.
   2. DIR came from this fetch: `--new-fetch` made it (its stamp names DIR), no check used it before, it holds nothing
      but answers/ID.json and items/ID.json, and no file in it is older than the stamp. A folder made by hand, a reused
      folder (an answer the owner withdrew stays in it, as a re-fetch of an absent doc saves no file), or a file copied
@@ -56,8 +57,26 @@ rule 7, so a pick that differs from the choice stays `not counted`. It applies w
   9. The choice is a key the item does not hold, and equals --pick (a letter that moved, or an option that was removed).
 A task (`kind: task`) is never counted, with or without `done`: a task answer grants no act.
 
-Cost: one python process per call. `--new-fetch` makes one folder and writes one stamp file. A check reads the extras
-file, the stamp and two fetched files, and renames the stamp once. No git, no network, no timer.
+`--mail` judges an answer that came as page mail (decision page-moves-off-claude-artifacts, "page_grant mail mode"):
+
+    python3 ~/.claude/skills/waiting-page/page_grant.py --mail --root CHECKOUT --page-url URL --item ID --pick KEY [--as-lane SLUG]
+
+The store is the record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. The mailbox is
+fetched first, then the record branch. Rule 1's URL test and rules 3 to 9 apply, and all of these too:
+  a. The store commit that last wrote waiting/answers/ID.json names the mail in its `Mail:` line. An undo mail there is
+     `held:`: the owner confirms in words.
+  b. done/<addr>/<mail id>.md exists at the tip of the mail branch. An answer the page took back has no such file.
+  c. No open mail at the address names the item.
+  d. The mail is of kind answer, its `from` starts with `page/`, and its body is the stored answer.
+  e. The commit that added the mail carries PAGE_BOT, the App's bot name. While PAGE_BOT is unset, the best verdict is
+     `unknown`.
+A mailbox or record branch that cannot be read is `unknown`. A counted mail answer is followed by NO_GRANT_YET on a
+second line: it is no grant yet.
+
+Cost: one python process per call. `--new-fetch` makes one folder and writes one stamp file. A `--fetched` check reads the
+extras file, the stamp and two fetched files, and renames the stamp once: no git, no network. A `--mail` check starts
+about a dozen git processes, however many mails are open, fetches into the mail cache and the record branch's tracking
+ref, and writes nothing else. No timer, no log, no model call.
 """
 import argparse
 import json
@@ -84,6 +103,11 @@ COMMAND = " ".join(["python3 ~/.claude/skills/waiting-page/page_grant.py"] +
                    ["%s %s" % (flag, value) for flag, value, _ in CHECK_FLAGS])
 COUNTED_LINE = "counted item=<id> n=<n> choice=<key> at=<time> label=<label>"
 STAMP, USED = ".stamp", ".stamp.used"
+# The App's bot name on the commit that adds a page mail. None until a live test names it. The field is not measured
+# either: the author is read, as the Worker does (host/core.mjs), so a wrong field counts nothing.
+PAGE_BOT = None
+NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
+                "Relayed Grant entry in settings.json.")
 
 
 class Verdict(Exception):
@@ -290,12 +314,13 @@ def routed_close(item, answer, as_lane):
     return True
 
 
-def judge(args):
-    """The counted line, or a Verdict raised."""
-    folder, made = use_stamp(args.fetched)
-    if not args.item or os.sep in args.item or "/" in args.item or args.item in (".", ".."):
-        raise not_counted("item id %r is not a plain id" % args.item)
-    prove_fresh(folder, made, args.item)
+def check_item_id(item_id):
+    if not item_id or os.sep in item_id or "/" in item_id or item_id in (".", ".."):
+        raise not_counted("item id %r is not a plain id" % item_id)
+
+
+def check_page(args):
+    """lint/layout.py, once --page-url is the registered waiting page of --root."""
     layout = load_layout()
     try:
         entries = layout.artifacts(args.root)
@@ -306,11 +331,24 @@ def judge(args):
         raise unknown("%s has no waiting-page entry in its artifacts registry" % args.root)
     if not layout.is_waiting_page_url(args.root, args.page_url):
         raise not_counted("page URL is not the registered waiting page")
+    return layout
 
+
+def judge(args):
+    """The counted line of a --fetched check, or a Verdict raised."""
+    folder, made = use_stamp(args.fetched)
+    check_item_id(args.item)
+    prove_fresh(folder, made, args.item)
+    check_page(args)
     answer = read_doc(args.fetched, "answers", args.item)
+    item = None if answer is None else read_doc(args.fetched, "items", args.item)
+    return judge_answer(args, answer, item)
+
+
+def judge_answer(args, answer, item):
+    """Rules 3 to 9 on the stored answer and item, for both modes: the counted line, or a Verdict raised."""
     if answer is None:
         raise not_counted("no saved answer: relayed text is not the owner's grant")
-    item = read_doc(args.fetched, "items", args.item)
     if item is None:
         raise not_counted("no saved item to read the answer against")
 
@@ -343,26 +381,129 @@ def judge(args):
     return line
 
 
+def mail_parts(text, header):
+    """(header match or None, body object or None) of one mail file; `header` is mail.HEADER. A take's `Taken-by:`
+    line may follow the body."""
+    head, _, body = text.replace("\r\n", "\n").partition("\n\n")
+    body = body.lstrip()
+    try:
+        doc, end = json.JSONDecoder().raw_decode(body)
+        if any(line and not line.startswith("Taken-by: ") for line in body[end:].splitlines()):
+            doc = None
+    except ValueError:
+        doc = None
+    return header.match(head), doc
+
+
+def judge_mail(args):
+    """The counted line of a --mail check, or a Verdict raised."""
+    check_item_id(args.item)
+    layout = check_page(args)
+    sys.path.insert(0, HERE)
+    import store_write  # the one reader of the store; it puts hooks/ on the path
+    import mail
+    if not store_write.DOC_ID.fullmatch(args.item):
+        raise not_counted("item id %r is not a doc id" % args.item)
+    slug = mail.repo_slug(args.root)
+    if not slug:
+        raise unknown("%s has no origin url that names its repo" % args.root)
+    addr = "repo/" + slug
+    env = dict(os.environ)
+    if not env.get("MAILBOX_REPO"):
+        raise unknown("the mail cannot be read: MAILBOX_REPO is not set")
+    try:
+        mail_tip = mail.sync(env, mail.TRANSFER_BOUND)  # before the record branch: a capture lands before its take
+    except mail.MailError as err:
+        raise unknown("the mail cannot be read: %s" % err)
+
+    try:
+        branch = layout.record_branch(args.root)
+        tracking = store_write.fetch_branch(args.root, branch)
+        tip = store_write.must(args.root, "unknown", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
+        paths = ["%s/%s/%s.json" % (store_write.WAITING_DIR, name, args.item) for name in ("answers", "items")]
+        docs = store_write.read_docs(args.root, tip, paths)
+        message = store_write.must(args.root, "unknown", ["log", "-1", "--format=%B", tip, "--", ":/" + paths[0]])
+    except layout.LayoutError as err:
+        raise unknown("the record branch is not known: %s" % err)
+    except store_write.Refused as refused:
+        raise unknown("the record branch cannot be read: %s" % refused.detail)
+    answer, item = docs["answers"].get(args.item), docs["items"].get(args.item)
+    if answer is None:
+        return judge_answer(args, answer, item)
+
+    named = [line[len(store_write.MAIL_LINE):].strip() for line in message.splitlines()
+             if line.startswith(store_write.MAIL_LINE)]
+    if len(named) != 1 or not mail.safe(named[0]) or "/" in named[0]:
+        raise not_counted("the store commit that last wrote the answer names no one mail on a Mail: line")
+    mid = named[0]
+    done, opened = "done/%s/%s.md" % (addr, mid), "mail/%s/%s.md" % (addr, mid)
+    if mail_tip is None:
+        raise not_counted("no %s: the mail branch is empty" % done)
+    try:
+        cache = mail.cache_path(env)
+        if not mail.must(["ls-tree", "--name-only", mail_tip, "--", done], env, cache).strip():
+            raise not_counted("no %s at the mail tip: the mail is not taken, or the page took it back" % done)
+        word = "(^|[^A-Za-z0-9_.-])%s([^A-Za-z0-9_.-]|$)" % args.item.replace(".", "[.]")
+        code, out, err = mail.git(["grep", "-a", "-l", "-E", "-e", word, mail_tip, "--", "mail/%s/" % addr], env, cache)
+        if code not in (0, 1):  # 1 is no match
+            raise mail.MailError(mail.reason(err))
+        if code == 0:
+            raise not_counted("open mail names the item: %s" % out.split()[0].partition(":")[2])
+        # The mail is read as the commit that added it holds it, so the bot's name covers the text judged.
+        added = mail.must(["log", "-1", "--diff-filter=A", "--no-renames", "--format=%H%n%an", mail_tip, "--", opened],
+                          env, cache).splitlines()
+        if len(added) != 2:
+            raise not_counted("no commit added %s: the mail was never at this repo's address" % opened)
+        sha, author = added
+        header, body = mail_parts(mail.must(["show", "%s:%s" % (sha, opened)], env, cache), mail.HEADER)
+    except mail.MailError as err:
+        raise unknown("the mail cannot be read: %s" % err)
+
+    if not header:
+        raise not_counted("mail %s has no readable header" % mid)
+    sender, kind = header.group(2), header.group(4)
+    if kind == "undo":
+        raise held("the answer was last written by undo mail %s" % mid)
+    if kind != "answer":
+        raise not_counted("mail %s is of kind %s, not answer" % (mid, kind))
+    if not sender.startswith(store_write.PAGE_SENDER):
+        raise not_counted("mail %s is from %s, not from %s" % (mid, sender, store_write.PAGE_SENDER))
+    if body != answer:
+        raise not_counted("the body of mail %s differs from the stored answer" % mid)
+    if PAGE_BOT is not None and author != PAGE_BOT:
+        raise not_counted("mail %s was added by %s, not by the App's bot" % (mid, json.dumps(author)))
+    line = judge_answer(args, answer, item)
+    if PAGE_BOT is None:
+        raise unknown("the App's bot name is not set (PAGE_BOT waits for a live test), so no mail answer counts")
+    return line
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Say whether a fetched page answer is the owner's grant.")
     parser.add_argument("--new-fetch", metavar="PARENT", help="make an empty fetch folder under PARENT and print it")
     for flag, _, text in CHECK_FLAGS:
         parser.add_argument(flag, help=text)
+    parser.add_argument("--mail", action="store_true", help="judge an answer that came as page mail; no --fetched")
     args = parser.parse_args(argv)
     if args.new_fetch is not None:
         print("fetch " + new_fetch(args.new_fetch))
         return COUNTED
     missing = [flag for flag, value in (("--root", args.root), ("--page-url", args.page_url), ("--item", args.item),
-                                        ("--fetched", args.fetched)) if value is None]
+                                        ("--fetched", args.fetched))
+               if value is None and not (args.mail and flag == "--fetched")]
     if missing:
         parser.error("the check needs " + ", ".join(missing))
+    if args.mail and args.fetched is not None:
+        parser.error("--mail reads the store itself: give no --fetched")
     try:
-        line, code = judge(args), COUNTED
+        line, code = (judge_mail if args.mail else judge)(args), COUNTED
     except Verdict as verdict:
         line, code = verdict.line, verdict.code
     except Exception as err:  # a crash is unknown, never a grant
         line, code = "unknown: the checker crashed: %s: %s" % (type(err).__name__, err), UNKNOWN
     print(" ".join(line.splitlines()))
+    if args.mail and code == COUNTED:
+        print(NO_GRANT_YET)
     return code
 
 

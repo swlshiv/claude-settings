@@ -1156,7 +1156,9 @@ def format_report(rows, gold=None) -> str:
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
 # "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
-# that fails, or is missing, runs every changed suite and adds a row note). A script the argv names that the commit
+# that fails, or is missing, runs every changed suite and adds a row note). A part whose `code` is
+# mutate_guard.NO_PRODUCT only lets an edited test file run, and readers of `select` leave it out.
+# A script the argv names that the commit
 # lacks is read from the clone's HEAD instead, with its whole folder, so the siblings it loads come along; the row
 # names it. The commit's own copy wins. Only a part with a "/" is a script path: a bare command name resolves on
 # PATH, so a bare root name such as `select.sh` is never served from HEAD; `./select.sh` is, with the whole tree,
@@ -1408,6 +1410,22 @@ def _replay_row(repo: str, sha: str) -> dict:
             "unusable": {}, "skipped": {}, "notes": []}
 
 
+def edited_suites(repo: str, sha: str, profile: dict, files: dict) -> list:
+    """The suites of `profile` among `files` ({path: status}, as `_changed_files` reads them) that `sha` still
+    holds, sorted. A deleted file is none."""
+    tests_re = re.compile(profile["tests"])
+    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
+    return [p for p in suites if _is_suite(repo, sha, profile, p)]
+
+
+def suite_command(profile: dict, suite: str, folder) -> list:
+    """The argv that runs `suite` under `profile`, with `folder` as the install folder. The caller runs it in the
+    profile's `cwd`. `suite` may be `file::family` (`split_suite`): the argv names the file."""
+    suite, cwd_rel = split_suite(suite)[0], profile.get("cwd", "")
+    rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
+    return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
+
+
 def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, suite_timeout: float = None,
               jobs=None, deps=None, pr_budget=None, progress=None, base=None, select_all: bool = False,
               wall_deadline: bool = False) -> dict:
@@ -1434,7 +1452,7 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
     mutants the budget cut. The stop is cleared on the way out. Without it, a running mutant is let finish."""
     started = time.time()
     row = _replay_row(repo, sha)
-    code_re, tests_re = re.compile(profile["code"]), re.compile(profile["tests"])
+    code_re = re.compile(profile["code"])
     not_re = re.compile(profile["code_not"]) if profile.get("code_not") else None
     base = base or "%s^1" % sha
     try:
@@ -1444,8 +1462,7 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
         row["no_run_cause"] = row["reason"]
         return row
     code = sorted(p for p, s in files.items() if s != "D" and code_re.search(p) and not (not_re and not_re.search(p)))
-    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
-    suites = [p for p in suites if _is_suite(repo, sha, profile, p)]
+    suites = edited_suites(repo, sha, profile, files)
     if not code:
         row["status"] = "NO_PRODUCT"
         return row
@@ -1562,11 +1579,6 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     cwd_rel = profile.get("cwd", "")
     classify = CLASSIFIERS[profile["classify"]]
 
-    def command(suite):
-        suite = split_suite(suite)[0]
-        rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
-        return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
-
     count = max(1, min(jobs, max(len(suites), len(mutants))))
     spare = queue.Queue()
     made_dirs = []
@@ -1590,7 +1602,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 spare.put(dest)
 
         def run_one(dest, suite, bound):
-            return run_suite_file(dest, suite, bound, argv=command(suite), classify=classify,
+            return run_suite_file(dest, suite, bound, argv=suite_command(profile, suite, folder), classify=classify,
                                   cwd=os.path.join(dest, cwd_rel))
 
         # The suites that `select` lists for each file. None for a file means no list (no select, or it failed): the

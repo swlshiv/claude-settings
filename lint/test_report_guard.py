@@ -37,12 +37,14 @@ import report_guard as RG  # noqa: E402  session_wording, the one detector for a
 import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
+import store_proof_test as SP  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "skills", "waiting-page"))
 import question_source as QS  # noqa: E402  render: the one home of the chat form (`Page item:`, then `a) <label>` lines)
 
@@ -279,6 +281,24 @@ NO_PROCESS_CODE = (
 )
 
 
+LANE_BRANCH = "lane/report-case"  # a branch the report guard reads as a lane's
+
+
+def checkout_on(root, branch=LANE_BRANCH):
+    """Make `root` a git checkout whose HEAD names `branch`. No commit is made: the lane read asks only for the name."""
+    for argv in (["git", "init", "-q", root], ["git", "-C", root, "symbolic-ref", "HEAD", "refs/heads/" + branch]):
+        subprocess.run(argv, check=True, capture_output=True)
+    return root
+
+
+def empty_cwd():
+    """The working folder of a guard child: an empty folder of this run, with no .git in it or above it. A hook that
+    names no cwd then stands in no repo, so no case reads, or pays for, the records of this checkout."""
+    path = os.path.join(RUN_FOLDER, "empty-cwd")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=False):
     stdin_text = raw_stdin if raw_stdin is not None else json.dumps(hook)
     argv = [sys.executable, guard]
@@ -293,6 +313,7 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
         text=True,
         timeout=15,
         env=env,
+        cwd=empty_cwd(),
     )
     return run
 
@@ -5019,9 +5040,12 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def box(self, side=False):
         return self.call("AskUserQuestion", {}, side=side)
 
-    def lane_record(self, tags=("cs-build:lane",), parent=PARENT):
-        """This session's own get_session result. A lane tag or a parent id marks a lane."""
-        ccr = {"id": self.LANE_ID, "tags": list(tags), "parent_session_id": parent}
+    def lane_record(self, tags=None, parent=PARENT):
+        """This session's own get_session result: the parent's address. `tags` None leaves the field out, as a
+        measured cloud record does. No tag makes a lane; the checkout's branch does (lane_repo)."""
+        ccr = {"id": self.LANE_ID, "parent_session_id": parent}
+        if tags is not None:
+            ccr["tags"] = list(tags)
         return self.call("mcp__claude-code-remote__get_session", {"session_id": self.LANE_ID},
                          result=json.dumps({"ccr": ccr}))
 
@@ -5041,8 +5065,15 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
+    def lane_repo(self):
+        """This case's page repo on a lane branch. self.repo stays on none, so it reads as no lane."""
+        repo = os.path.join(self.run_dir, "lane-repo")
+        return repo if os.path.exists(repo) else checkout_on(self.make_repo("lane-repo"))
+
     def lane(self, *records, repo=None):
-        """Stop on a lane: its own record first, then `records`. A lane's input is peer messages."""
+        """Stop on a lane: its own record first, then `records`. A lane's input is peer messages. `repo`, when
+        given, is put on a lane branch."""
+        repo = self.lane_repo() if repo is None else checkout_on(repo)
         return self.stop([*self.lane_record(), *records], env_id=self.LANE_ENV, repo=repo)
 
     def assert_blocked(self, out, *phrases):
@@ -5298,12 +5329,33 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(write=label):
                 out = self.stop([human("decide"), *turn, assistant_text(self.reply(self.PICK))])
                 assert_on_the_page(self, out, OPTIONS_FORM)
+        # The hosted page: a store_write.py run that printed an item's line is the items write.
+        def store(command, content, is_error=False):
+            return self.call("Bash", {"command": command}, result=content, is_error=is_error)
+
+        item = SP.output(SP.line("items/q1", 1))
+        with self.subTest(write="store write"):
+            out = self.stop([human("decide"), *store(SP.COMMAND, item), assistant_text(self.reply(self.PICK))])
+            assert_on_the_page(self, out, OPTIONS_FORM)
+        not_sends = [("errored run", SP.COMMAND, item, True),
+                     ("meta write", SP.COMMAND, SP.output(SP.line("meta/page", None, "update")), False),
+                     ("item delete", SP.COMMAND, SP.output(SP.line("items/q1", 1, "delete")), False)]
+        not_sends += [(label, command, item, False) for label, command in SP.NOT_RUNS]
+        for label, command, content, is_error in not_sends:
+            with self.subTest(not_a_send=label):
+                out = self.stop([human("decide"), *store(command, content, is_error),
+                                 assistant_text(self.reply(self.PICK))])
+                self.assert_blocked(out, "Pick guard")
 
     def test_qm_green_page_form_after_an_items_write_needs_no_refuter(self):
         # Catches: the consult rule blocking the page form once the items write put the question on the page. The turn
         # holds no refuter run and no consultant send. The send's twin is test_qm_green_chat_form_after_the_send_passes.
-        out = self.stop([human("decide"), *self.items_write("set"), assistant_text(self.reply(self.form_reply()))])
-        self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
+        # A store_write.py run that printed an item's line is such a write too.
+        stored = self.call("Bash", {"command": SP.COMMAND}, result=SP.output(SP.line("items/q1", 1)))
+        for label, write in (("ArtifactData", self.items_write("set")), ("store write", stored)):
+            with self.subTest(write=label):
+                out = self.stop([human("decide"), *write, assistant_text(self.reply(self.form_reply()))])
+                self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
 
     def test_qm_red_items_read_or_other_collection_does_not_count(self):
         # Catches: a read, or a write to another collection, passing as the send.
@@ -5887,23 +5939,45 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 out = self.lane(peer_msg("pick?"), assistant_text(self.reply(body)))
                 self.assert_blocked(out, "Lane pick guard", "its parent")
 
-    def test_ln_red_consultant_with_parent_is_owner_facing(self):
-        # Catches: a session tagged cs-build:consultant that has a parent id read as a lane, so its question
-        # to the owner is refused for not going to a parent.
-        record = self.lane_record(tags=("cs-build:consultant",))
-        bare = self.make_repo("bare-consultant", page=False)
-        out = self.stop([*record, human("decide"), *refuter_run_records(), *self.box(), assistant_text(self.reply(self.CITED))],
-                        env_id=self.LANE_ENV, repo=bare)
-        self.assertIsNone(out)
-        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV)
-        self.assert_blocked(out, "Pick guard")
-        self.assertNotIn("Lane pick guard", out.get("reason", ""))
+    def test_ln_red_off_a_lane_branch_no_tag_or_parent_makes_a_lane(self):
+        # Catches: a session read as a lane from its record. Off a lane/ branch an unsent pick is refused with the
+        # ordinary text, whatever tag and parent the record carries. A send to the parent the record names still
+        # counts, on any branch and by either name: a started session asks its parent (rule questions-go-to-owner).
+        def state(name, branch=None, head=None, git=True):
+            repo = self.make_repo(name)
+            if not git:
+                os.rmdir(os.path.join(repo, ".git"))
+                return repo
+            checkout_on(repo, branch or LANE_BRANCH)
+            if head is not None:
+                with open(os.path.join(repo, ".git", "HEAD"), "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(head + "\n")
+            return repo
 
-    def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
-        # Catches: the consultant exemption widened past its bug, so a record with the lane tag too passes
-        # a question that main refuses.
-        record = self.lane_record(tags=("cs-build:lane", "cs-build:consultant"))
-        out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
+        tagged, bare = self.lane_record(tags=("cs-build:lane",)), self.lane_record()
+        # With no checkout there is no page, so the consult rule is the judge there.
+        for label, repo, judge in (("main", state("on-main", "main"), "Pick guard"),
+                                   ("lanes/ near miss", state("near", "lanes/x"), "Pick guard"),
+                                   ("detached HEAD", state("detached", head="1" * 40), "Pick guard"),
+                                   ("no checkout", state("plain", git=False), "consult-before-ask"),
+                                   ("failed branch read", state("broken", head="garbage"), "Pick guard")):
+            for kind, record in (("old lane tag", tagged), ("no tags", bare)):
+                with self.subTest(checkout=label, record=kind, turn="unsent"):
+                    out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
+                                    env_id=self.LANE_ENV, repo=repo)
+                    self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
+                    self.assert_blocked(out, judge)
+                for target in (self.PARENT, "@parent"):
+                    with self.subTest(checkout=label, record=kind, turn="sent to " + target):
+                        self.assertIsNone(self.stop([*record, peer_msg("pick?"), *self.send(session_id=target),
+                                                     assistant_text(self.reply(self.PICK))],
+                                                    env_id=self.LANE_ENV, repo=repo), "the send to the parent did not count")
+
+    def test_ln_red_consultant_tag_does_not_unmake_a_lane(self):
+        # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
+        record = self.lane_record(tags=("cs-build:consultant",))
+        out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV,
+                        repo=self.lane_repo())
         self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_ln_red_box_or_items_write_blocks(self):
@@ -5959,20 +6033,64 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertIsNone(self.lane(peer_msg("pick?"), *commit, *self.send(session_id="@parent"),
                                     assistant_text(self.reply(self.PICK))))
 
-    def test_ln_red_lane_marked_by_tag_or_by_parent_blocks(self):
-        # Catches: a lane recognised by one of its two marks only.
-        for label, record in (("tag only", self.lane_record(tags=("cs-build:lane",), parent=None)),
-                              ("parent only", self.lane_record(tags=(), parent=self.PARENT))):
-            with self.subTest(mark=label):
-                out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))],
-                                env_id=self.LANE_ENV)
-                self.assert_blocked(out, "Lane pick guard")
+    def test_ln_red_parent_is_read_from_the_newest_record_with_no_tags(self):
+        # Catches: the parent kept from an older tagged record after a newer record with no tags names another.
+        records = [*self.lane_record(tags=("cs-build:lane",), parent="session_parent0"), *self.lane_record(),
+                   peer_msg("pick?")]
+        for label, target, passes in (("newest parent", self.PARENT, True), ("older parent", "session_parent0", False)):
+            with self.subTest(send=label):
+                out = self.stop([*records, *self.send(session_id=target), assistant_text(self.reply(self.PICK))],
+                                env_id=self.LANE_ENV, repo=self.lane_repo())
+                if passes:
+                    self.assertIsNone(out, "a send to the parent the newest record names was refused")
+                else:
+                    self.assert_blocked(out, "Lane pick guard", "its parent")
+
+    def test_ln_red_lane_with_no_parent_is_judged_as_an_ordinary_session(self):
+        # Catches: a lane with no parent told to send to a parent that does not exist. An owner-started cloud lane
+        # asks the page writer, as an ordinary session does.
+        repo = self.lane_repo()
+        for label, record in (("no tags", self.lane_record(parent=None)),
+                              ("old lane tag", self.lane_record(tags=("cs-build:lane",), parent=None))):
+            with self.subTest(record=label):
+                out = self.stop([*record, human("decide"), assistant_text(self.reply(self.PICK))],
+                                env_id=self.LANE_ENV, repo=repo)
+                self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "told to send to a parent it lacks")
+                self.assert_blocked(out, "Pick guard")
+                self.assertIsNone(self.stop([*record, human("decide"), *self.writer_read(self.WRITER),
+                                             *self.send(session_id=self.WRITER),
+                                             assistant_text(self.reply(self.CHAT_PICK))],
+                                            env_id=self.LANE_ENV, repo=repo), "the send to the page writer was refused")
+                self.assert_blocked(self.stop([*record, human("decide"), *self.send(session_id="@parent"),
+                                               assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=repo),
+                                    "Pick guard")
+                assert_on_the_page(self, self.stop([*record, human("decide"), *self.writer_read(self.WRITER),
+                                                    *self.send(session_id=self.WRITER),
+                                                    assistant_text(self.reply(self.PICK))],
+                                                   env_id=self.LANE_ENV, repo=repo), OPTIONS_FORM)
+
+    def test_cb_red_pick_sent_to_the_parent_of_a_record_with_no_tags_is_relayed(self):
+        # Catches: the consult rule not knowing the parent's id when the record has no tags field. The checkout is on
+        # no lane branch: the parent is an address wherever the session stands. The send elsewhere is the control.
+        bare = self.make_repo("bare-relay", page=False)
+        for label, target, judged in (("another session", "session_other9", True), ("the parent id", self.PARENT, False)):
+            with self.subTest(send=label):
+                out = self.stop([*self.lane_record(), human("decide"), *self.send(session_id=target),
+                                 assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=bare)
+                check = self.assertIn if judged else self.assertNotIn
+                check("consult-before-ask", (out or {}).get("reason", ""), out)
 
     def test_ln_red_lane_with_no_page_still_blocks(self):
         # Catches: a lane failed open because its repo has no waiting page.
         bare = self.make_repo("bare", page=False)
         self.assert_blocked(self.lane(peer_msg("pick?"), assistant_text(self.reply(self.PICK)), repo=bare),
                             "Lane pick guard")
+        turn = [*self.lane_record(), peer_msg("pick?"), *self.box(), assistant_text(self.reply(self.PICK))]
+        self.assert_blocked(self.stop(turn, env_id=self.LANE_ENV, repo=bare), "Lane pick guard")
+        # The same turn off a lane branch is no lane's: the box is its route in a repo with no page.
+        off = self.stop(turn, env_id=self.LANE_ENV, repo=self.make_repo("bare-off", page=False))
+        self.assertNotIn("Lane pick guard", (off or {}).get("reason", ""), "read as a lane off a lane branch")
+        self.assertNotIn("Pick guard:", (off or {}).get("reason", ""), "the box did not pass off a lane branch")
 
     def test_ln_red_question_mark_sentence_blocks(self):
         # Catches: a lane's "?" sentence with no send read as no question (spec v2.1).
@@ -5982,7 +6100,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_ln_green_stop_hook_active_never_blocks(self):
         # Catches: a lane's rewrite blocked again for a question the first Stop already judged.
         out = self.stop([*self.lane_record(), peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
-                        env_id=self.LANE_ENV, stop_active=True)
+                        env_id=self.LANE_ENV, repo=self.lane_repo(), stop_active=True)
         self.assertIsNone(out)
 
 
@@ -7774,6 +7892,32 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertNotIn("Past-ruling", self.reason(out), why)
         self.assertNotIn("Unvetted", self.reason(out), why)
 
+    def test_a_child_whose_hook_names_no_cwd_reads_no_record_of_the_checkout(self):
+        # past_rulings reads every record of the repo it stands in, for each child that asks. agent-model-cap.md is read
+        # from the guard script's own checkout, whatever the working folder is.
+        tmp = tempfile.mkdtemp(dir=RUN_FOLDER)
+        path = write_transcript([human("decide"), assistant_text(RELAY)], tmp)
+        log, watcher = os.path.join(tmp, "opened.json"), os.path.join(tmp, "watch_opens.py")
+        with open(watcher, "w", encoding="utf-8") as f:
+            f.write("import atexit, json, os, runpy, sys\n"
+                    "opened = []\n"
+                    "sys.addaudithook(lambda event, args: opened.append(os.path.abspath(args[0]))\n"
+                    "                 if event == 'open' and isinstance(args[0], str) else None)\n"
+                    "atexit.register(lambda: json.dump(list(opened), open(%r, 'w', encoding='utf-8')))\n"
+                    "sys.path.insert(0, %r)\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % (log, HERE, REPORT_GUARD))
+        run = run_guard(watcher, {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("closed page items", run.stderr, "scope: the child never ran the past-ruling search")
+        with open(log, encoding="utf-8") as f:
+            opened = {os.path.realpath(p) for p in json.load(f)}
+        self.assertIn(os.path.realpath(path), opened, "scope: the watch saw no open of the transcript")
+        checkout = os.path.realpath(os.path.join(HERE, ".."))
+        roots = tuple(os.path.join(checkout, name, "") for name in ("docs", "roadmap"))
+        allowed = os.path.join(checkout, "docs", "decisions", "agent-model-cap.md")
+        read = sorted(p for p in opened if p.startswith(roots) and p != allowed)
+        self.assertEqual(read[:3], [], "the child opened %d records of the checkout" % len(read))
+
     # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
     # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
@@ -7888,17 +8032,17 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # Four git starts: the roadmap read's ls-tree and cat-file, the ruled store's ls-tree, and the key
     # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
-    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
+    def test_a_relayed_question_costs_four_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 3)
+        self.assertEqual(self.git_starts(), 4)
 
-    def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
+    def test_a_prose_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_an_unvetted_line_elsewhere_in_the_reply_does_not_skip_the_check(self):
         out, _ = self.stop(self.decided, UNVETTED + "\n" + RELAY, answer=REFUSE_APPS)
@@ -9520,9 +9664,9 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
-# call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
-# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
+# call). A reply that relays questions makes one past-ruling model call for all of them, and three git processes: the
+# ruled-store ls-tree and the roadmap's ls-tree and cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so four. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -9533,7 +9677,7 @@ class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.decided = tcj.make_repo("cost-decided", decisions={tcj.APPS_SLUG: tcj.APPS_RULING})
-        cls.ci = tcj.CI_REPO  # a roadmap ref, so the two git processes are the ruled-store ls-tree and the roadmap cat-file
+        cls.ci = tcj.CI_REPO  # a roadmap ref, so the git processes are the ruled-store ls-tree and the roadmap's ls-tree and cat-file
 
     def stop(self, repo, reply, answers, earlier=()):
         """One Stop after the owner's message: the `earlier` replies, then `reply`, the one the hook reads."""
@@ -9562,25 +9706,32 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def assert_three_git_reads(self, run):
+    def assert_step_and_store_reads(self, run):
+        """Two ls-tree starts (the ruled store, the roadmap) and the roadmap's one cat-file."""
+        for verb, want in (("ls-tree", 2), ("cat-file", 1)):
+            self.assertEqual(sum(verb in argv for argv in run["children"]), want,
+                             "want %d git %s start(s); got %r" % (want, verb, run["children"]))
+
+    def assert_four_git_reads(self, run):
         """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
-        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
-                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
-                         "got %r" % run["children"])
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap's two, four."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 4,
+                         "four children, the ruled-store ls-tree, the roadmap's ls-tree and cat-file and the lease row's "
+                         "for-each-ref; got %r" % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
                          "the lease row is read by one git for-each-ref start; got %r" % run["children"])
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
+    def test_a_reply_with_one_question_costs_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
@@ -9599,12 +9750,14 @@ class CostTests(unittest.TestCase):
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
                         "the past-ruling refusal's matched field opens with the durations (ruling 86e): %r" % lines[0])
 
-    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_two_git_reads(self):
+    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[RELAY])
         self.assertEqual(len(run["models"]), 1,
                          "the question in an earlier reply is judged once; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 3,
+                         "three children, the ruled-store ls-tree and the roadmap's ls-tree and cat-file; got %r"
+                         % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_replies_with_no_question_since_the_owner_message_start_nothing(self):
@@ -10156,5 +10309,18 @@ class QueueMergeTurnTests(unittest.TestCase):
 
 
 
+class ShardWiring(unittest.TestCase):
+    """REPORT_GUARD_SHARD=<i>/<n> is read by this file's entry point, so the two CI jobs each run half. The split itself is
+    testing/shards.py's; a bad value fails loudly and runs nothing."""
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores REPORT_GUARD_SHARD, so 2/1 runs the whole file and prints a "Ran " line.
+        env = {**os.environ, "REPORT_GUARD_SHARD": "2/1"}
+        r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True, env=env)
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "REPORT_GUARD_SHARD=2/1 ran tests")
+        self.assertNotEqual(r.returncode, 0, "REPORT_GUARD_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("REPORT_GUARD_SHARD", r.stdout + r.stderr, "the shard error does not name REPORT_GUARD_SHARD")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("REPORT_GUARD_SHARD"))

@@ -597,6 +597,8 @@ SPO_RUNNER_FORMS = (
     ("pytest-n", "pytest -n 2 F", "probe2.py", PY_TEXT, "pytest -n 2 %s"),
     ("pytest-cov", "pytest --cov-report html F", "probe2.py", PY_TEXT, "pytest --cov-report html %s"),
     ("uv-with", "uv run --with x F", "probe2.py", PY_TEXT, "uv run --with x %s"),
+    # `uv run` is also read as a wrapper (`wrapped_commands`); bun is read by the verb runner alone.
+    ("bun-cwd", "bun run --cwd x F", "probe2.ts", TS_TEXT, "bun run --cwd x %s"),
     ("ionice", "ionice -c3 python3 F", "probe2.py", PY_TEXT, "ionice -c3 python3 %s"),
     # The scanner must read through a quote, a `#` in a string and a line break, not stop at them.
     ("subst-apostrophe", 'echo "don\'t $(python3 F)"', "probe2.py", PY_TEXT, 'echo "don\'t $(python3 %s)"'),

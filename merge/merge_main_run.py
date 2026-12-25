@@ -318,9 +318,9 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
 def main_run_ignored(sha, cwd):
     """-> ({name: reason}, None) of merge.ignoreChecks read from the merge config on origin's MAIN_RUN_BASE, or (None, the unknown line) when it cannot be read: no run can then be left out
     of the verdict, so a run of an ignored workflow (the pages run) could stand in for the checks run. The one read of that list for `merge --main-run` and the merge watch
-    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Cost: one fetch of the base and one read of the merge config."""
+    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Both callers wait, so the read keeps its network retries inside a hook too. Cost: one fetch of the base and one read of the merge config."""
     try:
-        with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
+        with _m.patient_reads(), _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
             return ignore_checks(_m.load_config(cwd or ".", MAIN_RUN_BASE, _m.DEFAULT_CONFIG, " " + _m.UNKNOWN_CITE)), None
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError) as e:
         why = " ".join(str(e).split())
@@ -338,7 +338,8 @@ def main_run_judged(sha, cwd, host=None, ignore=None):
             if ignore is None:
                 return RUN_UNKNOWN, line
         host.ignore = ignore
-    return main_run_verdict(host, sha)
+    with _m.patient_reads():  # the watch waits, so a network blip or a rate limit is no verdict
+        return main_run_verdict(host, sha)
 
 def red_beside(root, host, base, verdict):
     """True when a red base reads unknown for the merge: a merged revert would lift the red but for a cancelled or running run beside it, and unknown never reads clear.
@@ -348,7 +349,7 @@ def red_beside(root, host, base, verdict):
 def red_base(root, host, base, red_ok=""):
     """The red-main check (decision no-merge-onto-red-main): a base whose latest completed run is RED no longer refuses a merge (ruling Q5 v); the merge prints red_line, so a new break shows as a new name.
     The base's UNKNOWN read still refuses: unknown never reads clear.
-    --base-red-ok "<reason>" is a reason flag, as --undo-check-unknown-ok is, and Claude may type it with a reason: for an unknown read whose cause the reason names (and for a revert PR, which merges with no flag now). A lift is logged and returns its reason, for record_lift.
+    --base-red-ok "<reason>" is a reason flag, and Claude may type it with a reason: for an unknown read whose cause the reason names (and for a revert PR, which merges with no flag now). A lift is logged and returns its reason, for record_lift.
     Once a revert of the breaking merge is merged with its tree proven, base_verdict reads the base green (revert_proven), so the red line stops, for later merges too, until a run on the
     revert or above it is red; a revert whose tree is not proven leaves the base red until its own run on the base is green."""
     verdict, detail = base_verdict(root, host, base)

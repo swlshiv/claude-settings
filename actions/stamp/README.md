@@ -15,7 +15,7 @@ A repo that adopts this engine meets each item below.
 3. Every pull request runs mode `check`. A record numbered on the branch fails it.
 4. Every push to the default branch runs mode `check` too. A pending record there fails it.
 5. The claim runs before the merge, through the merge tool ("The merge tool contract" below).
-6. The workflow pins this action by commit SHA.
+6. The workflow pins this action at `@stable`.
 
 ## Record shapes
 
@@ -208,10 +208,10 @@ Use `unclaimed` for a marker that your repo has no claim rule for yet. `--claim`
 ## The composite action
 
 ```yaml
-uses: swlshiv/claude-settings/actions/stamp@<sha>
+uses: swlshiv/claude-settings/actions/stamp@stable
 ```
 
-**Pin it by commit SHA. Never use `@main`.**
+**Pin it at `@stable`. Never use `@main`.**
 
 ### Inputs
 
@@ -241,7 +241,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0   # the base tree, the merge base, and the default-branch question
-      - uses: swlshiv/claude-settings/actions/stamp@<sha>
+      - uses: swlshiv/claude-settings/actions/stamp@stable
         with:
           mode: check
           config: .github/stamp.json
@@ -264,7 +264,7 @@ Do each step in your own repo, from your own tree.
    file that teaches the cite syntax.
 6. Retire each step that claims a number on a branch, such as a claim in a merge script.
    Mode `check` refuses each number that a branch writes.
-7. Add the check job to your workflow. Pin the SHA. Run it on every pull request and on every
+7. Add the check job to your workflow. Pin it at `@stable`. Run it on every pull request and on every
    push to the default branch. `--check` on the default branch refuses any pending record.
 
 ## The merge tool contract
@@ -298,7 +298,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    standing merge grant for the repo: `standing-merge-grant`, the coordinator's standing merge grant.
    Absent means true. When it is false, a cloud session's `merge <pr> --confirm` stops.
 8. `merge.readyChecks` is an optional list of step names. A bare name is a step of the repo's `checks` job. `<job>:<step>`, such as
-   `checks-2:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
+   `checks-10:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
    them through one `bin/ci-job <job> --step NAME ...` per job, jobs in the order the list first names them, before any push and before the ready mark. A FAIL or unknown stops the
    draft: `lanes-run-no-full-ci-job`, a lane runs no full CI job. Absent: no ready check runs, and one line says so.
    With the list present, the same run also reads two more checks: the debt-close lint and the open-PR clash. That run is the pre-ready run:
@@ -306,8 +306,8 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    The clash compares the PR's head with every other open PR on its base. It counts a clash only with a PR that is not a draft.
    A draft is read by its changed files alone, with no merge-tree. A file it shares with the head is a report line: `#N shares files: a, b`.
    One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge_ready_pass.py`.
-   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-2` job and is a
-   declared step: `checks-2:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
+   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-10` job and is a
+   declared step: `checks-10:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
    It reads the list through the merge tool's own host,
    GitHub REST `GET pulls`, which a lane or a runner can call. A PR whose changed paths meet none of this head's is skipped before any merge-tree.
    A draft whose changed files cannot be read (its head is not in the clone) reads `unknown open-PR clash`, never a pass.

@@ -1,0 +1,1 @@
+- child-queue-deferred-id-unread: `child_problems` in `lint/all_jobs_passed_rules.py` never checks that a child keeps the `queue-deferred` job id. The child snippet in `skills/ci-hygiene/snippets.md` warns only about `mutation-report`. A child that renames the marker job breaks the merge tool's read of its check row. Seen: 2026-12-23 x1

@@ -18,7 +18,9 @@ in the test file, where X is the product's module name: the stand-in is the thir
 `obj.method` whose def is unique in the file, a lambda, or `Class()` for a class with `__call__`. Such a stand-in
 is a finding when it lacks a keyword the product passes, unless it takes `**kwargs`, or when it takes fewer
 positional parameters than the largest call passes, unless it takes `*args`. A bound method's `self` does not
-count. A patch of the product module the check cannot resolve (`patch.object(*target)` in any paired file,
+count. A stand-in is also a finding when it has a parameter with no default that some call passes neither by position
+nor by keyword; a call with `*args` or `**kwargs` is not read for this, and a function with no call by plain name
+gives no such finding. A patch of the product module the check cannot resolve (`patch.object(*target)` in any paired file,
 `patch("X.name")`, `patch.multiple(X, name=...)`, `new_callable=`, `patch.object(X, "name", **kwargs)`) is counted
 as not judged, with no finding. So is a replacement of a product function with no patch call: an assignment
 `X.name = ...` or `setattr(X, ...)`, where the name is a function the product defines, or `setattr` takes a name
@@ -70,8 +72,9 @@ class Bindings:
 
 
 def product_calls(tree, names):
-    """For each name, {"keywords": set, "positional": largest count of positional arguments in a call}."""
-    seen = {name: {"keywords": set(), "positional": 0} for name in names}
+    """For each name: "keywords" (all passed), "positional" (the largest positional count of a call), and "calls",
+    one (positional count, keywords) per call with no *args or **kwargs."""
+    seen = {name: {"keywords": set(), "positional": 0, "calls": []} for name in names}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in seen:
             slot = seen[node.func.id]
@@ -82,6 +85,8 @@ def product_calls(tree, names):
                 count += 1
             slot["positional"] = max(slot["positional"], count)
             slot["keywords"].update(kw.arg for kw in node.keywords if kw.arg)
+            if count == len(node.args) and all(kw.arg for kw in node.keywords):
+                slot["calls"].append((count, {kw.arg for kw in node.keywords}))
     return seen
 
 
@@ -207,14 +212,20 @@ class Judge:
 
 
 def signature_gaps(args, skip_first, wanted):
-    """The keywords in wanted that args cannot take, and the positional capacity (None when unlimited)."""
+    """The keywords in wanted that args cannot take, the positional capacity (None when unlimited), and the
+    parameters with no default that some call in wanted does not pass."""
     positional = args.posonlyargs + args.args
     if skip_first and positional:
         positional = positional[1:]
     names = {a.arg for a in positional if a not in args.posonlyargs} | {a.arg for a in args.kwonlyargs}
     missing = [] if args.kwarg else sorted(k for k in wanted["keywords"] if k not in names)
     capacity = None if args.vararg else len(positional)
-    return missing, capacity
+    calls = wanted["calls"]
+    unpassed = [a.arg for i, a in enumerate(positional[:len(positional) - len(args.defaults)])
+                if any(i >= count and (a in args.posonlyargs or a.arg not in keywords) for count, keywords in calls)]
+    unpassed += [a.arg for a, default in zip(args.kwonlyargs, args.kw_defaults)
+                 if default is None and any(a.arg not in keywords for _, keywords in calls)]
+    return missing, capacity, unpassed
 
 
 def check_standins(product_path, test_paths):
@@ -255,10 +266,12 @@ def check_standins(product_path, test_paths):
                 continue
             label, args, skip_first = got
             need = wanted[name]
-            missing, capacity = signature_gaps(args, skip_first, need)
+            missing, capacity, unpassed = signature_gaps(args, skip_first, need)
             base = {"file": path, "line": call.lineno, "name": name, "standin": label}
             for keyword in missing:
                 findings.append(dict(base, keyword=keyword, kind="keyword", need=None))
+            for parameter in unpassed:
+                findings.append(dict(base, keyword=parameter, kind="required", need=None))
             if capacity is not None and capacity < need["positional"]:
                 findings.append(dict(base, keyword=None, kind="positional", need=need["positional"]))
     findings.sort(key=lambda f: (f["file"], f["line"], f["kind"], f["keyword"] or ""))
@@ -301,6 +314,9 @@ def pairs_under(root):
 
 def describe(finding, product_name):
     who = finding["standin"] or "the inline stand-in"
+    if finding["kind"] == "required":
+        return "stand-in %s requires %s, which a call of %s() in %s does not pass; give the parameter a default" % (
+            who, finding["keyword"], finding["name"], product_name)
     if finding["kind"] == "keyword":
         gap = "lacks the keyword %s that %s passes to %s()" % (finding["keyword"], product_name, finding["name"])
     else:

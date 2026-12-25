@@ -24,7 +24,7 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 10:27 CST: "the only fixed nubmers i want anywhere like time/size/etc are for outsiders enforcement on us, for example the amount of tokens a sesison will read in a handoff, the duration a check needs to be to not time out on another platform, etc, i never wanna be the imposer of any of them, and i only want to oblige to the ones that need them and i want them clearly noted in one referenceable area so they can be changed in one spot and others just point to it yanno? (ig glossary?)"
 - Owner, 2026-12-02 11:25 CST, on option 45a (this record's build): "ok 45a is approved then"
 - Owner, 2026-12-02 12:06 CST, on option 46a ("only numbers that stop, refuse, fail or cut a run"): "id use/include the words alter/affect a run too ? but yea prose numbers were a bit too broad i remember last time u thought a number couldn't eixst anywhere  even if it wa slike the page telling me this question is 5 days old -- if u need a planner to set this delineation more clearly for  u to then execute on that is allowed"
-- Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep"
+- Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep". The round 4 part is overridden: there is no round 4 (ruling `own-no-fourth-review-round`, owner, 2026-12-22 23:31 CST)
 - Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
 - Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
@@ -159,7 +159,7 @@ The eight calls, as the code has them:
 - SendMessage wording call (`hooks/sendmessage_state.py`, `main`): `judge-margin-send-busy` (name kept; the busy judge is off), 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. The call fails open. A row that cannot be read refuses the send before any call.
 - Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
 - Agent spawn check (`hooks/call_judge.py`, `spawn_timeout`, line 258): `judge-margin-spawn-check`, 30 s. Fails open.
-- Reply judge (`hooks/reply_judge.py`, `main`, line 695): no margin. Fails open. Its Stop entry in `settings.json` is `asyncRewake`, with timeout 600.
+- Reply judge (`hooks/reply_judge.py`, `main`): no margin. Fails open. Its Stop entry in `settings.json` is `asyncRewake`, with timeout 600.
 
 The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `_ask_verdict`, 20 s) and its scope read (`opus_scope`, 8 s). They pass no `log_as`, so they write no judge-call line. The typed-prompt hook (`local_time` on UserPromptSubmit) takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s.
 

@@ -68,6 +68,7 @@ import os
 import re
 import shlex
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -95,7 +96,7 @@ except Exception as e:
 
 # The names this file takes from swlshiv_precompaction. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "SCRIPT_NAME")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "config_dir", "SCRIPT_NAME")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
     sys.stderr.write("reread_check: swlshiv_precompaction lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
@@ -493,9 +494,19 @@ def _esc(text):
 # (guard.COMPACTION_AUDIT_REASON), so the two cannot drift. It holds one `%s`: the handoff path.
 AUDIT_OWED = "context was compacted and the handoff audit is still owed. "
 # The audit helper's command, in the form the remedy prints. The guard's compaction-audit rule lets that exact text
-# through, and the spellings audit_helper_allows reads as the same call.
-AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), getattr(ph, "SCRIPT_NAME", ""))
+# through, and the calls audit_helper_allows reads as the same one.
+_AUDIT_NAME = getattr(ph, "SCRIPT_NAME", "")
+_AUDIT_CONFIG_DIR = os.path.abspath(ph.config_dir()) if ph is not None else ""
+_AUDIT_OWN_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), _AUDIT_NAME)
+# The top-level installed file keeps its path across a reinstall, while this file's own folder is numbered by install.
+# It is printed unresolved: its link target is numbered too.
+_AUDIT_TOP_SCRIPT = os.path.join(_AUDIT_CONFIG_DIR, "hooks", _AUDIT_NAME) if ph is not None else ""
+AUDIT_HELPER_SCRIPT = _AUDIT_TOP_SCRIPT if os.path.isfile(_AUDIT_TOP_SCRIPT) else _AUDIT_OWN_SCRIPT
 AUDIT_HELPER_HEAD = 'python3 "' + AUDIT_HELPER_SCRIPT + '" --audit-brief --handoff "'
+# The folders, under the config folder, where an install keeps its own copy of the helper. A refusal printed before a
+# reinstall names one of these. `#` stands for an install id, which is all digits.
+_AUDIT_INSTALL_FOLDERS = (("installs", "#", "hooks"), ("installs", "#", "hooks", "guard.d", "#"),
+                          ("hooks", "guard.d", "#"))
 # Any character a shell would act on outside plain words: chaining, pipes, redirects, substitution, subshells, a new line.
 _AUDIT_SHELL_ACTIVE = re.compile(r"[;&|<>$`()\r\n]")
 
@@ -505,11 +516,36 @@ def audit_helper_command(handoff):
     return AUDIT_HELPER_HEAD + handoff + '"'
 
 
+def _audit_script_allowed(script):
+    """True when `script` is an absolute path to the helper: this folder's copy, the installed top-level file, or an
+    existing copy in one of the config folder's own install folders. The install folders are matched on the real path,
+    so a link that leads out of them is not one."""
+    if not os.path.isabs(script):
+        return False
+    real = os.path.normcase(os.path.realpath(script))
+    if real == os.path.normcase(os.path.realpath(_AUDIT_OWN_SCRIPT)):
+        return True
+    if not os.path.isfile(script) or not _AUDIT_CONFIG_DIR:
+        return False
+    if os.path.isfile(_AUDIT_TOP_SCRIPT) and real == os.path.normcase(os.path.realpath(_AUDIT_TOP_SCRIPT)):
+        return True
+    root = os.path.join(os.path.normcase(os.path.realpath(_AUDIT_CONFIG_DIR)), "")
+    if not real.startswith(root):
+        return False
+    parts = real[len(root):].split(os.sep)
+    if parts[-1] != os.path.normcase(_AUDIT_NAME):
+        return False
+    return any(len(parts) == len(folder) + 1
+               and all(part.isdigit() if want == "#" else part == want for want, part in zip(folder, parts))
+               for folder in _AUDIT_INSTALL_FOLDERS)
+
+
 def audit_helper_allows(command, handoff):
     """True when `command` is the remedy's helper call: the printed text, or the same four words spelled with other
-    quotes or through a symlink to the helper. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, the
-    script's real path is this folder's SCRIPT_NAME, and the handoff is this session's. No shell operator or
-    substitution may appear anywhere in the text, so nothing else runs."""
+    quotes, through a symlink, or naming another copy of the helper that _audit_script_allowed takes, such as the one
+    an earlier install printed. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, and the handoff is
+    this session's. Beyond the printed text, no shell operator or substitution may appear anywhere, so nothing else
+    runs."""
     if not isinstance(command, str) or not isinstance(handoff, str) or not handoff:
         return False
     if command == audit_helper_command(handoff):
@@ -522,7 +558,7 @@ def audit_helper_allows(command, handoff):
         return False
     if len(words) != 5 or words[0] != "python3" or words[2:4] != ["--audit-brief", "--handoff"] or words[4] != handoff:
         return False
-    return os.path.isabs(words[1]) and os.path.realpath(words[1]) == os.path.realpath(AUDIT_HELPER_SCRIPT)
+    return _audit_script_allowed(words[1])
 
 
 AUDIT_REMEDY = (
@@ -805,7 +841,7 @@ def fold(text):
 
 def _places(text, token):
     """Each place where `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:`
-    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it
+    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `sub-step:foo` does not hold it
     either. Every other token reads as it always did (a hyphen beside it still holds it: `lease-brake` holds `lease`), on
     the folded text (fold), so a quote, a dash or a line break that differs does not hide it."""
     if token.startswith(_ID_PREFIXES):
@@ -839,17 +875,14 @@ REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lis
                "opened": "a pull request this session opened, not shown merged or closed"}
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
-# PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
-# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is the command-hook-timeout row (hooks/limits.json), so the
-# budget leaves it room.
+# PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays). No total
+# time: each read stops on the hook's silence window, and the first hung read ends the group (decision hang-stop).
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
-PROOF_BUDGET = 30
 # One more read, once per write that has a `#N` to classify: the names of the repos of this repo's owner
 # (`gh repo list OWNER --limit PROOF_NAMES_LIMIT --json name`, one gh call, made beside the PR reads). A bare name of another
 # repo among a `#N`'s words makes the id foreign, so it is kept. A failed read, or an owner it cannot name, is UNKNOWN: a
 # dropped `#N` stays. A list that is known to name no other repo frees the id as before.
-PROOF_NAMES_TIMEOUT = 10
 PROOF_NAMES_LIMIT = 1000   # gh lists 30 repos unless told more
 def baseline(sid):
     """(tokens, foreign, words) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
@@ -939,12 +972,16 @@ def write_proofs(sid, tokens):
     os.replace(tmp, path)
 
 
-def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None, deadline=None):
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
-    number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
-    checkout. `deadline` (time.monotonic) replaces `budget`, so a caller with more than one call shares one budget.
-    Never raises."""
+    time, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A number past `max_ids` is None.
+    `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the checkout. The first hung read
+    ends the group: no later read starts, and its numbers are None. A failed read ends nothing. Never raises."""
+    return _read_group(numbers, cwd, max_ids, repo, threading.Event())
+
+
+def _read_group(numbers, cwd, max_ids, repo, hung):
+    """read_pr_states, under `hung`: the threading.Event a caller with more than one repo shares between its calls."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
     todo = numbers[:max_ids]
@@ -953,11 +990,13 @@ def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, rep
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now, until = {}, time.time(), time.monotonic() + budget if deadline is None else deadline
+        cache, now = {}, time.time()
 
         def read(number):
+            if hung.is_set():
+                return number, None
             try:
-                return number, ph._goal_pr_state(number, cwd, cache, now, until, repo)
+                return number, ph._goal_pr_state(number, cwd, cache, now, repo, hung)
             except Exception:
                 return number, None
 
@@ -997,7 +1036,8 @@ def repo_names(own, cwd):
         if not own:
             return None
         rc, out, _err = importlib.import_module("ci_wake").gh(
-            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd, PROOF_NAMES_TIMEOUT)
+            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd,
+            hang=importlib.import_module("git_reads").silence_window())
         if rc != 0:
             return None
         found = json.loads(out)
@@ -1090,7 +1130,7 @@ def open_opened(opened, text, required, cwd):
     name (_names_opened) and that GitHub does not show merged or closed: `#N` for one of this repo's, OWNER/NAME#N for
     another's. An unknown own repo makes each named repo another's, which only keeps more. A failed or unknown read keeps
     it. One REST read per such pull request, in its own repo, and none for one `text` names or `required` already holds.
-    Every one is read, with no count cap, and all repos share one PROOF_BUDGET."""
+    Every one is read, with no count cap. The first hung read ends the reads of every repo (decision hang-stop)."""
     if not opened:
         return []
     stall = importlib.import_module("stall_watch")
@@ -1102,9 +1142,9 @@ def open_opened(opened, text, required, cwd):
         token = "#" + number if ours else "%s#%s" % (repo, number)
         if token not in required and not _names_opened(text, number, repo, ours):
             by_repo.setdefault(repo, []).append((int(number), token))
-    found, deadline = [], time.monotonic() + PROOF_BUDGET
+    found, hung = [], threading.Event()
     for repo, rows in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
-        states = read_pr_states([n for n, _ in rows], cwd, max_ids=len(rows), repo=repo, deadline=deadline)
+        states = _read_group([n for n, _ in rows], cwd, len(rows), repo, hung)
         found += [token for n, token in rows if states.get(n) not in ("MERGED", "CLOSED")]
     return found
 

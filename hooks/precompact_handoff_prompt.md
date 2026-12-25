@@ -145,7 +145,6 @@ Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and i
 act. A server is its pid and port.
 
 For a list that has a home (a page collection, a roadmap ref, a git ref or a GitHub query), name the home and never copy the list.
-A batch runner's merge queue, folds, gos, holds and archive pass have one: `plans/runner-state.json` on the record branch, `roadmap` by default. Write one line, with the repo's own record branch, `Runner state: origin/roadmap:plans/runner-state.json, last sent version <N>.`, and no list; the successor reads the file first.
 
 ## 5. Check premises
 

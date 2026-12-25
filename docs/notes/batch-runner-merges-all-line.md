@@ -1,1 +1,0 @@
-- batch-runner-merges-all-line: Seen: 2026-12-22 x1. Open: `docs/decisions/standing-merge-grant.md` still says the batch runner runs every merge except a lane's own, and line 13 says a cloud confirm needs the batch-runner role. `MERGE_ROLES` in `merge/merge.py` holds the lane and standing roles too.

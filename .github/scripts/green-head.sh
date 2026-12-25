@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the head sha of a pull request's newest earlier fully green run of one workflow, for ci-scope.sh (env GREEN_HEAD and, with BEFORE_RUN, draft_proven) and for the
+# Prints the head sha of a pull request's newest earlier fully green run of one workflow, for ci-scope.sh (env GREEN_HEAD), for actions/queue-scope (with BEFORE_RUN, draft_proven) and for the
 # draft run's selector (lane-touched-tests.yml, which passes the draft workflow's env below). Prints one line. The line is the sha only when
 # the newest earlier run (event pull_request, a head sha other than HEAD_SHA) is completed, concluded success, and each job of
 # REQUIRED_JOBS concluded success too. In every other case the line is empty: no earlier run, a red, running or cancelled newest run
@@ -8,7 +8,7 @@
 # Inputs (env): REPO (owner/name), PR (number), HEAD_SHA, GH_TOKEN (read by gh). Optional: WORKFLOW (default checks.yml), REQUIRED_JOBS
 # (space-separated job names, default "scope all-jobs-passed"), HEAD_REF (the pull request's branch: the runs read then asks only for
 # that branch, so the workflow's newest 100 runs of other branches cannot hide this pull request's run).
-# BEFORE_RUN (a run id), when set: the run read is instead the newest run of HEAD_SHA itself with a smaller id (ci-scope.sh's draft_proven). A value that is not a number
+# BEFORE_RUN (a run id), when set: the run read is instead the newest run of HEAD_SHA itself with a smaller id (queue-scope.sh's draft_proven). A value that is not a number
 # prints an empty line.
 # Cost: one runs read and one jobs read per run. Fork pull requests list no pull_requests on their runs, so they print an empty line.
 set -u

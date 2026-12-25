@@ -164,7 +164,7 @@ for the guard test file split.
   consultant. The owner starts it on demand in claude-settings; no coordinator starts it. It talks with
   the owner, runs read-only audits, keeps one plan file rewritten in place, and sends each ruling to
   triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and merges its own pull requests. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner`. It ends when its plan lands. The
-  name "advisor" is not used, since the built-in advisor (`advisorModel`) has it. Home: decision
+  name "advisor" is not used, since the built-in advisor had it. Home: decision
   session-tiers and GLOSSARY.md.
 
 ### 3.1 Checks that can refuse a merge run in CI
@@ -713,9 +713,9 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   repos, owner 2026-11-02 14:02 CST: a child contradicts a parent line only where it cites it as a
   known exemption, with the owner's grant). What enforces it: probe group restates catches copied
   record text only; skill compliance-check runs only when asked; claude-settings actions in child CI
-  are pinned and move only when a session notices (decision action-pins-follow-sessions, which names
-  seven pins that drift unseen). That decision's "no bot, no schedule" leaned on the timer ban that
-  3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
+  pin `@stable` and follow main with no edit (decision action-pins-follow-sessions). A SHA pin of one
+  needs an exemption with the owner's grant. That decision's "no bot, no schedule" leaned on the timer
+  ban that 3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
   Step child-repo-gap ("Check how far each child repo is from claude-settings main") has been todo since
   Oct 29 with no lane; R44 folds into it.
   Owner 14:03 CST: "audits feel more like one-timey than they are mechanical ... i'd allow for example

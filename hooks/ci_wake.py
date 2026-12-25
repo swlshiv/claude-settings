@@ -184,6 +184,10 @@ class RateLimited(Unknown):
     """A read that GitHub's rate limit refused at each try until the deadline. The message names the rate limit."""
 
 
+class Hung(Unknown):
+    """A read the hang stop ended (decision hang-stop). A caller with more reads ends its group on it, and not on a failed read."""
+
+
 class NoPR(Exception):
     """The number names no pull request: no watch, not an unknown."""
 
@@ -200,12 +204,14 @@ def emit(lines):
     return 2
 
 
-def gh(args, cwd, timeout=READ_TIMEOUT):
+def gh(args, cwd, timeout=READ_TIMEOUT, hang=None):
     """-> (rc, stdout, stderr). gh is found with `_nowindow.resolve_program`, the one home of the lookup (stall_watch pr_state
     reads it too): it returns the App shim ~/.claude/bin/gh when that exists, so a read spends the App login's limit, not the
     owner's; else it finds a .cmd launcher that a list-form call of a bare "gh" misses on Windows. The shim steps aside when
     CLAUDECODE is unset, and whether a hook process has it set is unmeasured, so the child gets CLAUDECODE=1 when it is absent.
-    No other variable is changed. A timeout kills gh and never waits on its pipes."""
+    No other variable is changed. A timeout kills gh and never waits on its pipes.
+    `hang=N` (decision hang-stop): no total time, and `timeout` is ignored. A gh that is silent and idle for N seconds is
+    stopped and raises Hung."""
     try:
         import _nowindow  # the one home of a no-window child start
     except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
@@ -216,9 +222,15 @@ def gh(args, cwd, timeout=READ_TIMEOUT):
         raise Unknown("gh is not on PATH")
     env = None if "CLAUDECODE" in os.environ else dict(os.environ, CLAUDECODE="1")
     try:
-        p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, cwd=cwd, env=env)
-        out, err = p.communicate(timeout=timeout)
+        if hang is not None and _nowindow is not subprocess:
+            p = _nowindow.run([exe, *args], hang=hang, stdin=subprocess.DEVNULL, capture_output=True, cwd=cwd, env=env)
+            out, err = p.stdout, p.stderr
+        else:
+            p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, cwd=cwd, env=env)
+            out, err = p.communicate(timeout=timeout)
+    except getattr(_nowindow, "ChildHung", ()) as e:
+        raise Hung("gh %s %s" % (" ".join(args[:2]), e))
     except subprocess.TimeoutExpired:
         p.kill()
         raise Unknown("gh %s timed out" % " ".join(args[:2]))
@@ -248,16 +260,17 @@ def rate_limited_verdict(line, merge):
     return bool(pattern.search(detail))
 
 
-def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
+def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None, hang=None):
     """-> (rc, stdout, stderr) as gh() gives them, with one difference: a read refused by a rate limit is never the failed
     read. It is read again after each `pauses` gap until one works or the deadline passes, and then raises RateLimited.
     The last pause ends at the deadline and no read is made at or past it. deadline: the caller's, else READ_DEADLINE (set by
     main(), so a read with no deadline of its own waits to the process's); with neither, a rate limit is a failed read.
-    The one helper of the watch's gh reads, so a read of any kind never turns a rate limit into a wrong line."""
+    The one helper of the watch's gh reads, so a read of any kind never turns a rate limit into a wrong line.
+    hang: see gh."""
     deadline = READ_DEADLINE[0] if deadline is None else deadline
     gaps = None
     while True:
-        rc, out, err = gh(args, cwd, timeout)
+        rc, out, err = gh(args, cwd, timeout) if hang is None else gh(args, cwd, hang=hang)
         if rc == 0 or deadline is None or not rate_limited(out, err):
             return rc, out, err
         gaps = gaps or pauses()
@@ -269,11 +282,11 @@ def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
                               % (" ".join(args[:2]), (err or out).strip()))
 
 
-def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT, deadline=None):
+def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT, deadline=None, hang=None):
     """-> the JSON gh prints. gone: text in a failed read's output that means the PR does not exist (NoPR).
-    timeout: seconds for the one gh read; swlshiv_precompaction's goal-order reminder passes a short one.
+    timeout: seconds for the one gh read. hang: see gh; a hook passes its silence window.
     deadline: see gh_read."""
-    rc, out, err = gh_read(args, cwd, timeout, deadline)
+    rc, out, err = gh_read(args, cwd, timeout, deadline, hang)
     if rc != 0:
         if gone and gone in (out + err).lower():
             raise NoPR()
@@ -382,24 +395,29 @@ def prefix_repo(tokens, exported=""):
 
 def shell_segments(command, powershell):
     """The simple commands of a shell command line. A heredoc body and text after `#` are none, quoted text stays whole
-    (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command (guard_env)."""
+    (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command (guard_env). The `&` of a
+    redirect (guard_core REDIRECT_JOINT) ends none: it is hidden from the split and put back, so each segment stays the
+    command's own text (push_target finds a segment by it)."""
     import guard_core
     from guard_env import _ampersand_split
     guard_core.POWERSHELL_CALL[0] = powershell
     text = APOSTROPHE.sub("\x01", guard_core.strip_heredoc_bodies(command))
-    return [p for s in guard_core.split_segments(text) for p in _ampersand_split(s)]
+    hide = lambda m: "\x02" if m.group() == "&" else m.group()
+    return [p.replace("\x02", "&") for s in guard_core.split_segments(text)
+            for p in _ampersand_split(guard_core.REDIRECT_JOINT.sub(hide, s))]
 
 
 def triggers(command, powershell):
     """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
     body, quoted text and text after `#` is no command (split_segments drops comments and keeps
     quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
-    (guard_env's quote-aware split); the `&` of `2>&1` leaves the call whole."""
-    from guard_core import segment_tokens
+    (shell_segments). A redirect and its target are no argument (guard_core strip_redirections)."""
+    from guard_core import segment_tokens, strip_redirections
     from guard_merge import gh_call_of
     found = []
     exported = ""   # GH_REPO set earlier in the command text, for every later gh call
     for segment in shell_segments(command, powershell):
+        segment = strip_redirections(segment)
         rest = gh_call_of(segment)
         tokens = segment_tokens(segment) or []
         call = None
@@ -465,7 +483,7 @@ def draft_calls(command, powershell, reply, cwd):
     """-> [(selector, repo, (branch, pushed sha, folder))], the draft watches a shell call may start: one per ref a `git push`
     moved (selector ""), and one per PR URL a `gh pr create --draft` printed (the other three ""). A dry run is no push, and
     output with no moved ref or URL names nothing. folder is where the last push ran (its `git -C`), for `pushed_head`."""
-    from guard_core import _segment_git_c_target, segment_tokens
+    from guard_core import _segment_git_c_target, segment_tokens, strip_redirections
     from guard_merge import gh_call_of, git_call_of
     import stall_watch
     out, err = streams(reply)
@@ -474,7 +492,7 @@ def draft_calls(command, powershell, reply, cwd):
         git = git_call_of(segment)
         if git and git[0] == PUSH_WORD and not {"-n", "--dry-run"} & set(git[1]):
             folders.append(_segment_git_c_target(segment_tokens(segment)))
-        rest = gh_call_of(segment)
+        rest = gh_call_of(strip_redirections(segment))   # `--draft&>log` is --draft, then a redirect
         if rest and rest[:2] == ["pr", CREATE_WORD] and stall_watch.draft_flag(rest[2:]):
             creates += 1
     calls = []
@@ -602,8 +620,13 @@ def checkout_root(cwd):
 
 
 def defines_job(cwd, name):
-    """True when a workflow file under the checkout root of `cwd` (checkout_root) in .github/workflows defines a job called `name` (its key under `jobs:`, or its
-    `name:` property), or when that cannot be told (an unreadable folder or file): the stricter rule then holds. False
+    """True when job_defined reads true, or cannot tell: the stricter rule then holds for the watch."""
+    return job_defined(cwd, name) is not False
+
+
+def job_defined(cwd, name):
+    """-> True when a workflow file under the checkout root of `cwd` (checkout_root) in .github/workflows defines a job called `name` (its key under `jobs:`, or its
+    `name:` property), None when no file read defines it and a folder or file cannot be read, so that cannot be told. False
     for a checkout with no such folder, or with files that define no such job. A local read, no GitHub call. A line
     scan, stdlib only: lint/workflow_steps.py is the repo's step parser, but a hook imports nothing from lint/. A key
     counts only at the job indent under a column-0 `jobs:` line, so a comment, a string or a script body holding the
@@ -614,16 +637,18 @@ def defines_job(cwd, name):
     except FileNotFoundError:
         return False
     except OSError:
-        return True
+        return None
+    unread = False
     for n in names:
         try:
             with open(os.path.join(folder, n), encoding="utf-8") as f:
                 text = f.read()
         except (OSError, UnicodeError):
-            return True
+            unread = True
+            continue
         if job_named(text, name):
             return True
-    return False
+    return None if unread else False
 
 
 def job_named(text, name):

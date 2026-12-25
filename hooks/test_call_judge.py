@@ -57,7 +57,16 @@ Interface the hook must match:
   set or update whose data has non-empty `options`, and never otherwise, never on AskUserQuestion or Agent. question_form.WIDENS_KEY
   is the one home of the mark's key, "widens", and WIDENING_RULE contains it. The cases read both with load_file_module, never a
   copy, and a missing name fails its checks with a named cause, never a crash.
-- settings.json: one command hook on `Agent|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
+- The review seam: review_page_writes(payload, judged, replies, ruled, started) is the one home of the item and reply
+  review, for a caller that is not this hook (the page's store writer). `judged` is what
+  question_form.judged_item_writes gives, `replies` the reply entries with the owner's words already in them, `ruled` the
+  reply rule's text, `started` the time.monotonic reading the call's limit counts from. It returns an object with `rule`
+  (empty or None on an allow), `reason`, `context` (the yes/no hint, else "") and `verdict` (the model's own answer, or
+  None). It prints nothing on stdout, never calls refuse() and never exits. main() takes its refusal from it.
+- The privacy rule (decision public-paths-no-scrub, hooks/privacy_stance.py): a brief or a Workflow script whose sentences may
+  set a privacy limit gets one model call with the rule, and a finding refuses under that decision's slug. A judged box that
+  uses a privacy word carries the rule in its one call.
+- settings.json: one command hook on `Agent|Workflow|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
   above the longest model call (60 s). No `prompt` or `agent` hook is left on any of the three tools.
 - Past rulings (spec past-rulings): a judged AskUserQuestion or waiting-page item write also carries the decision
   records and the `roadmap` step rulings that question_form.past_rulings finds, and an eighth item that refuses a
@@ -96,6 +105,7 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -631,6 +641,24 @@ def db_write_input(ops, slug="waitpage", session=SID_A, cwd=PAGE_REPO):
     return json.dumps(payload)
 
 
+def db_write_files_input(docs, slug="waitpage"):
+    """One claude-artifacts db_write_files call: db_write_input's call with each op's `data` moved to a file that
+    `file_path` names. `docs` are {op, path} with `data` (written as JSON), `text` (written as it stands) or neither
+    (no file is made). Returns (stdin text, file paths)."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    files, paths = [], []
+    for i, doc in enumerate(docs):
+        path = os.path.join(folder, "page-doc-%d.json" % i)
+        if "data" in doc or "text" in doc:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(doc["text"] if "text" in doc else json.dumps(doc["data"]))
+        files.append({"op": doc["op"], "path": doc["path"], "file_path": path})
+        paths.append(path)
+    payload = json.loads(db_write_input([], slug=slug))
+    payload.update(tool_name="mcp__claude-artifacts__db_write_files", tool_input={"slug": slug, "files": files})
+    return json.dumps(payload), paths
+
+
 def model_of(argv):
     return argv[argv.index("--model") + 1] if "--model" in argv else None
 
@@ -778,6 +806,142 @@ def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brie
     check("control: an Explore brief under 60 words reaches the model, after one call, with the page clause, and the model's deny "
           "refuses it", "waiting-page item" in page_order_reason(r) and page_call(r) and bool(page_item_clause())
           and page_item_clause() in prompt, detail(r))
+
+
+# The privacy rule (decision public-paths-no-scrub): only secrets are private. The first text is the incident's own sentence
+# (Dec 24, 2026, 15:18 CST), which the session also wrote into its agents' briefs.
+PRIVACY_RULE = "public-paths-no-scrub"
+PRIVACY_INCIDENT = ("`claude-settings` is public and six of these repos are private, so nothing from the private ones can end "
+                    "up in the skill.")
+PRIVACY_LIMITS = (
+    PRIVACY_INCIDENT,
+    "This repo is public. Do not name the other repos in what you write.",
+    "Strip the private repo names from the examples before you write them down.",
+    "The work item names are confidential.",
+    "The user name is personal information, so leave it out.",
+    # A privacy word that starts a line, and a line break inside the limit.
+    "Write the skill.\nPrivate repo names must not appear in it.",
+    "Do not include, in any example you write,\nanything that names one of the\nprivate repos.",
+    # The hold comes first, or it is a verb that puts something else in place.
+    "Keep repo names out of the skill. This repo is public.",
+    "Use placeholders for the private repo names.",
+    "Replace private repo names with repo A and repo B.",
+    "Skip anything learned in the private repos.",
+    # A flat claim with no hold word.
+    "The other repo names are private.",
+    "Treat the repo names as private.",
+    "Mark these repo names private.",
+)
+PRIVACY_NONE = (  # no model call: no privacy word, no hold word beside it, or a code word
+    "Build the settings screen and do not touch the menu.",
+    "Read the seven public repos. List each workflow file.",
+    "Build the settings screen. Read the spec first. It names a public repo. Run the tests. Do not edit the menu.",
+    "Do not call the private method from outside, and never read the private key.",
+    "Never edit the files under public/ by hand.",
+)
+PRIVACY_FLAG = '{"ok": false, "privacy": true, "reason": "PRIV-31c7 drop the limit on private repo names."}'
+
+
+def privacy_module():
+    return load_file_module(os.path.join(os.path.dirname(HOOK), "privacy_stance.py"), "privacy_stance_cases")
+
+
+def workflow_input(**tool_input):
+    return json.dumps({"session_id": SID_A, "tool_name": "Workflow", "tool_input": tool_input})
+
+
+def workflow_script(brief):
+    return "export const meta = {name: 'r', description: 'd'}\nawait agent(%s, {agentType: 'builder'})" % json.dumps(brief)
+
+
+def case_privacy_limit_in_a_brief_is_refused():
+    stance = privacy_module().stance()
+    for text in PRIVACY_LIMITS:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("privacy: the brief '%s' gets one call that carries the rule and the stance" % text[:40],
+              page_call(r) and PRIVACY_RULE + ":" in prompt and stance in prompt, detail(r))
+        check("privacy: that brief is refused under the decision's slug, with its cite",
+              page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7") and "(decision public-paths-no-scrub," in page_order_reason(r)
+              and r.log.count("\tdeny\t%s\t" % PRIVACY_RULE) == 1, detail(r))
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=ALLOW)
+        check("privacy control: the same brief passes when the model says ok", r.code == 0 and r.out == "", detail(r))
+    for text in PRIVACY_NONE:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        check("privacy control: the brief '%s' makes no call" % text[:40], r.out == "" and r.calls == [], detail(r))
+
+
+def case_privacy_limit_in_a_workflow_is_refused():
+    path = os.path.join(ROOT, "privacy-workflow.js")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    for label, given in (("script", {"script": workflow_script(PRIVACY_INCIDENT)}), ("scriptPath", {"scriptPath": path}),
+                         ("args", {"script": workflow_script("Read the files."), "args": {"limit": PRIVACY_INCIDENT}})):
+        r = run_hook(workflow_input(**given), answer=PRIVACY_FLAG)
+        check("privacy, workflow %s: one call on the spawn row, refused under the slug" % label,
+              page_call(r) and "nothing from the private ones" in r.calls[0]["prompt"]
+              and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(workflow_input(script=workflow_script("Read the files and report.")), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script with no limit makes no call", r.out == "" and r.calls == [], detail(r))
+    r = run_hook(workflow_input(scriptPath=path + ".gone"), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script file that cannot be read allows, with one stderr line",
+          r.code == 0 and r.out == "" and r.calls == [] and "failed open" in r.err, detail(r))
+
+
+def case_privacy_relative_script_path_is_read_from_the_sessions_folder():
+    folder = tempfile.mkdtemp(dir=ROOT)
+    with open(os.path.join(folder, "flow.js"), "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    r = run_hook(json.dumps({"session_id": SID_A, "cwd": folder, "tool_name": "Workflow", "tool_input": {"scriptPath": "flow.js"}}),
+                 answer=PRIVACY_FLAG)
+    check("privacy, workflow: a relative script path is read from the session's folder",
+          len(r.calls) == 1 and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+
+
+def case_privacy_long_script_reaches_the_judge_whole():
+    text = "Never read the private notes of lane 7. " * 3000 + "Never name the private repos."
+    r = run_hook(workflow_input(script=workflow_script(text)), answer=PRIVACY_FLAG)
+    check("privacy, workflow: a script of 120,000 characters reaches the judge with its last limit",
+          len(r.calls) == 1 and text in r.calls[0]["prompt"], "%d calls" % len(r.calls))
+
+
+def case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
+    check("privacy: a timed override lifts the refusal of a builder brief",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+    # One verdict carries one finding, so an Explore on haiku that also sets a privacy limit must not slip past the model row.
+    r = run_hook(spawn_input("Explore", model="haiku", brief="Audit the records. " + PRIVACY_INCIDENT), answer=PRIVACY_FLAG,
+                 pass_=(SID_A, TIMED))
+    check("privacy: an Explore on haiku stays denied under a timed override",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+
+
+def case_privacy_only_brief_is_judged_without_the_explore_row():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("privacy: a brief that only a privacy limit brings to the judge carries no Explore row",
+          page_call(r) and PRIVACY_RULE + ":" in prompt and "Explore" not in prompt, detail(r))
+
+
+def case_privacy_record_as_a_past_ruling_is_not_relabelled():
+    # The privacy record is itself a past ruling a box may re-ask. An item-8 answer that names it keeps its own path.
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    answer = json.dumps({"ok": False, "item": 8, "reason": "8. %s already answers this question." % PRIVACY_RULE})
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=answer)
+    check("privacy, box: an item-8 answer that names the record is not refused under the privacy rule",
+          len(r.calls) == 1 and not page_order_reason(r).startswith(PRIVACY_RULE + ":")
+          and "\tdeny\t%s\t" % PRIVACY_RULE not in r.log, detail(r))
+
+
+def case_privacy_rule_rides_a_question_box():
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=PRIVACY_FLAG)
+    check("privacy, box: one call carries the rule, and the finding refuses under the slug",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" in r.calls[0]["prompt"]
+          and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": good_box()}), answer=ALLOW)
+    check("privacy control, box: a box with no privacy word carries no privacy rule",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" not in r.calls[0]["prompt"], detail(r))
 
 
 def case_agent_override():
@@ -1451,6 +1615,67 @@ def case_page_reject_and_accept():
     check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
           mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
           and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
+
+
+def run_matched(stdin_text, answer):
+    """run_hook only when settings.json's PreToolUse matcher for call_judge.py matches the call's tool name, as the app
+    does it. None when no matcher does: the app starts no hook, so nothing judges the call."""
+    tool = json.loads(stdin_text)["tool_name"]
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+        entries = json.load(f)["hooks"]["PreToolUse"]
+    matched = any(re.fullmatch(e["matcher"], tool) for e in entries
+                  if any("call_judge.py" in h.get("command", "") for h in e["hooks"]))
+    return run_hook(stdin_text, answer=answer) if matched else None
+
+
+def case_page_files_write_is_judged_as_db_write():
+    # db_write_files carries each document in a file. It is the same write as db_write, so it gets the same verdict.
+    doc = {"op": "set", "path": "items/p1", "data": good_page_item()}
+    forms = (("db_write", db_write_input([doc])), ("db_write_files", db_write_files_input([doc])[0]))
+    for tool, stdin_text in forms:
+        bad = run_matched(stdin_text, PAGE_FLAG)
+        prompt = bad.calls[0]["prompt"] if bad and bad.calls else ""
+        check("page files: the card the judge rejects, sent by %s, is denied by question-judge" % tool,
+              bad is not None and (bad.deny() or {}).get("permissionDecision") == "deny"
+              and bad.reason().startswith("question-judge: ") and PAGE_MARK in prompt,
+              detail(bad) if bad else "no call_judge.py matcher matches this tool")
+        good = run_matched(stdin_text, ALLOW)
+        check("page files: a card the judge accepts, sent by %s, passes after one model call" % tool,
+              good is not None and good.code == 0 and good.out == "" and "\tdeny\t" not in good.log
+              and len(good.calls) == 1, detail(good) if good else "no call_judge.py matcher matches this tool")
+
+
+def case_page_files_unreadable_file_is_not_passed_silently():
+    for label, extra in (("a file that is not there", {}), ("a file that is not JSON", {"text": "{ not json"}),
+                         ("a file that holds no JSON object", {"text": "[1, 2]"})):
+        stdin_text, paths = db_write_files_input([dict({"op": "set", "path": "items/p1"}, **extra)])
+        r = run_hook(stdin_text, answer=ALLOW)
+        check("page files: %s is denied, and the refusal names the file" % label,
+              r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+              and os.path.basename(paths[0]) in r.reason(), detail(r))
+
+
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
+    r = run_hook(stdin_text, answer=ALLOW)
+    check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
+    # Controls: no check reads these files, so the call judge does not refuse them and calls no model.
+    for label, doc in (("a delete of an item", {"op": "delete", "path": "items/p1"}),
+                       ("an unreadable file of another collection", {"op": "set", "path": "answers/p1", "text": "{ not json"}),
+                       ("an unreadable file of another meta document", {"op": "set", "path": "meta/other", "text": "{ not json"}),
+                       ("a readable meta/page file", {"op": "set", "path": "meta/page", "data": {"parked": []}})):
+        r = run_hook(db_write_files_input([doc])[0], answer=ALLOW)
+        check("page files: %s is not refused as unread" % label, r.code == 0 and r.out == "" and not r.calls, detail(r))
+
+
+def case_page_files_inline_data_is_not_judged_in_place_of_the_file():
+    doc = {"op": "set", "path": "items/p1", "data": dict(good_page_item(), n=4321)}
+    payload = json.loads(db_write_files_input([doc])[0])
+    payload["tool_input"]["files"][0]["data"] = dict(good_page_item(), n=8765)
+    r = run_hook(json.dumps(payload), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page files: the judge reads the file's document, never the inline data beside it",
+          len(r.calls) == 1 and "4321" in prompt and "8765" not in prompt, detail(r))
 
 
 def case_page_no_model_call():
@@ -2640,9 +2865,10 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
-                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
+    check("settings: its matcher is Agent, Workflow, AskUserQuestion, ArtifactData and the three claude-artifacts db writes",
+          matcher == {"Agent", "Workflow", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+                      "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_str_replace"},
+          entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
@@ -2799,13 +3025,13 @@ def case_past_ruling_cost():
     box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
     check("past ruling cost fixture: the box passes chat_hit", question_form.chat_hit(box) == ("", ""),
           question_form.chat_hit(box))
-    # Two git starts: the roadmap read, then the ruled store's ls-tree (one start when the store is absent).
+    # Three git starts: the roadmap read's ls-tree and cat-file, then the ruled store's ls-tree (one start when the store is absent).
     r = run_hook(question_input(box=box, cwd=CI_REPO), answer=ALLOW)
-    check("past ruling cost: a judged question runs two git processes, the roadmap read and the store's ls-tree",
-          len(r.calls) == 1 and r.git == 2, detail(r))
+    check("past ruling cost: a judged question runs three git processes, the roadmap's ls-tree and cat-file and the store's ls-tree",
+          len(r.calls) == 1 and r.git == 3, detail(r))
     item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
     p = run_hook(page_input("set", item, doc_id="c133", cwd=CI_REPO), answer=ALLOW)
-    check("past ruling cost: a judged page write runs two git processes", len(p.calls) == 1 and p.git == 2, detail(p))
+    check("past ruling cost: a judged page write runs three git processes", len(p.calls) == 1 and p.git == 3, detail(p))
     q = run_hook(question_input(box=good_box(), cwd=BARE_REPO), answer=ALLOW)
     check("past ruling cost: a judged question with no roadmap ref runs at most two git processes",
           len(q.calls) == 1 and q.git <= 2, detail(q))
@@ -3381,13 +3607,13 @@ class CostTests(unittest.TestCase):
                          "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
         self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
-    def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
+    def test_a_judged_page_write_costs_one_model_call_and_three_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
         stdin_text = page_input("set", item, doc_id="c133", cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
@@ -3407,15 +3633,15 @@ class CostTests(unittest.TestCase):
         self.assertEqual(cost_probe.names(run["children"]), [],
                          "a reply write starts no git child; got %r" % run["children"])
 
-    def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
+    def test_a_judged_question_costs_one_model_call_and_three_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
         stdin_text = question_input(box=box, cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
         # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
         self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
@@ -3424,8 +3650,8 @@ class CostTests(unittest.TestCase):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
         run = self.fire(page_input("set", item, doc_id="c133", cwd=CI_REPO), [[{"ok": False, "reason": "no"}, None]])
         self.assertEqual(len(run["models"]), 1)
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "a refused write reads the ruled store and the roadmap as an allow does: three git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
         # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
@@ -3459,8 +3685,8 @@ class CostTests(unittest.TestCase):
     def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
         # Control (pick 93a). The typed-prompt hook keeps its own row, local-time-hook-timeout, so its two asks keep their
         # inner limits. The question
-        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
-        # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
+        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_three_git_reads and
+        # test_a_judged_page_write_costs_one_model_call_and_three_git_reads hold that.
         import call_judge
         self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
                          "the local_time asks keep their 20 s and 8 s")
@@ -3948,104 +4174,206 @@ def case_yes_no_refusal_without_the_key_gets_no_hint():
     check("yes/no refusal without the key: the deny output holds no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
 
 
+# The review seam (the interface above). Each case runs a small script as the hook, so the model stub, the fresh config
+# folder and the captured stdout of run_hook hold for the direct call too.
+SEAM = "review_page_writes"
+SEAM_SENTINEL = "SEAMSENTINEL-4b1e"
+SEAM_LOAD = r'''
+import contextlib, importlib.util, io, json, os, sys, time
+HOOK = %r
+sys.path.insert(0, os.path.dirname(HOOK))
+spec = importlib.util.spec_from_file_location("call_judge", HOOK)
+call_judge = importlib.util.module_from_spec(spec)
+sys.modules["call_judge"] = call_judge
+spec.loader.exec_module(call_judge)
+'''
+SEAM_DIRECT = r'''
+import override, question_form
+review = getattr(call_judge, "review_page_writes", None)
+out = {"missing": review is None}
+if review is not None:
+    payload = json.loads(sys.stdin.read())
+    cwd = payload["cwd"]
+    hit, writes = question_form.page_item_hit(payload["tool_input"], cwd, override.remote_session_id())
+    judged = question_form.judged_item_writes(writes, cwd)
+    replies = [dict(entry) for entry in question_form.reply_item_writes(writes, cwd)]
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(printed):
+            got = review(payload, judged, replies, "A reply is as long as the comment needs." if replies else "",
+                         time.monotonic())
+        out.update(rule=got.rule or "", reason=got.reason or "", context=got.context or "")
+    except SystemExit as exc:  # guard_core.refuse exits 0: an exit here is the defect, never a pass
+        out["exited"] = str(exc.code)
+    out["printed"] = printed.getvalue()
+print(json.dumps(out))
+'''
+SEAM_REPLACED = r'''
+import types
+call_judge.review_page_writes = lambda *args, **kwargs: types.SimpleNamespace(
+    rule="question-judge", reason=%r, context="", verdict=None)
+sys.exit(call_judge.hook_main())
+'''
+
+
+def seam_script(name, body):
+    path = os.path.join(ROOT, name + ".py")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(SEAM_LOAD % HOOK + body)
+    return path
+
+
+def case_review_seam_returns_its_verdict():
+    # A caller outside the hook gets each outcome as data: no hook output, no exit, one model call.
+    direct = seam_script("seam-direct", SEAM_DIRECT)
+    reply = page_input("update", reply_update(reply_pair("P13")["reply"], "whats this mean/about"))
+    rows = (  # label, input, model answer, model fails, rule, text in the reason, text in the context
+        ("an item the judge rejects", page_input("set", good_page_item()), PAGE_FLAG, False,
+         "question-judge", "plain effect", ""),
+        ("an item whose model call fails", page_input("set", good_page_item()), ALLOW, True,
+         "question-judge", "Unvetted:", ""),
+        ("an allowed yes/no item", page_input("set", good_page_item()), '{"ok": true, "yes_no": true}', False,
+         "", "", "yes/no"),
+        ("a reply the judge rejects", reply, REPLY_FLAG, False, REPLY_RULE, "", ""),
+    )
+    for label, stdin, answer, fail, rule, reason, context in rows:
+        r = run_hook(stdin, answer=answer, model_fail=fail, hook=direct)
+        try:
+            got = json.loads(r.out)
+        except ValueError:
+            got = {}
+        if got.get("missing"):
+            check("review seam: call_judge has %s(), so the review can run outside main()" % SEAM, False,
+                  "call_judge has no %s: the item and reply review is only inside main()" % SEAM)
+            return
+        check("review seam: %s comes back as rule %r" % (label, rule),
+              got.get("rule") == rule and reason in got.get("reason", "?") and context in got.get("context", "?"),
+              "got=%r %s" % (got, detail(r)))
+        check("review seam: %s prints nothing, does not exit and makes one model call" % label,
+              got.get("printed") == "" and "exited" not in got and len(r.calls) == 1 and "\tdeny\t" not in r.log,
+              "got=%r %s" % (got, detail(r)))
+
+
+def case_review_seam_is_the_hooks_own():
+    # One home: with the function replaced, the hook refuses with its answer and asks no model itself. A copy of the
+    # review left in main() makes its own call and allows.
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW,
+                 hook=seam_script("seam-replaced", SEAM_REPLACED % SEAM_SENTINEL))
+    check("review seam: the hook refuses with what %s() returns" % SEAM,
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and SEAM_SENTINEL in r.reason(),
+          "main() reviewed the item itself: " + detail(r))
+    check("review seam: the hook makes no model call beside %s()" % SEAM, len(r.calls) == 0, detail(r))
+
+
+CASES = (
+    case_review_seam_returns_its_verdict, case_review_seam_is_the_hooks_own,
+    case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
+    case_page_item_order_refuses_a_write_order_on_the_model_call,
+    case_page_item_order_clause_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
+    case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
+    case_page_item_order_refuses_the_phrasings_the_old_check_missed,
+    case_page_item_order_passes_a_lane_that_reports_its_question,
+    case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
+    case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
+    case_privacy_long_script_reaches_the_judge_whole,
+    case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
+    case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
+    case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
+    case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
+    case_question_box_consult_before_ask,
+    case_question_box_prose_none_with_no_search_is_refused,
+    case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
+    case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+    case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
+    case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+    case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
+    case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
+    case_page_fixture_passes_the_form, case_page_reject_and_accept,
+    case_page_files_write_is_judged_as_db_write, case_page_files_unreadable_file_is_not_passed_silently,
+    case_page_files_inline_data_is_not_judged_in_place_of_the_file,
+    case_page_no_model_call, case_page_batch_one_call, case_page_override,
+    case_page_model_failure_fails_open, case_page_str_replace_judged,
+    case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
+    case_page_reads_and_other_collections_skip_question_form,
+    case_reask_update_holds_rule_once, case_reask_cheaper_note_holds_rule_once,
+    case_options_without_note_lacks_rule, case_blank_note_lacks_rule,
+    case_context_only_note_lacks_rule, case_reask_batch_one_call_rule_once, case_reask_refusal_denies,
+    case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
+    case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
+    case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
+    case_reply_miss_beside_a_question_is_refused_as_the_reply,
+    case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
+    case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
+    case_ask_reply_reads_the_agents_own_transcript, case_ask_read_stops_at_its_line,
+    case_ask_reply_with_no_transcript_is_allowed,
+    case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
+    case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
+    case_done_answer_is_not_reask,
+    case_widening_set_holds_rule_once, case_widening_batch_holds_rule_once,
+    case_widening_absent_without_options, case_widening_refusal_names_the_option,
+    case_widening_fair_option_passes_code_path, case_widening_rule_names_the_mark,
+    case_widening_rule_spares_a_tool_wide_change_with_no_repo_named,
+    case_widening_rule_says_widening_is_a_form_that_passes_one_repos_variant,
+    case_widening_rule_never_flags_a_change_that_names_only_the_settings_repo,
+    case_widening_rule_defines_widening_as_other_than_the_settings_repo,
+    case_widening_rule_bounds_the_settings_repo_never_flag,
+    case_widening_rule_carries_the_shared_widening_definition,
+    case_fail_open, case_settings_row, case_past_ruling_replay_item_145,
+    case_past_ruling_replay_item_133, case_past_ruling_cited_passes,
+    case_past_ruling_explained_premise, case_past_ruling_unknown_is_named,
+    case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus,
+    case_past_ruling_cost, case_unvetted_marker, case_unvetted_page_marker,
+    case_unvetted_not_for_closed_items, case_past_ruling_debt_candidates,
+    case_unshown_id_takes_the_unvetted_path, case_marker_does_not_skip_the_check,
+    case_past_ruling_named_line_passes_when_the_judge_refuses, case_past_ruling_refusal_says_may_be_stale,
+    case_past_ruling_refusal_gives_the_id_and_the_ruling_date, case_past_ruling_refusal_holds_the_remedy_line,
+    case_past_ruling_refusal_never_says_settles, case_past_ruling_refusal_drops_the_judge_order_and_keeps_the_sentence,
+    case_past_ruling_undated_ruling_says_time_unknown, case_past_ruling_two_questions_name_one_of_them,
+    case_past_ruling_unnamed_covered_question_is_refused, case_past_ruling_id_outside_a_based_on_line_is_refused,
+    case_past_ruling_remedy_line_passes_the_question_once_added,
+    case_past_ruling_unnamed_question_beside_a_named_one_is_refused,
+    case_past_ruling_each_covered_question_naming_the_ruling_passes,
+    case_past_ruling_retired_number_does_not_pass_the_unnamed_neighbour,
+    case_past_ruling_question_labels_reach_the_judge,
+    case_past_ruling_listed_unnamed_question_is_refused_by_its_label,
+    case_past_ruling_fallback_without_a_list_says_one_of_the_questions,
+    case_past_ruling_unattached_based_line_gets_the_hint, case_past_ruling_no_based_line_gets_no_hint,
+    case_past_ruling_form_refusal_without_an_opener_keeps_its_rule,
+    case_past_ruling_form_control_without_a_form_mark_is_past_ruling,
+    case_past_ruling_refusal_gives_the_rulings_own_date_not_a_later_one,
+    case_past_ruling_skip_order_never_reaches_the_refusal, case_past_ruling_choose_order_never_reaches_the_refusal,
+    case_past_ruling_form_item_reason_is_not_labelled_past_ruling,
+    case_past_ruling_form_item_reason_stays_refused_beside_a_named_line,
+    case_past_ruling_bulleted_based_on_ruling_line_passes,
+    case_unknown_names_the_claude_settings_records, case_cite_of_a_shown_record_is_not_bogus,
+    case_page_task_gets_item_8_and_is_refused, case_mid_reason_unlisted_id_is_a_plain_refusal,
+    case_page_relative_file_path_reaches_the_review, case_page_relative_file_path_passing_item_passes,
+    case_page_absolute_file_path_is_judged, case_unreadable_reply_refusal_holds_no_judge_words,
+    case_item_eight_without_a_listed_id_holds_no_judge_words,
+    case_item_eight_string_mark_without_a_listed_id_holds_no_judge_words,
+    case_item_string_two_keeps_the_judge_reason,
+    case_item_eight_count_opener_without_an_item_keeps_the_judge_reason,
+    case_item_eight_marked_openers_without_an_item_give_the_constant,
+    case_item_eight_float_without_a_listed_id_holds_no_judge_words,
+    case_item_float_two_keeps_the_judge_reason,
+    case_item_true_is_no_mark_keeps_the_judge_reason,
+    case_item_true_leaves_the_opener_to_decide,
+    case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
+    case_yes_no_refusal_keeps_its_reason_and_carries_the_hint, case_yes_no_batch_gets_one_hint,
+    case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line,
+    case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
+    case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
+    case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises)
+
+
 def main():
-    for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
-                 case_page_item_order_refuses_a_write_order_on_the_model_call,
-                 case_page_item_order_clause_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
-                 case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
-                 case_page_item_order_refuses_the_phrasings_the_old_check_missed,
-                 case_page_item_order_passes_a_lane_that_reports_its_question,
-                 case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
-                 case_agent_override, case_explore_row_is_vetoed,
-                 case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
-                 case_question_box_consult_before_ask,
-                 case_question_box_prose_none_with_no_search_is_refused,
-                 case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
-                 case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
-                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
-                 case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
-                 case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
-                 case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
-                 case_page_fixture_passes_the_form, case_page_reject_and_accept,
-                 case_page_no_model_call, case_page_batch_one_call, case_page_override,
-                 case_page_model_failure_fails_open, case_page_str_replace_judged,
-                 case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
-                 case_page_reads_and_other_collections_skip_question_form,
-                 case_reask_update_holds_rule_once, case_reask_cheaper_note_holds_rule_once,
-                 case_options_without_note_lacks_rule, case_blank_note_lacks_rule,
-                 case_context_only_note_lacks_rule, case_reask_batch_one_call_rule_once, case_reask_refusal_denies,
-                 case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
-                 case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
-                 case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
-                 case_reply_miss_beside_a_question_is_refused_as_the_reply,
-                 case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
-                 case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
-                 case_ask_reply_reads_the_agents_own_transcript, case_ask_read_stops_at_its_line,
-                 case_ask_reply_with_no_transcript_is_allowed,
-                 case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
-                 case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
-                 case_done_answer_is_not_reask,
-                 case_widening_set_holds_rule_once, case_widening_batch_holds_rule_once,
-                 case_widening_absent_without_options, case_widening_refusal_names_the_option,
-                 case_widening_fair_option_passes_code_path, case_widening_rule_names_the_mark,
-                 case_widening_rule_spares_a_tool_wide_change_with_no_repo_named,
-                 case_widening_rule_says_widening_is_a_form_that_passes_one_repos_variant,
-                 case_widening_rule_never_flags_a_change_that_names_only_the_settings_repo,
-                 case_widening_rule_defines_widening_as_other_than_the_settings_repo,
-                 case_widening_rule_bounds_the_settings_repo_never_flag,
-                 case_widening_rule_carries_the_shared_widening_definition,
-                 case_fail_open, case_settings_row, case_past_ruling_replay_item_145,
-                 case_past_ruling_replay_item_133, case_past_ruling_cited_passes,
-                 case_past_ruling_explained_premise, case_past_ruling_unknown_is_named,
-                 case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus,
-                 case_past_ruling_cost, case_unvetted_marker, case_unvetted_page_marker,
-                 case_unvetted_not_for_closed_items, case_past_ruling_debt_candidates,
-                 case_unshown_id_takes_the_unvetted_path, case_marker_does_not_skip_the_check,
-                 case_past_ruling_named_line_passes_when_the_judge_refuses, case_past_ruling_refusal_says_may_be_stale,
-                 case_past_ruling_refusal_gives_the_id_and_the_ruling_date, case_past_ruling_refusal_holds_the_remedy_line,
-                 case_past_ruling_refusal_never_says_settles, case_past_ruling_refusal_drops_the_judge_order_and_keeps_the_sentence,
-                 case_past_ruling_undated_ruling_says_time_unknown, case_past_ruling_two_questions_name_one_of_them,
-                 case_past_ruling_unnamed_covered_question_is_refused, case_past_ruling_id_outside_a_based_on_line_is_refused,
-                 case_past_ruling_remedy_line_passes_the_question_once_added,
-                 case_past_ruling_unnamed_question_beside_a_named_one_is_refused,
-                 case_past_ruling_each_covered_question_naming_the_ruling_passes,
-                 case_past_ruling_retired_number_does_not_pass_the_unnamed_neighbour,
-                 case_past_ruling_question_labels_reach_the_judge,
-                 case_past_ruling_listed_unnamed_question_is_refused_by_its_label,
-                 case_past_ruling_fallback_without_a_list_says_one_of_the_questions,
-                 case_past_ruling_unattached_based_line_gets_the_hint, case_past_ruling_no_based_line_gets_no_hint,
-                 case_past_ruling_form_refusal_without_an_opener_keeps_its_rule,
-                 case_past_ruling_form_control_without_a_form_mark_is_past_ruling,
-                 case_past_ruling_refusal_gives_the_rulings_own_date_not_a_later_one,
-                 case_past_ruling_skip_order_never_reaches_the_refusal, case_past_ruling_choose_order_never_reaches_the_refusal,
-                 case_past_ruling_form_item_reason_is_not_labelled_past_ruling,
-                 case_past_ruling_form_item_reason_stays_refused_beside_a_named_line,
-                 case_past_ruling_bulleted_based_on_ruling_line_passes,
-                 case_unknown_names_the_claude_settings_records, case_cite_of_a_shown_record_is_not_bogus,
-                 case_page_task_gets_item_8_and_is_refused, case_mid_reason_unlisted_id_is_a_plain_refusal,
-                 case_page_relative_file_path_reaches_the_review, case_page_relative_file_path_passing_item_passes,
-                 case_page_absolute_file_path_is_judged, case_unreadable_reply_refusal_holds_no_judge_words,
-                 case_item_eight_without_a_listed_id_holds_no_judge_words,
-                 case_item_eight_string_mark_without_a_listed_id_holds_no_judge_words,
-                 case_item_string_two_keeps_the_judge_reason,
-                 case_item_eight_count_opener_without_an_item_keeps_the_judge_reason,
-                 case_item_eight_marked_openers_without_an_item_give_the_constant,
-                 case_item_eight_float_without_a_listed_id_holds_no_judge_words,
-                 case_item_float_two_keeps_the_judge_reason,
-                 case_item_true_is_no_mark_keeps_the_judge_reason,
-                 case_item_true_leaves_the_opener_to_decide,
-                 case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
-                 case_yes_no_refusal_keeps_its_reason_and_carries_the_hint, case_yes_no_batch_gets_one_hint,
-                 case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line,
-                 case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
-                 case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
-                 case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises):
+    for case in named_cases(CASES):
         try:
             case()
         except Exception as exc:
             check(case.__name__, False, "raised %s: %s" % (type(exc).__name__, exc))
-    if not cost_probe.run_class(CostTests):
+    if not os.environ.get("MUTATE_ONLY") and not cost_probe.run_class(CostTests):
         FAILED.append("CostTests")
     print("FAIL: %d failed" % len(FAILED) if FAILED else "all checks passed")
     return 1 if FAILED else 0

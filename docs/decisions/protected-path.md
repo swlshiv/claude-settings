@@ -20,7 +20,7 @@ A repo lists paths that no session may write, in `.claude/layout-extras.json`. T
   - Write family: at most one read of the target checkout's extras file per guard call, kept for the call. The Write path is not pinned by a test. It starts no process and writes no file (unmeasured).
   - Bash: the extras file is read only when the command looks like a write (`PROTECTED_WRITE_HINT`). A read-only command opens it never. Check: `test_a_read_only_bash_call_does_not_open_the_extras_file` and `test_a_repo_with_no_key_opens_its_extras_file_at_most_once`.
   - A malformed key writes at most one `noted` line to the log. Check: `test_a_malformed_protected_key_logs_one_noted_line`.
-- Known limits: a write the scanner cannot see passes. That covers a path built at run time, such as `"$(git rev-parse --show-toplevel)/fixtures/a"` or `'fix' + 'tures/a'`, and a binary that writes a path it computes. On a case-insensitive file system (macOS), `FIXTURES/a` does not match `fixtures/`. The rule stops Claude's mistakes, not an attacker (decision `guard-guards-mistakes-only`).
+- Known limits: a write the scanner cannot see passes. That covers a path built at run time, such as `"$(git rev-parse --show-toplevel)/fixtures/a"`, and a binary that writes a path it computes. On a case-insensitive file system (macOS), `FIXTURES/a` does not match `fixtures/`. The rule stops Claude's mistakes, not an attacker (decision `guard-guards-mistakes-only`).
 
 Kind: build
 Plan: docs/decisions/protected-path.md#the-ruling (all)

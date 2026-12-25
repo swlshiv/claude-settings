@@ -9,17 +9,43 @@ picked suite needs to run, and for the flags of the steps a change to checks.yml
 import ast
 import collections
 import difflib
+import json
 import os
 import re
 import sys
 from itertools import combinations
 
-# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`,
-# `checks-4` and `checks-5`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
-# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs)
-# and the guard progress beat suite (checks-guard-progress).
+MERGE_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github/stamp.json")
+
+
+def lint_family(path):
+    """merge.lintJobs of the stamp at `path`, the one home of the lint family's job names. No stamp (a copy that holds lint/ and no
+    .github/) and a stamp with no list both name the one job `checks`. A stamp that is not JSON raises."""
+    if not os.path.exists(path):
+        return ("checks",)
+    with open(path, encoding="utf-8") as f:
+        jobs = json.load(f).get("merge", {}).get("lintJobs")
+    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
+
+
+# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and on,
+# read from the stamp), the hooks/ suites (LINUX_HOOK_JOBS), the other suites (checks-rest, checks-rest-2 and checks-rest-3), the
+# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
+# the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
 # lint/test_windows_split.py checks that each suite runs in one of them.
-CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-4", "checks-5", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
+LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4", "checks-hooks-5", "checks-hooks-6", "checks-hooks-7")
+CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
+# The lint jobs that stay in a row: each holds one suite, so nothing could run beside it.
+ONE_SUITE_LINT_JOBS = ("checks-4", "checks-5", "checks-8", "checks-12", "checks-14")
+# The jobs whose suite steps run side by side: `background: true` on each, then one `wait-all:` step (lint/test_windows_split.py
+# BackgroundSuites). checks-rest and checks-rest-3 stay in a row: the `project-ops brief tool suite` of checks-rest-3 has a time limit that goes red on a busy machine.
+BACKGROUND_JOBS = (*(job for job in lint_family(MERGE_CONFIG) if job not in ONE_SUITE_LINT_JOBS), "checks-merge-install", "checks-rest-2")
+
+
+def is_wait_step(step):
+    """True for a step that waits on background steps: it holds a `wait-all:` key and no `run:`, whatever its name. GitHub refuses an
+    `if:` on it and always runs it."""
+    return step_key(step, "wait-all") is not None and run_body(step) is None
 
 
 def job_re(name):
@@ -106,7 +132,7 @@ def step_blocks(block):
 
 # A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
 # With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`. A Windows job's line starts `python`, the launcher its jobs use; every other line starts `python3`.
-# Group 1 is the `-c` snippet, which must run the wrapper (runs_the_wrapper); group 2 is the shell word.
+# Group 1 is the `-c` snippet, which must run the wrapper (wrapper_path); group 2 is the shell word.
 HANG_SHELL = re.compile(r'python3? -I -c "([^"]*)"(?: (bash|pwsh|powershell))? \{0\}')
 
 
@@ -119,17 +145,30 @@ def names_the_wrapper(node, names):
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith("bin/hang-shell")
 
 
-def runs_the_wrapper(snippet):
-    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path with run_name='__main__', in a statement of its own or as the last part of an `and`.
-    With no such run_name the wrapper's main never runs. Read as Python, so a string that only mentions the path or the call is no run."""
+def wrapper_path(snippet):
+    """The path expression that a `-c` snippet hands bin/hang-shell to runpy.run_path with, each assigned name replaced by its value, as
+    ast.unparse writes it. The call is run_name='__main__', in a statement of its own or as the last part of an `and`: with no such
+    run_name the wrapper's main never runs. Read as Python, so a string that only mentions the path or the call is no run. None when
+    the snippet runs no wrapper."""
     try:
         tree = ast.parse(snippet)
     except (SyntaxError, ValueError):
-        return False
-    paths = set()
+        return None
+    paths, values = set(), {}
+
+    class Assigned(ast.NodeTransformer):
+        def visit_Name(self, node):
+            return values.get(node.id, node)
+
     for node in tree.body:
-        if isinstance(node, ast.Assign) and names_the_wrapper(node.value, paths):
-            paths.update(target.id for target in node.targets if isinstance(target, ast.Name))
+        if isinstance(node, ast.Assign):
+            wraps = names_the_wrapper(node.value, paths)
+            value = Assigned().visit(node.value)
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    values[target.id] = value
+                    if wraps:
+                        paths.add(target.id)
         elif isinstance(node, ast.Expr):
             call = node.value
             if isinstance(call, ast.BoolOp) and isinstance(call.op, ast.And):
@@ -137,8 +176,13 @@ def runs_the_wrapper(snippet):
             if (isinstance(call, ast.Call) and ast.unparse(call.func) == "runpy.run_path" and call.args
                     and names_the_wrapper(call.args[0], paths)
                     and any(k.arg == "run_name" and isinstance(k.value, ast.Constant) and k.value.value == "__main__" for k in call.keywords)):
-                return True
-    return False
+                return ast.unparse(Assigned().visit(call.args[0]))
+    return None
+
+
+def runs_the_wrapper(snippet):
+    """True when a `-c` snippet runs bin/hang-shell (wrapper_path)."""
+    return wrapper_path(snippet) is not None
 
 
 def hang_shell_line(value):
@@ -159,13 +203,16 @@ def is_hang_shell_default(value):
     return bool(m) and m.group(2) is None
 
 
-def step_key(step, key):
-    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper. A `shell:` value reads as
-    the shell it names (shell_name)."""
+def step_value(step, key):
+    """A step's own `key:` value as written (`        key:` or inline `      - key:`), or None. Body lines sit deeper."""
     m = re.search(rf"^(?:      - |        ){re.escape(key)}:[ \t]*(.*?)[ \t]*$", step, re.M)
-    if not m:
-        return None
-    return shell_name(m.group(1)) if key == "shell" else m.group(1)
+    return m.group(1) if m else None
+
+
+def step_key(step, key):
+    """step_value, but a `shell:` value reads as the shell it names (shell_name)."""
+    value = step_value(step, key)
+    return shell_name(value) if key == "shell" else value
 
 
 def block_scalar(style, lines, floor):
@@ -548,7 +595,7 @@ def picked_flags(text, picks, flags, event):
 
 WORKFLOW_PATH = ".github/workflows/checks.yml"
 # A changed step narrows only with these keys and with commands of this form: one test or check file, and no shell operator.
-PLAIN_KEYS = re.compile(r"(?:      - |        )(name|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
+PLAIN_KEYS = re.compile(r"(?:      - |        )(name|background|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
 PLAIN_COMMAND = re.compile(r"(?:python3?|node(?: --test)?|bash) +(?:\S*/)?(?:test_[\w.-]*|check_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)"
                            r"(?: +[^;&|<>`$()\\]*)?")
 BLOCK_HEADER = re.compile(r"(?::|^\s*-)\s+[|>][0-9+-]*\s*(?:#.*)?$")

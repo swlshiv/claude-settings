@@ -21,14 +21,6 @@ def lint_state(bodies, head):
             return got[0].lower() if got else "unknown"
     return "none"
 
-def hand_off_pass(host, n, info, head):
-    """True when a lane-lint PASS comment on pull request `n` names `head`, read as the join reads it. A failed read, no comment, another head and a non-PASS result are False."""
-    try:
-        lints = host.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
-    except _m.Stop:
-        return False
-    return lint_state(lints.get(n, []), head) == "pass"
-
 def lint_heads(bodies):
     """-> the distinct heads the lane-lint comments of `bodies` (oldest first) name, newest first."""
     seen = []
@@ -44,16 +36,12 @@ LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail
                   "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
 
 def review_round_model(n):
-    """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
-    one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
+    """-> the model word a reviewer's round `n` (a number up to REVIEW_LAST_ROUND, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
+    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback.
     Reads the record once per call; the guard is imported here because it loads the whole guard set, and only the review record needs it."""
     import guard as hook_guard
     rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
-    if not isinstance(n, int):
-        return hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], n)
-    return (hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(n))
-            or hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(min(n, _m.REVIEW_LAST_ROUND))))
+    return hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(n))
 
 def review_policy():
     """-> (owed, last, net) for any change: the model record's review row, read through the guard's reader
@@ -72,11 +60,13 @@ def review_state(rec, head, earlier=()):
     or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
     come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round, and a failed last round owes the row's net value as for every change.
     A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
-    pull request (decision hold-unsafe-after-round-3). A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
-    A failed round is open. A failed final round (the row's last, or the granted one past it) is done when the row owes no net value, or
+    pull request (decision hold-unsafe-after-round-3). A record with a round above REVIEW_LAST_ROUND (an old form) is open, whatever it says.
+    A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
+    A failed round is open. A failed final round (the row's last) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
     A fix verifier (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
-    rounds say, and its why names the next round (review_next_round), or none left after the final round. A non-sonnet fix verifier is open.
+    rounds say, and its why names the next round (review_next_round), or none left after the final round, or, when review had passed past its first round and short of its last
+    (failed_after_pass), a new pull request. A non-sonnet fix verifier is open.
     A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
     round after a pass (the fix verifier is the first passing reviewer), and open when the row owes none."""
     if rec is None:
@@ -87,16 +77,21 @@ def review_state(rec, head, earlier=()):
         return "open", "net value is negative, so this head does not land: land the part that works and put the rest in a new pull request with its own three rounds"
     rounds = rec["rounds"]
     top = max((i for i, *_ in rounds), default=0)
+    if top > _m.REVIEW_LAST_ROUND:
+        return "open", (f"there is no round {top} (decision hold-unsafe-after-round-3): post rounds 1-{_m.REVIEW_LAST_ROUND} in one record with the net value "
+                        "that a fresh judge and a fresh refuter give")
     design = _m.last_design_line([*earlier, rec] if not rounds else [rec])  # the last design-reviewer line, by position; a record with no round line walks back
     bad = design if design and design[1] != "PASS" else None
     note = f"; the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}" if bad else ""
     fix = rec.get("fix")
     owed, last, net_owed = review_policy()  # the model record's one review row
-    final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     if fix and fix[3] != "PASS":
         nxt = _m.review_next_round(rec, earlier, last)
+        if _m.failed_after_pass([*earlier, rec], last):
+            return "open", ("the fix verifier failed after review had passed, so this pull request owes no further round: land what works, and what still fails "
+                            "goes into a new pull request, which starts at round 1")
         return "open", (f"the fix verifier failed, so the next round is round {nxt}, a fresh review of the live head, which a clean merge of main does not replace"
-                        if nxt else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
+                        if nxt else f"the fix verifier failed after round {last}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(_m.REVIEW_FIX_ROW) if fix else None
     if fix and fix[2].lower() != fix_model:
         return "open", f"the fix verifier must run on {fix_model}, not {fix[2]}"
@@ -111,14 +106,14 @@ def review_state(rec, head, earlier=()):
     lead = "the fix verifier passed" if not top else f"round {top} is FAIL, and the fix verifier passed" if fix and not top_pass else f"round {top} passed"
     if passed and not bad:  # a passing round or fix verifier ends the review (owner item 741)
         return "done", lead
-    if top >= final:  # a passing final round is done above, so this reads a failed one
+    if top >= last:  # a passing final round is done above, so this reads a failed one
         if not net_owed:
-            return "done", f"round {final} is done, no net value owed" + note
+            return "done", f"round {last} is done, no net value owed" + note
         if rec["net"] in ("zero", "positive"):
-            return "done", f"round {final} is done, net value {rec['net']}" + note
+            return "done", f"round {last} is done, net value {rec['net']}" + note
         if bad and (fix or all(v == "PASS" for i, role, _, v in rounds if i == top and role == _m.REVIEW_ROLES[0])):  # the reviewer passed and the design reviewer did not
             return "open", f"{lead}, but the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
-        return "open", f"round {final} is done, and its net value is owed"
+        return "open", f"round {last} is done, and its net value is owed"
     if passed:
         return "open", f"{lead}, but the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
     if reached:
@@ -184,23 +179,14 @@ def merge_state(h, parents, tree, root=None):
 def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_only=False):
     """True when every commit after `head`, up to the live head `live`, is a clean merge of main. A clean merge of main has two
     parents, a second parent main holds (Host.holds_head_gh, main being `base`, else the host's base), and git's clean merge of its parents as its tree
-    (merge_state). `claims`, the stamp config path: a one-parent claim commit also counts (claim_only, read in the host's checkout). A one-parent records-page
-    commit (page_only) counts on the walk, with or without `claims`, but only when the committed page is what the generator writes for its tree
-    (page_is_generated): the tool's own rebuild, never a hand edit. `root` is the checkout every git read runs in, else the host's (h.cwd).
-    `merges_only` (the lane lint's carry, lint_carried) drops both one-parent routes: any commit with one parent, a claim or a page commit too, ends the walk False (lint_carrying_head walks only to the newest merge and judges what is above it with claim_only). The walk reads the page commit itself, ahead of the claims route, because it must Stop on a
-    read it cannot make and must run with no stamp config; claim_only proves a page the same way for its other callers. Both count since the
-    merge tool's own claim and its page rebuild move the reviewed head by exactly that. The walk follows first parents from `live` and must reach `head` within
+    (merge_state). `claims`, the stamp config path: a one-parent claim commit also counts (claim_only, read in the host's checkout). `root` is the checkout every git read runs in, else the host's (h.cwd).
+    `merges_only` (the lane lint's carry, lint_carried) drops the claim route: a commit with one parent ends the walk False (lint_carrying_head walks only to the newest merge and judges what is above it with claim_only).
+    A claim counts because the merge tool's own claim moves the reviewed head by exactly that. The walk follows first parents from `live` and must reach `head` within
     REVIEW_MERGE_WALK commits. A commit with one parent (an empty commit too), a merge of three, a merge of a branch main lacks, an edited or conflicted merge, a
     longer walk and a head that is never reached are all False. A failed read, a commit read that names no tree, and a merge git cannot read
-    (merge_state "unknown") raise Stop: so do a page commit whose reads fail and a generator run that fails: unknown, never False and never True.
+    (merge_state "unknown") raise Stop: unknown, never False and never True.
     Cost: one commit read per commit walked (each sha read once); one holds_head_gh compare (one gh call) and one merge_state per merge commit (four rev-parse starts and one
-    merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`. Without
-    `merges_only`, also per one-parent commit, page_only's git reads (one per commit, two only for a commit with the subject PAGE_SUBJECT), and for a page commit
-    one `git diff-tree`, one temporary worktree, one `git show` and one generator run (at most one per commit within this walk, never repeated for a sha here; measured median 0.56 s, n=5, on a real tool records-page commit).
-    A page commit that touches the catalog runs the plain generator, and one that touches a concept page the concept probe; the time of each proof is unmeasured (about 15 s, about 14 s and about 29 s for both
-    are one page-write timing each, the PC, Dec 3, 2026, not proof times). No cache spans walks: a relayed-yes confirm on the default base with a proof needed proves the same top catalog or concept commit at least four times
-    (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims, proven_head), and three under `merge.requiredChecks` "none" or on a non-default base; this walk adds one more when it carries a review record
-    or a lint. The total is unmeasured."""
+    merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`."""
     sha, read, root = live, {}, root or h.cwd or "."
 
     def commit(s):
@@ -214,11 +200,6 @@ def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_
         parents, tree = commit(sha)
         if merges_only:
             pass
-        elif len(parents) == 1 and _m.page_only(root, sha, strict=True):
-            if _m.page_is_generated(root, sha):
-                sha = parents[0]
-                continue
-            return False  # a page the generator did not write: a hand edit, which claim_only would not carry either
         elif claims and len(parents) == 1 and _m.claim_only(root, claims, base or h.base, parents[0], sha):
             sha = parents[0]
             continue
@@ -306,10 +287,14 @@ def restart_remedies(h, n, last, head, earlier=()):
     (None when it does not parse, as the fix verifier reads it), `earlier` the parsed records before it (the next round stands on every round they hold, review_next_round) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
     that record has no failed fix verifier, a fix verifier on the delta comes next; when it has one, the next round does, unless the earlier records already hold the final round
-    (REVIEW_LAST_ROUND, or one past it with a grant): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
-    new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
+    (REVIEW_LAST_ROUND): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
+    new pull request with its own three rounds, named in the report. A failed fix verifier after a pass past the first round and short of the last (failed_after_pass) has one
+    remedy, whatever the tree: a new pull request, whose review starts over. Otherwise a new branch with a new PR is the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
+    if last and _m.failed_after_pass([*earlier, last], review_policy()[1]):
+        return ("The fix verifier failed after review had passed, so this pull request owes no further round: land what works, and put what still fails "
+                "in a new pull request, which starts at round 1, and name that pull request in the report.")
     try:
         match = None if last is None else same_tree(h, last["head"], head)
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError) as e:
@@ -317,47 +302,25 @@ def restart_remedies(h, n, last, head, earlier=()):
     if match:
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and last["rounds"] and min(r[0] for r in last["rounds"]) >= _m.REVIEW_LAST_ROUND and not (last["fix"] and last["fix"][3] != "PASS"):  # a fix form that reposts the last round alone is refused (round_three_refusal)
-        top = max(r[0] for r in last["rounds"])
+        top = min(max(r[0] for r in last["rounds"]), _m.REVIEW_LAST_ROUND)
         if any(v != "PASS" for i, _, _, v in last["rounds"] if i == top):
             return unknown + (f"Round {top} failed, so no round is left: land what works, put what still fails in a new pull request with its own three rounds, "
                               "which starts at round 1, and name that pull request in the report.")
-        steps.append(f"First, the full form: after a fresh review of the whole diff, post rounds 1-{top} in one record with no Fix check line" + (" and the Grant line." if top > _m.REVIEW_LAST_ROUND else "."))
+        steps.append(f"First, the full form: after a fresh review of the whole diff, post rounds 1-{top} in one record with no Fix check line.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(_m.REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
     elif match is False:  # the earlier fix verifier failed: the next round follows it, never a new lane first
         row_last = review_policy()[1]
         nxt = _m.review_next_round(last, earlier, row_last)
         if nxt is None:
-            return unknown + (f"The fix verifier failed after round {row_last + bool(last.get('grant'))}, the last round, so no round is left: land what works, put what still fails in a new pull request "
+            return unknown + (f"The fix verifier failed after round {row_last}, the last round, so no round is left: land what works, put what still fails in a new pull request "
                               "with its own three rounds, which starts at round 1, and name that pull request in the report.")
         steps.append(f"First, the next round: after a fresh reviewer reads the whole diff of this head as round {nxt}, post the earlier rounds again with that round's line and no --fix-check.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
-def ruling_cite_unproven(cwd, n, rid):
-    """-> "" when `rid`, a ruling cited by pull request `n` (a grant), holds, else one line on why it does not. The
-    id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) on origin's record branch of the checkout that holds `cwd`: its own id is the cited id, its status is open,
-    check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
-    this checkout last fetched."""
-    if not _m.re.fullmatch(rf"own-{n}-[a-z]+", rid):
-        return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
-    import local_time  # hooks/local_time.py repo_root, a walk up to the checkout's root that starts no process
-    root = local_time.repo_root(cwd or ".") or cwd or "."  # the record branch key is read at the root
-    ref, why = _m.ruled_store.store_ref(root)
-    if why:
-        return f"the ruling store cannot be read in this checkout, so ruling {rid} is unproven ({why})"
-    entries, state = _m.ruled_store.read_store(root, ref)
-    if state != "ok":
-        return f"the ruling store at {ref} is {state} in this checkout (fetch origin {ref.partition('/')[2]}, then run again)"
-    entry = next((e for e in entries if e.get("id") == rid), None)
-    if entry is None:
-        return f"{ref} holds no ruling whose own id is {rid}"
-    if entry.get("status") != "open" or _m.ruled_store.check_entry(entry) or _m.ruled_store.is_unchecked(entry):
-        return f"ruling {rid} is not an open, checked entry of the store"
-    return ""
-
 REVIEW_SURVIVAL_UNKNOWN = "whether only clean merges of main follow the reviewed head is unknown"  # the why of a stale record whose clean-merge read could not run
 
+@_m.noting_hung_reads
 def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
     """-> (state, why) of the parsed record `rec` for the live head `live`: the one home of that read, for `merge --reviewed` (reviewed_read) and the
     lane Stop hook (lint/report_guard.py). It is review_state, except that a stale record whose live head is its Head plus clean merges of main
@@ -399,17 +362,17 @@ def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
 def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
     """-> the first head of `passed` (else of `source_passed`) whose lane-lint PASS holds for the live head `live` of pull request `n`, None when none does; lint_carried is its yes or no, and a reviewed draft's row
     names the head (reviewed_read). Three forms carry it, and the second may be followed by the first. Claim chain: every commit after the
-    PASS is a claim or a records-page commit the generator proves (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
+    PASS is a claim (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
     every commit after the PASS, up to `live`, is a clean merge of main, read by clean_merges_after with `merges_only`, through `h`: two parents, the second on main, and git's
     own merge of the parents as the tree. A claim chain may follow those merges (ruling own-868-a-lift-carry-limit), proved against `base` as the direct form is: the newest first-parent merge
-    splits the range, the walk judges up to it and claim_only judges above it. A claim or a page commit before a merge (merge, claim, merge too), a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
+    splits the range, the walk judges up to it and claim_only judges above it. A claim before a merge (merge, claim, merge too), a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
     merge and a merge git cannot read are not carried. Main is the repo's default branch (default_branch), never `base`, the pull request's own base: a merge of a stacked pull
     request's base is no merge of main. This form needs no stamp kinds, and without `h` it does not read. Equal tree: a PASS on a head of `source_passed` (the passes of the source a
     replacement names, replaces_source) holds when its tree equals the tree of `live` (same_tree, through `h`; step review-carries-by-tree). The lane lint carries no other form.
-    The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False, a generator that cannot prove a page commit too: the carry reads
+    The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False: the carry reads
     absent, so the lint reads not carried, never passed. The one home of that carry, for the join (lint_check), `--reviewed` and `--release-check`.
     Cost: one `git rev-list` for each head of `passed`. With no merge after it, the claim chain's git reads (claim_only) and then the walk's reads. With a merge after it, the walk's
-    reads up to the newest merge (see clean_merges_after's Cost), and claim_only's reads, generator runs for page commits among them, when commits follow that merge.
+    reads up to the newest merge (see clean_merges_after's Cost), and claim_only's reads, when commits follow that merge.
     At most one default_branch read a call, and none when the first head carries by a claim chain with no merge, without `h`, or with `passed` empty: a failed read is kept
     and read as no carry for each later head."""
     if passed:
@@ -427,7 +390,7 @@ def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passe
                 try:
                     if _m.claim_only(root, cfgrel, base, x, live):
                         return x
-                except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # claim_only raises Stop when the generator cannot prove a page commit: no carry by this form, and the walk below still reads
+                except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # a read claim_only cannot make: no carry by this form, and the walk below still reads
                     pass
             if h is None or main_failed:
                 continue
@@ -464,7 +427,7 @@ def source_lint_passed(h, n, body):
 
 def lint_check(h, n, info, root, cfgrel):
     """A join needs a lane-lint PASS at the live head unless CI proved the head (decision lanes-run-no-full-ci-job): read from the repo's comment list, the one read the
-    review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names `merge --lane-lint <n>`; a failed read
+    review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names the ways to a proof (PROOF_WAYS); a failed read
     is `lane lint unknown`, never a pass. It runs before the lock, so nothing is claimed, pushed or merged. The caller passes info["head"] to confirm as
     linted_head, so a head pushed after this read is refused there. A PASS for an earlier head also counts when it carries to the
     live head by a claim chain, by clean merges of main, or by clean merges of main and then a claim chain, and a PASS on the source a replacement names when its tree equals the live head's (lint_carried,
@@ -478,16 +441,16 @@ def lint_check(h, n, info, root, cfgrel):
         return
     lint = lint_verdict(h, n, info, root, cfgrel)
     if lint != "pass":
-        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`, then join again. {_m.LANE_LINT_CITE}")
+        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
 
 def lint_verdict(h, n, info, root, cfgrel):
     """-> "pass", "fail", "unknown" or "none": the lane lint of the live head info["head"], read from the repo's comment list. "pass" also when a PASS for an earlier
     head is carried to it (lint_carried). The one home of that read, for the join (lint_check) and the pending-run lift (lint_proves_head). It does not read the rollup.
-    A failed comment read is a Stop that names `merge --lane-lint <n>`: `lane lint unknown`, never a pass."""
+    A failed comment read is a Stop that reads `lane lint unknown`, never a pass."""
     try:
         lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
     except _m.Stop as e:
-        raise _m.Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run `merge --lane-lint {n}` when GitHub answers, then join again. {_m.LANE_LINT_CITE}")
+        raise _m.Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run this again when GitHub answers. {_m.PROOF_WAYS.format(n=n)} {_m.LANE_LINT_CITE}")
     lint = lint_state(lints.get(n, []), info["head"])
     if lint == "none":
         older = lint_passed(lints.get(n, []))

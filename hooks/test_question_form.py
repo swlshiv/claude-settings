@@ -80,6 +80,7 @@ RUN_FOLDER = tcj.ROOT
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(RUN_FOLDER, "config")
 check, FAILED = tcj.check, tcj.FAILED
 
+import _nowindow  # noqa: E402
 import guard  # noqa: E402
 # The pointer is patched by name, not imported: an import line here lists this suite for hooks/guard_pointer.py.
 POINTER_CHECKOUT = "guard_pointer.pointer_checkout"  # the ruled-store cases' patch target
@@ -3735,80 +3736,42 @@ def case_ruled_store_scope_keeps_a_public_ruling_in_a_public_repo():
           SCOPE_PUBLIC_ID in listed, str(listed))
 
 
-class _BrokenPipeGit:
-    """A git child that dies before its stdin is read: the write raises BrokenPipeError, and stderr holds the text."""
-
-    def __init__(self, stderr):
-        self.stdin = self
-        self.stdout = io.BytesIO(b"")
-        self.stderr = io.BytesIO(stderr)
-        self.returncode = 128
-
-    def write(self, data):
-        raise BrokenPipeError(32, "Broken pipe")
-
-    def flush(self):
-        pass
-
-    def close(self):
-        pass
-
-    def poll(self):
-        return self.returncode
-
-    def wait(self, timeout=None):
-        return self.returncode
-
-    def communicate(self, data=None, timeout=None):
-        return b"", self.stderr.read()
-
-
-def _unknown_after_broken_pipe(name, stderr):
-    """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
-    import subprocess
-    from unittest import mock
-    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
+def _unknown_at_a_broken_git_entry(name, entry):
+    """The unknown lines of past_rulings for a folder whose `.git` entry is a file holding `entry`, which real git
+    refuses to read."""
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    real = ruled_store._nowindow.Popen
-
-    def popen(argv, *args, **kwargs):
-        # The fake stands for the step reader's git alone, the one start that writes its request down a pipe.
-        if list(argv)[-2:] == ["cat-file", "--batch"] and kwargs.get("stdin") == subprocess.PIPE:
-            return _BrokenPipeGit(stderr)
-        return real(argv, *args, **kwargs)
-
-    with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=popen):
-        _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
+    with open(os.path.join(folder, ".git"), "w", encoding="utf-8") as handle:
+        handle.write(entry)
+    _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
 
 def case_roadmap_broken_pipe_not_a_repo_is_absent():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe(
-        "roadmap-not-a-repo", b"fatal: not a git repository (or any of the parent directories): .git\n")
-    check("roadmap broken pipe: a .git entry that is no repository reads the roadmap as absent, not unreadable",
+    unknown = _unknown_at_a_broken_git_entry(  # git: "fatal: not a git repository: <dir>"
+        "roadmap-not-a-repo", "gitdir: %s\n" % os.path.join(RUN_FOLDER, "no-such-git-dir"))
+    check("roadmap broken git entry: a .git entry that is no repository reads the roadmap as absent, not unreadable",
           "roadmap step notes (absent)" in unknown
           and not any("roadmap step notes (unreadable" in line for line in unknown), str(unknown)[:300])
-    check("roadmap broken pipe: the absent roadmap does not refuse the question",
+    check("roadmap broken git entry: the absent roadmap does not refuse the question",
           not question_form.unreadable_sources(unknown), str(question_form.unreadable_sources(unknown))[:300])
 
 
 def case_roadmap_broken_pipe_other_stderr_stays_unreadable():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe("roadmap-other-stderr", b"fatal: unable to read tree deadbeef\n")
+    unknown = _unknown_at_a_broken_git_entry("roadmap-other-stderr", "")  # git: "fatal: invalid gitfile format"
     roadmap = [line for line in unknown if "roadmap step notes" in line]
-    check("roadmap broken pipe: other stderr text stays unreadable, so the question refuses",
+    check("roadmap broken git entry: other stderr text stays unreadable, so the question refuses",
           len(roadmap) == 1 and "unreadable" in roadmap[0] and "absent" not in roadmap[0], str(unknown)[:300])
 
 
@@ -4635,6 +4598,59 @@ def case_cross_repo_writer_guard_path():
                    guard_refusal(writer_input(owner="coordinator"), CLOUD_LANE), refused=True)
 
 
+HOSTED_ORIGIN_VALUE = "https://waiting.made-up.workers.dev"
+
+
+def hosted_origin_repo(label, origin):
+    """A page checkout with a registry whose waiting entry holds "hosted-origin" `origin` (None writes no key), and
+    whose lease/triage another session holds."""
+    repo = tcj.make_repo("page-hosted-" + label)
+    entry = {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": PAGE_URL}]}
+    if origin is not None:
+        entry["hosted-origin"] = origin
+    with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "artifacts": [entry]}, handle)
+    tcj.hold_page_lease(repo, OTHER_SESSION, origin=tcj.PAGE_ORIGIN_URL)
+    return repo
+
+
+def guard_process(repo, tool_name, tool_input):
+    """The deny reason hooks/guard.py prints for one call at `repo`, run as the hook runs it: a process that reads the
+    payload on stdin. None when it prints no refusal, so a crash the guard allows on reads as an allowed call."""
+    payload = {"tool_name": tool_name, "hook_event_name": "PreToolUse", "cwd": repo, "session_id": LOCAL_UUID,
+               "tool_input": tool_input}
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=repo + "-config")
+    env.pop(LANE_ENV, None)
+    with _nowindow.temp_file(json.dumps(payload).encode("utf-8")) as feed:
+        _, out, stopped = _nowindow.run_until_hang(
+            [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
+            env=env, cwd=repo, stdin=feed)
+    check("guard.py ends with no hang on a %s call" % tool_name, not stopped, stopped)
+    text = out.strip()
+    if not text:
+        return None
+    found = json.loads(text.splitlines()[-1]).get("hookSpecificOutput", {})
+    return found.get("permissionDecisionReason") if found.get("permissionDecision") == "deny" else None
+
+
+def case_malformed_hosted_origin_keeps_the_page_guards():
+    """A "hosted-origin" that is not https://<host> switches no guard off: a page write by a session without
+    lease/triage and a thread reply on the page are both refused, as with no key and with the good value. Control: a
+    write to another artifact passes."""
+    write = {"action": "set", "url": PAGE_URL, "collection": "items", "doc_id": DOC, "data": {"n": 1, "title": "t"}}
+    reply = {"action": "reply", "url": PAGE_URL, "thread_id": "th1", "text": "ok"}
+    for label, origin in (("none", None), ("good", HOSTED_ORIGIN_VALUE), ("slash", HOSTED_ORIGIN_VALUE + "/"),
+                          ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED_ORIGIN_VALUE + ":8443")):
+        repo = hosted_origin_repo(label, origin)
+        for tool, tool_input, rule in (("ArtifactData", write, "page-writer-only"),
+                                       ("ArtifactComments", reply, "page-thread-reply")):
+            got = guard_process(repo, tool, tool_input)
+            check("hosted-origin %s: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
+                  "got %r" % (got,))
+        got = guard_process(repo, "ArtifactData", dict(write, url="https://claude.ai/artifact/unlisted9"))
+        check("control, hosted-origin %s: a write to another artifact passes" % label, got is None, "got %r" % (got,))
+
+
 def case_cross_repo_writer_page_item_hit():
     """(xix) page_item_hit takes the writer's session id and refuses a checked_with equal to it. It is called direct, so a
     build that drops the id on the way (question_form.py, item_hit's cross-repo call) fails here too, not only in the
@@ -4688,24 +4704,39 @@ def case_cross_repo_update_checked_with_needs_repo():
           {"repo": PAGE_REPO_NAME, "checked_with": CHECKED}, PAGE_REPO_NAME)
 
 
-# ------------------------------------------------------- checked_with is a session id, never a local desktop id
+# ------------------------------------------------------- checked_with may be the other repo's local desktop session
 #
-# A local desktop writer's id is `local_<uuid>`. The cross-repo check reads `checked_with` by the session shape only
-# (own_session's session id pattern, one home), so a bare local id is refused as main refuses it. The controls pass a
-# session-shaped id at both surfaces, so the refusal is the id's shape and not the decision.
+# The decision names that repo's owner's-computer session as a checker, and a local desktop session's id is
+# `local_<uuid>` (own_session's one home of the shapes). The full id passes. A short or wordy `local_` value, the
+# writer's own local id (env CLAUDE_CODE_HOST_SESSION_ID) and the id in the item's `owner` are refused.
 LOCAL_CHECKED = "local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # a made-up local desktop id, bare: no prefix, no suffix
+LOCAL_WRITER = "local_9f8e7d6c-5b4a-4938-8271-605f4e3d2c1b"  # another one: the session that files the item
+LOCAL_NOT_IDS = (("short", "local_0a1b2c3d"), ("prefix alone", "local_"), ("a word", "local_triage"),
+                 ("one digit short", LOCAL_CHECKED[:-1]), ("a file name", LOCAL_CHECKED + ".json"),
+                 ("words around it", "triage " + LOCAL_CHECKED), ("empty", ""))
+HOST_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop app's own id of a local session
 
 
-def case_cross_repo_checked_with_local_id_refused():
-    """(xxii) A bare local desktop id as `checked_with` is refused, and the reason names `checked_with`. The two
-    session-shaped controls pass on both surfaces, so the refusal comes from the id's shape alone."""
-    cross("(xxii) bare local id as checked_with", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME,
-          ("checked_with",))
-    at_page("(xxii) bare local id as checked_with", "set", ma144_write(checked=LOCAL_CHECKED),
-            tcj.origin_page_repo(), ("checked_with",))
-    cross("(xxii control) session-shaped checked_with passes", "set", ma144(checked=CHECKED), PAGE_REPO_NAME)
-    at_page("(xxii control) session-shaped checked_with passes", "set", ma144_write(checked=CHECKED),
+def case_cross_repo_checked_with_local_id():
+    """(xxii) A full local desktop id as `checked_with` passes on another repo's decision. Every other `local_` value,
+    the id in the item's `owner` and the writer's own local id are refused, naming `checked_with`."""
+    cross("(xxii) full local id as checked_with passes", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME)
+    at_page("(xxii) full local id as checked_with passes", "set", ma144_write(checked=LOCAL_CHECKED),
             tcj.origin_page_repo())
+    for label, value in LOCAL_NOT_IDS:
+        cross("(xxii) checked_with %s is refused" % label, "set", ma144(checked=value), PAGE_REPO_NAME,
+              ("checked_with",))
+    at_page("(xxii) short local id is refused", "set", ma144_write(checked="local_0a1b2c3d"),
+            tcj.origin_page_repo(), ("checked_with",))
+    cross("(xxii) checked_with is the local id in owner", "set",
+          ma144(checked=LOCAL_CHECKED, owner="triage (%s)" % LOCAL_CHECKED), PAGE_REPO_NAME, ("checked_with",))
+    cross_as_writer("(xxii) checked_with is the local writer's own id", ma144(checked=LOCAL_WRITER, owner="coordinator"),
+                    LOCAL_WRITER, ("checked_with",))
+    with mock.patch.dict(os.environ, {HOST_ENV: LOCAL_WRITER}):
+        writer_verdict("(xxii) guard: checked_with is this local session's own id",
+                       guard_refusal(writer_input(checked=LOCAL_WRITER, owner="coordinator"), None), refused=True)
+        writer_verdict("(xxii control) guard: a local session, checked_with another local id",
+                       guard_refusal(writer_input(checked=LOCAL_CHECKED, owner="coordinator"), None), refused=False)
 
 
 # ------------------------------------------------------- judged_item_writes reads a file_path at the payload cwd
@@ -6372,9 +6403,9 @@ def main():
                  case_cross_repo_str_replace_on_repo_and_checked_with, case_cross_repo_required_when_page_repo_unknown,
                  case_cross_repo_malformed_repo_is_a_format_refusal, case_cross_repo_malformed_repo_controls,
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
-                 case_cross_repo_writer_guard_path, case_cross_repo_writer_page_item_hit,
+                 case_cross_repo_writer_guard_path, case_malformed_hosted_origin_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
-                 case_cross_repo_checked_with_local_id_refused,
+                 case_cross_repo_checked_with_local_id,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
                  case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
                  case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,

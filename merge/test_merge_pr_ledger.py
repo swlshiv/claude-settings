@@ -1187,7 +1187,7 @@ class ReleaseCheck(tm.ReviewEnv):
         self.assert_fails_alone(line, 7, r"^the newest review record was edited after it was posted$")
         self.assertEqual(rc, 1, err)
 
-# `merge --reviewed --root DIR [--root DIR ...]`: one call reads every repo the batch runner owns. The seam is `hosts`: main takes a mapping
+# `merge --reviewed --root DIR [--root DIR ...]`: one call reads every repo named. The seam is `hosts`: main takes a mapping
 # from each --root string, exactly as given, to that root's Host. A root's header is the `repo` of its host, and its config is read by
 # load_config on that root. A test host keeps its own checks, as `host` does.
 OPEN_ROUNDS = ("Round 1: reviewer, sonnet, FAIL",)  # a failed round: the pull request is open

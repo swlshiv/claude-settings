@@ -1,0 +1,1 @@
+- hung-push-read-skips-later: after one hung read, the other pushes or dispatches of the same call are not read, so a second target that main would refuse goes through with a warning (hooks/guard_merge.py, the push and dispatch loops). Seen: 2026-12-23 x1

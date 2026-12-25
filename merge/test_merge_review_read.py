@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
     ACCEPT_AT, CONFIG, OTHER_TREE, REPLACES_BODY, REPLACES_SOURCE, REVIEW_FAILED_THREE, REVIEW_FIX_FAIL, REVIEW_FIX_PASS,
-    REVIEW_FLAGS, REVIEW_GRANT_TEXT, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, SOURCE_HEAD, SOURCE_TREE,
+    REVIEW_FLAGS, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, SOURCE_HEAD, SOURCE_TREE,
     PullsHost, batch_pull, fix_state, fix_verifier_line, install_model_guard, lint_comment, lint_of, list_line, merge,
     parse_text, posted_body, record_state, record_text, record_verdict, review_comment, review_fn, sh,
 )
@@ -200,6 +200,27 @@ class ReviewFixRules(unittest.TestCase):
         self.assertIn("round 2", why, f"the why does not name round 2, the next step after a failed round 1 and a failed fix check: {why!r}")
         self.assertNotIn("new lane", why, f"the why sends the session to a new lane, though round 2 follows a failed round 1: {why!r}")
 
+    def test_a_fix_fail_after_a_passed_round_two_names_a_new_pull_request_and_no_round_three(self):
+        # owner, page item 1334 b: no further review follows, and the change goes into a new pull request
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            with self.subTest(chain=label):
+                *earlier, rec = [parse_text(self, body) for body in tm.fix_chain(steps)]
+                state, why = review_fn(self, "review_state")(rec, REVIEW_HEAD, tuple(earlier))
+                self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+                self.assertNotIn("round 3", why, f"the why names round 3, which the rule does not allow: {why!r}")
+                self.assertIn("new pull request", why, f"the why does not name a new pull request: {why!r}")
+                self.assertIn("round 1", why, f"the why does not say the new pull request starts at round 1: {why!r}")
+
+    def test_a_fix_fail_with_no_passed_round_two_keeps_its_next_round(self):
+        for label, steps in tm.NEXT_ROUND_CHAINS.items():
+            with self.subTest(chain=label):
+                rec = parse_text(self, tm.fix_chain(steps)[0])
+                want = tm.NEXT_ROUNDS[label]
+                state, why = review_fn(self, "review_state")(rec, REVIEW_HEAD)
+                self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+                self.assertIn(f"next round is round {want}" if want else "no round is left", why, f"the why names another next step: {why!r}")
+                self.assertEqual(review_fn(self, "pr_next_round")(rec), want, "pr_next_round owes another round")
+
     def test_a_fix_fail_after_round_three_with_a_positive_net_value_is_open(self):
         state, why = fix_state(self, REVIEW_FIX_FAIL, rounds=REVIEW_FAILED_THREE, net="positive")
         self.assertEqual(state, "open", "a failed fix check must not read done, even when round 3's net value is positive")
@@ -362,16 +383,6 @@ class ReviewPassEndsChange(unittest.TestCase):
         self.assertIn("round 3 is FAIL", why, f"the why does not say that round 3 is FAIL: {why!r}")
         self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
 
-    def test_a_failed_granted_round_four_with_a_design_fail_and_a_fix_pass_stays_open_and_does_not_read_as_passed(self):
-        # the granted top round's reviewer line is FAIL, so a PASS fix check and a design reviewer FAIL must not make the why call round four passed
-        rounds = (*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, FAIL", "Round 4: design-reviewer, opus, FAIL")
-        text = record_text(rounds=rounds, net="not owed", fix=(fix_verifier_line(),), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
-        state, why = record_verdict(self, text)
-        self.assertEqual(state, "open", f"a failed granted round four with a design reviewer FAIL must keep a change open: {why!r}")
-        self.assertNotIn("round 4 passed", why, f"the why calls round 4 passed, but its reviewer line is FAIL: {why!r}")
-        self.assertIn("round 4 is FAIL", why, f"the why does not say that round 4 is FAIL: {why!r}")
-        self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
-
     def test_a_fix_pass_with_a_design_fail_on_a_change_stays_open_and_names_the_design_reviewer(self):
         rounds = ("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, FAIL")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
@@ -495,9 +506,9 @@ class ReviewCleanMainMerge(tm.ReviewEnv):
 
 class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
     """A lane-lint PASS carries across a clean merge of main. The merge tool proves the merge: two
-    parents, the second on the base's main, git's own merge tree of its parents, and nothing else changed since the PASS. Claim or page commits may
-    follow the clean merges (ruling own-868-a-lift-carry-limit), judged as the direct form judges them: a claim or page straight on the PASS, against the
-    pull request's own base. A claim or page before a merge does not carry. Any other form is not carried, and a read that fails is not carried, never
+    parents, the second on the base's main, git's own merge tree of its parents, and nothing else changed since the PASS. Claim commits may
+    follow the clean merges (ruling own-868-a-lift-carry-limit), judged as the direct form judges them: a claim straight on the PASS, against the
+    pull request's own base. A claim before a merge does not carry, and a page commit never does. Any other form is not carried, and a read that fails is not carried, never
     passed. The merges of main do not depend on the stamp config, and a claim does. Cases call lint_carried with its
     current signature, through the scripted host of --reviewed (reviewed_host); lint_check and --reviewed each get one case."""
 
@@ -530,12 +541,15 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
         self.assertTrue(self.carry(fx, claim), "a claim commit after a clean merge of main did not carry the PASS")
         self.assertTrue(self.carry(fx, second), "two claim commits after a clean merge of main did not carry the PASS")
 
-    def test_b_a_records_page_after_a_clean_merge_is_carried(self):
+    def test_b_a_generated_records_page_is_not_carried(self):  # red on the old code: the generator proves the page
         fx = self.real_commits()
-        page = self.tool_page(fx.clean)
-        self.facts(fx, [page])
-        self.assert_page_scope(page, fx.clean)
-        self.assertTrue(self.carry(fx, page), "a generated records page after a clean merge of main did not carry the PASS")
+        self.assertTrue(self.carry(fx, fx.clean), "control: a clean merge of main on the reviewed head does not carry the PASS")
+        for what, parent in (("the reviewed head", fx.fixed), ("a clean merge of main", fx.clean)):
+            with self.subTest(what=what):
+                page = self.tool_page(parent)
+                self.facts(fx, [page])
+                self.assert_page_scope(page, parent)
+                self.assertFalse(self.carry(fx, page), f"a generated records page over {what} carried the PASS: no proof carries across a page commit")
 
     def test_draft_row_carries_a_lint_pass_across_a_clean_merge_with_the_head_it_passed_on(self):
         # A draft at fx.clean, whose record and lint PASS name fx.fixed, reads ready with lint pass, and its row names fx.fixed, the head the PASS was
@@ -585,18 +599,6 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
                          "scope: the draft at the live head does not read ready:\n" + "\n".join(lines))
         got = merge.ready_batch_numbers(rows, pulls)
         self.assertEqual(got, [], "the set holds %r: want none: the draft's PASS names fx.fixed, which does not carry to fx.plain, so it holds no lint PASS" % (got,))
-
-    def test_b_a_hand_edited_records_page_after_a_clean_merge_is_not_carried(self):
-        fx = self.real_commits()
-        generated = self.tool_page(fx.fixed)
-        self.facts(fx, [generated])
-        self.assert_page_scope(generated, fx.fixed)
-        self.assertTrue(self.carry(fx, generated), "control: a generated records page straight on the reviewed head does not carry, the old direct form")
-        hand = self.tool_page(fx.clean, hand="hand line\n")
-        self.facts(fx, [hand])
-        self.assert_page_scope(hand, fx.clean)
-        self.assertIn("hand line", sh(self.co, "git", "show", f"{hand}:{merge.RECORDS_PAGE}"), "fixture: the page commit does not hold the hand edit")
-        self.assertFalse(self.carry(fx, hand), "a hand-edited records page after a clean merge of main carried the PASS: the page is the generator's output or no carry")
 
     def test_c_a_plain_commit_after_a_clean_merge_is_not_carried(self):
         fx = self.real_commits()
@@ -688,10 +690,6 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
         self.facts(fx, [claim])
         self.assertFalse(self.carry(fx, claim), "fixture: a claim carries under a base with no record kinds, so the case below proves nothing about the stamp config")
         self.assertTrue(self.carry(fx, fx.clean), "a clean merge of main does not carry the PASS when the base has no record kinds")
-        page = self.tool_page(fx.clean)
-        self.facts(fx, [page])
-        self.assert_page_scope(page, fx.clean)
-        self.assertTrue(self.carry(fx, page), "a records page after a clean merge of main did not carry the PASS when the base has no record kinds")
         after = self.claim_over(fx.clean, {"docs/decisions/second.md": record("D-002", "second")})
         self.facts(fx, [after])
         self.assertFalse(self.carry(fx, after), "a claim after a clean merge of main carried the PASS under a base with no record kinds")
@@ -753,38 +751,7 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
         self.assertFalse(self.has_commit(clone, fork), "fixture: the main-only clone holds the unpushed commit, so git can read the merge")
         self.assertFalse(self.carry(fx, live, root=clone), "a merge whose merge state is unknown carried the PASS: an unknown read is no carry")
 
-    def generated_page_carries(self, fx):
-        """-> the generator's records page committed straight on the linted head, after its scope checks, and asserts that it carries the PASS. On a
-        base with no record kinds the old code refuses every claim, so this carry is the one red assert the no-kinds cases below share."""
-        page = self.tool_page(fx.fixed)
-        self.facts(fx, [page])
-        self.assert_page_scope(page, fx.fixed)
-        self.assertTrue(self.carry(fx, page), "a generator-proved records page directly over the linted head did not carry the PASS on a base with no record kinds")
-        return page
-
-    def test_r_a_generated_page_on_the_linted_head_carries_when_the_base_has_no_record_kinds(self):
-        fx = self.real_commits()
-        self.base_without_kinds(fx)
-        claim = self.claim_over(fx.fixed, {"docs/decisions/second.md": record("D-002", "second")})
-        self.facts(fx, [claim])
-        self.assertFalse(self.carry(fx, claim), "control: a claim commit over the linted head carried the PASS on a base with no record kinds")
-        self.generated_page_carries(fx)
-
-    def test_s_a_page_subject_commit_with_another_file_and_a_hand_edited_page_are_not_carried_when_the_base_has_no_record_kinds(self):
-        fx = self.real_commits()
-        self.base_without_kinds(fx)
-        self.generated_page_carries(fx)
-        page_and_notes = self.tool_page(fx.fixed, changes={"notes.txt": "notes\n"})
-        self.facts(fx, [page_and_notes])
-        self.assert_page_scope(page_and_notes, fx.fixed, files=[merge.RECORDS_PAGE, "notes.txt"])
-        self.assertFalse(self.carry(fx, page_and_notes), "a generated records page that also touches notes.txt carried the PASS on a base with no record kinds")
-        hand = self.tool_page(fx.fixed, hand="hand line\n")
-        self.facts(fx, [hand])
-        self.assert_page_scope(hand, fx.fixed)
-        self.assertIn("hand line", sh(self.co, "git", "show", f"{hand}:{merge.RECORDS_PAGE}"), "fixture: the page commit does not hold the hand edit")
-        self.assertFalse(self.carry(fx, hand), "a hand-edited records page carried the PASS on a base with no record kinds")
-
-    def test_t_the_join_accepts_a_generated_page_over_a_lint_pass_when_the_base_has_no_record_kinds(self):
+    def test_t_the_join_refuses_a_generated_page_over_a_lint_pass_when_the_base_has_no_record_kinds(self):  # red on the old code
         fx = self.real_commits()
         self.base_without_kinds(fx)
         page = self.tool_page(fx.fixed)
@@ -799,10 +766,8 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
         branch = host.pr(7)["branch"]
         sh(self.co, "git", "push", "-q", "-f", "origin", f"{page}:refs/heads/{branch}")
         self.assertEqual(sh(self.co, "git", "ls-remote", "origin", f"refs/heads/{branch}").split()[0], page, "fixture: origin's pull request branch is not the records page")
-        try:
+        with self.assertRaisesRegex(merge.Stop, "no lane-lint PASS names this head"):
             merge.lint_check(host, 7, host.pr(7), self.co, merge.DEFAULT_CONFIG)
-        except merge.Stop as e:
-            self.fail("the join refused a generated records page over the lint PASS of the reviewed head, on a base with no record kinds: " + str(e))
 
 
 class ReviewUnknownReads(tm.ReviewEnv):

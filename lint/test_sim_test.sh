@@ -85,8 +85,8 @@ why=
 case_pass() { echo "PASS $1"; pass_n=$((pass_n + 1)); }
 case_fail() { echo "FAIL $1: $2"; fail=1; fail_n=$((fail_n + 1)); failed=${failed:+$failed, }$1; }
 end_case() { if [[ -z $why ]]; then case_pass "$1"; else case_fail "$1" "$why"; fi; why=; }
-# need MSG CMD...: the first failed need names the case's failure.
-need() { local msg=$1; shift; [[ -n $why ]] && return 0; "$@" || why=$msg; }
+# need MSG CMD...: the first failed need names the case's failure. A check may set seen to what it saw: it joins MSG.
+need() { local msg=$1 seen=; shift; [[ -n $why ]] && return 0; "$@" || why=$msg${seen:+ ($seen)}; }
 
 # ---- run folder (decisions/test-temp-standard.md) ----
 tmp_root=${TMPDIR:-/tmp}/claude-settings-tests
@@ -326,11 +326,13 @@ fresh() {
 }
 # start_tool [VAR=value...]: starts the tool in its own process group, behind a hard timeout. Its stdout and stderr go
 # to run.std and run.err, or to $tool_out.std and $tool_out.err when tool_out is set (a second run in flight beside the
-# first). Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
+# first). Both files are emptied here, before the tool starts: the background child opens its redirects later, and a poll
+# in between would read an earlier run's lines. Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
 # a 2 s lock wait, a 1 s lease poll, CI and GITHUB_ACTIONS unset (sim-lease does nothing under them), and reports that
 # name DUO1, the Duo of slot 1. SIM_TEST_DEVICES_DIR is devdir, unless no_devices_seam is set (then it is unset, so the
 # tool uses its default root). Sets tool_pid and wd_pid. ARGS holds the tool's own arguments.
 start_tool() {
+  : > "$work/${tool_out:-run}.std"; : > "$work/${tool_out:-run}.err"
   set -m
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
@@ -362,7 +364,12 @@ has_call() { grep -Fxq "$1" "$calls"; }
 # no_call_names TEXT: no logged simctl or xcodebuild call holds TEXT, as a UDID or a name does.
 no_call_names() { ! grep -Fq -- "$1" "$calls"; }
 rc_is() { [[ $rc -eq $1 ]]; }
-steps_are() { [[ "$(steps)" == "$1" ]]; }
+steps_are() {
+  local got; got=$(steps); seen=
+  [[ $got == "$1" ]] && return 0
+  seen="steps seen: '$got'"
+  return 1
+}
 # dest_is UDID: a logged xcodebuild call names this destination. Its other arguments are not checked.
 dest_is() { grep -Fq -- "-destination platform=iOS Simulator,id=$1" "$calls"; }
 # no_boot: no logged simctl boot call. The anchor takes `boot` followed by a space or the end of the line, so `simctl bootstatus`
@@ -384,6 +391,11 @@ hold_lock() { /bin/mkdir -p "$lockdir" && printf '%s\n' "$1" > "$lockdir/pid"; }
 # holder_ends_after SECS: sets holder_pid to a process alive now that exits in SECS. It is double-forked, so its parent
 # exits at once and no zombie is left for the tool to see as alive.
 holder_ends_after() { holder_pid=$(sh -c "sleep $1 > /dev/null 2>&1 & echo \$!"); }
+# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
+lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
+# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
+# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
+poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # lock checks: the stub records the lock at each xcodebuild call, and at each simctl call with yes or no.
 lock_seen() { test -e "$work/lock_during"; }
 lock_alive() { test -e "$work/lock_alive"; }
@@ -648,15 +660,21 @@ need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
 end_case "33 stale lock (dead pid) is taken over, rewritten to the tool's pid, freed after"
 
-fresh; holder_ends_after 1; hold_lock "$holder_pid"; run SIM_TEST_LOCK_WAIT=10
+fresh; holder_ends_after 60; hold_lock "$holder_pid"
+start_tool SIM_TEST_LOCK_WAIT=15
+# The holder ends only once the run says that it waits, so no timer races the run's start.
+need "waited: stderr names the holder's pid" poll_for 30 grep -Fq "waiting for the lock held by pid $holder_pid " "$work/run.err"
+need "no simctl boot while the holder lives" no_boot
+need "the lock still names the live holder" lock_held_by_live
+kill "$holder_pid" 2>/dev/null
+finish_tool
 need "scope: the run used DUO1, the Duo whose lock it waited for" dest_is "$DUO1"
 need "exit code" rc_is 0
-need "waited: stderr names the holder's pid" grep -Fq "$holder_pid" "$work/run.err"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "lock held during xcodebuild" lock_seen
 need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
-end_case "34 live holder that ends in about 1 s: the run waits, then runs normally"
+end_case "34 live holder that ends once the run waits for it: the run then runs normally"
 
 # Crash loop: step sim-crash-loop-stop (roadmap record 55264090). Named incident: 7-minute simulator
 # crash loop, home repo.
@@ -796,7 +814,7 @@ copy_tool() {
   rm -rf "$1"
   /bin/mkdir -p "$1/bin"
   cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"
-  cp -R "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
+  python3 -I -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("__pycache__"))' "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
   if [ -f "$(dirname "$script")/sim-noise-services" ]; then cp "$(dirname "$script")/sim-noise-services" "$1/bin/"; fi
   chmod +x "$1/bin/sim-test" "$1/bin/sim-lease"
 }
@@ -983,9 +1001,6 @@ end_case "68 lock held through a --hold run: the child sees the lock with this t
 
 # ---- Cases 69 to 77: the queued duo run, simctl list failing, a hold past its time, a crash loop in a hold, and TERM
 # during the lease wait and during a boot.
-# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
-# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
-poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # in_lease_file: this tool's pid is in leases.json, as a lease or as a place in the queue.
 in_lease_file() { lease_holds "$lease_file" "$tool_pid"; }
 # tool_ended: the tool has exited. A zombie counts as exited: finish_tool reaps it.
@@ -1666,8 +1681,6 @@ no_boot_of() { ! has_call "simctl boot $1"; }
 no_run_names() { ! grep -E '^(simctl |xcodebuild)' "$calls" | grep -Fq -- "$1"; }
 # not_booted UDID: the fixture lists no booted device with UDID.
 not_booted() { ! grep -Fq "($1) (Booted)" "$booted_file"; }
-# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
-lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
 # no_lease_file: no lease is on file, so no lease names the holder.
 no_lease_file() { [[ ! -e $lease_file ]]; }
 
@@ -1981,6 +1994,121 @@ script=$work/cqtool/bin/sim-test; run COMPILE_QUEUE_WAIT_S=7; script=$saved_scri
 need "control: the queue stub was called" test -s "$work/cq_args"
 need "control: the caller's own cap 7 goes through as --wait 7" test "$(cq_wait_arg)" = 7
 end_case "135 the compile-slot wait has no cap: with no COMPILE_QUEUE_WAIT_S the compile-queue call carries no --wait; a caller's own COMPILE_QUEUE_WAIT_S=7 still goes through as --wait 7"
+
+# Case 136: start_tool empties both streams before it starts the tool, so no poll reads an earlier run's text.
+# start_late is start_tool with the child held before it opens its redirects, so what is read on return is the parent's
+# own work. The tool is `true`.
+eval "$(declare -f start_tool | sed -e '1s/^start_tool/start_late/' -e 's/env -u CLAUDE_CONFIG_DIR/"$REAL_SLEEP" 0.5 \&\& &/')"
+fresh
+need "fixture: start_late holds the child" grep -Fq '"$REAL_SLEEP" 0.5 && env' <<< "$(declare -f start_late)"
+real_script=$script; script=true
+for tool_out in '' late; do
+  stream=$work/${tool_out:-run}
+  echo "earlier run" > "$stream.std"; echo "earlier run" > "$stream.err"
+  start_late
+  need "${stream##*/}.std is empty before the tool starts" test ! -s "$stream.std"
+  need "${stream##*/}.err is empty before the tool starts" test ! -s "$stream.err"
+  finish_tool
+done
+script=$real_script; tool_out=
+end_case "136 the tool's stdout and stderr files hold no earlier run's text once start_tool returns"
+
+# Case 137: a child the tool has forked holds the tool's traps until it resets them. A TERM in that gap (the --for stop,
+# stop_child) runs `exit 130` and then cleanup in the child, while the tool still holds the simulator, the lease and the
+# lock. The gap cannot be timed from outside, so the harness (lint/_test_forked.sh) takes the tool's own functions and trap
+# lines, sets up what a run holds, and ends a forked child by TERM with those traps set. The control: the harness is the
+# tool's own process there, so its own exit still cleans up.
+. "$root/lint/_test_forked.sh"
+forked=$work/forked
+# forked_world: a fresh stub state and what a run holds, with the tool's functions and trap lines read.
+forked_world() {
+  fresh
+  rm -rf "$forked"; /bin/mkdir -p "$forked/bin" "$forked/lock" "$work/booted.d"
+  printf '%s\n' '#!/bin/sh' 'echo "sim-lease $*" >> "$RUN/calls"' > "$forked/bin/sim-lease"
+  chmod +x "$forked/bin/sim-lease"
+  forked_read "$script" "$forked" '^trap '
+}
+# forked_tool CHILD: run the tool's own process. With CHILD not empty, a forked child ends by TERM first.
+forked_tool() { F=$forked H=$root/lint/_test_forked.sh UDID=$DUO1 CHILD=$1 /bin/bash "$forked/harness" > "$forked/out" 2>&1; }
+forked_harness() {
+  cat > "$forked/harness" <<'SH'
+. "$H"
+. "$F/functions"
+self_dir=$F/bin
+booted_by_me=$UDID recorded=1 have_lease=1 child= noise_step=
+have_lock=1 LOCK=$F/lock have_boot_lock= BOOT_LOCK=
+TAKE_OUT=$F/take
+echo $$ > "$LOCK/pid"
+: > "$TAKE_OUT"
+if [ -n "$CHILD" ]; then
+  forked_child "$F"
+  cp "$RUN/calls" "$F/calls_after_child"
+  [ -f "$LOCK/pid" ] && : > "$F/lock_after_child"
+  [ -f "$TAKE_OUT" ] && : > "$F/take_after_child"
+fi
+eval "$(cat "$F/traps")"
+exit 0
+SH
+}
+forked_world; forked_harness
+forked_tool child
+need "scope: the tool's cleanup function was read" grep -q '^cleanup() {' "$forked/functions"
+need "scope: the tool's EXIT trap was read" grep -q '^trap .* EXIT' "$forked/traps"
+need "scope: TERM ran the inherited trap in the child, which exited 130" grep -Fxq 130 "$forked/child_rc"
+need "the forked child shut no simulator down" test -z "$(grep '^simctl shutdown' "$forked/calls_after_child")"
+need "the forked child gave no lease back" test -z "$(grep '^sim-lease give' "$forked/calls_after_child")"
+need "the forked child left the device lock" test -e "$forked/lock_after_child"
+need "the forked child left the take's output file" test -e "$forked/take_after_child"
+need "control: the tool's own exit shuts the simulator down" has_call "simctl shutdown $DUO1"
+need "control: the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
+need "control: the tool's own exit frees the lock" test ! -e "$forked/lock"
+end_case "137 a forked child of the tool that ends by TERM with the tool's traps shuts nothing down, gives no lease back and frees no lock"
+
+# Case 138: the pid read that tells the tool's own process from a child gives nothing (the sh does not start). The tool's
+# own process still cleans up.
+forked_world; forked_harness; forked_no_pid_read "$forked"
+forked_tool ''
+need "scope: the cleanup's pid read ran and printed nothing" test -e "$forked/no_pid_ran"
+need "with no pid read, the tool's own exit shuts the simulator down" has_call "simctl shutdown $DUO1"
+need "with no pid read, the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
+need "with no pid read, the tool's own exit frees the lock" test ! -e "$forked/lock"
+need "with no pid read, the tool's own exit removes the take's output file" test ! -e "$forked/take"
+end_case "138 the pid read gives nothing: the tool's own exit still shuts down, gives the lease back and frees the lock"
+
+# Case 139: stop_child's child drops its first TERM, as a forked child does before it resets the traps. The child here
+# exits on the second. stop_child's one-second ticks are counted, not timed: the harness's sleep is one tick, and it waits
+# for the child to act on the TERMs sent so far (its cap is a hang guard).
+forked_world
+printf '%s\n' 'n=0' "trap 'n=\$((n + 1)); echo TERM >> \"\$F/terms\"; [ \$n -lt 2 ] || exit 0' TERM" ': > "$F/ready"' \
+  'i=0; while [ $i -lt 1200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done' > "$forked/stubborn"
+cat > "$forked/harness" <<'SH'
+. "$F/functions"
+: > "$F/terms"
+ticks=0
+sleep() {
+  local i=0 n
+  ticks=$((ticks + 1))
+  while [ $i -lt 40 ]; do
+    n=$(grep -c . "$F/terms")
+    [ "$n" -ge 1 ] && [ "$ticks" = 1 ] && break
+    [ "$n" -ge 2 ] && ! kill -0 "$child" 2>/dev/null && break
+    "$REAL_SLEEP" 0.05; i=$((i + 1))
+  done
+}
+noise_step=
+F=$F REAL_SLEEP=$REAL_SLEEP /bin/bash "$F/stubborn" &
+child=$!
+i=0; while [ ! -e "$F/ready" ] && [ $i -lt 200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done
+stop_child
+echo $? > "$F/stop_rc"
+echo "$ticks" > "$F/ticks"
+SH
+F=$forked REAL_SLEEP=$REAL_SLEEP /bin/bash "$forked/harness" > "$forked/out" 2>&1
+need "scope: the tool's stop_child was read" grep -q '^stop_child() {' "$forked/functions"
+need "scope: the child got the first TERM" grep -q TERM "$forked/terms"
+need "the child ended by its own exit after a second TERM, not by KILL (exit $(cat "$forked/stop_rc"))" grep -Fxq 0 "$forked/stop_rc"
+need "stop_child ended within 3 of its 10 one-second ticks (took $(cat "$forked/ticks"))" test "$(cat "$forked/ticks")" -le 3
+end_case "139 stop_child's child drops the first TERM: a second TERM ends it, well before the 10 s"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail

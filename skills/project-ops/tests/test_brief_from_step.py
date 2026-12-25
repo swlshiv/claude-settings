@@ -985,9 +985,9 @@ class TemplateTail(unittest.TestCase):
     def test_round_one_review_has_no_round_three(self):
         self.assertTrue(tail_has(r"\bround 3\b", NEGATION), "the template does not say there is no round 3")
 
-    def test_hand_in_is_a_draft_pr_to_the_batch_runner(self):
-        self.assertTrue(tail_has(r"\bdraft\b", r"\bPR\b", r"\bbatch runner\b"),
-                        "the template has no sentence that hands in a draft PR to the batch runner")
+    def test_a_coordinator_started_lane_merges_its_own_pr(self):
+        self.assertTrue(tail_has(r"\bcoordinator-started lane merges its own PR\b"),
+                        "the template has no sentence that a coordinator-started lane merges its own PR")
 
     def test_questions_go_to_triage(self):
         self.assertTrue(tail_has(r"\bquestions?\b", r"\btriage\b"),
@@ -995,12 +995,8 @@ class TemplateTail(unittest.TestCase):
 
 
 class TemplateRules(unittest.TestCase):
-    """The template's own lines: the cs-topic tag, the fix-round line, no ruling words, the Fences line,
+    """The template's own lines: the fix-round line, no ruling words, the Fences line,
     the practice decisions, models."""
-
-    def test_template_keeps_the_cs_topic_tag_line(self):
-        self.assertTrue(any("cs-topic:" in line for line in read_template().splitlines()),
-                        "the template has no line naming the cs-topic tag")
 
     def test_template_says_each_fix_round_is_a_fresh_isolated_spawn(self):
         self.assertIn("fresh isolated spawn", read_template(),

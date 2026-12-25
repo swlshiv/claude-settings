@@ -1,0 +1,28 @@
+name: Branch sweep
+description: >
+  Lists each branch whose tip is on the default branch or on an archive/* branch, and deletes them only with `delete: 'true'`,
+  in batches with fresh reads (sweep.py holds the rules; decision cloud-branch-delete). The caller checks out with `fetch-depth: 0` and
+  grants `contents: read` and `pull-requests: read`; with deletes on it grants `contents: write` instead of `contents: read`.
+  Cost: two paginated REST reads and, when it deletes, per batch of up to 50 branches one more paginated REST read, a lease
+  listing, one `git ls-remote`, one `git rev-list` and one `git push`. No file, timer or artifact.
+inputs:
+  delete:
+    description: "'true' deletes the listed branches. Anything else only lists them."
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Sweep merged and archived branches
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        SWEEP_DELETE: ${{ inputs.delete }}
+        # git logs in with the step's own token, so the caller's checkout keeps no credential on disk
+        GIT_CONFIG_COUNT: '2'
+        GIT_CONFIG_KEY_0: credential.https://github.com.helper
+        GIT_CONFIG_VALUE_0: ''
+        GIT_CONFIG_KEY_1: credential.https://github.com.helper
+        GIT_CONFIG_VALUE_1: '!gh auth git-credential'
+      run: python3 "$GITHUB_ACTION_PATH/sweep.py" --repo "$GITHUB_WORKSPACE" --default "$DEFAULT_BRANCH"

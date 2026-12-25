@@ -46,6 +46,8 @@ REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set only in a lane; unset here, 
 DESKTOP_WRITER = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # the page writer id of a desktop session, as the extras key names it
 DESKTOP_PEER = "local_3e4d5c6b-7a89-4b0c-9d1e-2f3a4b5c6d7e"  # a desktop session that sends a peer message
 CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
+SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
+SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
 REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
 NEON_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: it does not count
 MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send's result names
@@ -115,6 +117,34 @@ class PickFixture(trg.SameTurnWriter):
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
 
+    def git(self, *args, where=None):
+        """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
+        as scope: the fixture is wrong, not the check."""
+        argv = ["git", "-c", "user.name=lease-cases", "-c", "user.email=lease-cases@example.invalid"]
+        if where is not None:
+            argv += ["-C", where]
+        answer = subprocess.run([*argv, *args], capture_output=True, text=True, timeout=60)
+        self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
+        return answer.stdout.strip()
+
+    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
+        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
+        tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
+        replaced: a folder that is no repo gives no ref to read."""
+        root = self.make_repo(name, writer=writer)
+        shutil.rmtree(os.path.join(root, ".git"))
+        self.git("init", "-q", root)
+        if lease is not None:
+            sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
+            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
+        return root
+
+    def assert_row(self, root, sid):
+        """Scope: the triage lease of `root` reads as one live row whose send id is `sid`, through the reader the check uses."""
+        rows = own_session._lease_rows(root, ("triage",))
+        self.assertEqual([row[3] for row in rows or []], [sid],
+                         "scope: the triage lease does not read as one live row with send id %r: %r" % (sid, rows))
+
     def question_refusal(self, root, acts, before=(), text=None):
         """The refusal question_problem gives a pick asked after `acts` in the same turn, judged from `root`. `before`
         holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them. `text`
@@ -183,26 +213,48 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         refusal = self.question_refusal(root, self.send(session_id=OTHER_ID, result=self.DELIVERED))
         self.assertNotEqual(refusal, "", "a delivered send to a session that is not the page writer passed the pick check")
 
+    def holder_root(self, name):
+        """A repo whose lease/triage names this cloud session, with the lane id the session reads set."""
+        root = self.lease_root(name, lease_fixture.lease_text("triage", SELF_ID))
+        self.assert_row(root, SELF_ID)
+        os.environ[REMOTE_ENV] = SELF_ENV
+        return root
+
     def test_rw_green_triage_items_write_to_the_page_is_not_refused(self):
         # Catches: the page writer's own question, an items write to the waiting page, refused as a lane's question
-        # sent to no parent, because its own record names a parent id. The record tags the session as triage.
-        root, _writer = self.repo_and_writer()
-        page = layout.waiting_page(root)
-        self.assertTrue(str(page).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % page)
-        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the session is the triage session: its own record is read from the transcript
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID), *self.items_write(page)]
+        # sent to no parent, because its own record names a parent id. The session holds lease/triage and no tag.
+        root = self.holder_root("write_holder")
+        page = self.PAGE
+        self.assertTrue(layout.is_waiting_page_url(root, page), "scope: the fixture's extras file does not name %r" % page)
+        acts = [*trs.own_record(SELF_ID, [], parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's items write to the waiting page was refused: %s" % refusal)
 
     def test_rw_green_triage_send_to_its_parent_is_not_refused(self):
         # Catches: the page writer's question sent to its parent refused, so a fix that makes triage owner-facing
         # drops the parent send the lane rule counted.
-        root, _writer = self.repo_and_writer()
-        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID),
+        root = self.holder_root("send_holder")
+        acts = [*trs.own_record(SELF_ID, [], parent=PARENT_ID),
                 *self.send(session_id=PARENT_ID, result=self.DELIVERED)]
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's send to its parent was refused: %s" % refusal)
+
+    def test_rw_red_lane_that_holds_the_triage_lease_is_judged_as_the_page_writer(self):
+        # Catches: the lease read only after a lane's send to the writer has passed, so a lane that holds lease/triage and
+        # sends to the writer an older page read names skips the chat form, and passes on a send that failed.
+        root = trg.checkout_on(self.holder_root("lane_holder"))
+        self.assertTrue(trg.RG._on_lane_branch({"cwd": root}), "scope: the fixture's checkout is on no lane branch")
+        start = [*trs.own_record(SELF_ID, [], parent=PARENT_ID), *self.writer_read(DESKTOP_WRITER)]
+        plain = self.reply(trg.QuestionReachesPageTests.PICK)  # a pick with no page item cite, so not in the chat form
+        refusals = {}
+        for delivery in ("delivered", "undelivered"):
+            send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                             result=desktop_result(delivery))
+            refusals[delivery] = self.question_refusal(root, [*start, *send], text=plain)
+        self.assertEqual(refusals["delivered"], trg.RG.ON_PAGE_FORM_REASON, "the chat form was not asked for")
+        self.assertIn(trg.NOT_SENT, refusals["undelivered"], "a send that failed passed the lease holder")
+        wrote = self.question_refusal(root, [*start, *self.items_write(self.PAGE)], text=plain)
+        self.assertEqual(wrote, trg.RG.ON_PAGE_FORM_REASON, "the lease holder's items write did not count on a lane branch")
 
     def test_rw_red_lane_items_write_to_the_page_still_blocks(self):
         # Catches: any lane passing on an items write, so the parent-send rule goes dead for a session that is
@@ -210,7 +262,8 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         root, _writer = self.repo_and_writer()
         page = layout.waiting_page(root)
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID), *self.items_write(page)]
+        trg.checkout_on(root)
+        acts = [*trs.own_record(trs.TRIAGE_ID, [], parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertNotEqual(refusal, "", "a plain lane's items write passed the pick check")
 
@@ -336,34 +389,6 @@ class LeaseWriterTests(PickFixture, unittest.TestCase):
     fixture is a real git repo whose triage tracking ref holds a lease record (lease_fixture), so the row reads as it does
     in a checkout. Each case first checks its fixture reads as the row the case needs (scope), then judges the question.
     The key is FIXTURE_WRITER unless a case says otherwise. The pins hold main's behaviour, which the lease must not change."""
-
-    def git(self, *args, where=None):
-        """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
-        as scope: the fixture is wrong, not the check."""
-        argv = ["git", "-c", "user.name=lease-cases", "-c", "user.email=lease-cases@example.invalid"]
-        if where is not None:
-            argv += ["-C", where]
-        answer = subprocess.run([*argv, *args], capture_output=True, text=True, timeout=60)
-        self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
-        return answer.stdout.strip()
-
-    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
-        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
-        tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
-        replaced: a folder that is no repo gives no ref to read."""
-        root = self.make_repo(name, writer=writer)
-        shutil.rmtree(os.path.join(root, ".git"))
-        self.git("init", "-q", root)
-        if lease is not None:
-            sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
-            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
-        return root
-
-    def assert_row(self, root, sid):
-        """Scope: the triage lease of `root` reads as one live row whose send id is `sid`, through the reader the check uses."""
-        rows = own_session._lease_rows(root, ("triage",))
-        self.assertEqual([row[3] for row in rows or []], [sid],
-                         "scope: the triage lease does not read as one live row with send id %r: %r" % (sid, rows))
 
     def delivered_to(self, sid):
         """A desktop SendMessage to `sid` whose result says delivered."""
@@ -769,9 +794,9 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
         # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
         # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
-        root = self.desktop_root()
+        root = trg.checkout_on(self.desktop_root())
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
-        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        lane = trs.own_record(trs.TRIAGE_ID, [], parent=PARENT_ID)
         queued = desktop_result("queued", target=PARENT_ID)
         for target in (PARENT_ID, "@parent"):
             with self.subTest(target=target, shape="the parent's reply after the send"):
@@ -1092,14 +1117,14 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
 
     def test_bx_red_lane_box_with_no_send_is_refused(self):
         # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
-        root = self.page_repo("box_lane")
+        root = trg.checkout_on(self.page_repo("box_lane"))
         os.environ[REMOTE_ENV] = self.LANE_ENV
         refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
         self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
 
     def test_bx_green_lane_send_to_the_parent_passes(self):
         # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
-        root = self.page_repo("box_lane_sent")
+        root = trg.checkout_on(self.page_repo("box_lane_sent"))
         os.environ[REMOTE_ENV] = self.LANE_ENV
         for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
                             ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
@@ -1110,49 +1135,36 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
     def test_bx_red_page_writer_box_with_no_send_or_items_write_is_refused(self):
         # Catches: the page writer's own box passing with nothing in its turn. Its record names a parent, which does not make
         # the box a lane's, so it takes the owner-facing route: with no send to the writer and no items write, it is refused.
-        root = self.page_repo("box_triage")
-        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
-        records, hook = self.box_hook(root, [], before=before)
-        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
-                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        root, written = self.lease_box("box_triage", lease_fixture.lease_text("triage", SELF_ID))
+        self.assertEqual(written, "", "scope: the lease holder does not read as the page writer, so the case proves nothing: %s" % written)
+        records, hook = self.box_hook(root, [], before=trs.own_record(SELF_ID, [], parent=PARENT_ID))
         refusal = trg.RG.box_problem(records, hook)
         self.assertNotEqual(refusal, "", "the page writer's own box with no send and no items write passed the box check")
 
     def test_bx_green_page_writer_box_with_an_items_write_in_the_turn_passes(self):
         # Catches: the page writer's items write to its own waiting page in its turn not counted for its box, so the box is
         # refused. The control of the case above: the same session and box, with the items write in the turn.
-        root = self.page_repo("box_triage_write")
-        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        root, refusal = self.lease_box("box_triage_write", lease_fixture.lease_text("triage", SELF_ID))
+        self.assert_row(root, SELF_ID)
         self.assertTrue(layout.is_waiting_page_url(root, self.PAGE), "scope: the fixture's extras file does not name this page")
-        records, hook = self.box_hook(root, self.items_write(), before=before)
-        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
-                        "scope: the triage record does not read as the page writer, so the case proves nothing")
-        refusal = trg.RG.box_problem(records, hook)
         self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
-
-    SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
-    SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
-    git = LeaseWriterTests.git  # a real git call that fails the case as scope (one home)
-    lease_root = LeaseWriterTests.lease_root  # a real repo whose triage tracking ref holds a lease record (one home)
 
     def lease_box(self, name, lease, hat="triage", tags=(), setup=None):
         """The refusal for the box of a cloud session whose own record carries `tags` and a parent id, with its items write
-        in the turn, judged from a repo whose `hat` lease ref holds `lease` (None: no ref). The tag is the only other way to
-        be the page writer, so a case with no tag proves the lease alone. `setup(root)` runs before the judgment."""
-        root = self.lease_root(name, None)
+        in the turn, judged from a repo whose `hat` lease ref holds `lease` (None: no ref). `setup(root)` runs before the
+        judgment."""
+        root = trg.checkout_on(self.lease_root(name, None))
         if lease is not None:
             sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
             self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
-        os.environ[REMOTE_ENV] = self.SELF_ENV
+        os.environ[REMOTE_ENV] = SELF_ENV
         if setup is not None:
             setup(root)
         return root, self.lease_box_again(root, tags)
 
     def lease_box_again(self, root, tags=()):
         """The refusal for lease_box's box, judged again from the repo `root` as it now is."""
-        before = trs.own_record(self.SELF_ID, list(tags), parent=PARENT_ID)
+        before = trs.own_record(SELF_ID, list(tags), parent=PARENT_ID)
         records, hook = self.box_hook(root, self.items_write(), before=before)
         return trg.RG.box_problem(records, hook)
 
@@ -1191,38 +1203,49 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
 
     def test_bx_red_the_triage_lease_holder_with_no_tag_is_the_page_writer(self):
         # Catches: a lane record with a parent id and no cs-build:triage tag, whose session holds lease/triage, judged as a
-        # lane: its items write is refused for no send to the parent. The lease is the page writer (tag OR lease), so the
-        # items write in the turn counts, as the tagged triage session's does.
-        root, refusal = self.lease_box("lease_self", lease_fixture.lease_text("triage", self.SELF_ID))
-        self.assert_row(root, self.SELF_ID)
-        self.assertEqual(refusal, "", "a lane record with no triage tag, whose session holds lease/triage, was refused after its items write: %s" % refusal)
+        # lane: its items write is refused for no send to the parent. The lease alone is the page writer, whatever tag the
+        # record carries, so the items write in the turn counts.
+        for name, tags in (("lease_self", ()), ("lease_self_lane_tag", ("cs-build:lane",))):
+            with self.subTest(tags=tags):
+                root, refusal = self.lease_box(name, lease_fixture.lease_text("triage", SELF_ID), tags=tags)
+                self.assert_row(root, SELF_ID)
+                self.assertEqual(refusal, "", "a session that holds lease/triage, tags %r, was refused after its items write: %s" % (tags, refusal))
 
-    assert_row = LeaseWriterTests.assert_row  # scope: the lease reads as one live row (one home)
+    def unreadable_refs_repo(self, name):
+        """A lane checkout whose lease refs cannot be read (one names a missing object), while HEAD still reads."""
+        root = trg.checkout_on(self.page_repo(name))
+        ref = os.path.join(root, ".git", *lease_fixture.lease_ref("triage").split("/"))
+        os.makedirs(os.path.dirname(ref), exist_ok=True)
+        with open(ref, "w", newline="\n") as handle:
+            handle.write("1" * 40 + "\n")
+        self.assertIsNone(own_session._live_leases(root, ("triage",)), "scope: the refs still read")
+        return root
 
     def test_bx_green_no_tag_and_no_lease_held_by_this_session_stays_a_lane(self):
         # Catches: the lease read passing a lane that is not the page writer. Each state keeps the lane refusal: no lease,
         # a lease/triage held by another session, a lease on another hat held by this session, a released lease, and a
-        # checkout whose refs cannot be read (page_repo's .git is empty). Green on the old code too.
+        # checkout whose lease refs cannot be read (HEAD still names the lane branch).
         other = lease_fixture.lease_text("triage", "session_other9")
         for label, make in (
                 ("no lease", lambda: self.lease_box("lease_none", None)[1]),
                 ("a lease held by another session", lambda: self.lease_box("lease_other", other)[1]),
                 ("this session's lease on another hat", lambda: self.lease_box(
-                    "lease_hat", lease_fixture.lease_text("coordinator", self.SELF_ID), hat="coordinator")[1]),
+                    "lease_hat", lease_fixture.lease_text("coordinator", SELF_ID), hat="coordinator")[1]),
                 ("a released lease", lambda: self.lease_box("lease_released", lease_fixture.released_text("triage"))[1]),
                 ("refs that cannot be read", lambda: self.box_refusal(
-                    self.page_repo("lease_unreadable"), self.items_write(),
-                    before=trs.own_record(self.SELF_ID, [], parent=PARENT_ID)))):
+                    self.unreadable_refs_repo("lease_unreadable"), self.items_write(),
+                    before=trs.own_record(SELF_ID, [], parent=PARENT_ID)))):
             with self.subTest(state=label):
-                os.environ[REMOTE_ENV] = self.SELF_ENV
+                os.environ[REMOTE_ENV] = SELF_ENV
                 refusal = make()
                 self.assertNotEqual(refusal, "", "a lane with no triage tag passed its box with %s" % label)
 
-    def test_bx_green_the_tag_still_makes_the_page_writer_when_no_lease_is_held(self):
-        # Catches: the lease read replacing the tag read: a tagged triage record whose repo holds no lease row must still
-        # pass its items write. Green on the old code too.
+    def test_bx_red_the_triage_tag_with_no_lease_is_not_the_page_writer(self):
+        # Catches: a session tag taken for the role: a record tagged cs-build:triage whose repo holds no lease row is a lane,
+        # so its items write does not stand for the send to its parent.
         root, refusal = self.lease_box("lease_tag_only", None, tags=["cs-build:triage"])
-        self.assertEqual(refusal, "", "a tagged triage session with no lease row was refused after its items write: %s" % refusal)
+        self.assertEqual(own_session._lease_rows(root, ("triage",)), [], "scope: the repo holds a triage lease row")
+        self.assertNotEqual(refusal, "", "a tagged session with no lease/triage passed its box as the page writer")
 
     def test_bx_green_box_in_a_repo_with_no_page_passes(self):
         # Catches: a box refused in a repo with no waiting page, where the box is the route.

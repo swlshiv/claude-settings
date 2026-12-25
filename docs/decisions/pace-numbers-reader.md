@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript once the merge lands (`pace_numbers.py` `main`, which the merge tool calls). It prints two lines:
+The pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript and, for the agents a Workflow call started, from those agents' own transcripts. `lint/pace_numbers.py` reads the transcript once the merge lands (`pace_numbers.py` `main`, which the merge tool calls). It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]
@@ -27,7 +27,7 @@ Owner, Dec 22, 2026, on a wall-clock line that ended when the queue built the me
 
 - The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the pull request's `merged_at`, when GitHub landed it. A merge of main into the lane adds no earlier start: main's commits sit under the base tip. The merge commit's git date is never the end: under a merge queue it is when the queue built the commit (PR 5415, the pull request that showed this: 18:20 CST printed, landed 19:12 CST). No call is added: the direct merge takes `merged_at` from the read after its merge call (`merge/merge_host.py` `merge`), and `--confirm` on a queue-merged pull request from its first read.
 - Number one: the wall-clock span, both ends in US Central.
-- Numbers two and three: `lint/pace_numbers.py` `main` over the session transcript. The session is `CLAUDE_CODE_SESSION_ID`, and the transcript is its one chat file (`hooks/override.py` `transcript_for`).
+- Numbers two and three: `lint/pace_numbers.py` `main` over the session transcript. The session is `CLAUDE_CODE_SESSION_ID`, and the transcript is its chat file with the latest record (`hooks/swlshiv_precompaction.py` `find_transcript`). A session that moved into a worktree has a copy in each project folder, and the one written last can be stale.
 - Number four: the `load-brake` refusals in guard.log inside the window, with their readings (`lint/guard_log_report.py` `window`). In a cloud session it reads `n/a (cloud)`, never 0. A 0 would claim a reading that was never taken.
 - A number reads "unknown" only when the reader prints `unknown:` with its reason. With no base tip or no `merged_at`, one line says all four are unknown. A reader fault prints one `unknown:` line and never moves the merge's exit code.
 - For a merge the tool did not land, the readers still run by hand: `python3 ~/.claude/lint/pace_numbers.py --transcript <session transcript> --between START END`, and `python3 ~/.claude/lint/guard_log_report.py --between START END --rule load-brake`.
@@ -36,6 +36,7 @@ Pick, not ruled: the window starts at the committer time, not the author time. A
 
 ## What counts as a span
 
+- A Workflow call's agents have no launch record. Each one's span runs from the first to the last timestamp of its own transcript, `<session>/subagents/workflows/<run id>/agent-<id>.jsonl` (`hooks/own_session.py` `workflow_agent_transcripts`). The run's `journal.jsonl` holds no time.
 - A span opens at an Agent or Task tool_use (`SPAWN_TOOLS`). Its launch result gives the agent id (`toolUseResult.agentId`). A spawn whose result is an error, or has no agent id, opens no span.
 - A background agent's launch result has `isAsync` true. Its span closes at the earliest copy of its first task notice with status completed, failed or killed (`ENDING_STATUSES`). Failed and killed close it the same as completed.
 - A foreground agent's span closes at its launch result's time. That result has the agent id and no `isAsync` true.
@@ -58,7 +59,7 @@ The covered span runs from the transcript's first to its last timestamped record
 - P counts agents whose last span has no end notice anywhere in the file and that overlaps the window. It does not count spans open at the window's end: an end notice after the window end clips the span and does not make the agent still running. P appears on the first line only when above 0.
 - K is the covered part of the window, less the time any span covers, floored to whole minutes. A window with records and no agent prints `agents run: 0, most at once: 0`, and K is the whole covered part.
 - Each note sits in its own parenthesis on the idle line, so both can print.
-- `unknown: <reason>` prints, and the exit code is 0, for an unreadable file, a file that is not valid UTF-8, an empty file, a window with no record in it, or a window with no minute in the covered span.
+- `unknown: <reason>` prints, and the exit code is 0, for an unreadable file, a file that is not valid UTF-8, an empty file, a window with no record in it, or a window with no minute in the covered span. A Workflow agent's transcript or folder that cannot be read prints it too.
 - A window time with no UTC offset is an argument error (argparse exit 2). It prints no number and no `unknown:` line.
 
 ## Picks
@@ -71,7 +72,7 @@ These are the consultant session's picks. No owner ruling covers them.
 
 ## Cost
 
-Cost per landed merge: one local git read through `merge.git`, one read of the session transcript and one of guard.log, all inside the merge tool's own process (not pinned: no test counts the reads). No other process starts. No file is written. It adds no log, watcher or timer, and nothing runs at any other time. `merge/test_merge_pace.py` pins that `after_lock` prints the lines once per landed merge, and none when it lands nothing. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
+Cost per landed merge: one local git read through `merge.git`, one read of the session transcript, one listing of its workflows folder and of each run in it, a read from each end of each Workflow agent's transcript (to the first timestamped line), one of guard.log, and, when the session has two or more copies, one read from the end of each, all inside the merge tool's own process (not pinned: no test counts the reads). No other process starts. No file is written. It adds no log, watcher or timer, and nothing runs at any other time. `merge/test_merge_pace.py` pins that `after_lock` prints the lines once per landed merge, and none when it is given no pace. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
 
 ## Checks
 
@@ -110,12 +111,19 @@ Cost per landed merge: one local git read through `merge.git`, one read of the s
 - test_invalid_utf8_at_the_end_prints_one_unknown_line (bytes at the end only)
 - test_overhang_under_one_minute_prints_no_note
 - test_overhang_of_61_seconds_prints_one_minute_note
+- PaceNumbersWorkflowTests.test_agents_of_two_workflow_runs_count_and_overlap
+- PaceNumbersWorkflowTests.test_workflow_agent_counts_beside_an_agent_tool_agent_counted_once
+- PaceNumbersWorkflowTests.test_workflow_call_with_no_workflows_folder_counts_no_agent
+- PaceNumbersWorkflowTests.test_unreadable_workflow_agent_file_prints_one_unknown_line
+- PaceNumbersWorkflowTests.test_half_written_last_line_of_a_workflow_agent_ends_its_span_at_the_last_whole_line
+- PaceNumbersWorkflowTests.test_first_line_of_a_workflow_agent_not_utf8_prints_one_unknown_line
 - PaceNumbersFixtureControlTests.test_fixture_carriers_parse_through_the_shared_readers (the fixture control)
 
 ## Limits
 
 - The reader counts agents of one session's transcript. A lane run as another session is not seen.
-- Agents started by a Workflow call are not seen. The spawn tools are `Agent` and `Task` only (`SPAWN_TOOLS`). The glossary's `agent` term counts them.
+- A running Workflow agent counts only up to its last record, and never as `still running`: during a long tool call the time since that record reads as no agent running.
+- A Workflow agent's span is one span. A pause inside it counts as running.
 - The foreground-agent shape is not in the one real transcript measured, where all launches were async. Its span rule rests on `test_foreground_agent_span_ends_at_its_result` alone.
 - A line that is not valid JSON is skipped without a note.
 - The reader gives the idle minutes only. The reason for them is still written by the session.

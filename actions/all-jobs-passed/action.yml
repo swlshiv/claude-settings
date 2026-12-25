@@ -5,8 +5,15 @@ description: >
   when `scope-skips` names it and its scope flags are false, or, with `scope-skips` set, when the scope job succeeded and
   its `records_only_skip` output is "true". With `scope-skips` set, a records-only short run (its `records_only_short_run` output is
   "true") also passes each skipped job whose job-level `if` carries the short-run clause, read from the calling workflow. The caller job
-  MUST set `needs: [...]` and `if: always()`; without `always()` GitHub skips this job when a
-  needed job fails, and a skipped required check reads as green.
+  MUST set `needs: [...]` and an `if:`, written on one line. Only these may stand in it, after an optional expression
+  wrapper: `always()`; `github.event_name` compared by `==` or `!=` with 'pull_request', 'merge_group', 'push', 'schedule'
+  or 'workflow_dispatch'; `github.event.pull_request.draft`; `needs.scope.outputs.draft_unqueued == 'false'`. Join them with
+  `&&`, `||`, `!` and parentheses, and put a comparison that follows `!` in parentheses. It holds `always()`; without it
+  GitHub skips this job when a needed job fails, and a skipped required check reads as green. It is true on a ready pull
+  request, and on a merge group when the workflow triggers on one. It is true on a draft only when draft_unqueued is
+  'false', and false on a push when the workflow triggers on push. Copy this line:
+
+    if: always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false')))
 inputs:
   needs:
     description: "Pass toJSON(needs) from the calling job, written as an expression in its with: block."
@@ -19,7 +26,9 @@ inputs:
     description: >
       Optional. One JSON line {job: [scope flag, ...]}: a skipped job named there passes when the scope job succeeded and each listed
       flag in needs.scope.outputs is exactly "false". A set value also passes every skipped job when the scope job succeeded and
-      needs.scope.outputs.records_only_skip is exactly "true". Empty, a skipped job fails.
+      needs.scope.outputs.records_only_skip is exactly "true". Empty, a skipped job fails. With `workflow` set, the jobs named are
+      exactly the needed jobs whose job-level `if` ends in the fast-PR clause (needs.scope.outputs.pr_full != 'false'), and each
+      one's list is ["pr_full"].
     required: false
     default: ''
 runs:

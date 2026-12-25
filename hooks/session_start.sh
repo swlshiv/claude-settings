@@ -43,15 +43,14 @@ session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:spac
 source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 
 # tier_line: a cloud session (the CLAUDE_CODE_REMOTE read install.sh makes) or a session with a
-# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its tier (decision session-tiers). A local
-# session with a remote session id also reads its own record, so lane_session_hit (decision
-# machine-load-brake) can find its tags. One call runs per run: at the no-git or no-toplevel exit,
-# or right after the checkout line, so a cloud session gets it in any folder. The hook cannot read the
-# tier itself: get_session and list_sessions are MCP tools only, and a hook never calls the sessions API
+# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its session role (decision session-tiers) and what proves that
+# role: a lane's branch (_lane_branch_proves in guard_merge.py) or a hat lease, never a tag. One call
+# runs per run: at the no-git or no-toplevel exit, or right after the checkout line, so a cloud session gets it in any folder. The hook cannot read the
+# session role itself: get_session is an MCP tool only, and a hook never calls the sessions API
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge prints no lane list. A session tagged cs-build:batch-runner, and no other, runs get_session after each merge on the lane of each pull request it merged in one message and archives those lanes in the next message (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
+    printf '%s\n' 'session tier: no tag proves a role: the branch `lane/<slug>` in a claude-settings checkout, or in a checkout of another listed repo of the owner, proves a lane, and a held hat lease proves a standing session (triage, coordinator or consultant). Read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your first message, the brief, names the role it gave you. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, run `~/.claude/bin/lease show coordinator`; if another session holds it, coordinate with that session; if it says UNKNOWN, read it again; else proceed. Hat lease: a standing session takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume. A landed merge prints no lane list. A session that merges or closes a pull request of a lane runs get_session on that lane in one message and archives it in the next message, never its own session (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in claude-settings or another listed repo of the owner, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session first stands on its branch `lane/<slug>`, in a worktree of its own, then runs `~/.claude/bin/merge --role lane --step <slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. In another listed repo of the owner, a lane session merges and marks ready only the PR whose head branch is its step branch, from a checkout of that repo on that branch. A lane session with a parent_session_id that may not merge its own reviewed pull request leaves the merge to the session that started it, or to a local session.'
   fi
 }
 
@@ -64,6 +63,62 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { command printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null \
     || printf '%s\n' 'cloud PATH: could not write CLAUDE_ENV_FILE, so call an installed tool as ~/.claude/bin/<tool>'
 fi
+
+# listed_origin: true when the origin of the checkout at $1 is a repo where a lane merges its own work (lint/children.py merge_repos). It is
+# asked once per start and the answer is kept in lo_rc, so a later line reuses it with no second read; lo_elsewhere is 1 for a listed repo
+# that is not lane_merge_repo. One start has one checkout, so call it from this shell, never in a subshell.
+# lane_merge_repo is a copy of LANE_MERGE_REPO in guard_merge.py, since a shell hook cannot import it: a case in test_session_start.py keeps them equal.
+# It is matched with no python. Any other origin is asked of the guard's own _lane_merge_repos, so the child list and the search for its clone
+# keep one home. The URL goes to python as an argument. Any failure is false.
+# Cost, first call only: one origin read and one `tr`; for an origin other than lane_merge_repo, also one python start, which reads the global
+# rules file and the child list. No network, no file written.
+lane_merge_repo='swlshiv/claude-settings'
+lo_rc=''
+lo_elsewhere=0
+listed_origin() {
+  [ -z "$lo_rc" ] || return "$lo_rc"
+  lo_rc=1
+  lo_url=$(cd "$1" 2>/dev/null && git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
+  lo_url=${lo_url%.git}
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
+  [ -n "$lo_url" ] || return 1
+  case "$lo_url" in
+    */"$lane_merge_repo" | *:"$lane_merge_repo") lo_rc=0 ;;
+    *)
+      command -v python3 >/dev/null 2>&1 || return 1
+      python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import git_reads, guard_merge
+sys.exit(0 if (git_reads.origin_slug(sys.argv[2]) or "").casefold() in guard_merge._lane_merge_repos() else 1)' \
+        "$(dirname "$0")" "$lo_url" >/dev/null 2>&1 || return 1
+      lo_rc=0
+      lo_elsewhere=1 ;;
+  esac
+  return "$lo_rc"
+}
+
+# lane_route_line: a cloud session in a listed_origin repo, on no `lane/` branch, learns how to become a lane that merges its own work
+# (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and no word of the role line tells it the way.
+# $1: the checkout's top folder. $2: its branch, or `detached`. Printed only inside a git tree, after the self line.
+# Cost: that of listed_origin, per cloud start off a lane branch. None for any other start.
+lane_route_line() {
+  [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
+  case "$2" in lane/*) return 0 ;; esac
+  listed_origin "$1" || return 0
+  lr_limit=""
+  [ "$lo_elsewhere" = 0 ] || lr_limit=' In this repo a lane merges only the pull request whose head is its own step branch, from a checkout on that branch.'
+  printf 'how to merge from here: this cloud session is on %s, and the merge tool takes a cloud lane only on its lane branch. Any cloud session here, one the owner opened too, becomes a lane that merges its own work, with no tag and no parent: 1) in a worktree of its own, `git switch -c lane/<slug>` (no `-c` when the branch exists), then commit and push that branch. When your start rules name another branch, ask the owner to allow this one. 2) Open a draft pull request from it with `gh api` and `-F draft=true`, with a `Session: <url>` line in the body. 3) When the change needs a review, start one fresh reviewer agent and post each verdict, with one `--round` for each round so far: `~/.claude/bin/merge <pr> --review-record --head <sha> --round <round number>:reviewer:<model>:<PASS or FAIL> --post`. 4) On green CI, and a PASS when a review was needed, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. 5) On the green ready run, `~/.claude/bin/merge <pr> --confirm --head <sha>`, and again after it reads MERGED.%s\n' "$2" "$lr_limit"
+}
+
+# mail_line: a cloud session in a listed_origin repo, on any branch, learns what it needs to get mail (decision session-messages, "The
+# doorbell: mail wait"). $1: the checkout's top folder. Printed only inside a git tree. Every such start pays for its words, so keep it short.
+# Cost: that of listed_origin, per cloud start, shared with lane_route_line: at most one python start for both. None for a local start.
+mail_line() {
+  [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
+  listed_origin "$1" || return 0
+  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take <id>`) before you act on it. A question for the owner goes to your parent session, or with no parent to the triage of this repo, whose id `~/.claude/bin/lease show triage` prints; when that lease is free, ask the owner in your chat.'
+}
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
 # the session role line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
@@ -166,7 +221,7 @@ fetch_memo=""
 # The one typed copy of HATS in hooks/lease.py (the shell cannot import it). The test
 # test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS keeps it equal. A lease/* glob is not used: compile cells
 # hold flat leases (lease/compile-...) that a glob would fetch.
-fetch_hats="coordinator triage consultant batch-runner"
+fetch_hats="coordinator triage consultant"
 fetch_reported=""
 fetch_target=""
 fetch_remote_read=""
@@ -342,6 +397,8 @@ n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
 self_line
+lane_route_line "$toplevel" "$branch"
+mail_line "$toplevel"
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the
@@ -806,14 +863,19 @@ if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] &&
   fi
 fi
 
-# More than AGENT_WORKTREE_LIMIT `.claude/worktrees/agent-*` worktrees: one notice with the count
+# More than AGENT_WORKTREE_LIMIT agent worktrees (`.claude/worktrees/agent-*`, and a workflow agent's
+# `wf_<run>-<n>`): one notice with the count.
+# The name pattern below is a named copy (decision `copied-lists-fail`) of the names that janitor/sweep.py
+# `_is_agent_worktree` and `WF_TREE_NAME_RE` take. A pointer cannot work: a shell script cannot import the
+# Python pattern. `SessionStartAgentTreeNameTests.test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees`
+# in hooks/test_session_start.py keeps the two equal.
 # Agent end and the janitor remove finished ones; this says when they
 # pile up anyway. Counted with grep from the one worktree listing read above (wl_out). A failed read is
 # reported as unknown, never as a count of zero.
 AGENT_WORKTREE_LIMIT=50
 if [ -n "$wl_out" ]; then
   if [ "$wl_ok" = 1 ]; then
-    aw_count=$(grep -c '^worktree .*/\.claude/worktrees/agent-[^/]*$' "$wl_out" 2>/dev/null)
+    aw_count=$(grep -E -c '^worktree .*/\.claude/worktrees/(agent-[^/]*|wf_[0-9a-f]+-[0-9a-f]+-[0-9]+)$' "$wl_out" 2>/dev/null)
     if [ -n "$aw_count" ] && [ "$aw_count" -gt "$AGENT_WORKTREE_LIMIT" ] 2>/dev/null; then
       printf 'checkout %s: %s agent worktrees exist, more than %s; remove the finished ones\n' \
         "$toplevel" "$aw_count" "$AGENT_WORKTREE_LIMIT"

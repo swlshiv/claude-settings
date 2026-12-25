@@ -66,7 +66,7 @@ def inner_limits():
     module = call_judge_module()
     with mock.patch("time.monotonic", return_value=0.0):
         found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
-    found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    found["past-ruling git read"] = hooks_module("limits").limit("hook-read-silence-seconds")
     return found
 
 
@@ -335,12 +335,12 @@ class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
-        # their writes too (db_write, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
-                     "mcp__claude-artifacts__db_delete"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace", "mcp__claude-artifacts__db_delete"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))
@@ -354,7 +354,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers ArtifactComments: %r" % matchers)
 
     def test_guard_matcher_covers_trust_card_tools(self):
-        # Rule trust-card-in-build refuses these two calls in a cs-build session, so the first guard.py
+        # Rule trust-card-in-build refuses these two calls in every session, so the first guard.py
         # matcher must fire on both full tool names.
         matcher = guard_matchers()[0]
         for tool in ("mcp__claude-code-remote__confirm_repository_trust",
@@ -378,7 +378,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers %s: %r" % (tool, matchers))
 
     def test_guard_matcher_covers_mcp_update_pull_request(self):
-        # Rule records-page-ready refuses marking a pull request ready by MCP update_pull_request draft:false, so a guard matcher must see that call.
+        # Rule ready-mcp-mark-guard refuses marking a pull request ready by MCP update_pull_request draft:false, so a guard matcher must see that call.
         matchers = guard_matchers()
         tool = "mcp__github__update_pull_request"
         self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
@@ -812,7 +812,8 @@ class QuestionReviewer(unittest.TestCase):
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
         # The page writer's db tools write the same items, so the same hook reviews their writes.
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace"):
             with self.subTest(tool=tool):
                 self.assertTrue(covers(entry, tool),
                                 "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))
@@ -884,10 +885,9 @@ class QuestionReviewer(unittest.TestCase):
                     self.assertLess(spent + wait, hook_limit,
                                     "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
                                     % (tool, wait, spent, spent + wait, hook_limit))
-        question_form = hooks_module("question_form")
-        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
-                        "the past-ruling git read is %r s, not below the hook's %r s"
-                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
+        silence = hooks_module("limits").limit("hook-read-silence-seconds")
+        self.assertLess(silence, hook_limit,
+                        "a silent past-ruling git read ends after %r s, not below the hook's %r s" % (silence, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())
@@ -1025,7 +1025,7 @@ class SendFillRow(unittest.TestCase):
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
-ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
+ROW_NAMES = {"Agent": "Agent spawn judge", "Workflow": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
 
 
@@ -1064,7 +1064,9 @@ class JudgeModelRows(unittest.TestCase):
         key = judges["Agent"][1].lower()
         self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
         mutated = {k: v for k, v in self.rows.items() if k != key}
-        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+        # The Workflow judge shares the Agent judge's row, so it loses its row too.
+        self.assertEqual(table_gaps(mutated, judges), ["%s: no model-table row for key %r" % (tool, judges["Agent"][1])
+                                                       for tool in judges if tool in ("Agent", "Workflow")])
 
     def test_check_goes_red_when_the_row_key_is_unknown(self):
         # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.
@@ -1875,11 +1877,10 @@ class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
         self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
 
 
-# PermissionRequest entries (hooks/rm_prompt_answer.py answers a Bash prompt in bypass mode, and an agent's mcp__ prompt with a deny,
-# decision agent-no-remote-tools). One entry answers Bash; a second entry, matcher exactly mcp__.*, routes every mcp__ prompt to the
-# same wrapper. No PermissionRequest matcher alternates with `|`.
-PERMISSION_BASH_MATCHER = "Bash"
-PERMISSION_MCP_MATCHER = "mcp__.*"
+# The PermissionRequest entries (hooks/rm_prompt_answer.py). Together the two take the prompt of every tool, so in auto mode no tool's
+# prompt reaches the owner past the hook (decision auto-mode-owner-acts). The MCP entry stays exactly mcp__.*, the one form the owner
+# tested as raising no start-session card (decision agent-no-remote-tools). No PermissionRequest matcher alternates with `|`.
+PERMISSION_MATCHERS = ["^(?!mcp__).*$", "mcp__.*"]
 RM_HOOK = "rm_prompt_answer.py"
 
 
@@ -1902,17 +1903,14 @@ def alternation_matchers(rows):
 
 
 class PermissionRequestMatchers(unittest.TestCase):
-    def test_bash_entry_runs_rm_prompt_answer(self):
-        matchers = rm_prompt_matchers(permission_rows())
-        self.assertEqual(matchers.count(PERMISSION_BASH_MATCHER), 1,
-                         "want one PermissionRequest entry, matcher %r, running %s; the rows that run it have matchers %r"
-                         % (PERMISSION_BASH_MATCHER, RM_HOOK, matchers))
+    def test_two_entries_run_rm_prompt_answer(self):
+        self.assertEqual(rm_prompt_matchers(permission_rows()), PERMISSION_MATCHERS,
+                         "want the PermissionRequest entries %r, each running %s" % (PERMISSION_MATCHERS, RM_HOOK))
 
-    def test_mcp_entry_runs_rm_prompt_answer_under_exact_mcp_star(self):
-        matchers = rm_prompt_matchers(permission_rows())
-        self.assertEqual(matchers.count(PERMISSION_MCP_MATCHER), 1,
-                         "want one PermissionRequest entry, matcher exactly %r, running %s; the rows that run it have matchers %r"
-                         % (PERMISSION_MCP_MATCHER, RM_HOOK, matchers))
+    def test_each_tool_meets_exactly_one_entry(self):
+        for tool in ("Bash", "Edit", "Write", "WebFetch", "AskUserQuestion", "mcp__someserver__tool", "mcp__ccd_session__start_session"):
+            with self.subTest(tool=tool):
+                self.assertEqual(len([m for m in rm_prompt_matchers(permission_rows()) if re.fullmatch(m, tool)]), 1)
 
     def test_no_permission_request_matcher_alternates(self):
         rows = permission_rows()

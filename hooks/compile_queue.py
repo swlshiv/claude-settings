@@ -8,12 +8,13 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a full disk, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a whole test file or a red run on a busy CPU, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
        starting `waiting:`, with the brake's offer to push to CI.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
        `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`. After the work lines, the same
-       totals for each program name, one line `prog <name>: ...`. A line with no `prog=` counts in the work lines only.
+       totals for each program name, one line `prog <name>: ...`. A line with no `prog=` counts in the work lines only. A run refused to CI
+       (kind=ci) is counted on its own line and nowhere else.
 --work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
        names the grant.
 
@@ -28,6 +29,8 @@ Liveness: a holder is live when its pid is alive and its start time is the one i
 while a handle to its pid stays open). A read that cannot tell counts as live. A slot whose holder is dead is taken over, and the log says so.
 SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
+No slot: a CMD that is no compile (`needs_no_slot`: `cheap-lints`, or `sim-test --hold` with no build or test after its `--`, after an optional `verdict`) runs at once, with no CPU
+wait, no slot and no hang stop, and logs slot=- kind=noslot; `waits` leaves it out of the wait counts. The disk floor still refuses it and the disk stop still ends it.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
 integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`), which may first wait for the CPU (CPU wait, below). CMD then runs, nothing is taken, no store is
 made or touched, and the log says kind=skip. The CPU of CMD is still timed and logged on every one of those paths. Gap: nothing sets COMPILE_SLOTS
@@ -43,7 +46,7 @@ free space fell kills CMD's tree at once (no TERM, no grace), prints one `DISK .
 wrapper that can stop; a recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped.
 Hang: a queued run's CMD (a taken or unread grant, never a skip or a nested run) runs under the hang stop (HangWatch): no new stdout and
 no CPU in its tree for hooks/_nowindow.py hang_seconds_default seconds ends the tree, prints one `HANG ` line on stdout, exits 124 and
-gives the slot back. VERDICT_HANG_SECONDS=0 turns it off. With the stop on, CMD's stdout is a temp file whose new bytes the run
+gives the slot back. VERDICT_HANG_SECONDS=0 turns it off. The run reads the window and loads the check before it waits. With the stop on, CMD's stdout is a temp file whose new bytes the run
 copies on at each step of its wait (at most 0.5 s late); its stderr is the run's own.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
@@ -62,10 +65,14 @@ Wait: no default wait, so a run waits as long as the CPU and the slots need (dec
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
 re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+Busy test file: a queued run of one whole test file that the draft pull request's run takes is refused (exit 2, kind=ci, no slot) while
+the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a
+`red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
+`Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
-`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
+`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|ci|stopped|error> exit=<code>
 work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total,
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
@@ -88,6 +95,8 @@ each give back of a local bare store adds one `git gc --auto` start, outside the
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
 one log line about 37 bytes longer, and `prog=`, at most 120 bytes; no process start, no file. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
 for the KILL after the grace; a run that is not stopped starts no such process. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
+A queued `interpreter FILE` run in a checkout with the draft workflow adds one load reading; on a CPU over the limit it also adds
+three git starts (`symbolic-ref`, `diff`, `show`), and a refusal one guard.log line.
 The hang stop starts no process while output grows; a silent window reads the process table (`ps` on a Mac) about four times. It writes one
 temp file, which holds CMD's stdout, removed unless the stop ended the run.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
@@ -543,15 +552,20 @@ def totals_line(title, runs):
 
 
 def cmd_waits():
-    waited, skipped, work, progs = [], 0, {}, {}
+    waited, skipped, no_slot, to_ci, work, progs = [], 0, 0, 0, {}, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
                 found = re.search(r"\bwaited=(\d+) kind=(\w+)", line)
                 if not found:
                     continue
+                if found.group(2) == "ci":  # refused to CI: it never ran and never waited
+                    to_ci += 1
+                    continue
                 if found.group(2) == "skip":
                     skipped += 1
+                elif found.group(2) == "noslot":
+                    no_slot += 1
                 else:
                     waited.append(int(found.group(1)))
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
@@ -569,6 +583,10 @@ def cmd_waits():
     print("median wait: %s s" % ("%g" % statistics.median(waited) if waited else "0"))
     print("longest wait: %d s" % (max(waited) if waited else 0))
     print("skipped (no queue on this host): %d" % skipped)
+    if no_slot:
+        print("ran with no slot (no compile): %d" % no_slot)
+    if to_ci:
+        print("refused to CI (busy CPU): %d" % to_ci)
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))
@@ -1111,12 +1129,24 @@ class HangWatch:
         self.tree, self.due, self.reader_gone = None, None, False
         self.pending = b""  # read from the log, not yet taken by our stdout
 
+    @staticmethod
+    def early():
+        """-> (window, bin/verdict or None), read before the run waits. An install removes the live folder this run started from while
+        it waits (merge/install_from_main.sh prune_trees), and a stop read after that finds no file."""
+        hang = _nowindow.hang_seconds_default()
+        try:
+            return hang, _nowindow.load_verdict() if hang else None
+        except Stopped:
+            raise
+        except Exception:  # `open` tries again, and says when there is no stop
+            return hang, None
+
     @classmethod
-    def open(cls, hang):
+    def open(cls, hang, verdict=None):
         if not hang:
             return None
         try:
-            verdict = _nowindow.load_verdict()
+            verdict = verdict or _nowindow.load_verdict()
             fd, path = tempfile.mkstemp(prefix="compile-queue-", suffix=".log")
             os.close(fd)
             out, back = open(path, "ab", buffering=0), open(path, "rb", buffering=0)
@@ -1181,17 +1211,18 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
-def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
+def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
     `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
     DiskWatch), else one is made: a stop by it kills CMD's tree at once, prints its DISK line on stdout and returns DISK_EXIT.
-    `hang` above 0 is the hang stop's window in seconds (HangWatch): a stop by it prints one HANG line and returns HANG_EXIT."""
+    `hang` above 0 is the hang stop's window in seconds (HangWatch): a stop by it prints one HANG line and returns HANG_EXIT.
+    `verdict` is the bin/verdict that HangWatch.early loaded, else it is loaded here."""
     watch = watch or _nowindow.DiskWatch(cmd)
     disk = None
     env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
-    quiet = HangWatch.open(hang)
+    quiet = HangWatch.open(hang, verdict)
     out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
     meter.open()
@@ -1264,6 +1295,12 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
 
 # ---------------------------------------------------------------- run
 
+def cpu_stand_ins():
+    """(read, platform) from the two env stand-ins, each None where the brake reads this machine's own."""
+    stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
+    return (lambda: float(stand_in)) if stand_in else None, os.environ.get("COMPILE_QUEUE_PLATFORM") or None
+
+
 def wait_for_cpu(wait_s):
     """Waits while the CPU is over. -> the seconds of `wait_s` left. Raises Timeout past `wait_s`. The wait is the brake's one
     (hooks/guard_load_brake.py wait_for_cpu), here as the caller compile-queue; the two env stand-ins replace the reading and the
@@ -1273,11 +1310,9 @@ def wait_for_cpu(wait_s):
         import guard_load_brake
     except Exception:  # the brake's rule: a fault in the brake judges the CPU ok
         return wait_s
-    stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
-    read = (lambda: float(stand_in)) if stand_in else None  # None: the brake reads this platform's own CPU (_cpu_reader)
+    read, platform = cpu_stand_ins()
     try:
-        guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=os.environ.get("COMPILE_QUEUE_PLATFORM") or None,
-                                      poll=GIT_POLL_S, limit_s=wait_s)
+        guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=platform, poll=GIT_POLL_S, limit_s=wait_s)
     except guard_load_brake.CpuWaitTimeout as late:
         raise Timeout(str(late))
     return max(0.0, deadline - time.monotonic())
@@ -1349,6 +1384,228 @@ def boots_a_simulator(cmd):
     return False
 
 
+def needs_no_slot(cmd):
+    """True when CMD, after an optional `verdict` wrapper, is no compile: `cheap-lints`, a lint (`--diff` answers at once, the full form
+    waits for the CPU itself), or `sim-test --hold`, which itself runs no xcodebuild. --hold counts only among sim-test's own flags: they are
+    double-dash, come first, end at `--`, and a bare word after one is its value (bin/sim-test's header). A hold whose command after
+    `--` is heavy or queue-required (a build or a test, `-c` text included) is a compile and queues."""
+    text = " ".join(cmd).lower()
+    if "cheap-lints" not in text and "sim-test" not in text:  # the cheap first pass, so other runs load no guard_stream
+        return False
+    import guard_core
+    import guard_stream
+    at = guard_core.resolve_command(cmd)
+    if at is None:
+        return False
+    program = guard_stream.program_name(cmd[at])
+    script = guard_stream.program_name(guard_stream._script_run(cmd, at))
+    if {program, script} & set(guard_stream.CHEAP_LINTS_WORDS):
+        return True
+    if program != "sim-test":
+        return False
+    hold, flagged = False, False
+    for i in range(at + 1, len(cmd)):
+        word = cmd[i]
+        if word == "--":
+            after = shlex.join(cmd[i + 1:])
+            return hold and not (guard_stream.cpu_heavy_hits([after]) or guard_stream.queue_required_hits([after]))
+        if word == "--hold":
+            hold, flagged = True, False
+        elif word.startswith("--") or flagged:
+            flagged = word.startswith("--")
+        else:
+            break
+    return hold
+
+
+# A WHOLE TEST-FILE RUN ON A BUSY CPU is refused: the draft pull request's run takes it (decision machine-load-brake, caller
+# `queued-test`). Each step answers None on any doubt, and the run then waits in the queue as every other run does.
+DRAFT_WORKFLOW = (".github", "workflows", "lane-touched-tests.yml")
+DRAFT_SELECTOR = (".github", "scripts", "touched-tests.py")  # its lists say what the draft run runs; no copy is kept here
+TEST_FILE_INTERPRETERS = ("sh", "bash", "node")  # and python, by guard_core.PYTHON_WORDS
+
+
+def unwrapped(cmd):
+    """CMD's words after any leading `verdict` or `env VAR=value` wrapper."""
+    import guard_core
+    words = list(cmd)
+    while words:
+        head = guard_core.basename(words[0])
+        if head == "verdict":
+            words = words[1:]
+        elif head == "env":
+            words = words[1:]
+            while words and PROG_ASSIGNMENT.match(words[0]):
+                words = words[1:]
+        else:
+            break
+    return words
+
+
+def script_args(words):
+    """What follows the interpreter in WORDS (`python3 ...`, `bash ...`, `node [--test] ...`), else None."""
+    import guard_core
+    if not words:
+        return None
+    program = re.sub(r"\.exe$", "", guard_core.basename(words[0]))
+    if program not in TEST_FILE_INTERPRETERS and not re.fullmatch(guard_core.PYTHON_WORDS, program):
+        return None
+    return words[2:] if program == "node" and words[1:2] == ["--test"] else words[1:]
+
+
+def whole_test_file(cmd):
+    """The one file CMD hands an interpreter and nothing else (`python3 FILE`, `bash FILE`, `node [--test] FILE`), after the
+    wrappers of `unwrapped`, else None: a class name, a flag, `-c` text, `red-run` and every other program are not this."""
+    args = script_args(unwrapped(cmd))
+    return args[0] if args and len(args) == 1 and not args[0].startswith("-") else None
+
+
+def red_run_parser():
+    """The `parse` of bin/red-run beside this queue, compiled here so no bytecode is written beside it."""
+    import types
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "red-run")
+    module = types.ModuleType("red_run_of_queue")
+    module.__file__ = path
+    with open(path, "rb") as handle:
+        exec(compile(handle.read(), path, "exec", dont_inherit=True), module.__dict__)
+    return module.parse
+
+
+def red_run_parts(cmd, root):
+    """(commit, file, case words) when CMD is a red run that only adds test files of this checkout to a commit and runs one of
+    them by an interpreter, with case names at most; else None. The file is a path from `root`, the checkout's root and the cwd."""
+    import guard_core
+    words = unwrapped(cmd)
+    if not words or guard_core.basename(words[0]) != "red-run":
+        return None
+    commit, ops, inner = red_run_parser()(words[1:])
+    args = script_args(inner)
+    if not args or args[0].startswith("-") or any(op[0] != "add" for op in ops):
+        return None
+    from guard_paths import is_test_rel  # the one home of what a test path is
+    sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
+    from check_red_run import case_words_fit  # the one home of what may follow the file on a pending line
+
+    def from_root(path):
+        return os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+    path, added = from_root(args[0]), [from_root(op[1]) for op in ops]
+    if path not in added or not all(map(is_test_rel, added)) or not case_words_fit(path, args[1:]):
+        return None
+    return commit, path, args[1:]
+
+
+def load_selector(root):
+    """The checkout's own draft-run selector as a module, with no bytecode written into the checkout. It loads lint/workflow_steps.py
+    from its checkout; a checkout without one reads this queue's own."""
+    import importlib.util
+    for folder in (root, os.path.dirname(HERE)):
+        sys.path.append(os.path.join(folder, "lint"))
+    spec = importlib.util.spec_from_file_location("touched_tests_of_checkout", os.path.join(root, *DRAFT_SELECTOR))
+    module = importlib.util.module_from_spec(spec)
+    kept, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = kept
+    return module
+
+
+def on_integration_branch(root):
+    """True on a `batch-` branch, whose draft run selects no tests (lane-touched-tests.yml). A detached HEAD names no branch."""
+    from shared_names import BATCH_PREFIX
+    branch = _nowindow.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=root, capture_output=True, encoding="utf-8",
+                           errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
+    return branch.startswith(BATCH_PREFIX)
+
+
+def ci_proves_red(root, commit, path):
+    """True when the `checks` run can make the red run of `path` at `commit` in this run's place (.github/scripts/pending-red-runs.py):
+    the script is here, Linux runs the file, it is no macOS subject, and HEAD differs from `commit` by test paths and Markdown
+    alone. CI runs the test on the lane's product code, so an older commit could be red here and green there."""
+    from guard_paths import is_test_rel
+    if not os.path.isfile(os.path.join(root, ".github", "scripts", "pending-red-runs.py")) or on_integration_branch(root):
+        return False
+    selector = load_selector(root)
+    if selector.linux_command(path)[0] is None or selector.reason(path, selector.MACOS_SUBJECT):
+        return False
+    with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
+        if selector.MACOS_WORDS.search(handle.read()):
+            return False
+    sha = _nowindow.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", commit + "^{commit}"], cwd=root, capture_output=True,
+                        encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
+    if not sha:
+        return False
+    since = _nowindow.run(["git", "diff", "--name-only", "--no-renames", "-z", sha, "HEAD"], cwd=root, capture_output=True,
+                          encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default())
+    return since.returncode == 0 and all(is_test_rel(changed) or changed.lower().endswith(".md")
+                                         for changed in since.stdout.split("\0") if changed)
+
+
+def draft_run_takes(root, path):
+    """True when the draft run of this lane's pull request would run the whole file at `path` (from the checkout's root): the lane
+    edits it against origin/main, and the selector's lists leave at least one OS's job that runs it. False on a `batch-` branch, whose
+    draft run selects no tests (lane-touched-tests.yml); a detached HEAD names no branch and is judged as a lane."""
+    if on_integration_branch(root):
+        return False
+    edited = _nowindow.run(["git", "diff", "--quiet", "--merge-base", "origin/main", "--", path], cwd=root, capture_output=True,
+                           hang=_nowindow.hang_seconds_default()).returncode == 1
+    if not edited:
+        return False
+    selector = load_selector(root)
+    heavy = selector.reason(path, selector.HEAVY)
+    if not selector.is_test(path) or selector.reason(path, selector.NEEDS_SETUP) or (heavy and path not in selector.PLAIN_HEAVY):
+        return False
+    for word, runs in selector.os_runs().items():
+        if word == "linux":
+            if selector.linux_command(path, root_npm=True)[0] is None:
+                continue
+        elif selector.command_for(path, runs)[0] is None or word == "macos" and (heavy or selector.shared_on_macos(path)):
+            continue
+        return True
+    return False
+
+
+def busy_test_refusal(cmd):
+    """The refusal line when the CPU is over the brake's limit and CMD is one whole test-file run that the draft run takes, or a red
+    run that the `checks` run can make (`ci_proves_red`); else None. Cheapest gate first; no network and no `gh`."""
+    try:
+        name, red = whole_test_file(cmd), None
+        root = os.getcwd()  # a run from any other folder of the checkout waits: the selector's reads are from its root
+        if name is None:
+            red = red_run_parts(cmd, root)
+            if red is None:
+                return None
+            name = red[1]
+        elif not os.path.isfile(os.path.join(root, *DRAFT_WORKFLOW)):
+            return None
+        if not os.path.isfile(name):
+            return None
+        path = os.path.relpath(os.path.realpath(name), os.path.realpath(root)).replace(os.sep, "/")
+        if path.startswith("../"):
+            return None
+        import guard_load_brake
+        read, platform = cpu_stand_ins()
+        per_cpu = (read or guard_load_brake._cpu_reader(platform))()
+        verdict = guard_load_brake.judge_cpu(per_cpu, "queued-test", platform)
+        if verdict["action"] != "ci" or not (ci_proves_red(root, red[0], path) if red else draft_run_takes(root, path)):
+            return None
+        over = "refused: the CPU is over the load brake's limit (%s%s), so " % (
+            guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"]))
+        if red:
+            return over + ("this red run of `%s` does not run here. Commit the test with no product change, with the line "
+                           "`Red-run: ci-pending: %s`, and push%s. The pull request's `checks` run runs it at that commit and fails "
+                           "unless it is red (step \"Pending red run check\"). Write no second commit. A mutant (`--replace`) or a "
+                           "build still waits its turn here. %s" % (path, " ".join([path, *red[2]]), guard_load_brake.push_note(),
+                                                                  guard_load_brake.override_offer()))
+        return over + ("%s does not run here: commit, push%s, and read the run on GitHub (the draft run on a draft, `checks` on a "
+                       "ready pull request). A mutant or a build still waits its turn here. %s" % (
+                           path, guard_load_brake.push_note(), guard_load_brake.override_offer()))
+    except Stopped:
+        raise
+    except (Exception, SystemExit):  # the selector exits on a checks.yml or a git read it cannot use; red-run's parse on a bad call
+        return None
+
+
 def cmd_run(args):
     cmd = args.cmd
     wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
@@ -1364,7 +1621,8 @@ def cmd_run(args):
         cloud = guard_core.is_cloud()
         noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
-        if kind == "skip" and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+        no_slot = kind != "nested" and needs_no_slot(cmd)
+        if kind == "skip" and not no_slot and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
             # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
             # the "cloud" row (guard_load_brake.cpu_platform). CI runs never wait.
@@ -1385,10 +1643,25 @@ def cmd_run(args):
             say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
             write_log("", 0, "refused", 2, args.work, cmd=cmd)
             return 2
-        return queued(args, cmd, wait_s, watch)
+        if no_slot:  # no CPU wait, no slot and no hang stop: a hold, and a lint in its own CPU wait, are silent and idle by design
+            cost = dict(NO_COST)
+            code = run_cmd(cmd, None, cost, watch)
+            write_log("", 0, "noslot", code, args.work, cost, cmd)
+            return code
+        refusal, lifted = busy_test_refusal(cmd), False
+        if refusal:
+            import guard_load_brake
+            lifted = guard_load_brake._owner_lift()  # asked last, so a grant is spent only on a run it lets through
+            if not lifted:
+                guard_load_brake._wait_row(refusal)  # the row the owner's `override load-brake` binds to
+                say(refusal)
+                write_log("", 0, "ci", 2, args.work, cmd=cmd)
+                return 2
+        return queued(args, cmd, wait_s, watch, lifted)
 
 
-def queued(args, cmd, wait_s, watch=None):
+def queued(args, cmd, wait_s, watch=None, lifted=False):
+    """Run CMD in a slot. `lifted`: the owner's grant lifted the CPU's hold on this run, so it waits for no CPU."""
     try:
         host = host_hash()
         nslots = slot_count(os.environ, cpu_count(os.environ))
@@ -1407,8 +1680,9 @@ def queued(args, cmd, wait_s, watch=None):
     slot, kind, code, waited, owned, cost = None, None, 0, 0, False, dict(NO_COST)
     asked = time.monotonic()
     try:
+        hang, verdict = HangWatch.early()
         try:
-            left = wait_for_cpu(wait_s)  # the CPU wait does not depend on the slot: an unread store waits too
+            left = wait_s if lifted else wait_for_cpu(wait_s)  # the CPU wait does not depend on the slot: an unread store waits too
             if unread:
                 raise unread
             grant = acquire(store, host, nslots, entry, left)
@@ -1425,7 +1699,7 @@ def queued(args, cmd, wait_s, watch=None):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot, cost, watch, _nowindow.hang_seconds_default())
+            code = run_cmd(cmd, slot, cost, watch, hang, verdict)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"

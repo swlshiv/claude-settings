@@ -2,7 +2,7 @@
 
 ## The ruling
 
-One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
+One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge_confirm.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when
@@ -44,7 +44,7 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   both (`after_merge_lock`: the file `merge-after-merge.lock` in the clone's git common dir, taken with the flock
   of `_log_lock` in `janitor/agent_end_reap.py`). The PUT path takes the same lock inside its merge lock, and extends the merge lock
   to cover the wait first (a merge lock that cannot be extended leaves the run one try, no wait). A run
-  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge.py` `after_merge_lock`). The second run then finds the local base at or
+  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge_after_land.py` `after_merge_lock`). The second run then finds the local base at or
   past its commit (its line says "already holds") and the install current, because `merge/install_from_main.sh`
   reads main only once it holds its own install lock. A run still locked out after the wait skips both steps, says
   so, names the one command that finishes it (the configured afterMerge, run from the clone root; `merge/install_from_main.sh` fast-forwards main itself) and exits 1. The merge stays landed. Before this change a confirm on a queue-merged pull request took the
@@ -70,7 +70,7 @@ carries no such label. The code raises the exception named in each item.
 - Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
   released-commit push fails too.
 
-Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, the records index rebuilt at merge time). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
+Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, record numbers are claimed at merge and CI writes the index page). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 
 Known gaps. Four are in `docs/debts/notes.md`:
 
@@ -86,7 +86,7 @@ Known gap under a queue: two queued runs can claim one record number, because th
 
 Risk: likely risk (`building-guard-needs-mistake-or-grant`: a guard or check needs a mistake Claude has made or is
 likely to make in normal work). Two runs on one base would race, and batches often run while another batch merges
-(`merge-needs-current-base`). On a local session, the entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). The clash read and its refusal run on a local session only: there, an enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud enqueue is not clash-read: it prints the auto-merge call and returns before `queue_clash` (debt `cloud-enqueue-no-clash-read`). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
+(`merge-needs-current-base`). The entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). An enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud session has no GraphQL (route graphql-gh-api-cloud), so it reads the entries by REST, from their queue branches and from the newest 100 issue events of the repo (`Host.cloud_queue_entries`). GitHub makes a branch only for an entry in the build window, and a new branch can lag. An entry that only its event shows is read too, and one line names it. A cloud session cannot see an entry with no branch that an older event added. Only a full build window holds one, and one line says when the window is full. Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
 Home: merge/merge.py

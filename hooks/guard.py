@@ -23,7 +23,8 @@ The rules below are the owner's global CLAUDE.md made mechanical. Each refusal a
 logs its rule name. A rule added to a family module is indexed in that module's `Rule index:`
 header section, not here (decision guard-split-by-family). The rule names here are listed in the order `judge_shell` and `judge` check them. The first match wins, unless an override
 lifts it: then the call is allowed and no later rule runs, so `never_lifted` checks the acts no
-override lifts first. The reason text of a
+override lifts first. load-brake and the lane-start rules differ: a lift skips only that rule, and the later rules still
+judge the call. The reason text of a
 rule is the constant it emits. Its limits are in its decision, or in the comment above its code.
 
 Every tool the guard judges, first of the refusals (`judge`, after the Read and Grep exit,
@@ -182,83 +183,87 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, or when the read
                        could not run. Another ready PR's CI holds no merge. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
-                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
-                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
-                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
-                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
-                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
-                       record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
-                       one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
-                       step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
-                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>` (unless the
-                       session holds the batch lease), whose role file's step proves, or when the session holds a live
-                       step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
+                       standing role is the hat lease the session holds, which the merge tool reads, so the flag is
+                       refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
+                       checkout, never by a tag: a cloud session whose call acts in a checkout of claude-settings, or
+                       of another listed repo of the owner's, on the lane branch of its `--step`. Read inside wrappers
+                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
+                       MCP update_pull_request with draft false from one, except a lane's own:
+                       `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
+                       lane branch (a pull request read that fails refuses). That head check runs on every
+                       `--role lane --ready` call. A lane of another repo is not judged otherwise. A
+                       session is a lane when the call's folder is a claude-settings checkout that is on
+                       `lane/<x>`, or whose role file's step proves, or where the session holds a live step
+                       lease (a lease read that fails refuses), never by its record's tags; the same judge
+                       covers SendMessage to a bare agent id. A shell `--ready` judges the checkout that the
+                       call acts in; where a cd or -C points the call at another checkout, that one shows a
+                       lane by the role file's step or a step lease, not by its `lane/` branch.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
                        and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
                        that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
-  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
+  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm or --ready whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
-                       the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
-                       session's own newest get_session record names (`repo_tag_names`), or when a
-                       set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here: the
-                       merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
+                       the working directory) proves neither arm: its branch is a lane branch of the lane's step in
+                       a repo of the owner's (outside claude-settings, also the pull request's own head branch), or
+                       the session holds a live hat lease on its origin. No tag is read. An unreadable checkout or
+                       unparseable flags is a refusal. --lane-lint is not judged, nor is a local session.
+                       (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
-                       dry run, unless the session's own get_session record (read
-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
-  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, unless the session's own
-                       get_session record (read from the transcript) proves no cs-build tag. No record,
-                       no transcript or no env id is a refusal.
+                       dry run, unless the session holds the triage lease, or pushes its own lane's handoff file
+                       from that lane's branch. No tag is read. An override lifts it.
+  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
+                       no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
-                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
-                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
-                       equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
-                       is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
-                       the record's github sources and the repo-named current_branches keys, and a 404 on a compare
-                       skips that branch in that repo. Slug-form branches (`<slug>`, `lane/<slug>` and their `-*`
-                       variants) are read too; archive/ branches are skipped. An open pull request covers. A merged
-                       one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
-                       an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
-                       tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
-                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
-                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
-                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
-                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
+                       deny. An archive_session, on the remote tool or the desktop tool, whose target holds no get_session
+                       record in the transcript is refused. A cloud record is judged by its work, and no session tag is
+                       read: step and repo from the live step lease, else this transcript's start call. While an open pull
+                       request of that repo has a head ref equal to the step slug, or while a branch of the record
+                       (external_metadata.current_branches) is ahead of its repo's default branch and nothing covers it,
+                       it is refused; the repos are the step's, the record's github sources and the repo-named
+                       current_branches keys, and a 404 on a compare skips that branch in that repo. Slug-form branches
+                       (`<slug>`, `lane/<slug>` and their `-*` variants) are read too; archive/ branches are skipped. An
+                       open pull request covers. A merged one covers only when its head is the tip. A closed unmerged one
+                       covers only when the tip is in an open or merged pull request's head. An `archive/<branch>` copy
+                       holding the tip covers. No named branch, no known repo, a named branch (not the default) with an
+                       open pull request, one never pushed in a repo the record puts it in, only the default branch with no
+                       known step, and a read that fails (gh missing too) are refusals. A desktop record on the cloud tool
+                       is a refusal. On the desktop tool, each desktop record is judged by
+                       guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
+                       makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
+                       request, a branch is refused unless it is in the local origin/main, read in the record's
+                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
-                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
-                       record (get_session, or the create_session that made it, read from the transcript) is tagged
-                       cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
-                       with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
-                       without case, after optional markdown lead characters. With or without a lane tag, the target's live step
-                       leases on the checkout's origin are read too, when that origin is the target's cs-repo (or it has none): when
-                       they hold topics and the brief's Topic matches none, or the read fails, it is a refusal. A set_session_tags call on the target after
-                       its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
-                       that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
-                       A lane `create_session` whose prompt has the marker
-                       line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
-                       override lifts it.
-  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` tagged `cs-step:<step>` while
-                       another live session, not the brief's target, carries that step and shares a cs-repo tag with the
-                       subject (the target's record, or the create's own tags), read from this transcript's
-                       list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
-                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
-                       the holder (a record with no send id refuses no brief, and a checkout of another repo reads no lease). With no carrier found, no whole
-                       list_sessions read (a chain from no cursor, each next read's after_id the page before's last
-                       row id, the last has_more false, none filtered), a target with no current record, and a
-                       subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
-                       refused while an open pull request of the cs-repo has the step's head (shared_names.lane_head_refs),
-                       and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
-                       target carries the step. A pull request read that fails is a refusal. An override lifts it.
+                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the brief's Topic is not
+                       the one the target's work names. The work is the target's live step leases on the checkout's origin;
+                       with none, this transcript's create_session call that started it, judged by its brief line's
+                       Topic, and with no topic there by its step. A lease with no topic gives no topic
+                       verdict. Record tags are not read. A target with no lease and no start call naming a step, and a
+                       failed read, are refusals. The marker matches without case, after optional markdown lead
+                       characters. A `Grant:` line before the marker that holds a `<` or no letter or digit is a refusal. A
+                       sent `Grant:` line is also judged by relay-grant-words. A lane `create_session` whose prompt has the
+                       marker line is refused unless that line is the first after the Grant line and names a step and a
+                       Topic, with no transcript read. A message without the marker
+                       reads no transcript. An override lifts it.
+  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` naming a step while a session
+                       this transcript started on that step, not the brief's target, in a repo of the subject, is not
+                       archived (no archive_session call, no list_sessions row showing it archived). The subject is the
+                       create itself, or the brief target's work (its live step lease, else its start call). The reason
+                       names the carrier. No row's tags are read and no whole list read is asked for. A brief to a target
+                       that works on the step skips this check. A call is refused too while the step's lease on origin is
+                       live: a create whoever holds it, a brief when its target is not the holder (a record with no send id
+                       refuses no brief, and a checkout of another repo reads no lease). An unreadable transcript, a target
+                       with no readable work, and a subject with no repo are refusals. Steps match without case. The same
+                       call is also refused while an open pull request of the repo has the step's head
+                       (shared_names.lane_head_refs), and the reason names it, unless the brief or prompt says
+                       `continues #N` or `replaces #N`, or the target works on the step. A pull request read that fails is
+                       a refusal. An override lifts it.
   message-time-matches-clock
                        deny. A send tool's message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
                        with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
@@ -301,16 +306,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unnamed spawn's id passes (decision agent-name-on-spawn). A missing or non-string `to`, an agent
                        name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
-  gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
-                       ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
-                       or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
-                       explicit GET and the merge tool pass. A local session skips it. An override lifts it.
-  records-page-ready   deny. Marking a pull request ready (MCP update_pull_request with draft false, or the shell
-                       `gh pr ready` without --undo) while its head's records page is stale, or when that read cannot run, in
-                       a repo that uses the merge tool. A base that is not the default branch, a head holding a
-                       Record-claim, a head behind the base, and a current page pass. It reads only a call that rule
-                       ready-mcp-mark-guard could not judge (no transcript, an unreadable one); a call with a pass for the head reads no page.
-                       (records-index-at-merge)
+  gh-write-cloud       deny. In a cloud session, a `gh api` POST that opens a pull request, unless the guard can read it
+                       whole as a draft with a non-blank body that names the session. Judged per segment from the command word.
+                       Every other gh write passes this rule and meets the same rules as on a computer. A local session skips
+                       it. An override lifts it. (gh-write-cloud)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -326,18 +325,13 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
                        pull request's current head (the merge tool's own pass line in the output of any Bash or PowerShell call, a wrapper script included, counts; a line the call's own text carries does not), in a repo that uses the merge tool. The head is read after the agent scan; a head
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
-                       A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
+                       A missing or unreadable transcript is not judged. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
-                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       by a cloud or desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
                        a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
                        the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
-  records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
-                       A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
-                       line, or the lane is stacked on a base that main has not merged. A commit that
-                       deletes the page passes only when the .gitignore that commit holds lists it.
-                       (records-index-at-merge)
   conflict-markers     deny. A `git commit` that would hold a start, a lone mid and an end conflict marker
                        line in one file's added lines, read with `git diff --check`: the index, or the working
                        tree (untracked files too) when `-a`, a pathspec or an earlier add reaches the file; a
@@ -379,7 +373,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
                        failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
-                       (10 s at most). (octopus-push-refused)
+                       (stopped only on silence). (octopus-push-refused)
   drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
                        (only `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
                        between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
@@ -425,9 +419,10 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
+  zsh-var-modifier     deny. Text: hooks/guard_zsh_var.py
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
-                       claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
+                       claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
                        brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
@@ -489,35 +484,22 @@ Other tools, in `judge` order:
                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
-  lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
-                       first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
+  lane-effort-pin      deny. A `create_session` call that is a lane start (a line of its prompt starts
+                       `Lane brief:`, whatever its tags: `is_lane_create_session`) whose `effort` field is not
                        exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
-                       the whole brief, the Grant line first. A lane tag is
-                       any tag that, stripped and casefolded, is `cs-build:lane`; `tags` may be a
-                       string. A brief line is read from that one line only, never a later or fenced one
+                       the whole brief, the Grant line first. The step is read from the first line after it only
                        (`lane_brief_first_line`). A call that is no lane start passes. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
-  lane-repo-tag        deny. A `create_session` call that is a lane start (as for lane-effort-pin) and no tag
-                       that names the calling checkout's GitHub `owner/name` as the roadmap reads a repo tag
-                       (`repo_tag_names`): exact `cs-repo:` prefix, no strip, owner/name without case.
-                       The repo is `git_reads.github_repo`, shared with the roadmap build: the "github"
-                       key of the layout extras file's "roadmap" object first, else the last two
-                       segments of the origin's path (a scheme-less local path too), `.git` stripped;
-                       the host is never read. With no readable repo, any tag `cs-repo:<owner>/<name>`
-                       passes. A lane start with no tags at all is judged by the repo its `source_url` names
-                       (`LANE_SOURCE_HOST`, then owner/name; `lane_source_repo`) the same way; a start with tags
-                       is judged by its tags alone. The deny reason names the tag to add, and the source_url form.
-                       Runs after lane-effort-pin. An override lifts it. (agent-model-cap, session-tiers)
   lane-start-settings  deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose input has no
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
                        stripped, counts as missing. A call that is no lane start passes. The deny reason names both
-                       fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
+                       fields. Runs after lane-effort-pin. An override lifts it. (agent-model-cap)
   lane start, one pass
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
-                       lane-effort-pin, lane-repo-tag, lane-start-settings, then lane-step-dup
+                       lane-effort-pin, lane-start-settings, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
@@ -528,11 +510,11 @@ Other tools, in `judge` order:
                        reads its own call, so a read that fails open there fails open here. `bin/lane-start` prints
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
-  load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
-                       session's own shell or file write, when the machine is busy (lane starts only) or full. A
-                       lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
+  load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
+                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       it stops a background lint start at full and a heavy shell command at a busy CPU. The record's
+                       bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
+                       the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
@@ -640,7 +622,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -742,7 +724,7 @@ while True:
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies,
+            segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
@@ -774,12 +756,12 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
-            records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
+            DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, gh_folders, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
-            undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
+            undrafted_pr_create, uses_merge_tool, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
@@ -793,7 +775,7 @@ while True:
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_PLACE_RE, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -1207,6 +1189,8 @@ while True:
         )
         _loading = "guard_waiting_raw"
         import guard_waiting_raw  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_zsh_var"
+        import guard_zsh_var  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
         from guard_pages import (
@@ -1279,7 +1263,6 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1327,8 +1310,6 @@ while True:
             RUNNING_AGENT_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             running_agent_hit,
-            LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            lane_session_hit,  # glossary-ok: the pinned name of an existing function
             cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1475,7 +1456,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -1484,16 +1465,6 @@ LIFT_PASSED_REASON = (
     "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
     "write a new deadline through a write the owner approves. (decision agent-model-cap)"
 )
-
-
-def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str, unjudged) -> None:
-    """Rule records-page-ready, the one refuse() for both forms of the ready mark: a shell call (judge_shell) and the MCP
-    update_pull_request (judge). Marking a pull request ready while its head holds a stale records page, or while that page
-    cannot be read, is refused. Only the calls rule ready-mcp-mark-guard could not judge are read (`unjudged`, the out-list it
-    fills, run first); a call it judged reads no page. A call that marks nothing ready starts no process."""
-    hit = ready_page_hit(tool, tool_input, command, where, unjudged)
-    if hit:
-        refuse(tool, "deny", "records-page-ready", hit[0], hit[1])
 
 
 INLINE_CRASH_REASON = (
@@ -1526,6 +1497,45 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
             INLINE_DEPTH[0] -= 1
 
 
+def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
+    """Rule gh-write-cloud, a new pull request by `gh api`. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
+    as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
+    found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
+    cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
+    place = SUBSTITUTION_PLACE_RE
+    seen = set()
+
+    def whole(text, below):
+        """`text` with each cut text back in its place, for the check of what names a file."""
+        return place.sub(lambda m: "$(%s)" % whole(cuts[int(m[1])], int(m[1])) if int(m[1]) < below else m[0], text)
+
+    def judge(index, base, before, before_ends, ahead):
+        seen.add(index)
+        ends = []
+        segments = split_segments(cuts[index], ends)
+        folders = gh_folders(segments, base, ends)
+        spelled = [whole(part, index) for part in segments]
+        for number, seg in enumerate(segments):
+            if not seg.strip():
+                continue
+            held = [int(n) for n in place.findall(seg) if int(n) < index]
+            ran = ahead + spelled[:number]
+            beside = [whole(cuts[child], child) for child in held]   # each runs before the segment does
+            resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)
+            label = gh_write_of(resolved, raw, cwd, lambda at=number: folders(at), ran + beside, seg)
+            if label:
+                refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
+            for child in held:
+                if child not in seen:
+                    judge(child, lambda at=number: folders(at), before + segments[:number], before_ends + ends[:number],
+                          ran + [whole(cuts[other], other) for other in held if other != child])
+
+    judge(len(cuts) - 1, lambda: cwd, [], [], [])
+    for index in range(len(cuts) - 1):
+        if index not in seen:   # no segment holds it: the folder is unknown, and the whole command runs ahead
+            judge(index, lambda: None, [], [], [stripped])
+
+
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
                 transcript: str = "", agent: bool = False,
                 background: bool = False, description: str = "", payload=None,
@@ -1537,6 +1547,12 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
+
+    # 0a. A word zsh changes before it runs. First, so no later rule judges text that is not what runs. The typed
+    # call only: `bash -c`, `eval` and inline code run in another shell or are not read.
+    if typed and tool != "PowerShell":
+        guard_core.run_family_hits(("guard_zsh_var",), "first_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                                   cwd, session_id, role, transcript, raw, stripped, cmd)
 
     # 0b. A builder, test-author or record-writer's `git commit` or `git push` is judged on the diff it would send.
     if role:
@@ -1937,15 +1953,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if refusal:
         refuse(tool, "deny", "env-file", refusal + ". " + ENV_ADVICE, logged)
 
-    # 5b. A gh write in a cloud session (rule gh-write-cloud): the GitHub MCP tools and the merge tool write there.
-    # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
-    # refused form.
+    # 5b. A pull request opened by `gh api` in a cloud session (rule gh-write-cloud).
     if is_cloud():
-        for text, _in_message in _substitutions(stripped)[0]:
-            for seg in split_segments(text):
-                label = gh_write_of(seg) if seg.strip() else ""
-                if label:
-                    refuse(tool, "deny", "gh-write-cloud", GH_WRITE_CLOUD_REASON, "gh " + label)
+        _gh_write_refusal(tool, raw, stripped, cwd)
 
     # 5c. A command that prints other processes' full arguments (rule process-args). Judged per
     # command word from the parsed segments, so quoted text and a heredoc body never fire it.
@@ -1977,8 +1987,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "merge-confirm-repo", REPO_REASON, matched)
 
-    # 6a1'. A cloud `merge --ready` from a session whose own record is a lane's (rule merge-role-proof): after the repo proof, which names
-    # the repo first. Cost: one substring test per call, and a parse and a transcript read only on a ready flag.
+    # 6a1'. A cloud `merge --ready` from a lane (rule merge-role-proof): after the repo proof, which names
+    # the repo first. Cost: one substring test per call, and a parse and a checkout read only on a ready flag.
     matched = lane_ready_hit(stripped, transcript, cwd)
     if matched:
         refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
@@ -1986,8 +1996,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6a2. A push to the record branch from a session its own record does not prove triage, or a lane
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
-    # reaches it adds two git processes, one `git rev-list --parents` and one `git diff-tree --stdin` that reads
-    # every pushed commit's paths (and one `git symbolic-ref` when no cs-step tag names the slug); a triage push, any other session's push and a push to another branch read no diff.
+    # reaches it adds three git processes, one `git rev-list --parents`, one `git diff-tree --stdin` that reads
+    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage push, any other session's push and a push to another branch read no diff.
     matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
@@ -2002,21 +2012,11 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if unlinked:
         refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
 
-    # 6c. A lane commit of the generated records page (decision records-index-at-merge).
-    matched = records_page_hit(stripped, cwd)
-    if matched:
-        refuse(tool, "deny", "records-page", RECORDS_PAGE_REASON, matched)
-
     # 6c1. A ready mark by the shell form with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule
     # ready-mcp-mark-guard). Cost: a substring test per call; the parse of the call's ready text; a transcript read, the agent scan and a head read only on a `gh pr ready`.
-    unjudged = []
-    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw, unjudged=unjudged)
+    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw)
     if unproved:
         refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
-
-    # 6c1a. A pull request marked ready while its head holds a stale records page (rule records-page-ready), for the calls rule 6c1 could not judge
-    # (no transcript, an unreadable one, no merge tool, an MCP selector that is no number): one page read each. A call 6c1 judged reads no page.
-    refuse_ready_page(tool, {}, raw, cite_where, unjudged)
 
     # 6c1b. A push to the branch of a ready pull request whose CI run is running, queued or green (rule ready-pr-push). Cost: GitHub
     # reads only for a call that holds a `git push` in a merge-tool repo (one list read, plus one check-runs read when a ready pull
@@ -2057,7 +2057,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
     # git does not read as a trailer (rule drops-lines-trailer). Both sit here because one range read serves both.
     # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows a hit; none for a dry run, a main or master destination, or a
+    # `git fetch` (stopped only on silence) only when a range first shows a hit; none for a dry run, a main or master destination, or a
     # command with no push. The decision silent-undo-check-design holds the rest.
     rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
     if rule == "octopus-push":
@@ -2187,7 +2187,7 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
     worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
-    check."""
+    check, and the load brake asks it first, to leave such a shell or file write to its own rule."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
     floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
@@ -2350,12 +2350,12 @@ def judge(payload) -> None:
 
     # 8a. The rules that own an outward claude-code-remote call judge it before agent-no-remote-tools (8b), so an agent's call to
     # one of these tools gets the specific remedy. Each reads only its own tools, so none reorders with the spawn rules below.
-    # A trust-card call from a session whose own record is not proved untagged (rule trust-card-in-build).
-    trust_transcript = payload.get("transcript_path")
-    matched = trust_card_hit(tool, trust_transcript if isinstance(trust_transcript, str) else "")
+    # A trust-card call, from any session (rule trust-card-in-build).
+    matched = trust_card_hit(tool)
     if matched:
         refuse(tool, "deny", "trust-card-in-build", TRUST_REASON, matched)
 
+    trust_transcript = payload.get("transcript_path")  # the transcript path that the rules below read
     # An archive of a lane whose records pull request is still open, or whose record is unread (rule lane-closes-after-records).
     archive_agent = payload.get("agent_id")
     archived = archive_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "",
@@ -2363,7 +2363,7 @@ def judge(payload) -> None:
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
-    # A lane start (create_session tagged as a lane, made by a session) is judged by every lane-start rule at once and
+    # A lane start (a create_session with a Lane brief line, made by a session) is judged by every lane-start rule at once and
     # refused once, with each broken rule listed (lane_start_hits, refuse_lane_start). An agent's lane start is refused
     # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
     lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
@@ -2382,7 +2382,7 @@ def judge(payload) -> None:
         doubled = step_dup_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if doubled:
             refuse(tool, "deny", "lane-step-dup", doubled[1], doubled[0])
-        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if held:
             refuse(tool, "deny", "lane-step-dup", held[1], held[0])
         # A lane brief that names a bare session id (rule brief-ids-in-roster).
@@ -2440,17 +2440,22 @@ def judge(payload) -> None:
     if role_reason:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
-    # 9c. The machine-load brake: one read on a start call, and one on an agent's or a lane session's shell or file write.
-    # It runs before the Opus refusal, because a lifted refusal exits refuse() at once and would skip this deny.
+    # 9c. The machine-load brake: one read on a start call, and one on an agent's shell or file write.
+    # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
+    # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
-    if not load_reason and not lint_start_hit_of(tool, tool_input):
-        load_reason, load_matched = lane_session_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
         load_reason, load_matched = cpu_shell_hit(tool, tool_input)
+    brake_lifted = False
     if load_reason:
-        refuse(tool, "deny", "load-brake", load_reason, load_matched)
+        try:
+            vetoed = tool in SHELL_TOOLS + WRITE_TOOLS and never_lifted(payload, tool, tool_input, cwd)
+        except Exception:
+            vetoed = False
+        if not vetoed:
+            brake_lifted = refuse(tool, "deny", "load-brake", load_reason, load_matched, continue_on_lift=True)
 
     # 9d. The Opus ceiling: a spawn on Opus with no standing grant, or on Fable, is refused (decision agent-model-cap).
     # An override lifts it; so does a pass file on the spawn's own model for its role (the owner's held Opus or held Fable)
@@ -2500,19 +2505,16 @@ def judge(payload) -> None:
             refuse(tool, "deny", "merge-checks", merge_check_reason(verdict, detail),
                    "merge tool " + verdict)
 
-    # The MCP update tool marks a pull request ready with draft false (rule records-page-ready).
+    # The MCP update tool marks a pull request ready with draft false (rule ready-mcp-mark-guard).
     if tool == "mcp__github__update_pull_request":
-        # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged before the page read.
+        # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged first.
         matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
-        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
-        unjudged = []
-        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd, unjudged=unjudged)
+        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard).
+        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if unproved:
             refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
-        # The page read, only for the calls that rule could not judge.
-        refuse_ready_page(tool, tool_input, "", cwd, unjudged)
 
     # The MCP create tool carries its own `draft` field.
     if tool == "mcp__github__create_pull_request" and tool_input.get("draft") is not True:
@@ -2628,8 +2630,9 @@ def judge(payload) -> None:
                 refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
             # Last of the shell denies: a build or test run that no narrower rule refused goes through the compile queue.
             queue_reason, queue_matched = queue_required_hit(tool, tool_input)
-            if queue_reason:
-                refuse(tool, "deny", "load-brake", queue_reason, queue_matched)
+            # A brake lifted above covers this refusal of the same rule: a one-act grant is already spent.
+            if queue_reason and not brake_lifted:
+                refuse(tool, "deny", "load-brake", queue_reason, queue_matched, continue_on_lift=True)
             scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
         return
     if tool == SIM_MCP:

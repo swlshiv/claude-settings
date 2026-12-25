@@ -50,43 +50,57 @@ def ca_config(name, pointer_root):
     return cfg
 
 
-def ca_env(cfg):
+def ca_env(cfg, home=None):
+    """`home` names the user folder of a session with no CLAUDE_CONFIG_DIR, whose config folder `cfg` is `home`/.claude."""
     env = dict(os.environ)
     for name in ("CLAUDE_CODE_REMOTE", "PYTHONPATH", "CLAUDE_CODE_SESSION_ID"):
         env.pop(name, None)
     env["CLAUDE_CONFIG_DIR"] = cfg
+    if home:
+        env.pop("CLAUDE_CONFIG_DIR")
+        env["HOME"] = env["USERPROFILE"] = home
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
     return env
 
 
-def ca_hook(folder, mode, payload, cfg):
+def ca_hook(folder, mode, payload, cfg, home=None):
     """One run of the copy's reread_check.py in `mode`."""
     return subprocess.run([sys.executable, os.path.join(folder, "hooks", "reread_check.py"), mode],
-                          input=json.dumps(payload), capture_output=True, text=True, env=ca_env(cfg), timeout=120)
+                          input=json.dumps(payload), capture_output=True, text=True, env=ca_env(cfg, home), timeout=120)
 
 
-def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT):
+def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT, load=None, seconds=None,
+            home=None):
     """One call through the copy's guard.py, in session CA_SID. `where` is the folder the call runs from: the payload's
     cwd and the guard process's own working folder, so a relative script path resolves there, as in a session. None
     keeps the payload's cwd a folder that is not a git tree, and runs the guard process in cfg, so a relative
     transcript path resolves to the transcript the case wrote there.
-    `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out)."""
+    `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out).
+    `load` is a machine reading the call meets (LB_PROBE runs the guard); None leaves the host's. `seconds` fixes the
+    guard's clock at OV_T0 + seconds."""
     payload = {"tool_name": tool, "tool_input": tool_input, "cwd": where or NOGIT, "session_id": CA_SID}
     if transcript:
         payload["transcript_path"] = transcript
     if agent_id:
         payload["agent_id"] = agent_id
-    return subprocess.run(guard_start(os.path.join(folder, "hooks", "guard.py")), input=json.dumps(payload),
-                          capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where or cfg)
+    guard_file = os.path.join(folder, "hooks", "guard.py")
+    command = guard_start(guard_file)
+    if load is not None:
+        command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull, json.dumps({"mode": "judge", "reading": load})]
+    env = ca_env(cfg, home)
+    if seconds is not None:
+        env["LOCAL_TIME_NOW"] = ov_clock(seconds)
+    return subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=120,
+                          cwd=where or cfg)
 
 
-def ca_owed(folder, cfg):
+def ca_owed(folder, cfg, home=None):
     """PostCompact sets the flags, and a Read of the handoff clears the reread flag, so the audit is owed. Returns the
     audit flag's path, or '' with why when the flags do not read that way (a setup fault)."""
     handoff = os.path.join(cfg, "handoffs", CA_SID + ".md")
-    post = ca_hook(folder, "--post-compact", {"session_id": CA_SID}, cfg)
+    post = ca_hook(folder, "--post-compact", {"session_id": CA_SID}, cfg, home)
     read = ca_hook(folder, "--pre-read", {"session_id": CA_SID, "tool_name": "Read",
-                                          "tool_input": {"file_path": handoff}}, cfg)
+                                          "tool_input": {"file_path": handoff}}, cfg, home)
     with hu_config(cfg):
         flag = ph.audit_flag_path(CA_SID)   # the one home of the flag paths (precompact_handoff)
     if post.returncode != 0 or read.returncode != 0:

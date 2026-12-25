@@ -7,7 +7,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
 ("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
-page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
+page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and, for rule `item-home-step`, the two git starts that read the roadmap steps for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
     named_rulings(text, ids)      -> ids named by a `Based on (ruling):` line: the code allow of item 8
@@ -82,7 +82,7 @@ def install_path(*parts):
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 import cut_list  # noqa: E402  the one home of a cut list's total line
-from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
+from own_session import _CREATED_ID as SESSION_ID, local_session_id  # noqa: E402  the one home of the cloud and local session id shapes
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, WIDENING_DEFINITION  # noqa: E402  the one home of the gh logins and the widening definition
 
 PASS = ("", "")
@@ -1264,8 +1264,8 @@ def gh_login_hit(data) -> str:
 WHY_YOURS_LINE = re.compile(r"^\s*Why yours:[ \t]*\S", re.I | re.M)
 WHY_YOURS_LABEL = re.compile(r"^[ \t]*Why yours\b", re.I | re.M)
 TASK_REASON = ("A task is yours to hand over only when no session can do it. If the cloud refused the "
-               "act, ask a session on the owner's computer first (list_computer_folders, then "
-               "request_computer_folder). Then add a line to context that starts \"Why yours: "
+               "act, ask a session on the owner's computer first, by `mail send` or in your report to the "
+               "session that started you. Then add a line to context that starts \"Why yours: "
                "<the check that showed no session could do it>\".")
 
 
@@ -2719,7 +2719,8 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
     `owner` or the writer's own `session_id`; else None. `repo` is required whether or not the page's repo is
     known; with it unknown only the compare is skipped. An update is judged only when it carries `repo`, and one
     that carries `checked_with` without `repo` is refused; a str_replace (item_hit judges its field) and a closed
-    item pass. `session_id` is the writer's session record id (session_<x>), None for a local session."""
+    item pass. `session_id` is the writer's cloud record id (session_<x>), None for a local session, whose own
+    `local_<uuid>` is read from the env here."""
     if op not in ("set", "update") or not _open_decision(data, ("decision", "task")):
         return None
     if op == "update" and "repo" not in data:
@@ -2741,7 +2742,9 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return ("`repo` %s is not this page's repo, and `checked_with` is missing or not a session id. Ask that "
                 "repo's triage, coordinator or owner's-computer session whether the owner has ruled, then write its "
                 "session id in `checked_with`." % repo)
-    if checked in str(data.get("owner") or "") or (session_id and checked == session_id):
+    named = checked.lower()  # a uuid in capitals is the same session
+    writer = [own.lower() for own in (session_id, local_session_id(os.environ)) if own]
+    if named in str(data.get("owner") or "").lower() or named in writer:
         return ("`checked_with` is the session that files this item. Write the session id of the %s session that "
                 "checked, not the one that files the item." % repo)
     return None
@@ -2981,7 +2984,7 @@ CUT_NOTE = "%d more rulings that share words with the question, left out because
 UNVETTED_LINE = re.compile(r"^[ \t>*+-]*Unvetted:[ \t]*\S", re.I | re.M)
 UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
-INDEX_CAP, STEP_TOP, STEP_GIT_TIMEOUT, RULED_TOP = 800, 30, 10, 8
+INDEX_CAP, STEP_TOP, RULED_TOP = 800, 30, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
 # the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
@@ -3144,7 +3147,7 @@ def _read_steps(root):
         import ruled_store
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
-    records, state, bad = ruled_store.step_records(root, STEP_GIT_TIMEOUT)
+    records, state, bad = ruled_store.step_records(root)
     if bad:
         return {}, UNREADABLE + ": bad JSON in " + bad[0]
     return {slug: (rec.get("note"), rec.get("why")) for slug, rec in records.items()}, state

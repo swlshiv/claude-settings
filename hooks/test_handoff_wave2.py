@@ -81,6 +81,7 @@ a hook that does nothing. The Read spelling cases and the twin use the same live
 """
 import ast
 import collections
+import functools
 import importlib.util
 import itertools
 import json
@@ -96,8 +97,12 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py), for a handoff write's model judge
+from silent_child import silent_child  # noqa: E402  the one silent child under a short hang window (testing/silent_child.py)
+import _nowindow  # noqa: E402  the one no-window child start, where each hung read is swapped in
+import limits  # noqa: E402  the one home of the silence window row (hooks/limits.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of a guard's stdout line (tests/lift_line.py)
 from test_precompact_handoff import (  # noqa: E402
@@ -4934,8 +4939,9 @@ def case_opened_other_repo_pr_is_required():
 
 
 class StepClock(object):
-    """The synthetic clock of read_pr_states's budget: monotonic() moves 10 seconds a call, from 0, so a case sees the same
-    budget each run and waits for no clock. time() is a fixed moment. Every other attribute is the real time module's."""
+    """A synthetic clock for read_pr_states: monotonic() moves 10 seconds a call, from 0, so a total time on the reads is
+    spent after two of them, with no wait on a real clock. time() is a fixed moment. Every other attribute is the real
+    time module's."""
 
     def __init__(self):
         self.ticks = itertools.count(0, 10)  # next() is atomic under the GIL, so the read threads share one count
@@ -4950,39 +4956,47 @@ class StepClock(object):
         return getattr(time, name)
 
 
-def read_pr_states_in_process(c, numbers, max_ids, budget):
-    """hooks/reread_check.py read_pr_states, from the file under test (READ_CHECK), called in this process under case c's
-    stand-in gh. The synthetic clock is set on both modules that read it. -> (states, reads, why): states is the call's
-    result, reads the PR numbers the stand-in got, in call order. why names a failed load, and is "" after a load."""
+def load_reread_check():
+    """(module, why): hooks/reread_check.py loaded from the file under test (READ_CHECK). why is "" after a load."""
     try:
         spec = importlib.util.spec_from_file_location("reread_check_under_test", READ_CHECK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except Exception as e:
-        return None, [], "cannot load %s: %s" % (READ_CHECK, e)
+        return None, "cannot load %s: %s" % (READ_CHECK, e)
     if not hasattr(module, "read_pr_states") or getattr(module, "ph", None) is None:
-        return None, [], "%s has no read_pr_states, or no swlshiv_precompaction import" % READ_CHECK
-    clock = StepClock()
-    with mock.patch.dict(os.environ, c.env(), clear=True), mock.patch.object(module, "time", clock), \
-            mock.patch.object(module.ph, "time", clock):
-        states = module.read_pr_states(numbers, c.proj, max_ids=max_ids, budget=budget)
-    reads = [int(GH_STUB.key_of(argv)[1]) for argv in gh_calls(c) if pr_read(argv)]
+        return None, "%s has no read_pr_states, or no swlshiv_precompaction import" % READ_CHECK
+    return module, ""
+
+
+def read_pr_states_in_process(c, numbers, max_ids, clock=None):
+    """read_pr_states, called in this process under case c's stand-in gh, on `clock` for both modules that read the time
+    (None: the real clock). -> (states, reads, why): states is the call's result, reads the PR numbers the stand-in got,
+    in call order. why names a failed load, and is "" after a load."""
+    module, why = load_reread_check()
+    if why:
+        return None, [], why
+    before = len(gh_calls(c))
+    with mock.patch.dict(os.environ, c.env(), clear=True), mock.patch.object(module, "time", clock or time), \
+            mock.patch.object(module.ph, "time", clock or time):
+        states = module.read_pr_states(numbers, c.proj, max_ids=max_ids)
+    reads = [int(GH_STUB.key_of(argv)[1]) for argv in gh_calls(c)[before:] if pr_read(argv)]
     return states, reads, ""
 
 
 def pr_read_cap_row():
     """The cap row. 30 merged PRs, passed in descending order, with max_ids 5. The call reads the first 5 numbers passed and no
-    more, and each number past the cap stays None. The budget is far off, so only the cap binds. An empty list reads nothing."""
+    more, and each number past the cap stays None. An empty list reads nothing."""
     c = Case("pr-read-cap")
     try:
         numbers = list(reversed(range(5000, 5030)))
         gh_answers(c, {"#%d" % n: GH_MERGED for n in numbers})
-        empty, empty_reads, why = read_pr_states_in_process(c, [], 5, 1000)
+        empty, empty_reads, why = read_pr_states_in_process(c, [], 5)
         if not step("reread_check.read_pr_states is called from the file under test", why):
             return
         step("an empty list reads no PR and returns {}", "" if empty == {} and not empty_reads else
              "result %r, reads %r" % (empty, empty_reads))
-        states, reads, why = read_pr_states_in_process(c, numbers, 5, 1000)
+        states, reads, why = read_pr_states_in_process(c, numbers, 5)
         step("the cap reads the first 5 numbers passed, and no more (%d read)" % len(reads),
              "" if sorted(reads) == sorted(numbers[:5]) else "reads: %r" % sorted(reads))
         expect = {n: ("MERGED" if i < 5 else None) for i, n in enumerate(numbers)}
@@ -4992,21 +5006,83 @@ def pr_read_cap_row():
         c.cleanup()
 
 
-def pr_read_budget_row():
-    """The budget row. The same 30 merged PRs, max_ids 30, and a 25-second budget on the synthetic clock, which moves 10 a
-    call. The budget starts two reads, so exactly the two numbers read have a state. The rest are None, and no read starts
-    past the budget."""
-    c = Case("pr-read-budget")
+def pr_read_no_total_row():
+    """The no-total row. The same 30 merged PRs, max_ids 30, on the synthetic clock, which moves 10 seconds a call: every
+    number is read and is MERGED, however long the reads take in all. A failed read, which is no hung read, ends no group:
+    30 numbers that each answer HTTP 500 are all asked."""
+    c = Case("pr-read-no-total")
     try:
         numbers = list(reversed(range(5000, 5030)))
         gh_answers(c, {"#%d" % n: GH_MERGED for n in numbers})
-        states, reads, why = read_pr_states_in_process(c, numbers, 30, 25)
+        states, reads, why = read_pr_states_in_process(c, numbers, 30, clock=StepClock())
         if not step("reread_check.read_pr_states is called from the file under test", why):
             return
-        step("the 25-second budget starts 2 reads (%d made)" % len(reads), "" if len(reads) == 2 else "reads: %r" % reads)
-        stated = sorted(n for n in numbers if states.get(n) is not None)
-        step("only the numbers read have a state, and the rest are None",
-             "" if stated == sorted(reads) else "states on %r, reads %r" % (stated, sorted(reads)))
+        step("30 reads that pass 30 seconds in all are all made (%d made)" % len(reads),
+             "" if len(reads) == 30 else "reads: %r" % reads)
+        step("every number read is MERGED", "" if all(states.get(n) == "MERGED" for n in numbers) else
+             "states: %r" % states)
+        gh_answers(c, {"#%d" % n: GH_FAILS for n in numbers})
+        _states, reads, _why = read_pr_states_in_process(c, numbers, 30)
+        step("a failed read ends no group: all 30 failing numbers are asked (%d asked)" % len(reads),
+             "" if len(reads) == 30 else "reads: %r" % reads)
+    finally:
+        c.cleanup()
+
+
+def _is_gh(args):
+    return os.path.basename(str(args[0])).lower().split(".")[0] == "gh"
+
+
+def pr_read_hung_row():
+    """The hung rows, on the real hang stop with a short window (testing/silent_child.py). The first hung read ends the
+    group: of 10 numbers only the reads already running were started, and each number is unknown. Across repos, a hung
+    read in the first repo means the second is not read, and both pull requests stay required."""
+    c = Case("pr-read-hung")
+    try:
+        module, why = load_reread_check()
+        if not step("reread_check.read_pr_states is called from the file under test", why):
+            return
+        numbers = list(range(5000, 5010))
+        with mock.patch.dict(os.environ, c.env(), clear=True), silent_child(_nowindow, _is_gh) as reached:
+            states = module.read_pr_states(numbers, c.proj, max_ids=len(numbers))
+        step("a hung gh ends the group: at most the %d reads already running start (%d started)"
+             % (module.PROOF_WORKERS, len(reached)),
+             "" if 0 < len(reached) <= module.PROOF_WORKERS else "started: %d" % len(reached))
+        step("every number of a hung group is unknown", "" if states == {n: None for n in numbers} else
+             "states: %r" % states)
+        opened = [("101", "acme/widgets"), ("102", "acme/gears")]
+        with mock.patch.dict(os.environ, c.env(), clear=True), silent_child(_nowindow, _is_gh) as reached:
+            found = module.open_opened(opened, "", set(), c.proj)
+        step("a hung read in one repo ends the group: the next repo is not read (%d reads)" % len(reached),
+             "" if len(reached) == 1 else "started: %d" % len(reached))
+        step("both unread pull requests stay required",
+             "" if sorted(found) == ["acme/gears#102", "acme/widgets#101"] else "required: %r" % found)
+    finally:
+        c.cleanup()
+
+
+def repo_names_window_row():
+    """The repo-names read stops on the hook's silence window, not on a total: a read that takes 15 synthetic seconds and
+    answers is used."""
+    c = Case("repo-names-window")
+    try:
+        module, why = load_reread_check()
+        if not step("reread_check.repo_names is called from the file under test", why):
+            return
+        ci_wake = importlib.import_module("ci_wake")
+        given = []
+
+        def gh(args, cwd, timeout=ci_wake.READ_TIMEOUT, hang=None):
+            given.append(hang)
+            if hang is None and timeout < 15:
+                raise ci_wake.Unknown("timed out")
+            return 0, json.dumps([{"name": "Other"}]), ""
+
+        with mock.patch.object(ci_wake, "gh", gh):
+            names = module.repo_names(("acme", "widgets"), c.proj)
+        step("a repo list that takes 15 s and answers is used", "" if names == {"other"} else "names: %r" % names)
+        want = limits.limit("hook-read-silence-seconds")
+        step("the repo list read gets the hook's silence window", "" if given == [want] else "hang given: %r" % given)
     finally:
         c.cleanup()
 
@@ -5014,8 +5090,9 @@ def pr_read_budget_row():
 def case_drop_asks_once_per_distinct_id():
     """A cost pin, green on the old code and on the fix. A rewrite that drops two distinct PRs asks REST once for each, and
     no id twice. The repo-names read is not counted here: case_stand_and_names_reads_are_the_only_calls pins it. The PR read
-    behind it, read_pr_states in hooks/reread_check.py, has two limits, each on its own row: past max_ids a number is not
-    read, and past the budget the rest are not read. A number not read stays None, never a state."""
+    behind it, read_pr_states in hooks/reread_check.py, has one count limit: past max_ids a number is not read. It has no
+    total time: each read stops on the hook's silence window, and the first hung read ends the group. A number not read
+    stays None, never a state."""
     c = Case("cost-two")
     try:
         f = drop_flow(c, ("#3840", "#3841"))
@@ -5025,7 +5102,9 @@ def case_drop_asks_once_per_distinct_id():
                  "" if len(reads) == 2 else "PR reads: %r" % reads)
             step("no id is asked twice", "" if len({json.dumps(a) for a in reads}) == len(reads) else "a repeated read: %r" % reads)
         pr_read_cap_row()
-        pr_read_budget_row()
+        pr_read_no_total_row()
+        pr_read_hung_row()
+        repo_names_window_row()
     finally:
         c.cleanup()
 
@@ -5424,8 +5503,24 @@ def case_subdomain_host_marks_its_pr_foreign():
          "" if "#12" in foreign else "foreign: %r" % (foreign,))
 
 
+@functools.lru_cache(maxsize=None)
+def chosen_cases(only):
+    """The cases that may print `only`, the value of MUTATE_ONLY (case_runner_test.named_cases). One pass parses every
+    case function, so it is made once per run, not once per case."""
+    return frozenset(named_cases([fn for name, fn in globals().items() if name.startswith("case_") and callable(fn)]))
+
+
+def held_back(case):
+    """True when MUTATE_ONLY names a case that `case` cannot print."""
+    only = os.environ.get("MUTATE_ONLY")
+    return bool(only) and case not in chosen_cases(only)
+
+
 def run_case(case):
-    """Print the case's name, flushed, before it runs, so a run that hangs leaves the name of the case it stopped in."""
+    """Print the case's name, flushed, before it runs, so a run that hangs leaves the name of the case it stopped in.
+    Under MUTATE_ONLY, a case that cannot print that name does not run."""
+    if held_back(case):
+        return
     print("case: %s" % case.__name__, flush=True)
     case()
 
