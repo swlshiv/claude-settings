@@ -215,10 +215,11 @@ class MethodSafeRetry(unittest.TestCase):
         with unittest.mock.patch.object(merge, "sh", sh):
             self.assertEqual(lock.acquire("main", 600), "c1")
 
-    def merge_lost_reply(self, pr_reads, head="a" * 40, put_replies=None, during_wait=None):
+    def merge_lost_reply(self, pr_reads, head="a" * 40, put_replies=None, during_wait=None, after_puts=1):
         """Host.merge with every PUT answering a 502 and the PR reads `pr_reads` (one JSON dict per read, the last repeats). -> (puts, result or the stop raised).
         `put_replies`: the (rc, out) of each PUT in place of the 502, the last repeats; after one with rc 0 the PR reads merged.
-        `during_wait`: the PR fields that change while the tool pauses; a str is the raw reply of every PR read after a pause."""
+        `during_wait`: the PR fields that change while the tool pauses; a str is the raw reply of every PR read after a pause.
+        `after_puts`: the change waits for that many merge calls."""
         puts, reads, changed, raw = [], [], {}, []
         def pr_json(d):
             base = {"number": 7, "head": {"sha": head, "ref": "feat"}, "base": {"ref": "main"}, "state": "open", "merged": False, "mergeable": True,
@@ -239,6 +240,8 @@ class MethodSafeRetry(unittest.TestCase):
             return (0, r) if isinstance(r, str) else (0, pr_json(r))  # a str is the raw reply
         def pause(seconds):
             self.pauses.append(seconds)
+            if len(puts) < after_puts:
+                return
             if isinstance(during_wait, str):
                 raw[:] = [during_wait]
             else:
@@ -269,9 +272,9 @@ class MethodSafeRetry(unittest.TestCase):
     def test_a_merge_lost_to_a_502_that_reads_closed_unmerged_is_sent_once_and_stops(self):
         puts, got = self.merge_lost_reply([{}, {"state": "closed"}])
         self.assertEqual(puts, 1)
-        said = got[1] if isinstance(got, tuple) else str(got)
-        self.assertNotIn("network error", said.splitlines()[0], "a closed pull request is reported as a network error")
-        self.assertIn("is closed", said.splitlines()[0], "the stop does not say the pull request is closed")
+        self.assertIsInstance(got, merge.NetStop, "the closed pull request's stop returns as a refusal, which reverts the claim")
+        self.assertIn("closed", str(got), "the stop does not say the pull request is closed")
+        self.assertNotIn("Run again", str(got), "the stop tells the reader of a closed pull request to run again")
 
     def test_a_merge_lost_to_a_502_that_reads_open_is_resent_up_to_three_times(self):
         puts, got = self.merge_lost_reply([{}])
@@ -308,6 +311,17 @@ class MethodSafeRetry(unittest.TestCase):
                     self.assertNotIn("network error", str(got), f"'{words}' is reported as a network error")
                     self.assertIn(words, str(got), "the stop does not name what happened")
                     self.assertNotIn("no merge call was sent", str(got).lower(), "one merge call was sent, and the stop says none was")
+
+    def test_a_change_seen_after_two_merge_calls_does_not_miscount_them(self):
+        for wait, reply in (("rate", R429), ("502", self.ERR)):
+            for words, moved in (("base changed", {"base": {"ref": "integ"}}), ("head moved", {"head": {"sha": "b" * 40, "ref": "feat"}}),
+                                 ("reads BEHIND", {"mergeable_state": "behind"}), ("is closed", {"state": "closed"})):
+                with self.subTest(wait=wait, moved=words):
+                    puts, got = self.merge_lost_reply([{}], put_replies=[(1, reply)], during_wait=moved, after_puts=2)
+                    self.assertEqual(puts, 2, "scope: the change was not seen after two merge calls")
+                    self.assertIn(words, str(got), "the stop does not name what happened")
+                    for untrue in ("no merge call was sent", "one merge call was sent"):
+                        self.assertNotIn(untrue, str(got).lower(), "two merge calls were sent, and the stop says otherwise")
 
     def test_a_failed_read_before_the_resend_says_the_merge_may_have_landed(self):
         puts, got = self.merge_lost_reply([{}], during_wait="not json")
