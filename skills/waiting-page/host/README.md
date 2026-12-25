@@ -3,7 +3,7 @@
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
 
-Only the program of commit ba5bd1e47 is deployed, as the test page (decision `page-moves-off-claude-artifacts`, "The live test"). Main may hold newer code. Each later deploy needs the owner's grant.
+Only the program of commit cfa6f660 is deployed, as the test page, with the three `READ_` secrets set (decision `page-moves-off-claude-artifacts`, "The live test"; 11:23 CST Dec 25, 2026). Main may hold newer code. Each later deploy needs the owner's grant.
 
 ## Files
 

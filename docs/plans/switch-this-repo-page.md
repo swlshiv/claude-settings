@@ -19,7 +19,7 @@ This plan's own aim, not a ruling: no answer he saved on the old page is lost, a
 
 ## Premises
 
-- The deployed program (commit ba5bd1e47) has no mark-based sends, no `SEND_ONLY_ADDRS`, no `READ_` names and no `/repos`. Main has them. The switch needs a deploy. Read.
+- The deployed program (commit cfa6f660, deployed 11:23 CST Dec 25, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. Its host code equals origin/main's. The switch still needs one more deploy (His acts, step 3). Read.
 - With `SEND_ONLY_ADDRS = "*"`, a repo sends only when its record-branch mark is `hosted: true` (`takesSends`, `skills/waiting-page/host/core.mjs`, line 281). A deploy with `*` opens no Send. Read.
 - The old page's `noSends()` reads only `feed.takesSends` (`skills/waiting-page/page.html`, line 1932). It does not read the page's own mark. Build step A1 changes that. Read.
 - Setting `hosted: true` in the old page's `meta/page` freezes the old Send. The export then carries the answers, the mark and the view in one commit. Its push opens the new Send. Read.
@@ -104,7 +104,7 @@ Gate: A1 to A5 are on stable.
 
 ### His acts, one message and one paste
 
-1. The first paste, given at 06:46 CST Dec 25, 2026. It deploys the program, then sets the three `READ_` secrets in one `wrangler secret bulk` call, so the settings are never half set. `SEND_ONLY_ADDRS` is still the test address. Whether he has run it: unread.
+1. The first paste, given at 06:46 CST Dec 25, 2026. It deploys the program, then sets the three `READ_` secrets in one `wrangler secret bulk` call, so the settings are never half set. Run at 11:23 CST Dec 25, 2026: commit cfa6f660, and "3 secrets successfully created". `SEND_ONLY_ADDRS` is still the test address.
 2. One typed message, sent once after A1 to A5 are on stable. It names three acts: the Q3 reword (text in A6), the second deploy, and the switch.
 3. The second deploy, a paste he runs from a clean checkout at a named commit. It carries A4's settings. The switch needs this one more deploy. Until the mark is set, it opens no Send for claude-settings.
 
@@ -164,7 +164,7 @@ W5. List and export again, so a `hosted: false` commit sits on top. Then push fr
 
 ## Unread, unmeasured, unreconciled
 
-- Whether the first paste has run: unread.
+- The first paste ran at 11:23 CST Dec 25, 2026 (step 1 above). Its CPU use is unread (U2 in the page-move decision).
 - A throwaway marked repo with no act by him: unread.
 - Worker CPU on the 5.9 MB status and the 1.2 MB view: unmeasured.
 - Whether a republish reloads open tabs: unread.
