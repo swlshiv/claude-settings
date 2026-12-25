@@ -1,1 +1,0 @@
-- hook-key-phrase-pin-lost: `case_hook_key_limit_phrases_fall_through` in `hooks/test_decision_watch.py` loops over `dw.FAILOVER_PHRASES`, so dropping a phrase from the list keeps it green. The old literal copy caught that but broke the allow-list rule. A pin needs a copy that a check holds equal to the list (decision `copied-lists-fail`). Seen: 2026-12-17 x1

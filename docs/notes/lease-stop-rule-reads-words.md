@@ -1,1 +1,0 @@
-- lease-stop-rule-reads-words: the lane prompt says to stop if the take prints anything but `taken` or `own`, yet a healthy take prints a whole status line, and a first take also prints GitHub `remote:` lines. Keying the stop on exit code 0 would remove the doubt. Seen: 2026-12-20 x1

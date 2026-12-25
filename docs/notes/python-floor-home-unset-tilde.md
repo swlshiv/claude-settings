@@ -1,1 +1,0 @@
-- python-floor-home-unset-tilde: lint/check_python_floor.py makes a folder named `~` when HOME is unset (#4710 review). Seen: 2026-12-12 x1

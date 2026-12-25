@@ -1,1 +1,0 @@
-- pick-cite-quoted-status: A quoted pick (`> Pick: B`) and a status line (`Hold: lane 3`, `Decision: none needed`) are refused when they carry no cite. An owner override lifts the refusal (decision `owner-override`). Decision `pick-cites-ruling-before-send` (a pick cites its ruling before it is sent). Seen: 2026-12-10 x1

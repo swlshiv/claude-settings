@@ -1,1 +1,0 @@
-- lint-pass-close-replaced-claim: merge/merge.py lane_lint calls reopen_dropped (:4858) and open_named (:4690), which refuses a hand-in that names an open replaced pull request and closes nothing. close_replaced is called only from draft_step (merge/merge_ready_pass.py). docs/decisions/auto-mode-owner-acts.md no longer mentions close_replaced. Seen: 2026-12-03 x1

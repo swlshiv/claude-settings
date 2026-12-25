@@ -1,1 +1,0 @@
-- run-patch-forwarder-stand-in: `hooks/_nowindow.py` `_run_is_patched` reads a class stand-in whose `__getattr__` forwards to the real `subprocess.run`, or a code copy bound to `vars(subprocess)`, as the real run; no repo test uses either form (decision `judge-fail-alert`). Seen: 2026-12-17 x1

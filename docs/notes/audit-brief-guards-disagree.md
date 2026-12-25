@@ -1,1 +1,0 @@
-- audit-brief-guards-disagree: spawn-judge refuses an audit-type Explore brief that has no model and no `Audit:` line, and agent-role-model refuses model sonnet on an Explore. So the owner's standing second check after a compaction (fb-1912-9: Sonnet, no "Audit:") cannot spawn without his typed `override agent-role-model`. Seen: 2026-12-20 x1

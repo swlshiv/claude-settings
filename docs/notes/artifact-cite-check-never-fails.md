@@ -1,1 +1,0 @@
-- artifact-cite-check-never-fails: The artifact cite check never fails on roadmap finds. Seen: 2026-12-12 x1

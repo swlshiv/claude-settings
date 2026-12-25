@@ -1,1 +1,0 @@
-- mutate-shard-empty-under-since: PR 4804 (mutants added mode, merged): with `MUTATE_SINCE` set, a `MUTATE_SHARD` shard that holds no row exits 1 from `hooks/mutate_shared.py`. The since filter runs first, so a shard can end up empty. This is latent. Seen: 2026-12-14 x1

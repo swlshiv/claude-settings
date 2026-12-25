@@ -1,1 +1,0 @@
-- status-hold-test-no-read-check: StatusWriteHeld (merge/test_merge_audit_prs.py) asserts a non-zero exit, no label write, and a refusal that names question 37 only, with no target. It never asserts that no read ran, so a hold moved below audit_pulls (merge/merge_audit_prs.py) would still pass. Seen: 2026-12-02 x1

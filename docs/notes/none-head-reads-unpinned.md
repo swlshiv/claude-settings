@@ -1,1 +1,0 @@
-- none-head-reads-unpinned: the none-config workflow-file case in merge/test_merge.py (LocalConfirmNeedsProof) exempts every read under `commits/<head>/`, so a new head-state read under none would pass; pin one check-runs read and one status read. Seen: 2026-12-17 x1

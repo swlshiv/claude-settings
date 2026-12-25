@@ -1,1 +1,0 @@
-- checks-comment-one-day-trial: .github/workflows/checks.yml calls the queue trial "one-day" in the comment "Accepted gaps of the one-day merge queue trial" (on main too). The trial plan, docs/plans/merge-queue-trial-day.md, says the trial "runs until the owner says it is over". The comment is stale. Decision `merge-needs-current-base` (merge queue trial). Seen: 2026-12-14 x1

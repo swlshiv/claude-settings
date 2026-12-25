@@ -1,1 +1,0 @@
-- winpath-table-row-comment: the comment above `winpath_table` in `hooks/test_install_src.sh` (near line 5411) about rows C to E is wrong. Round 1 review of PR 4897 (step 3, Windows PATH in install.sh). Unfixed. Seen: 2026-12-16 x1

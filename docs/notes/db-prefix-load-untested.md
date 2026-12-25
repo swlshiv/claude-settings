@@ -1,1 +1,0 @@
-- db-prefix-load-untested: no test covers an old or missing hooks/shared_names.py when lint/_transcript.py _shared_names loads it; the fallback is a stderr line and no claude-artifacts db call read. Seen: 2026-12-07 x1

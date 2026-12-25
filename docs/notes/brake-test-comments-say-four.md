@@ -1,1 +1,0 @@
-- brake-test-comments-say-four: one comment and one test name in mods/session-board/session-board.test.mjs (about lines 1924 and 1968) still say four lines, and the comment about line 1620 gives 88, 90, 92 and 95; there are five: 82, 85, 88, 92 and 96. Decision: usage-brake Fix: reword at the next test edit. Until: 2026-12-28 Seen: 2026-12-14 x1

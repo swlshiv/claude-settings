@@ -1,1 +1,0 @@
-- pr4526-replied-after-set-form: PR 4526 (queued-send count): replied_after (lint/_transcript.py:451) has no caller in any file on origin/main. queued_send_cleared (lint/_transcript.py:547) repeats its reply loop (line 568). Seen: 2026-12-10 x1

@@ -1,1 +1,0 @@
-- pick-guard-steps-omit-lease: decision `guard-remedy-not-to-owner`, its pick guard owner route, says nothing about the writer coming from `lease/triage` (decision `questions-go-to-owner`). Seen: 2026-12-13 x1

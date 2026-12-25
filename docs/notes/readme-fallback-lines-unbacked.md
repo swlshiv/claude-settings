@@ -1,1 +1,0 @@
-- readme-fallback-lines-unbacked: README.md:126-130 state the main fallback (install.sh:502-507, fall_back_to_main) with no cite to the code or to a decision. Seen: 2026-12-17 x1

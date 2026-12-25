@@ -1,1 +1,0 @@
-- glossary-fence-drops-pass-rows: An unclosed fence, or a heading inside the glossary table, drops rows that show PASS (#4722 review). Seen: 2026-12-12 x1

@@ -1,1 +1,0 @@
-- pipe-wording-test-gap: No test pins the pipe wording for a refused, pending or far-off result. The pipe-naming test covers only a cut run that came through. Decision `spawn-searches-existing-builds`. Seen: 2026-12-13 x1

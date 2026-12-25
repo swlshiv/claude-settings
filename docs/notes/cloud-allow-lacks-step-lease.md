@@ -1,1 +1,0 @@
-- cloud-allow-lacks-step-lease: `merge/cloud_allow.json` covers `lease take` and `give back` for the four role leases only, so in a cloud lane the auto-mode classifier judges the step take. Whether it refuses is unmeasured. Seen: 2026-12-20 x1

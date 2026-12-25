@@ -1,1 +1,0 @@
-- express-path-ignores-pr-full: The express path (`--express`) in `merge/merge.py` ignores the scope flag `pr_full`. Seen: 2026-12-12 x1

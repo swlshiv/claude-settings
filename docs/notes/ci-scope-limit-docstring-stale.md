@@ -1,1 +1,0 @@
-- ci-scope-limit-docstring-stale: lint/test_ci_scope.py lines 249-250 say `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the selector may run. On origin/main nothing reads that variable: ci-scope.sh does not. The helper's setting at lines 363-365 and the comment at line 2978 name the same dead cap. Seen: 2026-12-20 x1

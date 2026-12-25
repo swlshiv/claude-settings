@@ -1,1 +1,0 @@
-- old-path-audit-refusal-unpinned: The audit helper command at the old path, `python3 hooks/precompact_handoff.py --audit-brief`, is not allowed by `audit_helper_allows` in hooks/reread_check.py, which accepts only the script's own name. No test runs that command. The handoff tests run the new path by default. Seen: 2026-12-13 x1

@@ -1,1 +1,0 @@
-- brake-window-name-test-weak: PR 4784 (brake reads the five-hour limit), round 2 review. `mods/session-board/session-board.test.mjs` checks the window name in a refusal for the five-hour window only, so a refusal that always named it would stay green. Seen: 2026-12-13 x1

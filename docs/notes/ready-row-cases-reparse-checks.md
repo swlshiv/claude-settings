@@ -1,1 +1,0 @@
-- ready-row-cases-reparse-checks: each helper call in `PreReadyDeclared` of `merge/test_lane_lint.py` parses `checks.yml` again, about 0.24 s a call and about 18 calls a class run (measured by the reviewer on a busy Mac). Seen: 2026-12-19 x1

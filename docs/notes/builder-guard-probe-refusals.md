@@ -1,1 +1,0 @@
-- builder-guard-probe-refusals: a builder reports two refusals it judged false (unverified): frozen-path refused a scratchpad script that held probe commands as text, and agent-full-lint refused a `GUARD_SECTIONS=` run that hooks/test_guard.py documents as a narrowing. Seen: 2026-12-19 x1

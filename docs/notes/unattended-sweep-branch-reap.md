@@ -1,1 +1,0 @@
-- unattended-sweep-branch-reap: branch reap reads local origin/* refs, not ls-remote. The run refreshes them with `fetch --prune --no-tags`. The fetch names one remote, so refs of other remotes stay stale, as do all refs after a failed fetch; branches are still reaped then. Decision: unattended-sweep-stops-proven-orphans Fix: none — rare and harmless. Seen: 2026-12-21 x1

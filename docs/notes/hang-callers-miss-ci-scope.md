@@ -1,1 +1,0 @@
-- hang-callers-miss-ci-scope: the list of `run_until_hang` callers in decision `hang-stop` (a run stops on a hang) leaves out the call in `.github/scripts/ci-scope.sh`. Seen: 2026-12-20 x1

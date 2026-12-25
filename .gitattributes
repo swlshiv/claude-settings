@@ -1,9 +1,0 @@
-* text=auto eol=lf
-bin/** text eol=lf
-githooks/** text eol=lf
-*.sh text eol=lf
-skills/impeccable/scripts/impeccable text eol=lf
-*.cmd text eol=crlf
-*.bat text eol=crlf
-# Debt notes merge by union (decision notes-merge-union). Only this path: records.md and catalog.md are generated, and main holds neither.
-docs/debts/notes.md merge=union

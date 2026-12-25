@@ -1,1 +1,0 @@
-- janitor-shim-not-counted-sweep: `recovery_act` (hooks/guard_stream.py, `JANITOR_SWEEP_TAIL`) spares a run only when its path ends in `janitor/sweep.py`. The `claude-janitor` shim (bin/claude-janitor) runs that sweep, but its argv names no such path, so the disk stop can end a run of the shim. Decision: machine-load-brake. Seen: 2026-12-13 x1

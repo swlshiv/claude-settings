@@ -1,1 +1,0 @@
-- audit-silence-unreadable-no-case: If hooks/limits.json cannot give `audit-silence-seconds`, the module-level read in hooks/reread_check.py sets the window to None, and the hold reads its agent as silent at once. No test reads that fallback. Seen: 2026-12-13 x1

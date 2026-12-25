@@ -1,1 +1,0 @@
-- housekeeping-review-nits: Review nits on PR 5069, the pull request that made the "Owner PR Housekeeping" row a pointer. No test in hooks/test_auto_mode_allow.py reads the case for a lane PR named ready after its last review (a grep for that wording finds none). The test message near line 1103 still says marking ready is bound to the integration PR. Seen: 2026-12-19 x1.

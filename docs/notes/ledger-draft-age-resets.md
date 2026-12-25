@@ -1,1 +1,0 @@
-- ledger-draft-age-resets: a draft's age in the ledger runs from `updated_at`, so any comment or label resets the clock. Pick F2 (an idle draft still goes red) is superseded by 38a (owner, 14:21 CST Dec 2, 2026) for a draft with no hold label: it shows no red and no label. Found in review round 2 of lane pr-state-is-on-the-pr. Decision: pr-ledger.

@@ -1,1 +1,0 @@
-- cancel-moved-group-ref: PR 4811 (queue cancels replaced runs, merged): a queue group ref that moves with no delete is not cancelled. This misses a cancel only. Seen: 2026-12-14 x1

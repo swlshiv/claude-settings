@@ -1,1 +1,0 @@
-- restore-after-rm-reads-removed: A git restore of a page after git rm still reads as removed (#4733 review). Seen: 2026-12-12 x1

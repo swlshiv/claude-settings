@@ -1,1 +1,0 @@
-- brief-subfolder-rulings: `rulings_block` in skills/project-ops/scripts/brief_from_step.py reads the store with `--repo` as given, so `--repo <subfolder>` prints `Rulings: unknown (store absent)`. Decision: none. Seen: 2026-12-19 x1

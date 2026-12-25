@@ -1,1 +1,0 @@
-- brake-failed-mark-repeats-stop: A failed `brake:<id>` store write repeats the stop prompt at the next reading, since `windDown` in `mods/session-board/hooks/register.mjs` sends the prompt before it writes the marker. Seen: 2026-12-13 x1

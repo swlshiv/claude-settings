@@ -1,1 +1,0 @@
-- ci-scope-shim-arm-uncovered: No case in lint/test_ci_scope.py names hooks/precompact_handoff.py. The shim exception (.github/scripts/ci-scope.sh line 75) and the shim arm (line 87) have no case. The walk test at line 903 checks only hooks/daily_note.py. Seen: 2026-12-13 x1

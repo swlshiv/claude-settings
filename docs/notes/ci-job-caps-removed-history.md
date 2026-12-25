@@ -1,1 +1,0 @@
-- ci-job-caps-removed-history: docs/decisions/ci-job-caps.md line 12 narrates removed caps as history: the checks-windows 60 min cap (provisional and unmeasured) and the 20 min install.sh cap, named HANG_SHORT_CAPS. That name is in no code on origin/main a998e47a326. The line should keep only the current rule. Seen: 2026-12-20 x1
