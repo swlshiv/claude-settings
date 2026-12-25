@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-24T23:19:26-06:00",
+ "id": "merge-lock-drop-expiry-fixes",
+ "title": "Remove the merge lock's time limit once five safety gaps are closed",
+ "why": "The owner ruled that the lock frees only when its holder is gone; as built it can stay held for ever or free a live holder.",
+ "source": "Net-value check of PR 5802, 23:19 CST Dec 24 (judge said land whole, refuter said hold; disputed parts do not land).",
+ "note": "Fix first: a lost reply on a cloud lock push; the pushed-head wait with no end under the lock; Linux process start time moving with a clock step; a cloud holder that no other machine can identify; proof that merge --unlock runs in a cloud session. Ruling own-merge-timers-to-liveness. Code on lane/merge-lock-liveness. The agreed safety parts go to lane/merge-lock-safety."
+}
