@@ -91,16 +91,6 @@
       "n": 1370,
       "note": "these can both be true?"
     },
-    "question-cost-check-strictness": {
-      "at": "2026-12-24T23:51:09.987Z",
-      "choice": "a",
-      "followup": true,
-      "item": "question-cost-check-strictness",
-      "label": "A: Unmeasured needs a reason",
-      "n": 1368,
-      "note": "ensure that who builds this runs a good plan refute round ",
-      "optionId": "unmeasured-with-reason"
-    },
     "reply-check-cut-limits": {
       "at": "2026-12-24T23:51:09.987Z",
       "choice": "none",
@@ -1728,73 +1718,6 @@
       "title": "May your typed override still put a third review on Opus?",
       "why": "It never prompts you, and your newer words say you can raise a model by asking."
     },
-    "question-cost-check-strictness": {
-      "added": "2026-12-24T22:12:00Z",
-      "context": "Goal: You never pick an option because of a cost that nobody checked.\nProblem (rule): On December 6 you approved a choice on a wrong cost, and a stricter check narrows a writing rule, so it needs your yes.\nBased on (notes): The question check asks only that each option has a gain and a loss, not where the loss came from.\nBased on (notes): The writing rule lets a cost with no measure stand.\nBased on (ruling): On December 6 you picked a first fix and asked for a plan for this stricter one.\nDeparts from: main lets a loss stand with no source \u2014 each loss would have to show where it came from.\nWaiting on: the stricter cost check, which is not built; a session builds it after your pick.",
-      "home": "option-cost-read-from-code",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-24T23:51:09.987Z",
-        "choice": "a",
-        "followup": true,
-        "note": "ensure that who builds this runs a good plan refute round "
-      },
-      "n": 1368,
-      "options": [
-        {
-          "gain": "The word unmeasured on its own gets refused.",
-          "how": "Each loss names its source, or says unmeasured plus what was checked and why that gave no answer, and gains stay unchecked.",
-          "id": "unmeasured-with-reason",
-          "key": "a",
-          "label": "Unmeasured needs a reason",
-          "lose": "The check cannot tell whether the stated search really happened, so a made-up reason would pass."
-        },
-        {
-          "gain": "The word unmeasured cannot be used as an escape.",
-          "how": "Each loss must point to code or a dated measurement, with no other way through, and gains stay unchecked.",
-          "id": "no-unmeasured",
-          "key": "b",
-          "label": "Ban unmeasured",
-          "lose": "A cost that nobody can measure yet may get a weak source stretched to fit."
-        },
-        {
-          "gain": "Less to build, and no question is refused over how its loss is worded.",
-          "how": "Only the line saying what happens today must point to the code, and losses are not checked.",
-          "id": "first-fix-only",
-          "key": "c",
-          "label": "Only your first fix",
-          "lose": "A wrong cost that nobody checked can still reach you."
-        }
-      ],
-      "rank": 29,
-      "rankAt": "2026-12-24T22:12:00Z",
-      "rankWhy": "It keeps the place of the card it replaces.",
-      "recommended": "a",
-      "replied": "2026-12-24T23:53:02Z",
-      "reply": "Recorded. The build starts with a plan and a refute round.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Unchecked costs",
-      "shown": [
-        {
-          "id": "unmeasured-with-reason",
-          "key": "a",
-          "label": "Unmeasured needs a reason"
-        },
-        {
-          "id": "no-unmeasured",
-          "key": "b",
-          "label": "Ban unmeasured"
-        },
-        {
-          "id": "first-fix-only",
-          "key": "c",
-          "label": "Only your first fix"
-        }
-      ],
-      "status": "open",
-      "title": "How strict should the check on a question's costs be?",
-      "why": "It keeps an honest way to say nobody knows, and refuses the word when it comes with nothing behind it."
-    },
     "reply-check-cut-limits": {
       "added": "2026-12-24T17:43:00-06:00",
       "context": "Goal: no limit stays that you did not choose.\nProblem (rule): on Dec 13 you let these four be tagged, and you have not said whether that names them as exceptions.\nBased on (notes): the reply checker reads at most 3000 characters, 200 per item, and caps two files; it refuses nothing (hooks/reply_judge.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main keeps the four cuts \u2014 No removes them.\nWaiting on: nothing stopped; the limits work goes on around it.",
@@ -2234,7 +2157,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-24T23:51:09.987Z",
+    "lastSend": "2026-12-25T00:21:52.254Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -2279,10 +2202,6 @@
     },
     "opus-third-review-override": {
       "read": "2026-12-25T00:03:06Z"
-    },
-    "question-cost-check-strictness": {
-      "filed": "2026-12-24T23:53:02Z",
-      "read": "2026-12-24T23:53:02Z"
     },
     "reply-check-cut-limits": {
       "read": "2026-12-25T00:03:44Z"

@@ -1,10 +1,23 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-25T00:22:13Z",
   "context": "Goal: You never pick an option because of a cost that nobody checked.\nProblem (rule): On December 6 you approved a choice on a wrong cost, and a stricter check narrows a writing rule, so it needs your yes.\nBased on (notes): The question check asks only that each option has a gain and a loss, not where the loss came from.\nBased on (notes): The writing rule lets a cost with no measure stand.\nBased on (ruling): On December 6 you picked a first fix and asked for a plan for this stricter one.\nDeparts from: main lets a loss stand with no source \u2014 each loss would have to show where it came from.\nWaiting on: the stricter cost check, which is not built; a session builds it after your pick.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "a",
+        "followup": true,
+        "note": "ensure that who builds this runs a good plan refute round "
+      },
+      "replied": "2026-12-24T23:53:02Z",
+      "reply": "Recorded. The build starts with a plan and a refute round."
+    }
+  ],
   "home": "option-cost-read-from-code",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:51:09.987Z",
+    "at": "2026-12-25T00:21:52.254Z",
     "choice": "a",
     "followup": true,
     "note": "ensure that who builds this runs a good plan refute round "
@@ -40,8 +53,6 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "It keeps the place of the card it replaces.",
   "recommended": "a",
-  "replied": "2026-12-24T23:53:02Z",
-  "reply": "Recorded. The build starts with a plan and a refute round.",
   "repo": "swlshiv/claude-settings",
   "short": "Unchecked costs",
   "shown": [
@@ -61,7 +72,7 @@
       "label": "Only your first fix"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How strict should the check on a question's costs be?",
   "why": "It keeps an honest way to say nobody knows, and refuses the word when it comes with nothing behind it."
 }
