@@ -1,1 +1,0 @@
-- ci-scope-hung-selector-untested: no case in lint/test_ci_scope.py runs the selector through bin/ci-job, the path that sets the CI default hang value (`hang_default` in bin/ci-job, lines 1067-1070). The one hang case, `test_a_silent_selector_stopped_as_a_hang_gives_all` (lines 2964-2975), sets VERDICT_HANG_SECONDS=2 itself. Seen: 2026-12-20 x1

@@ -1,1 +1,0 @@
-- winpath-test-real-reg-exe: `hooks/test_install_windows.sh` runs the real `reg.exe` on a throwaway key. Round 1 review of PR 4897 (step 3, Windows PATH in install.sh). Unfixed. Seen: 2026-12-16 x1

@@ -1,1 +1,0 @@
-- owner-wait-descriptive-you: False alarm, decision guard-remedy-not-to-owner (Owner check). lint/report_guard.py, about lines 1600-1627, counts a descriptive "you" after a waiting word as a wait on the owner, such as "when you open the app" and "does not need to wait for your pick". Seen: 2026-12-12 x1

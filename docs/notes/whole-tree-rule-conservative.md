@@ -1,1 +1,0 @@
-- whole-tree-rule-conservative: the whole-tree step rule in `lint/test_ci_scope.py` `DerivedRows` is conservative (only `hooks/test_nowindow.py` was shown to read every .py file), so slice B (derived job flags) should replace the typed whole-tree flags in `.github/scripts/ci-scope.sh` with a per-suite scope. Seen: 2026-12-19 x1

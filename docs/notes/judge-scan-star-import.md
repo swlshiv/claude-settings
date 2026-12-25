@@ -1,1 +1,0 @@
-- judge-scan-star-import: the coverage scan in `hooks/test_judge_fail_alert.py` misses `from override import *` then a bare `grant_override_ask(...)`, and `importlib.import_module("override").grant_override_ask`; no hook uses either form (decision `judge-fail-alert`). Seen: 2026-12-17 x1

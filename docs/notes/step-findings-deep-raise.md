@@ -1,1 +1,0 @@
-- step-findings-deep-raise: `step_findings` in `lint/check_artifact_cites.py` catches only ValueError, so a step nested thousands of levels deep raises RecursionError out of the check, before and after it moved to the shared step reader. Seen: 2026-12-19 x1

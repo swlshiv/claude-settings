@@ -1,1 +1,0 @@
-- prior-index-detached-head: the saved prior-work index keys on every ref tip, but `git for-each-ref` never lists a detached worktree HEAD, so a commit only that HEAD holds is missed; fix: add HEAD's sha to the tips in lint/search_claims.py `_prior_branches`. Seen: 2026-12-16 x1

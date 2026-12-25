@@ -1,1 +1,0 @@
-- lost-work-judge-flags: the after-merge model check of PR 5140 (the lost-work split) printed three unbacked lines, on the debt `draft-skips-moved-prose-cases` and decision `merge-split-by-family`. Nobody has checked them against the code. Seen: 2026-12-20 x1

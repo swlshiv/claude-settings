@@ -1,1 +1,0 @@
-- touched-tests-docstring-why: PR 4858 (temp folder test, unmerged): the docstring in `lint/test_touched_tests.py` drops why the import list sits before the forced `os` name. Seen: 2026-12-14 x1

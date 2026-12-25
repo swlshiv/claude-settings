@@ -1,1 +1,0 @@
-- judge-no-readable-verdict: the merge tool's after-merge prose judge (merge/merge_prose_judge.py) can end with lines unjudged under "no readable verdict", so those lines of a merged change get no stale or unbacked check: 5 lines at the merge of pull request 5317. Unmeasured: why the reply was unreadable. Seen: 2026-12-22 x1

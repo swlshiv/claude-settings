@@ -1,1 +1,0 @@
-- shoot-capture-protocol-error: the shoot fixture suite (job `checks-shoot`) failed in a merge queue run on `page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot` in the single-target case, and dropped PR 5070, which touches no shoot file (run 50554698706). Seen: 2026-12-19 x1

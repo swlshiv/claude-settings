@@ -1,1 +1,0 @@
-- cpu-wait-cached-pass: a lane lint whose saved PASS would be reused still waits for the CPU first, because the saved-pass read needs the tree made after the wait. Cost: one wait on a run that would read a file. Seen: 2026-12-07 x1

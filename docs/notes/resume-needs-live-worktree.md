@@ -1,1 +1,0 @@
-- resume-needs-live-worktree: a finished read-only agent's worktree is removed, so a resume of it is refused by worktree-home; spawn a fresh agent instead (seen 05:38 CST Nov 29). Home: rule roles-resume-by-name. Seen: 2026-11-29 x1

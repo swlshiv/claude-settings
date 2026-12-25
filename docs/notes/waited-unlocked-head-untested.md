@@ -1,1 +1,0 @@
-- waited-unlocked-head-untested: The moved-head check in `waited_unlocked` in `merge/merge.py` has no test. Seen: 2026-12-12 x1

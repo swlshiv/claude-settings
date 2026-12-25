@@ -1,1 +1,0 @@
-- heredoc-line-reads-as-ci-step: `steps_running` in `merge/test_lane_lint.py` also matches a line inside a heredoc that starts `python3 <script>`, so such a line would count as a CI step that runs the script. No case covers it. Seen: 2026-12-19 x1
