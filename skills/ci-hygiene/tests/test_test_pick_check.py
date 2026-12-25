@@ -820,7 +820,9 @@ class WhichProfile(ReportCase):
 
 def defect(ident, path, suite, argv=None):
     """One entry of `.github/known-defects.json`: the defect of `path` that the run of `suite` catches."""
-    return dict(id=ident, name=ident, file=path, old="a", new="b", argv=argv or ["python3", suite], classify="fail_line")
+    # copy-of: hooks/test_mutate_ci.py: its helper takes the old and new text and plants them in calc.py for a real replay, and an import of it loads two more suites
+    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b", "argv": argv or ["python3", suite],
+            "classify": "fail_line"}
 
 
 def dotted(ident, path, suite):
@@ -832,13 +834,13 @@ def dotted(ident, path, suite):
 class KnownDefects(unittest.TestCase):
     """The pick for the file of each planted defect of `.github/known-defects.json` holds the suite that catches it."""
 
-    def judged(self, name, picks, defects, parts=False, changed="src/a.py"):
+    def judged(self, name, picks, defects, parts=False, changed="src/a.py", tracked=()):
         """The finished check of a fixture whose one change is `changed`. `defects` is the list, raw text, or None for no
-        file. With `parts`, the profile is a `parts` one."""
+        file. With `parts`, the profile is a `parts` one. `tracked` names more files the fixture holds."""
         fixture = Fixture(name, picks)
         if defects is not None:
             fixture.put(".github/known-defects.json", defects if isinstance(defects, str) else json.dumps(defects))
-        fixture.commit(["src/b.py"], "the source and the defects")
+        fixture.commit(["src/b.py", *tracked], "the source and the defects")
         fixture.squash(changed)
         fixture.publish()
         profile = None
@@ -881,6 +883,15 @@ class KnownDefects(unittest.TestCase):
             _, done = self.judged("defects-words", {"src/a.py": [TESTS[0]]},
                                   [defect(ident, "src/a.py", "", ["python3", TESTS[0]] + more) for ident, more in words])
             self.assertEqual((done.returncode, lines(done, "stale-case")), (0, []), done.stdout + done.stderr)
+
+    def test_a_start_script_is_no_catcher(self):
+        _, done = self.judged("defects-script", {"src/a.py": [TESTS[0]]},
+                              [defect("by-script", "src/a.py", "", ["bash", "tools/run.sh"])], tracked=["tools/run.sh"])
+        said = done.stdout + done.stderr
+        stale = lines(done, "stale-case")
+        self.assertEqual((done.returncode, len(stale), lines(done, "pick-miss")), (2, 1, []),
+                         "an argv that names no test of the profile has no catcher:\n" + said)
+        self.assertIn("by-script", stale[0], said)
 
     def test_no_defect_file_is_said_in_one_line(self):
         _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
