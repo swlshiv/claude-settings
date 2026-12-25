@@ -2944,6 +2944,107 @@ class StrayTestProcessKeepTests(unittest.TestCase):
         self.assertEqual(self.signalled(moved_to=os.path.realpath(tempfile.gettempdir())), [],
                          "the pid was signalled though its folder changed after the first read")
 
+    GONE = os.path.join("claude-settings-test-temp", "1-gone")
+
+    def on_machine(self, platform, temp, cwds, found=None):
+        """(signals, starts) of one confirm pass on PLATFORM with TEMP as the temp folder, over CWDS
+        ({pid: folder}). `subprocess.run` answers `ps` and `lsof` and STARTS holds each argv. The `lsof`
+        answer spells a name as macOS `lsof` does under the caller's locale. FOUND stands in for the first
+        read. On Linux the /proc reads are stand-ins, and no pid gets a signal for real."""
+        signals, starts = [], []
+
+        def run(argv, *args, **kwargs):
+            starts.append(list(argv))
+            env = kwargs.get("env") or os.environ
+            locale = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "C"
+            utf8 = locale.lower().replace("-", "").endswith("utf8")
+
+            def spelled(path):  # a control character is always `^X`; other non-ASCII is `\xNN` outside UTF-8
+                return "".join("^" + chr(ord(c) + 64) if ord(c) < 32
+                               else c if utf8 or ord(c) < 128
+                               else "".join("\\x%02x" % byte for byte in c.encode("utf-8")) for c in path)
+
+            if argv[0] == "lsof":
+                pids = [int(argv[argv.index("-p") + 1])] if "-p" in argv else list(cwds)
+                out = "".join("p%d\nn%s\n" % (pid, spelled(cwds[pid])) for pid in pids)
+            elif "lstart=" in argv:
+                out = "Thu Dec 24 10:00:00 2026\n"
+            elif "ppid=" in argv:
+                out = "1\n"
+            elif "uid=" in argv:
+                out = "%d\n" % os.getuid()
+            else:
+                out = "".join("%d\n" % pid for pid in cwds)
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        patches = [(sweep.sys, "platform", platform), (sweep.subprocess, "run", run),
+                   (sweep.tempfile, "gettempdir", lambda: temp),
+                   (sweep, "send_signal", lambda pid: signals.append(pid) or True),
+                   (sweep, "list_all_pids", lambda: list(cwds)),
+                   (sweep, "_process_cwd_linux", cwds.get), (sweep, "_proc_start_ticks", lambda pid: self.START),
+                   (sweep, "_is_orphan_linux", lambda pid: True),
+                   (sweep, "_is_current_user_linux", lambda pid: True)]
+        if found is not None:
+            patches.append((sweep, "find_stray_test_processes", lambda: found))
+        with contextlib.ExitStack() as stack, mock.patch.dict(os.environ):
+            for name in ("LC_ALL", "LC_CTYPE", "LANG"):  # launchd sets PATH only
+                os.environ.pop(name, None)
+            for target, name, value in patches:
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return signals, starts
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_the_pass_starts_one_lsof_for_the_list_and_the_rest_per_match(self):
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        others = {pid: os.path.join(temp, "elsewhere") for pid in range(10, 15)}
+        for matches in (0, 1, 3):
+            cwds = dict(others)
+            cwds.update({self.PID + n: os.path.join(temp, self.GONE) for n in range(matches)})
+            for platform in ("darwin", "linux"):
+                with self.subTest(platform=platform, matches=matches):
+                    signals, starts = self.on_machine(platform, temp, cwds)
+                    self.assertEqual(len(signals), matches, "control: each match is signalled once")
+                    counted = {"lsof for the list": sum(a[0] == "lsof" and "-p" not in a for a in starts),
+                               "lsof per pid": sum(a[0] == "lsof" and "-p" in a for a in starts),
+                               "ps": sum(a[0] == "ps" for a in starts),
+                               "other": sum(a[0] not in ("ps", "lsof") for a in starts)}
+                    mac = platform == "darwin"
+                    self.assertEqual(counted, {"lsof for the list": 1 if mac else 0,
+                                               "lsof per pid": matches if mac else 0,
+                                               "ps": 4 * matches if mac else 0, "other": 0},
+                                     "process starts for %d matches: %r" % (matches, starts))
+
+    def escaped_folders(self):
+        """(temp, {what: folder}): existing test folders whose names macOS `lsof` escapes under launchd."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        folders = {what: os.path.join(temp, "claude-settings-test-temp", "1-live", name)
+                   for what, name in (("non-ASCII", "caf\u00e9"), ("control character", "a\x18b"))}
+        for folder in folders.values():
+            os.makedirs(folder)
+        return temp, folders
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_of_an_existing_folder_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        for what, folder in folders.items():
+            with self.subTest(what):
+                cwds = {self.PID: folder, self.PID + 1: os.path.join(temp, self.GONE)}
+                self.assertEqual(self.on_machine("darwin", temp, cwds)[0], [self.PID + 1],
+                                 "want only the deleted folder's pid: the %s folder exists" % what)
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_on_the_second_read_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        parent = os.path.dirname(folders["non-ASCII"])
+        for what, spelled in (("non-ASCII", "caf\\xc3\\xa9"), ("control character", "a^Xb")):
+            with self.subTest(what):
+                # The first read gave the escaped spelling; the second read's `lsof` gives it again.
+                first = [{"pid": self.PID, "start": 1798106400000, "cwd": os.path.join(parent, spelled)}]
+                self.assertEqual(self.on_machine("darwin", temp, {self.PID: folders[what]}, found=first)[0], [],
+                                 "the %s folder exists, and the second read's name was taken as gone" % what)
+
 
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
     """`sweep_repo` must never record a decision against the clone's one primary checkout, NO
