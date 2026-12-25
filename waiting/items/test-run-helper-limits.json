@@ -1,13 +1,26 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-25T00:29:23Z",
   "context": "Goal: every limit on your sessions is one you have agreed to.\nProblem (rule): these two are in force without your clear yes.\nBased on (notes): no session may start a test run by hand on a proposed change that already shows one, which a session chose.\nBased on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these two limits stay.\nDeparts from: main has both limits \u2014 option b changes or drops the ones you name.\nWaiting on: the review of your limits; the session running it records your pick.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\"Based on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\n\" why?\n"
+      },
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Helpers cannot start helpers because a finished nested helper's notice can go to the wrong place and stall the one waiting. A setting from Sep 16 removes the tool itself, so your override, which lifts only our own checks, has nothing to lift. New sessions are blocked by one of our checks, added after helpers made stray sessions on Nov 7, so your override lifts that one. The Claude Code bug behind the setting was still open today. I found no words of yours approving the setting, and I would still keep both."
+    }
+  ],
   "home": "grants-list-rulings-dec21",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:47:40.282Z",
-    "choice": "none",
+    "at": "2026-12-25T00:28:08.534Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "\"Based on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\n\" why?\n"
+    "note": ""
   },
   "n": 1367,
   "options": [
@@ -32,8 +45,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "The grants interview is asking it now.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:06Z",
-  "reply": "Helpers cannot start helpers because a finished nested helper's notice can go to the wrong place and stall the one waiting. A setting from Sep 16 removes the tool itself, so your override, which lifts only our own checks, has nothing to lift. New sessions are blocked by one of our checks, added after helpers made stray sessions on Nov 7, so your override lifts that one. The Claude Code bug behind the setting was still open today. I found no words of yours approving the setting, and I would still keep both.",
+  "replied": "2026-12-25T00:29:23Z",
+  "reply": "Recorded: both limits stay.",
   "repo": "swlshiv/claude-settings",
   "short": "Test run, helper limits",
   "shown": [
@@ -48,7 +61,7 @@
       "label": "Change one"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the limits on hand-started test runs and on helpers?",
   "why": "Each one guards against wasted runs or stray sessions."
 }

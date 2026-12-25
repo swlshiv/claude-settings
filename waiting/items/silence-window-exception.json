@@ -1,13 +1,26 @@
 {
   "added": "2026-12-24T17:43:00-06:00",
   "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped, and checks inside a session use 60 (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "this has long since been fixed i believe do a bin prior work search on it if it hasn't been fixed im sure theres prs open on it recently even"
+      },
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "No, it is not fixed: main still stops a run after 600 seconds with no output and no work. What you may remember removed the total time limits on CI runs, and this silence stop took their place; checks inside a session later got 60 seconds. No open pull request changes the 600, and the first limit removal (pull request 5770) keeps it. I found no words of yours naming 600, so the question stands. My card was wrong in one point: a stuck run that stays busy is not caught."
+    }
+  ],
   "home": "fixed-number-limits-census",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:51:09.987Z",
-    "choice": "none",
+    "at": "2026-12-25T00:28:08.534Z",
+    "choice": "b",
     "commentOnly": true,
-    "note": "this has long since been fixed i believe do a bin prior work search on it if it hasn't been fixed im sure theres prs open on it recently even"
+    "followup": true,
+    "note": "theres a hung thing i believe that's supposed to have supercedede this"
   },
   "n": 1375,
   "options": [
@@ -32,8 +45,8 @@
   "rankAt": "2026-12-24T17:43:00-06:00",
   "rankWhy": "The limits work asks it.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:44Z",
-  "reply": "No, it is not fixed: main still stops a run after 600 seconds with no output and no work. What you may remember removed the total time limits on CI runs, and this silence stop took their place; checks inside a session later got 60 seconds. No open pull request changes the 600, and the first limit removal (pull request 5770) keeps it. I found no words of yours naming 600, so the question stands. My card was wrong in one point: a stuck run that stays busy is not caught.",
+  "replied": "2026-12-25T00:29:42Z",
+  "reply": "Recorded: no fixed number stays. You may mean the hang stop that replaced the total time limits; a session is checking that now, and I will say here what it finds.",
   "repo": "swlshiv/claude-settings",
   "short": "600 s silence limit",
   "shown": [

@@ -1,13 +1,26 @@
 {
   "added": "2026-12-24T22:09:00Z",
+  "closed": "2026-12-25T00:29:42Z",
   "context": "Goal: Every time limit in the automatic checks says truthfully who chose it.\nProblem (rule): Seven time margins are labelled as your picks, but you picked no number, and your rule on fixed numbers does not clearly allow them.\nBased on (notes): On Dec 5 you asked for whatever is generous for now, and a session then chose 30 or 90 seconds.\nBased on (notes): The record says whether your words allow these numbers is not decided.\nDeparts from: main labels all seven as your picks \u2014 option a relabels them as chosen by a session under your words, and option b puts in your numbers.\nWaiting on: nothing is stopped; a session changes the labels after your pick.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "these are not eligible named exceptions they'd fail today"
+      },
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "You are right: you never named any of the seven, so under your Dec 24 ruling they go, and I recorded that. Just deleting them would be worse, since the app would cut a hung check at 10 minutes and let the act through. The hang stop cannot simply replace them, because its normal wait is also 10 minutes. A session has to design a replacement; the limit removal under way (pull request 5770, mail only so far) does not cover these. Neither A nor B fits any more."
+    }
+  ],
   "home": "judge-limits-drawn-down-to-measure",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:47:40.282Z",
+    "at": "2026-12-25T00:28:08.534Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "these are not eligible named exceptions they'd fail today"
+    "note": "ok so wouldn't that mean this question should be closed?"
   },
   "n": 1357,
   "options": [
@@ -32,8 +45,8 @@
   "rankAt": "2026-12-24T22:09:00Z",
   "rankWhy": "Nothing is stopped; label hygiene only.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:06Z",
-  "reply": "You are right: you never named any of the seven, so under your Dec 24 ruling they go, and I recorded that. Just deleting them would be worse, since the app would cut a hung check at 10 minutes and let the act through. The hang stop cannot simply replace them, because its normal wait is also 10 minutes. A session has to design a replacement; the limit removal under way (pull request 5770, mail only so far) does not cover these. Neither A nor B fits any more.",
+  "replied": "2026-12-25T00:29:42Z",
+  "reply": "Yes, closed. The seven margins go, and a design for the replacement is in work.",
   "repo": "swlshiv/claude-settings",
   "short": "Seven time margins",
   "shown": [
@@ -48,7 +61,7 @@
       "label": "I name the numbers"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May seven time margins stay under your \"be generous\" words?",
   "why": "Your Dec 5 words already asked for generous numbers, and these are well above what the record estimates the work needs."
 }

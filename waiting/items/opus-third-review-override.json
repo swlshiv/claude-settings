@@ -1,13 +1,26 @@
 {
   "added": "2026-12-24T17:01:00-06:00",
+  "closed": "2026-12-25T00:29:23Z",
   "context": "Goal: reviews run on the model you chose, and nothing prompts you about it.\nProblem (rule): two things you said point different ways on whether your own override may still lift this, so only you can say.\nBased on (notes): on Nov 13 you said there is no Opus third review and nothing should try for one or say it can.\nBased on (notes): on Dec 13 you said you can always raise a model just by asking.\nBased on (read): the model record on main says your typed override lifts the third-review refusal (docs/decisions/agent-model-cap.md).\nDeparts from: main lets your typed override put a third review on Opus \u2014 option b makes the refusal final.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "these can both be true?"
+      },
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Yes, both can be true. No session asks you for an Opus third review, tries for one, or says it can have one. A third review still runs on Opus if you name Opus for it or type your override. The merge tool will not record one, so the official third review stays Sonnet. Only some wording in the model record needs changing; pick A to confirm."
+    }
+  ],
   "home": "role-md-no-override-opus",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:47:40.282Z",
-    "choice": "none",
+    "at": "2026-12-25T00:28:08.534Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "these can both be true?"
+    "note": ""
   },
   "n": 1370,
   "options": [
@@ -32,8 +45,8 @@
   "rankAt": "2026-12-24T17:01:00-06:00",
   "rankWhy": "Nothing waits on it; it settles an old draft's leftover.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:06Z",
-  "reply": "Yes, both can be true. No session asks you for an Opus third review, tries for one, or says it can have one. A third review still runs on Opus if you name Opus for it or type your override. The merge tool will not record one, so the official third review stays Sonnet. Only some wording in the model record needs changing; pick A to confirm.",
+  "replied": "2026-12-25T00:29:23Z",
+  "reply": "Recorded: your override keeps working. A session fixes the wording in the model record.",
   "repo": "swlshiv/claude-settings",
   "short": "Opus third review",
   "shown": [
@@ -48,7 +61,7 @@
       "label": "Make the refusal final"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May your typed override still put a third review on Opus?",
   "why": "It never prompts you, and your newer words say you can raise a model by asking."
 }

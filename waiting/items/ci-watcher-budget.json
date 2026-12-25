@@ -1,13 +1,26 @@
 {
   "added": "2026-12-24T17:43:00-06:00",
+  "closed": "2026-12-25T00:29:42Z",
   "context": "Goal: a session hears its checks finish, and no limit stays that you did not choose.\nProblem (rule): on Nov 6 you named the watcher an exception to your timer rule, and you have not said whether that covers its time budget.\nBased on (notes): the watcher stops after 3300 seconds and says the run is still going (hooks/ci_wake.py).\nBased on (read): the record of your Nov 6 pick states that budget (docs/decisions/ci-wait-reads-run-status.md:41).\nDeparts from: main keeps the budget \u2014 No removes it and needs a new design.\nWaiting on: nothing stopped; the limits work goes on around it.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Pretty sure this one is a named ntoed exception because it keeps cache warm?"
+      },
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Partly. The check watcher is your named exception to your no-timer rule (Nov 6 and Dec 6), and both cards showed the 55 minutes only as background. I found nothing that ties this number to the cache: your Nov 11 cache pick is a different 55 minutes, how long a session waits before it checks a test run itself. On Dec 23 this number was set aside, and the record still says it has no basis. Press Yes to name it as an exception too."
+    }
+  ],
   "home": "fixed-number-limits-census",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:51:09.987Z",
+    "at": "2026-12-25T00:28:08.534Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Pretty sure this one is a named ntoed exception because it keeps cache warm?"
+    "note": "i see then probe first"
   },
   "n": 1377,
   "options": [
@@ -32,8 +45,8 @@
   "rankAt": "2026-12-24T17:43:00-06:00",
   "rankWhy": "The limits work asks it.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:44Z",
-  "reply": "Partly. The check watcher is your named exception to your no-timer rule (Nov 6 and Dec 6), and both cards showed the 55 minutes only as background. I found nothing that ties this number to the cache: your Nov 11 cache pick is a different 55 minutes, how long a session waits before it checks a test run itself. On Dec 23 this number was set aside, and the record still says it has no basis. Press Yes to name it as an exception too.",
+  "replied": "2026-12-25T00:29:42Z",
+  "reply": "Closed for now: probe first. A new card comes with figures on how long the watched checks take.",
   "repo": "swlshiv/claude-settings",
   "short": "Check watcher budget",
   "shown": [
@@ -48,7 +61,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the 55-minute budget of the check watcher?",
   "why": "Without it the watcher can be cut silently."
 }
