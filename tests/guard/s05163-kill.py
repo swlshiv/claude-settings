@@ -552,6 +552,7 @@ for _name, _command, _tool in (
      'Get-Process | ? { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
     ("the where alias with a script block",
      'Get-Process | where { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
+    ("Where-Object on ProcessName", "Get-Process | Where-Object ProcessName -eq node | Stop-Process", "PowerShell"),
 ):
     sh("kill win-form: %s is refused" % _name, _command, "deny", "machine-wide-kill", tool=_tool, cwd=NOGIT)
 for _name, _command, _tool in (
@@ -567,6 +568,9 @@ for _name, _command, _tool in (
      "Stop-Process -Id (Get-Process -Id 4711).Id", "PowerShell"),
     ("the PowerShell kill alias by id", "kill -Id 4711", "PowerShell"),
     ("a listing by name, then a stop by id", "Get-Process node; Stop-Process -Id 4711", "PowerShell"),
+    ("a listing by name, then a pipe by id",
+     "Get-Process node; Get-Process -Id 4711 | Stop-Process", "PowerShell"),
+    ("Where-Object on the id", "Get-Process | Where-Object Id -eq 4711 | Stop-Process", "PowerShell"),
     ("the pipe form held in a PowerShell string",
      'Write-Output "Get-Process node | Stop-Process"', "PowerShell"),
     ("an echo of the text", 'echo "taskkill //IM x"', "Bash"),
