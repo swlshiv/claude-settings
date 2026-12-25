@@ -12,6 +12,7 @@ merge.py loads as `merge._mr`: a case that patches a name that code reads itself
 Cost: the same process as test_merge.py, with its import-time setup.
 """
 import base64
+import contextlib
 import io
 import json
 import os
@@ -97,11 +98,13 @@ class MainRunsHost(FakeHost, merge.Host):
     `named_checks`: the (name, state, head) rows check_state reads. `job_logs`: job id -> the text `actions/jobs/N/logs` returns; a job with none is a 404. `required`: the merge.requiredChecks the real Host holds, "protection" by default.
     `head_runs`: head sha -> the workflow runs a head's runs read (`actions/runs` with `head_sha`, Host.runs) answers; a head with none reads empty.
     `history`: main's commits, oldest first, which `compare/A...B` reads: the commits after A up to B, 250 at most as GitHub gives them, with `total_commits` counting all.
-    `compare_fail`: every compare read fails with this text."""
+    `compare_fail`: every compare read fails with this text.
+    Each listed commit, and `commits/<sha>`, carries `parents` and `commit.message`: `parents` sha -> its parent shas, first parent first (a commit not in it has the
+    commit before it in `history`); `messages` sha -> its message."""
     base_state = getattr(merge.Host, "base_state", None)
 
     def __init__(self, root, other, main_runs, jobs, runs_fail=None, jobs_fail=None, jobs_fail_of=None, texts=None, text_fail=None, pulls=None, heads=None, changed=None,
-                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None, head_runs=None, history=(), compare_fail=None):
+                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None, head_runs=None, history=(), compare_fail=None, parents=None, messages=None):
         FakeHost.__init__(self, root, other)
         self.required = required  # base_state branches on it; "protection" is what the real Host gets for a protected main (merge.MERGE_DEFAULTS)
         self.ignore, self.cwd, self.warned = {}, root, set()
@@ -115,6 +118,12 @@ class MainRunsHost(FakeHost, merge.Host):
         self.named_checks, self.job_logs = list(named_checks or []), dict(job_logs or {})
         self.head_runs = dict(head_runs or {})
         self.history, self.compare_fail = list(history), compare_fail
+        self.commit_parents, self.messages = dict(parents or {}), dict(messages or {})
+
+    def commit_row(self, sha):
+        at_ = self.history.index(sha)
+        parents = self.commit_parents.get(sha, self.history[max(at_ - 1, 0):at_])
+        return {"sha": sha, "parents": [{"sha": x} for x in parents], "commit": {"message": self.messages.get(sha, "")}}
 
     def compare(self, spec):
         if self.compare_fail:
@@ -124,7 +133,7 @@ class MainRunsHost(FakeHost, merge.Host):
             return 1, "HTTP 404: Not Found"
         after = self.history[base + 1:head + 1]
         status = "ahead" if head > base else "identical" if head == base else "behind"
-        return 0, json.dumps({"status": status, "total_commits": len(after), "commits": [{"sha": x} for x in after[:250]]})
+        return 0, json.dumps({"status": status, "total_commits": len(after), "commits": [self.commit_row(x) for x in after[:250]]})
 
     def file_at_head(self, rel, extra, fields):
         """`contents/<path>` read at a head: the ref is a field or a query. Raw when the Accept header asks for raw, else the JSON reply with base64 content."""
@@ -144,6 +153,8 @@ class MainRunsHost(FakeHost, merge.Host):
             self.reads.append(rel)
         if rel.startswith("compare/"):
             return self.compare(rel[len("compare/"):].split("?")[0])
+        if rel.startswith("commits/") and rel[len("commits/"):] in self.history:
+            return 0, json.dumps(self.commit_row(rel[len("commits/"):]))
         if rel.startswith("contents/"):
             return self.file_at_head(rel, extra, fields or {})
         m = re.fullmatch(r"actions/jobs/(\d+)/logs", rel)
@@ -2385,6 +2396,7 @@ class MainRunVerdict(tm.Env):
         """-> (exit code, output, outcome word, verdict line) of `merge --main-run <sha>` on a host that serves `runs`, `jobs` and `reads`.
         An argparse refusal is kept as the exit code, so the case fails on its missing verdict line."""
         jobs = {run: [{"id": 70000 + run * 10 + i, **row} for i, row in enumerate(rows)] for run, rows in jobs.items()}  # every job row has an id, as GitHub gives it; a red job keeps its own
+        reads.setdefault("history", list(dict.fromkeys(r["head_sha"] for r in reversed(runs) if r["event"] == "push")))  # no history given: one merge per push
         self.host = MainRunsHost(self.co, self.other, runs, jobs, **reads)
         out, err = io.StringIO(), io.StringIO()
         try:
@@ -2615,11 +2627,18 @@ class MainRunVerdict(tm.Env):
     def green_jobs(self):
         return [main_job("scope", "success"), main_job("checks", "success", 20)]
 
-    def test_a_merge_with_no_push_run_reads_superseded_when_its_covering_run_is_green(self):
+    def test_a_merge_with_no_push_run_reads_green_when_its_covering_run_is_green(self):
+        """A green main run wakes the session that merged (ruling of 15:06 CST Dec 19 2026), so a covered commit reads the covering run's own green, never superseded."""
         runs, jobs, reads = self.shared_push("success", self.green_jobs())
-        _rc, text, _word, line = self.judged("superseded", self.NEW_SHA, runs, jobs, **reads)
+        _rc, text, _word, line = self.judged(self.GREEN, self.NEW_SHA, runs, jobs, **reads)
         self.assertIn(f"run {self.LATER}", line, "the line does not name the covering run:\n" + text)
+        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
         self.assertEqual(len([r for r in self.host.reads if r.startswith("compare/")]), 1, f"not one compare read: {self.host.reads}")
+
+    def test_a_merge_with_no_push_run_reads_no_verdict_when_its_covering_run_ran_no_suite(self):
+        runs, jobs, reads = self.shared_push("success", [main_job("push-skip", "success"), main_job("checks", "skipped")])
+        _rc, text, _word, line = self.judged(self.NO_VERDICT, self.NEW_SHA, runs, jobs, **reads)
+        self.assertIn("several merges", line, "the line does not say that the run covers several merges:\n" + text)
 
     def test_a_merge_with_no_push_run_reads_the_first_red_of_its_covering_run_and_says_it_covers_several_merges(self):
         runs, jobs, reads = self.shared_push("failure", [main_job("scope", "success"), self.red_job("checks", 9102)])
@@ -2639,14 +2658,14 @@ class MainRunVerdict(tm.Env):
         _rc, text, _word, line = self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, **reads)
         self.assertRegex(line, ci_wake.RUN_STILL_GOING, "the watcher does not read the line as a run still going:\n" + text)
         runs, jobs, reads = self.shared_push("success", self.green_jobs())
-        self.judged("superseded", self.NEW_SHA, runs, jobs, **reads)
+        self.judged(self.GREEN, self.NEW_SHA, runs, jobs, **reads)  # a covered green reads green (ruling of 15:06 CST Dec 19 2026)
 
     def test_of_two_later_push_runs_that_hold_a_commit_the_oldest_covers_it(self):
         runs, jobs, reads = self.shared_push("success", self.green_jobs())
         runs.insert(0, main_run(self.LATEST, "failure", sha=self.LATEST_SHA))
         jobs[self.LATEST] = [main_job("scope", "success"), self.red_job("checks", 9103)]
         reads["history"].append(self.LATEST_SHA)
-        _rc, text, _word, line = self.judged("superseded", self.NEW_SHA, runs, jobs, job_logs={9103: self.NEW_LOG}, **reads)
+        _rc, text, _word, line = self.judged(self.GREEN, self.NEW_SHA, runs, jobs, job_logs={9103: self.NEW_LOG}, **reads)  # ruling of 15:06 CST Dec 19 2026
         self.assertIn(f"run {self.LATER}", line, "the oldest push run that holds the commit does not cover it:\n" + text)
 
     def test_a_cut_compare_list_is_unknown_and_names_the_cut(self):
@@ -2727,6 +2746,121 @@ class MainRunVerdict(tm.Env):
         runs = [main_run(now, "failure", sha=self.NEW_SHA)] + dynamic + [main_run(self.PREV, "failure", sha=self.OLD_SHA)]
         jobs = {now: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: [self.red_job("checks", 9101)]}
         self.judged(self.CARRIED, self.NEW_SHA, runs, jobs, job_logs={9101: self.FLAKY_LOG, 9102: self.FLAKY_LOG})
+
+    # One push starts more than one workflow. Every run of the push head is judged, each against the run before it of its own workflow.
+    OLD_CHECKS, OLD_SWEEP, CHECKS_RUN, LOW, HIGH = 901, 902, 1005, 1004, 1006  # LOW and HIGH: the sweep's run id below and above the checks run's
+    SWEEP_PATH = ".github/workflows/branch-sweep.yml"
+    WAYS = (("own push run", False), ("covered commit", True))  # (label, whether NEW_SHA is covered by the push run on LATER_SHA)
+
+    def two_workflows(self, covered, sweep_id, checks="success", sweep="success", checks_attempt=1, sweep_attempt=1, old_sweep=True):
+        """-> (runs, jobs, reads) of a push that started checks (CHECKS_RUN) and branch-sweep (`sweep_id`), after a green push of both. `checks` and `sweep` are
+        each a conclusion, or None for a run still going. The push head is NEW_SHA, or LATER_SHA when `covered`. old_sweep False: no sweep run from before.
+        A red checks job is 9102 and a red sweep job 9105."""
+        head = self.LATER_SHA if covered else self.NEW_SHA
+
+        def run(id_, conclusion, sha, attempt=1, name="checks", path=CHECKS_PATH):
+            return main_run(id_, conclusion, status="completed" if conclusion else "in_progress", sha=sha, run_attempt=attempt, name=name, path=path)
+
+        def rows(name, conclusion, job_id):
+            if not conclusion:
+                return []
+            return [main_job(name, "success")] if conclusion == "success" else [self.red_job(name, job_id)]
+        sweeping = {"name": "branch-sweep", "path": self.SWEEP_PATH}
+        runs = [run(self.CHECKS_RUN, checks, head, checks_attempt), run(sweep_id, sweep, head, sweep_attempt, **sweeping),
+                run(self.OLD_CHECKS, "success", self.GREEN_SHA)] + ([run(self.OLD_SWEEP, "success", self.GREEN_SHA, **sweeping)] if old_sweep else [])
+        runs.sort(key=lambda r: -r["id"])
+        jobs = {self.CHECKS_RUN: rows("checks", checks, 9102), sweep_id: rows("sweep", sweep, 9105),
+                self.OLD_CHECKS: [main_job("checks", "success", 20)], self.OLD_SWEEP: [main_job("sweep", "success")]}
+        history = [self.GREEN_SHA, self.NEW_SHA] + ([self.LATER_SHA] if covered else [])
+        return runs, jobs, {"history": history, "job_logs": {9102: self.NEW_LOG, 9105: self.NEW_LOG}}
+
+    def red_checks_under_a_green_sweep(self, covered):
+        for order, sweep_id in (("sweep id higher", self.HIGH), ("sweep id lower", self.LOW)):
+            with self.subTest(order):
+                runs, jobs, reads = self.two_workflows(covered, sweep_id, checks="failure")
+                _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, **reads)
+                self.assertIn(f"run {self.CHECKS_RUN}", line, "the line does not name the run that decided:\n" + text)
+
+    def test_a_red_checks_run_beside_a_green_sweep_of_its_own_push_reads_red(self):
+        self.red_checks_under_a_green_sweep(covered=False)
+
+    def test_a_red_checks_run_beside_a_green_sweep_of_the_covering_push_reads_red(self):
+        self.red_checks_under_a_green_sweep(covered=True)
+
+    def test_a_sweep_still_going_beside_a_green_checks_run_reads_as_going(self):
+        for way, covered in self.WAYS:
+            with self.subTest(way):
+                sweep_id = self.HIGH if covered else self.LOW  # the side of the checks run that a one-run judge does not pick
+                runs, jobs, reads = self.two_workflows(covered, sweep_id, sweep=None)
+                _rc, text, _word, line = self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, **reads)
+                self.assertRegex(line, ci_wake.RUN_STILL_GOING, "the watcher does not read the line as a run still going:\n" + text)
+                self.assertIn(f"run {sweep_id}", line, "the line does not name the run still going:\n" + text)
+
+    def test_a_red_sweep_beside_a_green_checks_run_reads_red(self):
+        for way, covered in self.WAYS:
+            with self.subTest(way):
+                sweep_id = self.HIGH if covered else self.LOW
+                runs, jobs, reads = self.two_workflows(covered, sweep_id, sweep="failure")
+                _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, **reads)
+                self.assertIn(f"run {sweep_id}", line, "the line does not name the run that decided:\n" + text)
+
+    def test_a_new_break_of_one_workflow_is_not_hidden_behind_a_first_red_of_another(self):
+        for order, sweep_id in (("sweep id higher", self.HIGH), ("sweep id lower", self.LOW)):
+            for label, checks_attempt, sweep_attempt in (("the sweep breaks", 1, 2), ("checks breaks", 2, 1)):
+                with self.subTest(f"{label}, {order}"):
+                    runs, jobs, reads = self.two_workflows(False, sweep_id, checks="failure", sweep="failure",
+                                                           checks_attempt=checks_attempt, sweep_attempt=sweep_attempt)
+                    _rc, text, _word, line = self.judged(self.NEW_BREAK, self.NEW_SHA, runs, jobs, **reads)
+                    decided = sweep_id if sweep_attempt == 2 else self.CHECKS_RUN
+                    self.assertIn(f"run {decided}", line, "the line does not name the run that decided:\n" + text)
+
+    def test_a_workflow_with_no_covering_run_from_before_is_not_hidden_by_anothers_green(self):
+        """The sweep has no push run from before the covered commit on the page, so its own run of that commit may have left the list: unknown, never the checks run's green."""
+        runs, jobs, reads = self.two_workflows(True, self.HIGH, old_sweep=False)
+        self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, **reads)
+
+    # A push that held several merges: NEW_SHA, MID_SHA and LATER_SHA, the head. SIDE_SHA is a branch commit that NEW_SHA merged.
+    MID_SHA, SIDE_SHA = "6f4e2d1c" + "3" * 32, "8b7a6c5d" + "2" * 32
+
+    def test_a_new_break_of_a_shared_push_names_each_merge_and_no_breaker(self):
+        merges = (self.NEW_SHA, self.MID_SHA, self.LATER_SHA)
+        runs = [main_run(self.LATER, "failure", sha=self.LATER_SHA, run_attempt=2, message="Merge pull request #5798 from o/lane\n"),
+                main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.LATER: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: self.green_jobs()}
+        for way, sha in (("the head of the push", self.LATER_SHA), ("a covered commit", self.NEW_SHA)):
+            with self.subTest(way):
+                _rc, text, _word, line = self.judged(self.NEW_BREAK, sha, runs, jobs, job_logs={9102: self.NEW_LOG},
+                                                     history=[self.GREEN_SHA, self.SIDE_SHA, *merges], parents={self.NEW_SHA: [self.GREEN_SHA, self.SIDE_SHA]})
+                detail = line.split(": ", 1)[1]
+                self.assertEqual([m[:9] for m in merges if m[:9] not in detail], [], "a merge of the push is not named as a candidate:\n" + text)
+                self.assertNotIn(self.SIDE_SHA[:9], detail, "a branch commit is named as a merge of the push:\n" + text)
+                self.assertNotIn(merge.BREAKING_MERGE, line, "one merge of a shared push is named as the breaker:\n" + text)
+
+    def test_control_a_new_break_of_a_push_of_one_merge_still_names_it(self):
+        runs = [main_run(self.NOW, "failure", sha=self.NEW_SHA, run_attempt=2), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: self.green_jobs()}
+        _rc, text, _word, line = self.judged(self.NEW_BREAK, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG},
+                                             history=[self.GREEN_SHA, self.SIDE_SHA, self.NEW_SHA], parents={self.NEW_SHA: [self.GREEN_SHA, self.SIDE_SHA]})
+        self.assertIn(f"{merge.BREAKING_MERGE} commit {self.NEW_SHA[:9]}", line, "the one merge of the push is not named as the breaker:\n" + text)
+
+    def test_a_commit_off_mains_first_parent_line_is_not_covered(self):
+        """The head holds NEW_SHA only as the branch commit it merged, so NEW_SHA was never a commit of main: unknown, never the head's verdict."""
+        runs, jobs, reads = self.shared_push("success", self.green_jobs())
+        self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, parents={self.LATER_SHA: [self.GREEN_SHA, self.NEW_SHA]}, **reads)
+
+    def test_a_revert_that_shares_its_push_still_reads_did_not_clear(self):
+        """The revert of the breaking merge is a merge inside the push, not its head, and the covering run stays red."""
+        runs = [main_run(self.LATER, "failure", sha=self.LATER_SHA), main_run(self.PREV, "failure", sha=self.OLD_SHA)]
+        jobs = {self.LATER: [main_job("scope", "success"), self.red_job("checks", 9102)], self.PREV: [self.red_job("checks", 9101)]}
+        self.judged(self.DID_NOT_CLEAR, self.NEW_SHA, runs, jobs, job_logs={9101: self.FLAKY_LOG, 9102: self.FLAKY_LOG},
+                    history=[self.OLD_SHA, self.NEW_SHA, self.REVERT_SHA, self.LATER_SHA], messages={self.REVERT_SHA: self.REVERT_MESSAGE})
+
+    def test_the_main_run_help_names_the_compare_read(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            self.run_merge_once("--help", stdout=out)
+        entry = out.getvalue().split("--main-run SHA")[-1].split("--case TEXT")[0]
+        self.assertIn("compare", entry, "the --main-run help does not name the compare read in its cost:\n" + entry)
 
 
 class MainRunCallerIgnores(tm.Env):
@@ -2812,9 +2946,9 @@ class MergeWatchCovered(unittest.TestCase):
     PREV, COVER = MainRunVerdict.PREV, MainRunVerdict.LATER
     GREEN_SHA, MERGE_SHA, COVER_SHA = MainRunVerdict.GREEN_SHA, MainRunVerdict.NEW_SHA, MainRunVerdict.LATER_SHA
 
-    def watch(self, conclusion, done_after=0):
+    def watch(self, conclusion, done_after=0, no_run=()):
         """-> (the line watch_merge returns, or None; the seconds waited on the fake clock). The covering run completes with
-        `conclusion` once `done_after` seconds have passed."""
+        `conclusion` once `done_after` seconds have passed. `no_run`: the commits whose tracked workflow files start no push run."""
         clock = [0.0]
         fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0],
                                           sleep=lambda s: clock.__setitem__(0, clock[0] + max(s, 1)))
@@ -2852,20 +2986,30 @@ class MergeWatchCovered(unittest.TestCase):
         with patch(ci_wake, "time", fake_time), patch(ci_wake, "read_pr", lambda *a, **k: read), \
                 patch(ci_wake, "queues", lambda *a, **k: False), patch(ci_wake, "gh_json", gh_json), \
                 patch(ci_wake, "watch_run", lambda *a, **k: False), patch(ci_wake, "lock_key", lambda *a, **k: True), \
-                patch(ci_wake, "no_run_can_start", lambda *a, **k: False), \
+                patch(ci_wake, "no_run_can_start", lambda sha, *a, **k: sha in no_run), \
                 patch(guard_merge, "has_workflows", lambda *a: True), patch(guard_merge, "merge_module", lambda: merge), \
                 patch(merge, "main_run_ignored", lambda sha, cwd: ({}, None)), patch(merge, "Host", host):
             line = ci_wake.watch_merge("4399", "", folder, 3000.0, folder)
         return line, clock[0]
 
-    def test_the_watch_waits_for_the_covering_run_and_a_green_one_wakes_nobody(self):
+    def test_the_watch_waits_for_the_covering_run_and_wakes_with_its_green(self):
+        """A green main run wakes the session that merged (ruling of 15:06 CST Dec 19 2026), a covered merge included."""
         line, waited = self.watch("success", done_after=600)
-        self.assertIsNone(line, "a green covering run wakes the session")
+        self.assertIn(f"main run {self.MERGE_SHA[:9]}: green.", line or "", "a green covering run does not wake the session")
+        self.assertIn("several merges", line or "", "the line does not say that the run covers several merges")
         self.assertGreaterEqual(waited, 600, "the watch ends before the covering run completes")
 
     def test_the_watch_wakes_with_the_red_of_the_covering_run(self):
         line, _waited = self.watch("failure")
         self.assertIn(f"main run {self.MERGE_SHA[:9]}: first red.", line or "", "the watch does not wake with the covering run's red")
+
+    def test_the_watch_wakes_when_only_the_covering_commit_starts_a_run(self):
+        line, _waited = self.watch("failure", no_run=(self.MERGE_SHA,))
+        self.assertIn(f"main run {self.MERGE_SHA[:9]}: first red.", line or "", "the watch is silent: the merge commit's own files start no run, but its push does")
+
+    def test_control_the_watch_starts_none_when_neither_commit_starts_a_run(self):
+        line, _waited = self.watch("failure", no_run=(self.MERGE_SHA, self.COVER_SHA))
+        self.assertIsNone(line, "the watch wakes for a push that starts no run")
 
 
 if __name__ == "__main__":
