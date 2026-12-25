@@ -5,10 +5,10 @@ cap and the short repo names.
 A title is `<code> [<repo>] <role>: <words>`, and `[<repo>-c]` in a cloud session. `code_of` splits one, the old
 `<code> - <rest>` form too. `short_name` gives a repo its short name. `reminder` is the printed line that asks a session to rename
 itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `message_line` is the line
-hooks/local_time.py prints on each message: on one the owner types, the rename that ends a `!!` or `??`, else a title
-check; on one no person typed, a line that ends and lowers no code. `busy_line` is the Stop backstop's reason
-(hooks/stall_watch.py). No hook that sets a title is built: such a hook only copies text from the event's JSON, so it
-cannot write the words or pick the code.
+hooks/local_time.py prints on each message the owner types: the rename that ends a `!!` or `??`, else a title check.
+`busy_line` is the Stop backstop's reason (hooks/stall_watch.py). `rules` gives the form and codes of each line: short
+when the title in hand has the form. No hook that sets a title is built: such a hook only copies text from the event's
+JSON, so it cannot write the words or pick the code.
 
 Modes:
 - --wrap-up: after the next-step box, prints the rename line, or a line that asks to check the whole title.
@@ -162,9 +162,14 @@ def title_in(record):
     return None
 
 
-def rules():
-    """The title form and its limits, which every printed line carries."""
+def rules(title=None):
+    """The title form, its limits and the codes, which every printed line carries: short when `title`, the one in hand,
+    already has the form, else in full."""
     bracket = "-c" if cloud() else ""
+    found = _TITLE.match(title or "")
+    if found and found.group("code") in (None,) + CODES:
+        return ("Form: `<code> [<repo>%s] <role>: <words>`, max %d, Title Case, role only while held, keep an ending "
+                "such as ` - C1`. Codes, highest first: %s." % (bracket, CAP, ", ".join(CODES)))
     return ("Form: `<code> [<repo>%s] <role>: <words>`, at most %d characters in all. No code: drop it and its space. "
             "Role: %s, only while you hold its lease or hat; a lane has none. An old role title such as `claude-settings "
             "Triage - C1` becomes `[cs%s] triage: <words> - C1`. <repo> is the short name of the repo of your work (keep "
@@ -172,8 +177,9 @@ def rules():
             "(split on - _ . ,), or the first two letters of a one-word name, and a number if a listed one has them (ma2). "
             "Words: in Title Case, name the thing being worked on, not the step, the distinctive word first; no repo name, "
             "`Lane <slug>:`, PR, card or item number, or state the code says; change them only when the work changes. "
-            "Keep an ending such as ` - C1`."
-            % (bracket, CAP, ", ".join(ROLES), bracket, ", ".join("%s %s" % row for row in SHORT_NAMES.items())))
+            "Keep an ending such as ` - C1`. %s"
+            % (bracket, CAP, ", ".join(ROLES), bracket, ", ".join("%s %s" % row for row in SHORT_NAMES.items()),
+               _CODE_LIST))
 
 
 def reminder(code, old=None, when="", otherwise=""):
@@ -183,29 +189,22 @@ def reminder(code, old=None, when="", otherwise=""):
     form = "%s[<repo>%s]: <new words>" % (code + " " if code else "", "-c" if cloud() else "")
     named = "" if old is None else " The old title was `%s`: do not copy its words." % old
     return ("Title code: %sset this session's title to `%s`%s (%s).\n"
-            "%s%s%s %s %s"
-            % (when, form, "" if code else ", with no code", _call_hint(), otherwise, _WRITE_FRESH, named, rules(),
-               _CODE_LIST))
+            "%s%s%s %s"
+            % (when, form, "" if code else ", with no code", _call_hint(), otherwise, _WRITE_FRESH, named, rules(old)))
 
 
 def check_line(title=None, after=""):
     """The line that asks a session to check its whole title, code and words, when no code change is known. A cloud
     session that never renamed itself has no title to quote. `after` is a sentence put after the line."""
     old = "read this session's old title (get_session)" if title is None else "the old title reads `%s`" % title
-    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s).%s %s %s"
-            % (old, _WRITE_FRESH, _call_hint(), after, rules(), _CODE_LIST))
+    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s).%s %s"
+            % (old, _WRITE_FRESH, _call_hint(), after, rules(title)))
 
 
 def start_line():
     """The line for a desktop session that shows no title yet."""
-    return ("Title check: this session has no title yet. Set one (%s). %s\n%s %s %s"
-            % (_call_hint(), _BZ, _WRITE_FRESH, rules(), _CODE_LIST))
-
-
-def machine_line():
-    """The line for a turn that a message no person typed starts."""
-    return ("Title: no person typed this message, so it ends no code and lowers none; a code changes only when the work "
-            "does (%s). %s\n%s %s" % (_call_hint(), _BZ, rules(), _CODE_LIST))
+    return ("Title check: this session has no title yet. Set one (%s). %s\n%s %s"
+            % (_call_hint(), _BZ, _WRITE_FRESH, rules()))
 
 
 def busy_line(title):
@@ -213,8 +212,8 @@ def busy_line(title):
     if code_of(title)[0] != "bz":
         return None
     return ("The title still reads `%s`, and no agent or workflow of this session runs. Set the code that is now true, "
-            "or none, before you stop (%s). %s Do not copy the old title's words. %s %s"
-            % (title, _call_hint(), _WRITE_FRESH, _CODE_LIST, rules()))
+            "or none, before you stop (%s). %s Do not copy the old title's words. %s"
+            % (title, _call_hint(), _WRITE_FRESH, rules(title)))
 
 
 def newest_title(transcript):
@@ -254,12 +253,11 @@ def _shown(hook, tail_titles):
     return tail_titles[-1] if tail_titles else ""
 
 
-def message_line(hook, tail_titles=(), typed=True):
-    """The line for one message, or None when no session list shows the title. `typed` is False for one the message hook
-    knows no person typed, and a check-in or a fired task is found here too. On a typed one under `!!` or `??` it is the
-    rename that drops the code; else a check of the whole title, from the title already in hand: no further read of the
-    transcript. `tail_titles` are the custom titles of the transcript tail the message hook already read, oldest
-    first."""
+def message_line(hook, tail_titles=()):
+    """The line for one message the owner typed, or None when no session list shows the title, or for a check-in or a
+    fired task. Under `!!` or `??` it is the rename that drops the code; else a check of the whole title, from the title
+    already in hand: no further read of the transcript. `tail_titles` are the custom titles of the transcript tail the
+    message hook already read, oldest first."""
     if not rename_tool():
         return None
     shown = _shown(hook, tail_titles)
@@ -268,9 +266,9 @@ def message_line(hook, tail_titles=(), typed=True):
     prompt = hook.get("prompt")
     transcript = hook.get("transcript_path")
     # The transcript is read back for a check-in only under a code that the message would end.
-    if (not typed or override.session_wrote(prompt, transcript if clears else None)
+    if (override.session_wrote(prompt, transcript if clears else None)
             or (isinstance(prompt, str) and override.FIRED_TASK.search(prompt))):
-        return machine_line()
+        return None
     if clears:
         code = _code_under(transcript)
         return None if code is None else "%s\n%s" % (reminder(code, shown), _BZ)

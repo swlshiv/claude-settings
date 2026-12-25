@@ -74,7 +74,7 @@ The hook does not work out the repo from folders. In a cloud session whose start
 - The other codes are set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
 - The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `W8` and `fin` change when the work changes. `park` changes when he lifts the hold.
 - A session renames itself when its code, or what its words say, is no longer true.
-- A message that no person typed, such as a CI event, a check-in or another session's message, ends no code and lowers none.
+- A message that no person typed, such as a CI event, a check-in or another session's message, ends no code and lowers none, and prints no title line.
 - `fin` only when no work is left. A merge does not show that by itself.
 - A turn that needs no other tool skips `bz`. A desktop session with no title yet still gets the start line.
 
@@ -82,10 +82,12 @@ The hook does not work out the repo from folders. In a cloud session whose start
 
 No rules file carries the codes. A printed line does:
 
-- each message the owner types (`message_line` in `hooks/title_status.py`): the rename that drops `!!` or `??`, else a check of the whole title, done at the end of the turn. On a turn that a machine message starts, the line never ends or lowers a code. A desktop session with no title yet gets a start line;
+- each message the owner types (`message_line` in `hooks/title_status.py`): the rename that drops `!!` or `??`, else a check of the whole title, done at the end of the turn. A desktop session with no title yet gets a start line;
 - each next-step box, on the desktop or in the cloud (`wrap_up_line` in `hooks/title_status.py`): `!!` when the session marks itself blocked, `??` for any other question, else a check of the whole title;
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
+
+Under a title that already has the form, a line gives the form and the codes only. Otherwise it gives the full rules (`rules` in `hooks/title_status.py`).
 
 `park` and `W8` have no signal. The session sets them from the list that each printed line carries.
 
@@ -139,4 +141,4 @@ These are the lane's picks. The owner did not rule them.
 
 ## Cost
 
-Per message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Each message of a desktop or cloud session also puts a title line in its context. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session, and of a cloud session, also puts a line in its context (`hooks/test_title_status.py`). Per rename call: at most one process and no file written (`hooks/test_title_status.py`). Per Stop with no open agent or workflow, in a desktop or cloud session, the backstop reads the transcript backward to the newest title, in the hook that already runs; that time is unmeasured.
+Per typed message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Each typed message of a desktop or cloud session also puts a title line in its context. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session, and of a cloud session, also puts a line in its context (`hooks/test_title_status.py`). Per rename call: at most one process and no file written (`hooks/test_title_status.py`). Per Stop with no open agent or workflow, in a desktop or cloud session, the backstop reads the transcript backward to the newest title, in the hook that already runs; that time is unmeasured.
