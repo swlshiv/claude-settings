@@ -43,14 +43,15 @@ class Host:
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
     resend_check = None  # set by merge around its PUT: runs before each resend of a write, never of a GET, and False stops it (retry_net)
+    instead = None  # set by api around its own gh call: gh asks it on a rate limit, before the wait, and True means another identity takes the read, so the failed reply returns at once. Not a keyword of gh, so an override with fewer keywords keeps working
 
-    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False, instead=None):
+    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `once`: no retry at all, a rate limit included.
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner.
-        `instead()`: asked on a rate limit, before the wait. True means another identity takes the read, so the failed reply returns at once."""
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
+        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait (before_wait runs one) never sees it
         raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
@@ -178,9 +179,13 @@ class Host:
 
         def send():
             takes_over = instead if keep and not app and token is None and _m.net_method([*args, *extra]) == "GET" else None
-            opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once), ("instead", takes_over)) if v}
+            opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
             if body is None:
-                return self.gh([*args, *extra], self.cwd, **opts)
+                self.instead = takes_over
+                try:
+                    return self.gh([*args, *extra], self.cwd, **opts)
+                finally:
+                    self.instead = None
             fd, tmp = _m.tempfile.mkstemp(prefix="merge-body-", suffix=".json")
             try:
                 with _m.os.fdopen(fd, "w", encoding="utf-8") as f:
