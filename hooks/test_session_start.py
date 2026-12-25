@@ -1079,6 +1079,23 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
             lines = self.lag_lines()
             self.assertEqual(len(lines), 1, "an unread child is silent: %r" % lines)
             self.assertIn("unknown", lines[0])
+        with self.subTest("an installed copy with no child list"):
+            os.remove(os.path.join(self.primary, ".github", "stamp.json"))
+            os.remove(os.path.join(self.primary, ".claude", "layout-extras.json"))
+            self.installed_copy()
+            self.repo_at(self.CHILD)
+            lines = self.lag_lines()
+            self.assertEqual(len(lines), 1, "no single child repo line from an installed copy: %r" % lines)
+            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (\S+) lag \.$", lines[0])
+            self.assertTrue(found, "an installed copy does not name the two items: %r" % lines[0])
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config)
+            details = subprocess.run([sys.executable, native_path(found.group(1)), "lag", "."], capture_output=True, text=True,
+                                     cwd=self.primary, env=env, timeout=120)
+            self.assertTrue(details.stdout.startswith("lag: out - 2 item(s)"),
+                            "the named details command cannot run the check: %r %r" % (details.stdout, details.stderr[-300:]))
+            with self.subTest("an installed copy of a child in shape"):
+                self.make_in_shape()
+                self.assertEqual(self.lag_lines(), [])
 
     def test_a_child_repo_and_a_folder_with_no_checkout_name_the_grants(self):
         self.listed_clone()
@@ -1104,6 +1121,21 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
         with self.subTest("claude-settings itself"):
             self.repo_at(children.SELF)
             self.assertEqual(self.grant_lines(), [])
+        with self.subTest("the line claims no reach and totals only a cut list"):
+            self.pointer_grants()
+            self.repo_at(self.CHILD)
+            lines = self.grant_lines()
+            self.assertEqual(len(lines), 1, lines)
+            self.assertNotIn("for every repo", lines[0])
+            self.assertIn("which repos it covers", lines[0])
+            self.assertNotIn("total:", lines[0], "a list with every name has a total that reads as a grant name")
+            with self.subTest("a cut list"):
+                self.put(path, "## Standing grants\n\n" + "".join("- **Made-up long grant number %d** (owner).\n" % n
+                                                                 for n in range(40)))
+                cut = self.grant_lines()
+                self.assertEqual(len(cut), 1, cut)
+                self.assertIn("total", cut[0])
+                self.assertLess(len(cut[0]), 400, cut[0])
 
     def test_a_grants_file_that_cannot_be_read_is_said(self):
         self.listed_clone()
@@ -1117,6 +1149,36 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
             os.remove(os.path.join(self.config, "CLAUDE.md"))
             self.hook = HOOK
             self.assertEqual(self.grant_lines(), [])
+
+    def installed_copy(self):
+        """The run's hook becomes a copy of hooks/ and lint/ with no docs/children.txt, as an installed copy is; the config's
+        CLAUDE.md still points at the pointer clone, which holds the child list."""
+        own = os.path.join(self.root, "installed")
+        tracked_tree.copy_tracked(own, "hooks", "lint")
+        self.assertFalse(os.path.exists(os.path.join(own, "docs", "children.txt")), "scope: the installed copy holds a list")
+        self.hook = os.path.join(own, "hooks", "session_start.sh")
+
+    def child_start_fails(self):
+        """A folder whose python3 exits 1 when it is asked to run child_start.py, and else runs the real interpreter."""
+        folder = os.path.join(self.root, "shim-child-start")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\ncase \"$*\" in *child_start.py*) exit 1 ;; esac\n"
+                 "exec '%s' \"$@\"\n" % sys.executable.replace("\\", "/"))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+        return folder
+
+    def test_a_failed_setup_check_calls_no_foreign_repo_or_claude_settings_a_child(self):
+        self.listed_clone()
+        shim = self.child_start_fails()
+        for case, slug in (("claude-settings itself", children.SELF), ("another owner's repo", self.STRANGER)):
+            with self.subTest(case):
+                self.repo_at(slug)
+                self.assertEqual([line for line in self.run_hook(path_dir=shim) if "child repo" in line], [])
+        # The control: a check that hangs in a child repo is still said.
+        self.put(os.path.join(self.root, "pointer", "lint", "compliance_probes.py"), "import time\ntime.sleep(60)\n")
+        self.repo_at(self.CHILD)
+        lines = [line for line in self.run_hook(fetch_timeout="3") if "setup check" in line]
+        self.assertEqual(len(lines), 1, "a stopped check is silent in a child repo: %r" % lines)
+        self.assertIn("unknown", lines[0])
 
 
 class SessionStartMergeRoleTests(unittest.TestCase):

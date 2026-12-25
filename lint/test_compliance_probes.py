@@ -2979,6 +2979,18 @@ class ChildLag(unittest.TestCase):
         self.clean("none with readyChecks", merge={"requiredChecks": "none"})
         self.clean("none with lintSuites", merge=dict(none, lintSuites=["Unit tests"]))
         self.clean("none with no test file", merge=none, test_file=False)
+        steps = LAG_STEPS + "      - name: STE lint\n        run: python3 lint/ste_lint.py docs\n"
+        none = {"requiredChecks": "none", "readyChecks": ["STE lint"]}
+        self.one_item("readyChecks holds only a lint step", "test", merge=none, workflow=steps)
+        self.one_item("lintSuites holds only a lint step", "test", merge=dict(none, readyChecks=None, lintSuites=["STE lint"]),
+                      workflow=steps)
+        self.clean("a test step beside the lint step", merge=dict(none, readyChecks=["STE lint", "Unit tests"]), workflow=steps)
+        unread = LAG_STEPS + "      - name: Checks\n        run: ${{ vars.CHECK_COMMAND }}\n"
+        code, out = self.child(merge={"requiredChecks": "none", "readyChecks": ["Checks"]}, workflow=unread).run("lag")
+        self.assertNotEqual(code, 0, "an unread command is silence: %r" % out)
+        self.assertIn("unknown", out)
+        self.clean("an unread command beside a test step", workflow=unread,
+                   merge={"requiredChecks": "none", "readyChecks": ["Checks", "Unit tests"]})
 
     def test_a_claude_settings_file_fetched_at_a_fixed_commit(self):
         run = LAG_STEPS + "      - run: curl -fsSL %s -o l.py\n" % LAG_RAW
@@ -3002,6 +3014,16 @@ class ChildLag(unittest.TestCase):
         items = [line for line in out.splitlines() if "pinned on purpose" in line]
         self.assertEqual(len(items), 1, "a pin whose own comment says why is not listed as pinned on purpose: %r" % out)
         self.assertIn("ci.yml", items[0], out)
+        fetch = "      - run: curl %s\n" % LAG_RAW
+        above = "      # pinned: a later copy breaks the release build,\n      # so it moves only by a commit here\n"
+        _, out = self.child(workflow=LAG_STEPS + above + fetch).run("lag")
+        items = [line for line in out.splitlines() if "pinned on purpose" in line]
+        self.assertEqual(len(items), 1, "a pin with its reason in the block above is not listed as pinned on purpose: %r" % out)
+        self.assertTrue(out.startswith("lag: in shape"), out)
+        self.one_item("a reason that a step cuts off from the pin", "ci.yml",
+                      workflow=LAG_STEPS + above + "      - run: true\n" + fetch)
+        self.one_item("a block above that gives no reason", "ci.yml",
+                      workflow=LAG_STEPS + "      # fetch the lint script\n" + fetch)
 
     def test_a_ready_check_that_no_workflow_holds(self):
         self.one_item("no such step", "Typecheck", merge={"readyChecks": ["Unit tests", "Typecheck"]})
@@ -3019,6 +3041,22 @@ class ChildLag(unittest.TestCase):
                 handle.write(raw)
             code, out = repo.run("lag")
             self.assertEqual((code, out.startswith("lag: unknown")), (2, True), "%s is not `lag: unknown`: %r" % (case, out))
+        for rel in ("tools/get.sh", "Makefile"):
+            repo = self.child()
+            path = os.path.join(repo.root, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(b"# caf\xe9\n\tcurl -fsSL " + LAG_RAW.encode() + b"\n")
+            repo.git("add", "-A")
+            code, out = repo.run("lag")
+            self.assertNotEqual(code, 0, "%s: a pin in a script that is not UTF-8 reads as in shape: %r" % (rel, out))
+        repo = self.child()
+        os.makedirs(os.path.join(repo.root, "tools"))
+        with open(os.path.join(repo.root, "tools", "blob"), "wb") as handle:
+            handle.write(b"\x00\xff\xfe\x00")
+        repo.git("add", "-A")
+        code, out = repo.run("lag")
+        self.assertEqual(code, 0, "a binary file in a script folder is not in shape: %r" % out)
 
 
 class Playwright(unittest.TestCase):

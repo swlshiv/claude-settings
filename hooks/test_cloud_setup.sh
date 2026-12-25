@@ -702,6 +702,66 @@ caseN2() {
   fi
 }
 
+# ---- n3: install.sh writes the pointer before it lands hooks and settings, so a run that stops after it gets the notice appended ----
+caseN3() {
+  for kind in exit1 timeout; do
+    name="n3-$kind: an install that stops after it wrote the pointer gets the notice, and a good install replaces it"
+    c=$(new_case "caseN3$kind")
+    add_checkout "$c"
+    extra=
+    end='exit 1'
+    [ "$kind" = timeout ] && { end='sleep 30'; extra="CLAUDE_SETTINGS_SETUP_CAP=2"; }
+    printf '#!/bin/sh\nprintf "@%%s\\n" "$HOME/half/CLAUDE.md" > "$CLAUDE_CONFIG_DIR/CLAUDE.md"\n%s\n' "$end" \
+      > "$c/roots/claude-settings/install.sh"
+    fake_curl "$c" fail
+    run_setup "$c" n3a "$extra"
+    v=$(verdict_text "$c/out-n3a.txt")
+    md="$c/cfg/CLAUDE.md"
+    if ! grep -qF -- "${v#claude-settings setup: }" "$md" || ! grep -qi 'fail' "$md" || ! grep -qi 'guard' "$md"; then
+      bad "$name" "no notice beside the pointer of an unfinished install (verdict: $v): $(brief "$md")"
+      continue
+    fi
+    add_checkout "$c"
+    run_setup "$c" n3b
+    if [ "$(verdict_text "$c/out-n3b.txt")" != "claude-settings setup: installed" ]; then
+      bad "$name" "the second run did not install: $(brief "$c/out-n3b.txt")"
+    elif grep -qi 'fail' "$md" || ! grep -qE '^@.*/CLAUDE\.md$' "$md"; then
+      bad "$name" "the good install did not replace the notice: $(brief "$md")"
+    else
+      why=$(kept_fault "$kind")
+      if [ -n "$why" ]; then bad "$name" "$why"; else ok "$name"; fi
+    fi
+  done
+}
+
+# kept_fault <kind>: the control of n3. Why a failed run changed a CLAUDE.md of a finished install, or a pointer beside a
+# person's text, or nothing.
+kept_fault() {
+  c=$(new_case "caseN3kept$1")
+  add_checkout "$c"
+  fake_curl "$c" fail
+  run_setup "$c" n4a
+  if [ "$(verdict_text "$c/out-n4a.txt")" != "claude-settings setup: installed" ]; then
+    echo "control: the first run did not install: $(brief "$c/out-n4a.txt")"
+    return
+  fi
+  cp "$c/cfg/CLAUDE.md" "$c/before"
+  add_checkout "$c"; exiting_install "$c" 1
+  run_setup "$c" n4b
+  if ! cmp -s "$c/before" "$c/cfg/CLAUDE.md"; then
+    echo "control: the pointer of a finished install was changed: $(brief "$c/cfg/CLAUDE.md")"
+    return
+  fi
+  c=$(new_case "caseN3person$1")
+  add_checkout "$c"; exiting_install "$c" 1; fake_curl "$c" fail
+  printf '@/somewhere/CLAUDE.md\na person wrote this\n' > "$c/cfg/CLAUDE.md"
+  cp "$c/cfg/CLAUDE.md" "$c/before"
+  run_setup "$c" n4c
+  if ! cmp -s "$c/before" "$c/cfg/CLAUDE.md"; then
+    echo "control: a CLAUDE.md with a person's text was changed: $(brief "$c/cfg/CLAUDE.md")"
+  fi
+}
+
 caseSweep() {
   name="sweep: the first request of a run removes an old sibling run folder and keeps a new one"
   sroot="$RUN/sweep-root"
@@ -780,6 +840,7 @@ run caseVF2
 run caseVREF
 run caseN1
 run caseN2
+run caseN3
 run caseSweep
 run caseAlias1
 
