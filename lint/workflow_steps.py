@@ -56,15 +56,17 @@ def job_key_re(name):
     return rf"""(?:{name}|"{name}"|'{name}')"""
 
 
+ANY_JOB_KEY = job_key_re(r"[\w-]+")
+
+
 def job_re(name):
     """The pattern of one job: group 1 is the text from its `  name:` line to the next job line. `name` is a regex."""
-    next_job = job_key_re(r"[\w-]+") + JOB_LINE_END
-    return re.compile(rf"^  {job_key_re(name)}{JOB_LINE_END}(.*?)(?=^  {next_job}|\Z)", re.M | re.S)
+    return re.compile(rf"^  {job_key_re(name)}{JOB_LINE_END}(.*?)(?=^  {ANY_JOB_KEY}{JOB_LINE_END}|\Z)", re.M | re.S)
 
 
 def job_ids(text):
     """Each job id in `text`, a workflow's text from its `jobs:` line on, in file order, without its quotes."""
-    return [key.strip("\"'") for key in re.findall(rf"^  ({job_key_re(r'[\w-]+')}){JOB_LINE_END}", text, re.M)]
+    return [key.strip("\"'") for key in re.findall(rf"^  ({ANY_JOB_KEY}){JOB_LINE_END}", text, re.M)]
 
 
 def job_block(text, name):
