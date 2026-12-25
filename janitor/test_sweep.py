@@ -15686,6 +15686,58 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.assertTwinRemoved(twin)
         self.expect_unsent(repo, sha, tree, "lane-cap", "HEAD's version is over the size cap")
 
+    def test_a_changed_value_under_a_matched_name_line_keeps_the_tree(self):
+        name = "pass" + "word"
+        forms = (("yml", "%s: |\n  %s\n"), ("py", "%s = (\n    '%s'\n)\n"))
+        for label, form in forms:
+            with self.subTest(form=label):
+                old, new = (form % (name, value) for value in ("Zq7" * 4, "Wm8" * 4))
+                self.require_shape(old, "password")
+                self.require_shape(new, "password")
+                repo, tree, twin = self.holding("nxt-" + label, {"c.txt": old})
+                write(os.path.join(tree, "c.txt"), new)  # the matched line stays; only the value line changes
+                sha = self.blob_of(tree, "c.txt")
+                self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+
+    def test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree(self):
+        after = "".join("line %d\n" % n for n in range(5))
+        repo, tree, twin = self.holding("hrp", {"f.txt": self.OLD_LINE + after})
+        new = "token = " + self.NEW + "\n" + after
+        self.require_shape(new, "github-token")
+        head = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
+        beside = os.path.join(self.base, "hrp-new.txt")  # outside the tree: an extra file there would be dirty
+        write(beside, "top\n" + new)  # holds the new run, yet differs from the disk, so the file still reads as changed
+        made = run_vcs(tree, "hash-object", "-w", "--", beside)
+        require(made.returncode == 0, "hash-object failed: %s" % made.stderr.strip())
+        require(run_vcs(tree, "replace", head, made.stdout.strip()).returncode == 0, "git replace failed")
+        require(run_vcs(tree, "cat-file", "blob", "HEAD:f.txt").stdout == "top\n" + new, "the replacement is not in force")
+        write(os.path.join(tree, "f.txt"), new)
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-hrp", "HEAD's blob replaced by one holding the new token")
+
+    def test_an_unreadable_head_version_keeps_the_tree(self):
+        repo, tree, twin = self.holding("gone", {"f.txt": self.OLD_LINE + "base\n"})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        sha = self.blob_of(tree, "f.txt")
+        head = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
+        real = sweep._nowindow.run
+
+        def no_blob_text(args, *rest, **kwargs):
+            # git fails each read of HEAD's f.txt text, named by path or sha, in argv or on stdin; other reads answer
+            asked = " ".join(args) + str(kwargs.get("input", ""))
+            if ("cat-file" in args or "show" in args) and (":f.txt" in asked or head in asked):
+                return subprocess.CompletedProcess(args, 128, "", "fatal: unable to read")
+            return real(args, *rest, **kwargs)
+
+        with mock.patch.object(sweep._nowindow, "run", no_blob_text):
+            self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-gone", "HEAD's version cannot be read")
+
     def test_a_token_in_an_unpushed_commit_keeps_the_tree(self):
         repo = self.repo("unp")
         # the sweep reads a tree's unpushed commits for their content only under .claude/worktrees
