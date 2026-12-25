@@ -49,6 +49,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
 | `mcp__claude-code-remote__delete_trigger` (`settings.json` `permissions.allow`) | Delete a scheduled task in the owner's account | this record |
 | `mcp__claude-code-remote__send_message` (`settings.json` `permissions.allow`) | Any `send_message` call. No bound is checked (see Send message allow rule) | this record |
+| `mcp__Cloudflare__execute` (`settings.json` `permissions.allow`) | Any call to the Cloudflare API through the owner's connector. No bound is checked (see Cloudflare allow rule) | this record |
 | `Bash(python3 -c '*)` and `Bash(node -e '*)` (`settings.json` `permissions.allow`) | A `python3 -c` or `node -e` call with a single-quoted body, matched with no space before the `*`. The guard reads the code inside first | `inline-code-guard` |
 
 This table points at what each entry covers, not what the cloud does. What the cloud does with these acts is stated by route rows (`GLOSSARY.md`). The rows between the markers are planned to be generated from `hooks/route_rows.json`. No generator exists yet.
@@ -214,6 +215,16 @@ One exception that can apply: an MCP tool marked `requiresUserInteraction` promp
 - Never covers `delete_trigger`: any other remote tool, or the server-level form. An agent's call stays refused (decision `agent-no-remote-tools`).
 - Never covers `add_repo`: any other remote tool, or the server-level form.
 - Never covers `archive_session`: any other remote tool, or the server-level form.
+
+### Cloudflare allow rule
+
+Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you just need me to give you the allow list permission for it i believe", then "(which you may add/have)". He quoted the session's line "My tool for reading that is refused in this mode", which meant `mcp__Cloudflare__execute`.
+
+- Incident, 2026-12-25 00:43 CST: auto mode refused one read of the waiting page's CPU figures, because the call needs a permission prompt.
+- The tool can read, create, change and delete anything in the owner's Cloudflare account, and an allow rule cannot tell a read from a change. So the rule fails the test "can be undone, or loses nothing". The owner was told this in the same chat, before the merge.
+- The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. A deploy still needs their own yes. No check reads that bound.
+- Never covers: any other Cloudflare tool, or the server-level form.
+- Undo: remove the line from `settings.json`.
 
 ### Send message allow rule
 
