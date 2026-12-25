@@ -17373,76 +17373,53 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
     "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
 )
 class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
-    """A tree whose unpushed commits are archived already, and whose dirty state then is not: the kept line
-    still names the archive."""
+    """A tree whose unpushed commits are archived, and which is then not removed: the kept line still names
+    the archive."""
 
-    def test_each_keep_of_the_dirty_archive_names_the_archive_already_made(self):
+    def unpushed(self, repo, name):
+        """An unlocked agent tree of REPO with one commit on no remote branch."""
+        tree = self.tree(repo, name, path=os.path.join(repo, ".claude", "worktrees", "agent-" + name))
+        write(os.path.join(tree, name + ".txt"), "unpushed\n")
+        require(run_vcs(tree, "add", name + ".txt").returncode == 0, "add failed in " + name)
+        made = run_vcs(tree, *IDENT, "commit", "-q", "-m", "lane work")
+        require(made.returncode == 0, "commit failed in %s: %s" % (name, made.stderr.strip()))
+        return tree
+
+    def test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive(self):
+        """One tree is dirty too, and the push of its dirty state fails. The other holds only build output
+        when judged, and gains a file before the removal."""
         repo = self.repo("kept")
-        tree = self.tree(repo, "kept")
-        self.dirty(tree)
-        ref = "origin/archive/lane-kept"
-        real_git = sweep._git_ok
+        failed, changed = self.unpushed(repo, "failed"), self.unpushed(repo, "changed")
+        self.dirty(failed)
+        os.makedirs(os.path.join(changed, "DerivedData"))
+        write(os.path.join(changed, "DerivedData", "out.txt"), "build output\n")
+        real_push, real_archive, refused, wrote = sweep._push_archive, sweep.archive_dirty_tree, [], []
 
-        def no_commit(index):
-            """`_git_ok` whose INDEX-th `commit-tree` writes nothing."""
-            seen = []
+        def push(path, branch, sha):
+            head = run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+            if _norm_path(path) == _norm_path(failed) and sha != head:  # the dirty state's own commit
+                refused.append(sha)
+                return None, "stub push failed"
+            return real_push(path, branch, sha)
 
-            def fake(path, args, *rest):
-                if "commit-tree" in args:
-                    seen.append(args)
-                    if len(seen) == index:
-                        return None
-                return real_git(path, args, *rest)
-            return fake
+        def archive(root, path, decision):
+            if _norm_path(path) == _norm_path(changed):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+                wrote.append(decision.get("dirty_plan"))
+            return real_archive(root, path, decision)
 
-        def run(patches, plan="archive", archive_ref=ref):
-            decision = {"path": tree, "action": "reap", "reason": "removable", "dirty_plan": plan,
-                        "force_dirty": True, "archive_branch": "lane-kept-dirty"}
-            if archive_ref:
-                decision["archive_ref"] = archive_ref
-            with contextlib.ExitStack() as stack:
-                for name, fake in patches.items():
-                    stack.enter_context(mock.patch.object(sweep, name, fake))
-                self.assertFalse(sweep.archive_dirty_tree(repo, tree, decision), "scope: the tree may be removed")
-            self.assertEqual(decision["action"], "keep", decision["reason"])
-            return decision["reason"]
-
-        def answers(value):
-            return lambda *_args, **_kwargs: value
-
-        blind = ("unreadable", "the stub read could not be read")
-        rows = (
-            ("the dirty read", {"_dirty_reads": answers(None)}, "archive"),
-            ("the stopped-work read", {"_stopped_work": answers(None)}, "archive"),
-            ("changed after the judge", {}, "none"),
-            ("stopped work", {"_stopped_work": answers(("a rebase is in progress", []))}, "archive"),
-            ("the merge read", {"_merge_keep": answers(blind)}, "archive"),
-            ("the merge keep", {"_merge_keep": answers(("keep", "stub merge keep"))}, "archive"),
-            ("the secret read", {"_leaks": answers(blind)}, "archive"),
-            ("a secret", {"_leaks": answers(("keep", "stub secret"))}, "archive"),
-            ("the dirty state", {"_state_tree": answers(None)}, "archive"),
-            ("HEAD moved", {"_head_of": answers("0" * 40)}, "archive"),
-            ("the built-tree read", {"_tree_leaks": answers(blind)}, "archive"),
-            ("a secret in a built tree", {"_tree_leaks": answers(("keep", "stub tree secret"))}, "archive"),
-            ("the archive commit", {"_git_ok": no_commit(1)}, "archive"),
-            ("the push", {"_push_archive": answers((None, "stub push failed"))}, "archive"),
-        )
-        for label, patches, plan in rows:
-            with self.subTest(keep=label):
-                reason = run(patches, plan)
-                self.assertRegex(reason, r"^(dirty|unreadable-subject): ")
-                self.assertTrue(reason.endswith("; the archive stays at " + ref),
-                                "the kept line does not end with the archive: %r" % reason)
-        with self.subTest(control="no archive was made"):
-            self.assertNotIn("the archive stays", run({"_push_archive": answers((None, "stub push failed"))},
-                                                      archive_ref=None))
-        with self.subTest(keep="the staged commit"):
-            require(run_vcs(tree, "add", "f.txt").returncode == 0, "add of f.txt failed")
-            write(os.path.join(tree, "f.txt"), "edited again\n")
-            reason = run({"_git_ok": no_commit(1)})
-            self.assertIn("could not write the archive commit", reason)
-            self.assertTrue(reason.endswith("; the archive stays at " + ref),
-                            "the kept line does not end with the archive: %r" % reason)
+        with mock.patch.object(sweep, "_push_archive", push), mock.patch.object(sweep, "archive_dirty_tree", archive):
+            out = self.sweep([repo])
+        self.assertTrue(refused, "scope: the dirty state was never pushed: " + out)
+        self.assertEqual(wrote, ["none"], "scope: the second tree was not judged as build output only: " + out)
+        for tree, why in ((failed, "dirty: stub push failed"),
+                          (changed, "dirty: the tree changed after it was judged")):
+            name = os.path.basename(tree)[len("agent-"):]
+            with self.subTest(tree=name):
+                self.assertTrue(os.path.isdir(tree), "the tree was removed")
+                line = (self.row(out, tree) or "").rstrip()
+                self.assertIn(why, line, "scope: kept for another reason")
+                self.assertRegex(line, r"; the archive stays at \S*archive/lane-%s$" % name)
 
 
 class DirtyTreeArchiveTests(_DirtyTreeFixture):

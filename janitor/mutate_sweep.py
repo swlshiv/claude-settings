@@ -228,16 +228,31 @@ MUTATIONS = [
      '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
      'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
     # ---- what a keep's line says: the archive, the failed lock read, the unscanned counts ----
-    ('kept line: the hidden-edit keep does not name the archive',
+    ('kept line: no keep names the archive',
      'sweep',
-     'reason=hidden["reason"] + _archive_stays(decision))',
-     'reason=hidden["reason"])',
-     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
-    ('kept line: the late-lock keep does not name the archive',
-     'sweep',
-     'else "locked: %s" % reason) + _archive_stays(decision)',
-     'else "locked: %s" % reason)',
+     'decision["reason"] += words',
+     'pass',
      'test_a_live_lock_taken_after_the_listing_keeps_the_tree'),
+    ('kept line: a removal keep does not name the archive',
+     'sweep',
+     '    _remove_worktree(root, path, decision)\n    _name_archive(decision)\n',
+     '    _remove_worktree(root, path, decision)\n',
+     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
+    ('kept line: a keep made in the sweep pass does not name the archive',
+     'sweep',
+     '_name_archive(decision)  # a keep from any step above',
+     'pass  # a keep from any step above',
+     'test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive'),
+    ('kept line: an unread idle time behind a lock is not named',
+     'sweep',
+     'else NO_IDLE if own is True',
+     'else "" if own is True',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: a refused repository counts its leftover folders',
+     'sweep',
+     'and not sum(husk_counts.values()):',
+     'and False:',
+     'test_fast_run_gives_no_stray_count_for_a_repository_it_refuses'),
     ('kept line: a lock date that cannot be parsed is not named',
      'sweep',
      '            return NO_LOCK\n    return NO_PROCESSES',
@@ -494,6 +509,7 @@ MUTATIONS = [
      '            if not own_lock:\n'
      '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
      '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
      '                          else NO_MERGED if ready is None else None)\n'
      '                return {"path": path, "action": "keep",\n'
      '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
@@ -533,6 +549,7 @@ MUTATIONS = [
      '            if not own_lock:\n'
      '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
      '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
      '                          else NO_MERGED if ready is None else None)\n'
      '                return {"path": path, "action": "keep",\n'
      '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
