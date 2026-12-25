@@ -29,17 +29,26 @@ XC_SHARED = ("-project", "-workspace", "-scheme", "-target", "-configuration", "
              "-enableCodeCoverage", "-enableAddressSanitizer", "-enableThreadSanitizer", "-enableUndefinedBehaviorSanitizer")
 XC_OTHER_WORK = ("-xctestrun", "-downloadPlatform", "-importPlatform", "-exportPlatform", "-find-executable", "-find-library")
 
-# swift: what `swift build --build-tests` takes from a `swift test` line.
+# swift: what `swift build --build-tests` takes from a `swift test` line, from SwiftPM's CoreCommands/Options.swift (GlobalOptions)
+# and, for coverage, Commands/SwiftBuildCommand.swift. A `swift test` flag on none of the four lists here runs the line as given.
 SWIFT_VALUES = ("--package-path", "--scratch-path", "--build-path", "--cache-path", "--config-path", "--security-path", "-c",
                 "--configuration", "-Xswiftc", "-Xcc", "-Xlinker", "-Xcxx", "--triple", "--sdk", "--swift-sdk", "--swift-sdks-path",
                 "--toolchain", "--arch", "--jobs", "-j", "--sanitize", "--build-system", "--netrc-file", "--traits",
-                "-debug-info-format", "--explicit-target-dependency-import-check")
+                "-debug-info-format", "--explicit-target-dependency-import-check", "--pkg-config-path", "-Xmanifest")
 SWIFT_SWITCHES = ("-v", "--verbose", "--very-verbose", "--vv", "-q", "--quiet", "--disable-sandbox", "--enable-index-store",
                   "--disable-index-store", "--enable-test-discovery", "--enable-xctest", "--disable-xctest",
                   "--enable-swift-testing", "--disable-swift-testing", "--enable-code-coverage", "--disable-code-coverage",
-                  "--disable-automatic-resolution", "--force-resolved-versions", "--only-use-versions-from-resolved-file",
-                  "--skip-update", "--static-swift-stdlib", "--enable-all-traits", "--disable-default-traits",
-                  "--enable-parseable-module-interfaces")
+                  "--enable-coverage", "--disable-coverage", "--disable-automatic-resolution", "--force-resolved-versions",
+                  "--only-use-versions-from-resolved-file", "--skip-update", "--static-swift-stdlib", "--enable-all-traits",
+                  "--disable-default-traits", "--enable-parseable-module-interfaces")
+# What only chooses or reports tests, from SwiftPM's Commands/SwiftTestCommand.swift and Commands/Coverage/CoverageOptions.swift.
+# Left off, so that they run as given: what builds nothing or lists, --debugger, and the testable-imports pair, which changes the build.
+SWIFT_TEST_VALUES = ("--filter", "--skip", "--num-workers", "--xunit-output", "-s", "--specifier", "--test-product",
+                     "--maximum-repetitions", "--repeat-until", "--experimental-maximum-parallelization-width", "--test-output",
+                     "--configuration-path", "--experimental-configuration-path", "--event-stream-output-path",
+                     "--experimental-event-stream-output", "--event-stream-version", "--experimental-event-stream-version",
+                     "--attachments-path", "--experimental-attachments-path", "--coverage-format", "-Xcov")
+SWIFT_TEST_SWITCHES = ("--parallel", "--no-parallel", "--experimental-xunit-message-failure")
 
 # The exit code of a compile that failed as a compile, per tool. xcodebuild: EX_DATAERR, a failed build. swift: swift-argument-parser's
 # general failure, which a package that does not resolve shares. A usage error or a wrong project (64, 66, 70, 74) is another code.
@@ -110,21 +119,28 @@ def swift_compile(args):
         return None
     if command == ["build"]:
         return None if "--show-bin-path" in rest else "build"
-    if rest[:1] in (["list"], ["last"]) or set(rest) & {"--skip-build", "-l", "--list-tests", "--show-codecov-path",
-                                                          "--show-code-coverage-path"}:
-        return None
     shared, at = [], 0
     while at < len(rest):
         word = rest[at]
         at += 1
-        flag = word.split("=", 1)[0]
-        if flag in SWIFT_VALUES:
-            shared.append(word)
-            if flag == word:
-                shared += rest[at:at + 1]
+        flag, joined, value = word.partition("=")
+        if flag in SWIFT_VALUES or flag in SWIFT_TEST_VALUES:
+            words = [word]
+            if not joined:
+                if at == len(rest):
+                    return None
+                value = rest[at]
+                words.append(value)
                 at += 1
+            # `swift test` keeps testability on in release and `swift build --build-tests` does not, so `@testable import` would fail.
+            if flag in ("-c", "--configuration") and value != "debug":
+                return None
+            if flag in SWIFT_VALUES:
+                shared += words
         elif flag in SWIFT_SWITCHES:
             shared.append(word)
+        elif flag not in SWIFT_TEST_SWITCHES:
+            return None
     return ["build", "--build-tests", *shared]
 
 
