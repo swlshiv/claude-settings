@@ -860,8 +860,11 @@ def debt_check(wt, base_ref, host, info, n=None):
             raise Unread(text)
         raise Dropped(text)
 
+_SHARED_LOCK = threading.Lock()  # the judges' checks run on threads of their own (after_lock): one holder at a time prints (say) or counts a call (Host.count_call)
+
 def say(*lines):
-    print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
+    with _SHARED_LOCK:  # one write, so no other thread's line lands between a text and its newline
+        print("\n".join(lines) + "\n", end="", flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
     """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
@@ -876,7 +879,7 @@ def say_title_line(code):
     except Exception:  # the merge never fails on a title
         pass
 
-_PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
+_PHASE = threading.local()  # .name: the timed_phase this thread is running, unset or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager
 def timed_phase(name):
@@ -891,16 +894,16 @@ def timed_phase(name):
         except (OSError, ValueError):
             pass
 
-    global _PHASE
-    before, _PHASE = _PHASE, name
+    before = getattr(_PHASE, "name", None)
+    _PHASE.name = name
     timing(f"merge: phase {name}: start")
     try:
         yield
     except BaseException:
-        _PHASE = before
+        _PHASE.name = before
         timing(f"merge: phase {name}: stopped after {round(time.time() - t0)} s")
         raise
-    _PHASE = before  # a phase's end line and what follows count under the phase that held this one, or none
+    _PHASE.name = before  # a phase's end line and what follows count under the phase that held this one, or none
     timing(f"merge: phase {name}: done in {round(time.time() - t0)} s")
 
 # ------------------------------------------------------------------ the stall-watch beat
