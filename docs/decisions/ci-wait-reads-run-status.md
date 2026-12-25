@@ -70,7 +70,7 @@ Owner, 15:42 CST Dec 24, 2026: "I've explicitly decided how things work i do'nt 
 - It is silent where the session may not merge: a repo outside the standing merge grant, or one with `merge.standingGrant` false. It is silent for a draft and for a pull request whose base is not the default branch. A failed read blocks nothing.
 - The owner holds a pull request with `override green-unqueued 2h`.
 - Known gaps: when GitHub drops a pull request because the one below it was still queued, nothing asks again after that one merges, because the drop line names no parent. When the folder that marked a pull request ready is gone and the call named no repo, nothing asks for it.
-- Cost: no work on a tool call. With something owed, a Stop makes one git read for each owed pull request's folder, and `gh` reads from the newest owed pull request back, until one can be queued. With nothing owed it makes neither. The second Stop of a turn also reads the transcript once more, owed or not (608 to 731 ms on a 24 MB transcript in a cloud container, three runs, Dec 24, 2026). `hooks/test_stall_watch_stop.py` pins this.
+- Cost: no work on a tool call. With nothing owed, this check starts neither `git` nor `gh`. With something owed, it asks `git` and `gh` about the owed pull requests, newest first, until one can be queued (cases GU12 and GU13 in `hooks/test_stall_watch_stop.py`). The second Stop of a turn also scans the transcript, owed or not: 608 to 731 ms on a 24 MB transcript in a cloud container (Dec 24, 2026, three samples).
 
 ### The cloud wake
 
