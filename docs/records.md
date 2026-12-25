@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a8fab43e22f87f21372179ad92ca785d4a2e350f
+Built from commit cfa6f660b71f0b501177944932ca9cd89394e743
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -226,6 +226,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `duo-fold-tool` | bin/duo-fold is the one fold for the iPhone Duo simulator | [`docs/decisions/duo-fold-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/duo-fold-tool.md) |
 | `env-file-stays-unread` | No session reads, writes or commits the contents of an environment file. | [`docs/decisions/env-file-stays-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/env-file-stays-unread.md) |
 | `facts-line-checks-state` | Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question. | [`docs/decisions/facts-line-checks-state.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/facts-line-checks-state.md) |
+| `fast-forward-clean-start` | Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own clean checkout to origin/main. | [`docs/decisions/fast-forward-clean-start.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fast-forward-clean-start.md) |
 | `feel-fix-waits-device-check` | A feel-fix is a change to how a screen feels: its motion, touch, timing or scroll. | [`docs/decisions/feel-fix-waits-device-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/feel-fix-waits-device-check.md) |
 | `fewest-words-mandate` | Fewest words, most of all in front-end copy | [`docs/decisions/fewest-words-mandate.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fewest-words-mandate.md) |
 | `fg-bash-while-bg` | Owner, 2026-11-16 13:47 CST: "refuse only commands that can run long, such as tests, lint, merges, builds and installs, or anything asking a time limit over 60 s. | [`docs/decisions/fg-bash-while-bg.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fg-bash-while-bg.md) |

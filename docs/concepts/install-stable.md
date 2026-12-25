@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit a8fab43e22f87f21372179ad92ca785d4a2e350f
+Built from commit cfa6f660b71f0b501177944932ca9cd89394e743
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -10,6 +10,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 - record: stable-fallback-warn
 - record: merge-reinstalls-from-main
 - record: stale-install-cost
+- record: fast-forward-clean-start
 - record: install-hooks-whole
 - record: install-manifest-prunes
 - record: install-refuses-linked-tree
@@ -47,7 +48,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 <!-- concept-rulings:begin -->
 Built from store commit 6eb9a553d8991b3604965836b38a06175cc7b336
 
-Built from records commit a8fab43e22f87f21372179ad92ca785d4a2e350f
+Built from records commit cfa6f660b71f0b501177944932ca9cd89394e743
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -68,6 +69,7 @@ Built from records commit a8fab43e22f87f21372179ad92ca785d4a2e350f
 - record, 2026-11-12: Installers and the merge tool fall back to main when stable is missing, ruling text: `Orchestrator pick, not an owner ruling, recorded 2026-11-12 15:27 CST under R42 part 2.` — stable-fallback-warn, no step
 - record, 2026-10-15: Each merge reinstalls from the main checkout, ruling text: `` The links in `~/.claude` point at one pinned checkout. `` — merge-reinstalls-from-main, no step
 - record, 2026-11-17: The stale-install check reads no origin on a prompt, ruling text: `A cloud prompt makes no network call (owner, 2026-11-17 09:34 CST).` — stale-install-cost, no step
+- record, 2026-11-12: A session fast-forwards its own clean checkout to origin/main, ruling text: `Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own clean checkout to origin/main.` — fast-forward-clean-start, no step
 - record, 2026-10-15: An install never shows a session a half-copied hook, ruling text: `No running session judges a call with a missing, short or mixed set of hook files.` — install-hooks-whole, no step
 - record, 2026-11-01: An install removes only what it recorded, ruling text: `Coordinator brief, lane install-drops-retired-files (2026-11-01): each install removes a file it landed earlier that main no longer ships.` — install-manifest-prunes, no step
 - record, 2026-10-15: The installer refuses a linked worktree, except the live pin, ruling text: `The installer refuses a linked worktree.` — install-refuses-linked-tree, no step
