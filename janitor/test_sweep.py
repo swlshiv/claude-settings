@@ -2100,12 +2100,13 @@ class StaleAgentLockTests(unittest.TestCase):
     def test_running_agent_lock_keeps(self):
         decision = self.decide("running")
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"))
+        self.assertEqual(decision["reason"], "locked: " + self.reasons["running"])
 
     def test_unreadable_lock_start_keeps(self):
         decision = self.decide("garbled")
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"))
+        self.assertTrue(decision["reason"].startswith("locked: " + self.reasons["garbled"]), decision["reason"])
+        self.assertIn(sweep.NO_LOCK, decision["reason"], "the line does not say which read failed")
 
     def test_other_lock_reason_keeps(self):
         self.assertEqual(self.decide("other")["action"], "keep")
@@ -2190,6 +2191,10 @@ class StaleAgentLockTests(unittest.TestCase):
         sys.modules["git_reads"]._process_start_ms = lambda pid: sys.modules["git_reads"].PROCESS_START_UNREADABLE
         try:
             self.assertIsNone(sweep.stale_agent_lock_verdict(self.reasons["dead"]))
+            decision = self.decide("dead")
+            self.assertEqual(decision["action"], "keep")
+            self.assertTrue(decision["reason"].startswith("locked: " + self.reasons["dead"]), decision["reason"])
+            self.assertIn(sweep.NO_PROCESSES, decision["reason"], "the line does not say which read failed")
         finally:
             sys.modules["git_reads"]._process_start_ms = real
 
@@ -13520,29 +13525,52 @@ class StrayFolderTests(unittest.TestCase):
 
     def test_fast_run_says_the_strays_were_not_scanned(self):
         give_remote(self.root)  # a fast run refuses a repository whose default branch is local only
-        lines = {}
-        for flags in ([], ["--fast"]):
+
+        def lines(flags):
             refused, results, _calls = _run_main(self.root, flags)
             self.assertIsNone(refused, REFUSED % refused)
             self.assertIsNone(results[0]["refused"])
             out = io.StringIO()
             sweep.print_sweep_report(results, False, out=out)
-            lines[len(flags)] = [ln.strip() for ln in out.getvalue().splitlines()
-                                 if "strays under .claude/worktrees" in ln or "could not read" in ln]
-        self.assertEqual(lines[0], ["strays under .claude/worktrees (kept): 2"], "the full sweep lost its count")
-        self.assertEqual(len(lines[1]), 1, "no single strays line in the fast report: %r" % lines[1])
-        self.assertRegex(lines[1][0], r"(?i)\(kept\): unknown", "a fast run scanned no stray, yet gave a count")
-        self.assertNotIn("unreadable", lines[1][0], "the folder was never read, so it was not unreadable")
+            text = [ln.strip() for ln in out.getvalue().splitlines()]
+            return ([ln for ln in text if "strays under .claude/worktrees" in ln or "could not read" in ln],
+                    [ln for ln in text if ln.startswith("leftover folders")])
+
+        self.assertEqual(lines([])[0], ["strays under .claude/worktrees (kept): 2"], "the full sweep lost its count")
+        for mode in ("fast", "branches"):
+            with self.subTest(mode=mode):
+                strays, leftovers = lines(["--" + mode])
+                unknown = "unknown (not scanned in %s mode)" % mode
+                self.assertEqual(strays, ["strays under .claude/worktrees (kept): " + unknown])
+                self.assertEqual(leftovers, ["leftover folders: " + unknown])
+        with self.subTest(control="a full sweep that looked and found none"):
+            shutil.rmtree(self.folder)
+            os.remove(self.file)
+            self.assertEqual(lines([]), (["strays under .claude/worktrees (kept): 0"],
+                                         ["leftover folders: 0, kept: 0"]))
 
     def test_fast_run_gives_no_stray_count_for_a_repository_it_refuses(self):
-        refused, results, _calls = _run_main(self.root, ["--fast"])  # no remote: the default branch is local only
-        self.assertIsNone(refused, REFUSED % refused)
-        self.assertEqual(results[0]["refused"], "no-remote-default-base", "scope: the repository was not refused")
-        out = io.StringIO()
-        sweep.print_sweep_report(results, False, out=out)
-        lines = [ln.strip() for ln in out.getvalue().splitlines() if "strays under .claude/worktrees" in ln]
-        self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
-        self.assertNotRegex(lines[0], r"\(kept\): 0", "a refused repository was never scanned, yet the count is 0")
+        """Neither count is 0 for a refused repository: the strays and the leftover folders were not scanned.
+        --fast refuses this repository for its local-only default branch, --branches for its opt-out."""
+        for mode, why, optout in (("fast", "no-remote-default-base", None),
+                                  ("branches", "opted-out", {"sweep": False})):
+            with self.subTest(mode=mode):
+                if optout:
+                    write(os.path.join(self.root, ".claude", "janitor.json"), json.dumps(optout))
+                refused, results, _calls = _run_main(self.root, ["--" + mode])
+                self.assertIsNone(refused, REFUSED % refused)
+                self.assertEqual(results[0]["refused"], why, "scope: the repository was not refused")
+                out = io.StringIO()
+                sweep.print_sweep_report(results, False, out=out)
+                text = [ln.strip() for ln in out.getvalue().splitlines()]
+                lines = [ln for ln in text if "strays under .claude/worktrees" in ln]
+                self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
+                self.assertNotRegex(lines[0], r"\(kept\): 0",
+                                    "a refused repository was never scanned, yet the count is 0")
+                leftovers = [ln for ln in text if ln.startswith("leftover folders")]
+                self.assertEqual(len(leftovers), 1, "no single leftover folders line: %r" % out.getvalue())
+                self.assertRegex(leftovers[0], r"^leftover folders: unknown\b",
+                                 "a refused repository was never scanned, yet its leftover folders are counted")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
@@ -14542,6 +14570,7 @@ class SweepFinishesTests(unittest.TestCase):
                 seen.append(decision)
                 if decision.get("unlock") and not relocked:
                     relocked.append(decision)
+                    decision["archive_ref"] = "origin/archive/wt-c"  # archived before the late lock
                     require(run_vcs(self.repo, "worktree", "unlock", path).returncode == 0,
                             "unlock of wt-c failed")
                     took = run_vcs(self.repo, "worktree", "lock", "--reason", live, path)
@@ -14561,6 +14590,10 @@ class SweepFinishesTests(unittest.TestCase):
         self.assertTrue(decision, "no decision for wt-c")
         self.assertFalse(decision[0]["action"] == "reap" and not decision[0].get("error"),
                          decision[0])
+        self.assertEqual(decision[0].get("archive_ref"), "origin/archive/wt-c")
+        self.assertTrue(decision[0]["reason"].startswith("locked: " + live), decision[0]["reason"])
+        self.assertIn("; the archive stays at origin/archive/wt-c", decision[0]["reason"],
+                      "the kept line does not name the archive")
 
     def test_no_branch_or_process_phase_starts_past_the_deadline(self):
         # One branch merged into main and checked out nowhere, so the branch loop has work to do.
@@ -15928,8 +15961,10 @@ class OwnAgentLockTests(unittest.TestCase):
             self.assertIs(sweep.fully_pushed(path), True, "the ahead commit is not pushed")
 
         root, path = self.own_lock_tree("ahead", os.getppid(), prepare=commit_ahead, check=subject)
-        decision = sweep.decide_worktree(root, self.entry_for(root, path))
+        entry = self.entry_for(root, path)
+        decision = sweep.decide_worktree(root, entry)
         self.assertEqual(decision["action"], "keep", "reaped an unmerged tree: %s" % decision["reason"])
+        self.assertEqual(decision["reason"], "locked: " + entry["locked_reason"])
 
     def test_own_lock_on_a_merged_dirty_tree_keeps_as_dirty(self):
         # Green today: the dirty read comes before the lock read.
@@ -15968,7 +16003,16 @@ class OwnAgentLockTests(unittest.TestCase):
         root, path = self.own_lock_tree("child", child.pid)
         decision = sweep.decide_worktree(root, self.entry_for(root, path))
         self.assertEqual(decision["action"], "keep")
-        self.assertTrue(decision["reason"].startswith("locked:"), "kept for another reason: %s" % decision["reason"])
+        self.assertEqual(decision["reason"], "locked: " + self.entry_for(root, path)["locked_reason"],
+                         "kept for another reason, or a live holder gained words")
+        with self.subTest(arm="the parent has ended, as Windows shows it"):
+            ended = subprocess.Popen([sys.executable, "-c", ""])
+            ended.wait(timeout=60)
+            with mock.patch.object(sweep, "_parent_pid", {os.getpid(): ended.pid}.get):
+                decision = sweep.decide_worktree(root, self.entry_for(root, path))
+            self.assertEqual((decision["action"], decision["reason"]),
+                             ("keep", "locked: " + self.entry_for(root, path)["locked_reason"]),
+                             "an ended parent was reported as a failed read")
 
     def test_an_unreadable_ancestor_read_keeps_the_own_lock(self):
         # Red on the positive arm today (kept as "locked: ..."). The negative arm keeps today, but the
@@ -15983,6 +16027,22 @@ class OwnAgentLockTests(unittest.TestCase):
                 decision = sweep.decide_worktree(root, entry)
             self.assertTrue(read.called, "the ancestor read was never made")
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable ancestor: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_PARENT, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the merged read fails"):
+            with mock.patch.object(sweep, "_merged_read", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the merged read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable merge: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_MERGED, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the idle read fails"):
+            with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the idle read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable idle time: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_IDLE, decision["reason"], "the line does not say which read failed")
 
 
 # ------------------------------------------------ leftover temp folders (janitor/sweep.py)
@@ -17313,12 +17373,66 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
         path = self.tree(repo, "relock")
         hide_edit(path, "assume-unchanged")
         # the state the agent-end reap leaves: it lifted the lock, then asks for the removal
-        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here"}
+        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here",
+                    "archive_ref": "origin/archive/lane-relock"}  # archived before this removal
         sweep.remove_worktree(repo, path, decision)
         self.assertTrue(os.path.isdir(path), "the tree with a hidden edit was removed")
         listed = run_vcs(repo, "worktree", "list", "--porcelain").stdout.splitlines()
         self.assertIn("locked held here", listed, "the lifted lock was not put back")
         self.assertIs(decision.get("relocked"), True)
+        self.assertEqual(decision.get("archive_ref"), "origin/archive/lane-relock")
+        self.assertIn("; the archive stays at origin/archive/lane-relock", decision["reason"],
+                      "the kept line does not name the archive")
+
+
+class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
+    """A tree whose unpushed commits are archived, and which is then not removed: the kept line still names
+    the archive."""
+
+    def unpushed(self, repo, name):
+        """An unlocked agent tree of REPO with one commit on no remote branch."""
+        tree = self.tree(repo, name, path=os.path.join(repo, ".claude", "worktrees", "agent-" + name))
+        write(os.path.join(tree, name + ".txt"), "unpushed\n")
+        require(run_vcs(tree, "add", name + ".txt").returncode == 0, "add failed in " + name)
+        made = run_vcs(tree, *IDENT, "commit", "-q", "-m", "lane work")
+        require(made.returncode == 0, "commit failed in %s: %s" % (name, made.stderr.strip()))
+        return tree
+
+    def test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive(self):
+        """One tree is dirty too, and the push of its dirty state fails. The other holds only build output
+        when judged, and gains a file before the removal."""
+        repo = self.repo("kept")
+        failed, changed = self.unpushed(repo, "failed"), self.unpushed(repo, "changed")
+        self.dirty(failed)
+        os.makedirs(os.path.join(changed, "DerivedData"))
+        write(os.path.join(changed, "DerivedData", "out.txt"), "build output\n")
+        real_push, real_archive, refused, wrote = sweep._push_archive, sweep.archive_dirty_tree, [], []
+
+        def push(path, branch, sha):
+            head = run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+            if _norm_path(path) == _norm_path(failed) and sha != head:  # the dirty state's own commit
+                refused.append(sha)
+                return None, "stub push failed"
+            return real_push(path, branch, sha)
+
+        def archive(root, path, decision):
+            if _norm_path(path) == _norm_path(changed):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+                wrote.append(decision.get("dirty_plan"))
+            return real_archive(root, path, decision)
+
+        with mock.patch.object(sweep, "_push_archive", push), mock.patch.object(sweep, "archive_dirty_tree", archive):
+            out = self.sweep([repo])
+        self.assertTrue(refused, "scope: the dirty state was never pushed: " + out)
+        self.assertEqual(wrote, ["none"], "scope: the second tree was not judged as build output only: " + out)
+        for tree, why in ((failed, "dirty: stub push failed"),
+                          (changed, "dirty: the tree changed after it was judged")):
+            name = os.path.basename(tree)[len("agent-"):]
+            with self.subTest(tree=name):
+                self.assertTrue(os.path.isdir(tree), "the tree was removed")
+                line = (self.row(out, tree) or "").rstrip()
+                self.assertIn(why, line, "scope: kept for another reason")
+                self.assertRegex(line, r"; the archive stays at \S*archive/lane-%s$" % name)
 
 
 @unittest.skipIf(

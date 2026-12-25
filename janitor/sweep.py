@@ -474,6 +474,7 @@ def _is_primary_checkout(entry_path: str):
 WF_TREE_NAME_RE = re.compile(r"wf_[0-9a-f]+-[0-9a-f]+-\d+")
 AGENT_LOCK_RE = re.compile(r"^claude agent (?:agent-[\w-]+|" + WF_TREE_NAME_RE.pattern
                            + r") \(pid (\d+)(?: start (.+))?\)$")
+LOCK_DATE_FORMAT = "%a %b %d %H:%M:%S %Y"  # the date form of a lock's start, in UTC
 
 
 def _ticks_lock_stale(pid: int, ticks: int):
@@ -520,7 +521,7 @@ def stale_agent_lock_verdict(reason: str):
     if start is not None:
         try:
             # The lock's date is UTC, so it is read with timegm, never mktime.
-            locked_ms = calendar.timegm(time.strptime(start, "%a %b %d %H:%M:%S %Y")) * 1000
+            locked_ms = calendar.timegm(time.strptime(start, LOCK_DATE_FORMAT)) * 1000
         except Exception:
             return None
     actual = git_reads._process_start_ms(pid)
@@ -531,6 +532,18 @@ def stale_agent_lock_verdict(reason: str):
     if locked_ms is None:
         return False
     return abs(actual - locked_ms) > git_reads.SESSION_LIVE_TOLERANCE_MS
+
+
+def _unread_lock_start(reason: str) -> str:
+    """The phrase for an agent lock REASON whose `stale_agent_lock_verdict` is None: NO_LOCK when its
+    start date cannot be parsed, else NO_PROCESSES, since the process's start time was not read."""
+    start = AGENT_LOCK_RE.match(reason).group(2)
+    if start is not None and not start.isdigit():
+        try:
+            time.strptime(start, LOCK_DATE_FORMAT)
+        except ValueError:
+            return NO_LOCK
+    return NO_PROCESSES
 
 
 def finish_gated_lock_verdict(reason: str, finished: bool):
@@ -579,19 +592,21 @@ def own_agent_lock_verdict(reason: str):
             return True
         if current <= 1:
             return False
-        current = _parent_pid(current)
-        if current is None:
-            return None
+        parent = _parent_pid(current)
+        if parent is None:  # Windows still names a parent that has ended: the ancestry ends there, and nothing was unread
+            return None if pid_alive(current) else False
+        current = parent
     return None
 
 
 def _own_lock_ready(where: str, path: str, batch, idle):
     """True when a tree held by the caller's own agent lock may go: merged into the default
     branch, and idle AGENT_END_IDLE_SECONDS even under --attended. IDLE is the read taken before
-    any `git status`, which can rewrite the index. An unreadable fact is False."""
+    any `git status`, which can rewrite the index. None when the merged read failed; an
+    unread IDLE is False."""
     if idle is None or idle < AGENT_END_IDLE_SECONDS:
         return False
-    return _merged_read(where, path, batch) is True
+    return _merged_read(where, path, batch)
 
 
 _LIVE_HEADS = None  # a dict while `main` runs: one ls-remote per remote per repository per run
@@ -1100,10 +1115,11 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         lock_idle = entry["idle"] if "idle" in entry else worktree_idle_seconds(entry["path"])
     # A finished agent's host lock passes the lock check below by hiding the lock from it; the
     # holder is kept for the unlock.
-    host_lock, host_holder = False, None
+    host_lock, host_holder, host_ours = False, None, False
     if finished_host_lock and entry.get("locked_reason") is not None:
         host_holder = entry["locked_reason"]
-        host_lock = own_agent_lock_verdict(host_holder) is True
+        host_ours = own_agent_lock_verdict(host_holder)
+        host_lock = host_ours is True
         if host_lock:
             entry = dict(entry, locked_reason=None)
     if entry.get("archive_unpushed") and "idle" not in entry:  # read before any status, attended or not
@@ -1152,11 +1168,18 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         holder = entry.get("locked_reason") or "locked"
         stale_agent_lock = finish_gated_lock_verdict(holder, finished_host_lock)
         if stale_agent_lock is not True:
-            own_lock = (own_lock_rule and own_agent_lock_verdict(holder) is True
-                        and (not fast or batch is not None)
-                        and _own_lock_ready(where, path, batch, lock_idle))
+            own = own_lock_rule and own_agent_lock_verdict(holder)
+            ready = False
+            if own is True and (not fast or batch is not None):
+                ready = _own_lock_ready(where, path, batch, lock_idle)
+            own_lock = ready is True
             if not own_lock:
-                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}
+                unread = (_unread_lock_start(holder) if stale_agent_lock is None
+                          else NO_PARENT if own is None or host_ours is None
+                          else NO_IDLE if own is True and lock_idle is None
+                          else NO_MERGED if ready is None else None)
+                return {"path": path, "action": "keep",
+                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}
     # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.
     live = git_reads.worktree_live_session(path, absent_is_out=True)
     if live is None:
@@ -3368,6 +3391,17 @@ def _drop_marker_of_intact_tree(path: str, marker: str, before):
 _LOCK_UNREADABLE = object()
 
 
+def _name_archive(decision: dict):
+    """End the reason of a keep for a tree already archived with where the archive is. The one home of
+    those words: the sweep pass and `remove_worktree` call it on their final DECISION, and a second
+    call adds nothing."""
+    if decision["action"] != "keep" or not decision.get("archive_ref"):
+        return
+    words = "; the archive stays at %s" % decision["archive_ref"]
+    if not decision["reason"].endswith(words):
+        decision["reason"] += words
+
+
 def _lock_unlockable(root: str, path: str, decision: dict):
     """Re-read the lock of this one tree just before `git worktree unlock`: an agent may have
     taken a live lock since the pass listed it. True when the lock is gone, or is still the very
@@ -3462,15 +3496,18 @@ def relock_worktree(root: str, path: str, decision: dict):
 
 
 def remove_worktree(root: str, path: str, decision: dict):
+    _remove_worktree(root, path, decision)
+    _name_archive(decision)
+
+
+def _remove_worktree(root: str, path: str, decision: dict):
     if decision.get("force_dirty") and not dirty_tree_unchanged(root, path, decision):
-        decision.update(action="keep", reason="dirty: the tree changed after the archive" + (
-            "; the archive stays at %s" % decision["archive_ref"] if decision.get("archive_ref") else ""))
+        decision.update(action="keep", reason="dirty: the tree changed after the archive")
         for key in ("dirty_plan", "force_dirty"):
             decision.pop(key, None)
         return
     if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:
-        decision.update(action="keep", reason="unpushed: HEAD moved after the archive; the archive stays at %s"
-                        % decision.get("archive_ref"))
+        decision.update(action="keep", reason="unpushed: HEAD moved after the archive")
         return
     if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
@@ -4282,8 +4319,6 @@ def _archive_unpushed(path: str, decision: dict, judge_again):
     decision.update(again, archive_ref=ref)
     if again["action"] == "reap":
         decision.update(unpushed_head=sha, reason="removable: unpushed commits archived to %s, then removed" % ref)
-    else:
-        decision["reason"] += "; the archive stays at %s" % ref
 
 
 def archive_own_tree(where: str, entry: dict):
@@ -5244,6 +5279,7 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
                     # holder's session now, last before the delete, so the branch cut can use it.
                     holder_sessions[entry["path"]] = git_reads.worktree_live_session(entry["path"])
                 remove_worktree(root, entry["path"], decision)
+        _name_archive(decision)  # a keep from any step above: an archive, the deadline or the removal
         gone = decision["action"] == "reap"
         gone = gone and not decision.get("error")
         if gone:
@@ -5303,9 +5339,9 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         if confirm and decision["action"] == "reap":
             reap_branch(root, branch, decision, restore_log_path)
 
-    if mode == "fast":
-        result["strays_unscanned"] = True  # the empty list is not a count of zero
     if mode in ("branches", "fast"):
+        result["strays_unscanned"] = True  # an empty husk or stray list is not a count of zero
+        result["unscanned_mode"] = mode
         return result
 
     # Past the deadline the folder scans and their reaps wait for the next run. An unscanned
@@ -5425,7 +5461,7 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
                 line += "  [ERROR: %s]" % b["error"]
             print(line, file=out)
         for w in result["worktrees"]:
-            worktree_counts[(w["action"], w["reason"].split(":", 1)[0])] += 1
+            worktree_counts[(w["action"], w["reason"].split(":", 1)[0].split(";", 1)[0])] += 1
             tag = "REAP" if w["action"] == "reap" else "KEEP"
             line = "  worktree  %-4s %-60s %s" % (tag, w["path"], w["reason"])
             if w.get("error"):
@@ -5467,16 +5503,22 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
     print("  TCP listeners examined: %d" % total_listeners, file=out)
     for (action, reason), n in sorted(listener_counts.items()):
         print("    %-5s %-20s %d" % (action, reason, n), file=out)
+    unscanned = next(("unknown (not scanned in %s mode)" % r.get("unscanned_mode")
+                      for r in results if r.get("strays_unscanned")), None)
     if any(r.get("husks") is None and not r.get("refused") for r in results):
         print("  leftover folders: unknown (folder unreadable, or the deadline came first)",
               file=out)
+    elif unscanned:
+        print("  leftover folders: %s" % unscanned, file=out)
+    elif any(r.get("refused") for r in results) and not sum(husk_counts.values()):
+        print("  leftover folders: unknown (a refused repository was not scanned)", file=out)
     else:
         print("  leftover folders: %d, kept: %d"
               % (husk_counts["husk"], husk_counts["keep"]), file=out)
     if any(r.get("strays") is None and not r.get("refused") for r in results):
         print("  strays under .claude/worktrees (kept): unknown (folder unreadable)", file=out)
-    elif any(r.get("strays_unscanned") for r in results):
-        print("  strays under .claude/worktrees (kept): unknown (not scanned in fast mode)", file=out)
+    elif unscanned:
+        print("  strays under .claude/worktrees (kept): %s" % unscanned, file=out)
     elif any(r.get("refused") for r in results) and not any(r.get("strays") for r in results):
         print("  strays under .claude/worktrees (kept): unknown (a refused repository was not scanned)", file=out)
     else:

@@ -204,13 +204,13 @@ class Base(unittest.TestCase):
         return self.fetch(items={ITEM_ID: item(**(item_fields or {}))},
                           answers={ITEM_ID: answer(**(answer_fields or {}))})
 
-    def check(self, root, fetched, page=PAGE_URL, item_id=ITEM_ID, pick=PICK, as_lane=None):
+    def check(self, root, fetched, page=PAGE_URL, item_id=ITEM_ID, pick=PICK, as_lane=None, **extra):
         args = [sys.executable, CMD, "--root", root, "--page-url", page, "--item", item_id, "--fetched", fetched]
         if pick is not None:
             args += ["--pick", pick]
         if as_lane is not None:  # "" and "   " are given as they are: a blank --as-lane is a value the check refuses
             args += ["--as-lane", as_lane]
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **extra)
         return subprocess.run(args, capture_output=True, text=True, timeout=60, env=env)
 
     def assertCounted(self, r, line):
@@ -354,29 +354,60 @@ class Counted(Base):
         self.assertTrue(os.path.isfile(fetched + ".stamp.used"), "the checker did not keep its used stamp")
 
 
-class Hosted(Base):
+MARK = "meta/page"  # the page mark's doc on the record branch: waiting/meta/page.json
+
+
+class Record(Base):
+    """A swlshiv repo whose origin is a bare repo on disk, with the record branch `roadmap` in it. A commit is
+    {"<collection>/<id>": doc, or None to delete it}."""
+
+    def git(self, where, *args):
+        done = subprocess.run(["git", "-C", where, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "setup: git %s: %s" % (" ".join(args), done.stderr))
+        return done.stdout.strip()
+
+    def land(self, *commits):
+        """Push `commits` to the record branch from another checkout, as the store writer and triage do."""
+        for docs in commits:
+            for doc_id, doc in docs.items():
+                path = os.path.join(self.writer, "waiting", doc_id + ".json")
+                if doc is None:
+                    os.remove(path)
+                else:
+                    write_text(path, json.dumps(doc))
+            self.git(self.writer, "add", "-A")
+            self.git(self.writer, "commit", "-q", "--allow-empty", "-m", "write waiting")
+        self.git(self.writer, "push", "-q", "origin", "HEAD:roadmap")
+
+    def hosted_repo(self, hosted=True, held=(), depth=None):
+        """The checkout, its record branch fetched with the mark (hosted=None writes none), item 231 and then `held`.
+        `depth` makes that fetch shallow."""
+        base = tempfile.mkdtemp(prefix="record-", dir=self.tmp.name)
+        self.bare = os.path.join(base, "swlshiv", "widgets.git")
+        self.writer = os.path.join(base, "writer")
+        for where, flags in ((self.bare, ["--bare"]), (self.writer, [])):
+            os.makedirs(where)
+            self.git(where, "init", "-q", *flags)
+        url = "file:///" + self.bare.replace(os.sep, "/").lstrip("/")
+        self.git(self.writer, "remote", "add", "origin", url)
+        first = {"items/" + ITEM_ID: item()}
+        if hosted is not None:
+            first[MARK] = {"hosted": hosted}
+        self.land(first, *held)
+        root = self.repo()
+        self.git(root, "init", "-q")
+        self.git(root, "remote", "add", "origin", url)
+        self.git(root, "fetch", "-q", *(["--depth=%d" % depth] if depth else []), "origin")
+        return root
+
+
+class Hosted(Record):
     """Rule 1 with a hosted page address: lint/layout.json's "hosted-origin", path "/" and addr repo/<owner>-<repo>, in
     a swlshiv repo whose origin/roadmap holds `hosted: true` in waiting/meta/page.json."""
     with open(os.path.join(LINT, "layout.json"), encoding="utf-8") as handle:
         ORIGIN = json.load(handle)["hosted-origin"]
     URL = ORIGIN + "/?addr=repo/swlshiv-widgets"
-
-    def hosted_repo(self, hosted=True):
-        root = self.repo()
-
-        def git(*args, text=None):
-            done = subprocess.run(["git", "-C", root, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
-                                  input=None if text is None else text.encode("utf-8"), capture_output=True, timeout=60)
-            self.assertEqual(done.returncode, 0, "setup: git %s: %r" % (" ".join(args), done.stderr))
-            return done.stdout.decode("utf-8").strip()
-
-        git("init", "-q")
-        git("remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
-        sha = git("hash-object", "-w", "--stdin", text=json.dumps({"hosted": hosted}))
-        for mode, kind, name in (("100644", "blob", "page.json"), ("040000", "tree", "meta"), ("040000", "tree", "waiting")):
-            sha = git("mktree", text="%s %s %s\t%s\n" % (mode, kind, sha, name))
-        git("update-ref", "refs/remotes/origin/roadmap", git("commit-tree", sha, "-m", "record"))
-        return root
 
     def test_hosted_page_url_counted_only_at_the_repos_address(self):
         root = self.hosted_repo()
@@ -390,6 +421,129 @@ class Hosted(Base):
         """Control: a repo whose mark is not true judges a hosted link as today."""
         r = self.check(self.hosted_repo(hosted=False), self.pair(), page=self.URL)
         self.assertNotCounted(r, "hosted link, the repo is not marked", reason="registered waiting page")
+
+
+ANSWER_DOC = "answers/" + ITEM_ID
+OTHER_ANSWER = answer(at="2026-11-04T13:00:00Z", choice="b")  # an earlier answer to item 231, never the fetched one
+
+
+class OldPageAfterSwitch(Record):
+    """`--fetched` in a repo whose mark is `hosted: true`: the old claude.ai page can still show an answer that the new
+    page changed or withdrew, and git's record branch is what says so."""
+
+    def git_starts(self, root):
+        """The argv of each git process one counted check started itself; children of those are left out."""
+        log = os.path.join(tempfile.mkdtemp(dir=self.tmp.name), "trace")
+        self.assertCounted(self.check(root, self.pair(), GIT_TRACE2_EVENT=log), verdict("a"))
+        if not os.path.isfile(log):
+            return []
+        with open(log, encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        return [e["argv"] for e in events if e.get("event") == "start" and "/" not in e.get("sid", "")]
+
+    def test_same_answer_in_git_counted(self):
+        """Control. Git's copy is the same by item, picks, note and `at`; a field outside those does not differ it."""
+        for case, extra in (("same doc", {}), ("git's copy also holds a label", {"label": "A: Option A"})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(**extra)}])
+                self.assertCounted(self.check(root, self.pair()), verdict("a"))
+        # A session never writes answers/: its words are the item's `reply`, and every entry in `messages` is the owner's.
+        first = {"text": "go", "at": AT}
+        session = {"items/" + ITEM_ID: item(reply="Done, see the item.", replied="2026-11-04T14:00:00Z")}
+        for case, held, fields in (("a session's reply", session, {}),
+                                   ("a message the old page holds too", {}, {"note": "go", "messages": [first]})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(**fields), **held}])
+                line = verdict("a") + (' note="go"' if fields else "")
+                self.assertCounted(self.check(root, self.pair(answer_fields=fields)), line)
+        later = {"text": "but wait for the run", "at": "2026-11-04T14:00:00Z"}
+        for case, fetched, more in (("his followup", {"note": "go"}, {"followup": True}),
+                                    ("his message", {}, {"messages": [later]}),
+                                    ("his second message", {"note": "go", "messages": [first]},
+                                     {"messages": [first, later]})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(**dict(fetched, **more))}])
+                r = self.check(root, self.pair(answer_fields=fetched))
+                self.assertEqual(r.returncode, 0, "%s: the same pick is not counted: %r %r" % (case, r.stdout, r.stderr))
+                line = verdict("a") + (' note="go"' if fetched else "")
+                self.assertEqual(r.stdout.splitlines()[:1], [line], "%s: the counted line differs" % case)
+                for words in ("more", "new page", "read"):
+                    self.assertIn(words, r.stdout.lower(),
+                                  "%s: the output does not say he wrote more on the new page: read it" % case)
+
+    def test_different_answer_in_git_not_counted(self):
+        """The new answer lands after this checkout's last fetch, so only a fresh fetch sees it."""
+        for case, fields in (("another pick", {"choice": "b"}), ("another note", {"note": "wait"}),
+                             ("another time", {"at": "2026-11-04T14:00:00Z"})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer()}])
+                self.land({ANSWER_DOC: answer(**fields)})
+                r = self.check(root, self.pair())
+                self.assertNotCounted(r, case, reason="newer answer")
+                self.assertIn("new page", r.stdout, "the text does not say where the newer answer is")
+        # The old page's `at` is later than git's, so he answered there last. The second time differs from AT only in
+        # milliseconds, where the two strings sort the other way.
+        for case, at in (("old page an hour later", "2026-11-04T13:00:00Z"),
+                         ("old page 78 ms later", "2026-11-04T13:56:29Z")):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(at=at, choice="b")}])
+                r = self.check(root, self.pair())
+                self.assertNotCounted(r, case, reason="old page")
+                self.assertIn("later", r.stdout, "the text does not say the old page holds the later answer")
+                self.assertIn("in words", r.stdout, "the text does not say to ask him in words which answer stands")
+                self.assertNotIn("newer", r.stdout, "the text still says a newer answer sits on the new page")
+
+    def test_answer_git_held_and_removed_not_counted(self):
+        for case, commits in (("removed", [{ANSWER_DOC: answer()}, {ANSWER_DOC: None}]),
+                              ("replaced, then removed", [{ANSWER_DOC: answer()}, {ANSWER_DOC: OTHER_ANSWER},
+                                                          {ANSWER_DOC: None}])):
+            with self.subTest(case):
+                root = self.hosted_repo()
+                self.land(*commits)
+                r = self.check(root, self.pair())
+                self.assertNotCounted(r, case, reason="removed")
+                for words in ("held", "taken back", "filed", "read the item"):
+                    self.assertIn(words, r.stdout, "the text does not say git held it and removed it, taken back or filed")
+
+    def test_answer_git_never_held_counted(self):
+        """Control: a late answer from an old open tab. In one, another answer to the item was removed."""
+        for case, commits in (("no answer ever", []), ("another answer removed", [{ANSWER_DOC: OTHER_ANSWER},
+                                                                                  {ANSWER_DOC: None}])):
+            with self.subTest(case):
+                root = self.hosted_repo(held=commits)
+                self.assertCounted(self.check(root, self.pair()), verdict("a"))
+
+    def test_late_answer_is_judged_against_gits_item(self):
+        """The old page still shows the item open; git's item is closed."""
+        root = self.hosted_repo()
+        self.land({"items/" + ITEM_ID: item(status="closed")})
+        self.assertNotCounted(self.check(root, self.pair()), "git's item is closed", reason="status")
+
+    def test_unreadable_record_branch_or_history_is_unknown(self):
+        with self.subTest("the fetch fails"):
+            root = self.hosted_repo(held=[{ANSWER_DOC: answer()}])
+            os.rename(self.bare, self.bare + ".gone")
+            self.assertUnknown(self.check(root, self.pair()), "the record branch cannot be fetched")
+        with self.subTest("the history is cut off"):
+            root = self.hosted_repo(held=[{ANSWER_DOC: answer()}, {ANSWER_DOC: None}], depth=1)
+            self.assertUnknown(self.check(root, self.pair()), "a shallow record branch")
+
+    def test_unswitched_repo_counted_as_today_with_no_fetch(self):
+        """Control. Git holds another answer, which an unswitched repo never reads. One git start at most: the mark read."""
+        for case, hosted in (("no mark", None), ("hosted false", False)):
+            with self.subTest(case):
+                root = self.hosted_repo(hosted=hosted, held=[{ANSWER_DOC: OTHER_ANSWER}])
+                starts = self.git_starts(root)
+                self.assertEqual([argv for argv in starts if "fetch" in argv], [], "an unswitched repo fetched")
+                self.assertLessEqual(len(starts), 1, "git starts beyond the mark read: %r" % starts)
+
+    def test_switched_repo_costs_one_fetch_and_bounded_git_starts(self):
+        short = self.git_starts(self.hosted_repo(held=[{ANSWER_DOC: answer()}]))
+        self.assertEqual(len([argv for argv in short if "fetch" in argv]), 1, "not one fetch: %r" % short)
+        self.assertLessEqual(len(short), 8, "too many git starts: %r" % short)
+        edits = [{ANSWER_DOC: answer(note=str(n))} for n in range(20)] + [{ANSWER_DOC: answer()}]
+        long = self.git_starts(self.hosted_repo(held=edits))
+        self.assertEqual(len(long), len(short), "git starts grow with the record's history: %r" % long)
 
 
 class CountedLabel(Base):
