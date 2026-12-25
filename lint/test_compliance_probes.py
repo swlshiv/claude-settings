@@ -510,6 +510,10 @@ class Ios(unittest.TestCase):
     def test_floating_ci_runner_is_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: macos-latest")
         self.red(repo, "ci runner: gap - .github/workflows/ios.yml: macos-latest")
+        # `xcode-latest` floats too, and a pinned job in another workflow does not hide it.
+        with self.subTest("xcode-latest beside a pinned job"):
+            repo = self.gold().write(self.SECOND, self.SHIP_JOB.replace("xcode-27", "xcode-latest"))
+            self.red(repo, "ci runner: gap - %s: xcode-latest" % self.SECOND)
 
     FLOW_GAP = "ci runner: gap - .github/workflows/ios.yml: "
     SECOND = ".github/workflows/testflight-extra.yml"
@@ -593,6 +597,19 @@ class Ios(unittest.TestCase):
             line = self.line(self.on_runner("macos-latest", stated).write(self.SECOND, self.SHIP_JOB), "ci runner")
             self.assertTrue(line.startswith(self.FLOW_GAP + "macos-latest"), line)
             self.assertNotIn(self.SECOND + ": xcode-27", line, "a stated label is still listed: " + line)
+        # Each macOS label of one line is graded on its own, so a stated xcode-27 hides none beside it.
+        expression = "${{ matrix.ios && 'xcode-27' || '%s' }}"
+        matrix = "${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [xcode-27, %s]"
+        for form, runner in (("an expression", expression), ("a matrix flow list", matrix)):
+            for other in ("macos-latest", "xcode-16"):
+                with self.subTest(one_line=form, beside=other):
+                    line = self.line(self.on_runner(runner % other, stated), "ci runner")
+                    self.assertTrue(line.startswith(self.FLOW_GAP + other), "the second label is not graded: " + line)
+            for other in ("ubuntu-latest", "macos-26"):
+                with self.subTest(one_line=form, good_beside=other):
+                    self.stated_pass(self.on_runner(runner % other, stated), self.FLOW)
+        with self.subTest("a label in a comment on that line"):
+            self.stated_pass(self.on_runner("xcode-27  # not macos-latest or xcode-16", stated), self.FLOW)
 
     # The CI exemption form (skills/ios-apps): one JSON object at tools/ios-ci-exemption.json, with non-empty string `sdk` and
     # `reason`. A valid form waives the app compile only: `ci checks` passes as `exempt: <sdk>` on a tree whose macOS job cannot
