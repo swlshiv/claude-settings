@@ -539,22 +539,20 @@ class RecordsRebuild(tm.RecordsEnv):
         self.assertEqual(self.host.readies, [], "marked ready on a refusal")
     def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
         # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
-        # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
+        # with no lock held. The CPU wait has no time cap, so none may run under the lock.
         # No debt and a current page: a push would withhold the mark this case needs, and the mark is what the ready call makes.
         self.kinds_off()
         self.on("feat", {merge.RECORDS_PAGE: page()})
         lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
         self.turn_draft_once_locked(lock)
-        real_ready, seen, held = self.host.ready, [], []
+        real_ready, held = self.host.ready, []
         def ready(n):
-            seen.append(self.host.before_wait)
             held.append(self.lock_ref())
             return real_ready(n)
         self.host.ready = ready
         rc, out = self.run_merge("7", "--confirm", lock=lock)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.host.readies, [7], out)  # the draft step readies once: the merge run's head is ready already
-        self.assertEqual(seen, [None], "the draft step's ready call ran with a before_wait, not None: %s" % (seen,))
         self.assertEqual(held, [False], "the merge lock was held when the draft step's ready call ran: %s" % (held,))
         self.assertFalse(self.lock_ref(), "the lock was not released")
         self.assertFalse(getattr(self.host, "merged", False), "the draft run that marked ready also merged: " + out)

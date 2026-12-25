@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Lock cases of the merge tool (decision merge-split-by-family): the merge lock's backends, its expiry and extensions, its release,
+"""Lock cases of the merge tool (decision merge-split-by-family): the merge lock's backends, what frees a lock, its release,
 its prose, its take through a cloud proxy, a take race and the unlock act, moved
 out of merge/test_merge.py. Their bodies are unchanged, but for one qualifier: a body that named its base class Env now names it as
 tm.Env.
 
 Run: python3 merge/test_merge_lock.py
-One class: python3 merge/test_merge_lock.py LockTtlFixed
+One class: python3 merge/test_merge_lock.py LockFreesOnlyWhenTheHolderIsGone
 
 The fixtures stay in merge/test_merge.py, the one home. A TestCase there is read here as `tm.<name>` and never bound by name, so this
 file collects only the classes below. Helpers and constants come from test_merge by name. setUpModule stands in what test_merge's own
@@ -28,9 +28,9 @@ sys.path.insert(0, HERE)
 import merge  # noqa: E402  merge/merge.py: the tool under test, the same module object test_merge.py patches
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
-    Clock, FakeHost, NET_HOST, PLAIN_403_API, RATE_403, RATE_API_403, RATE_API_SECONDARY_403, RATE_LADDER, STDERR_HINT,
-    assert_cites, assert_one_rate_wait_line, confirmed_takes, cpu_wait, disk_floor, gh_i, http_code_of, install_model_guard, merge_stamp_text,  # glossary-ok: the helper names .github/stamp.json
-    printed, push_base, put, put_shim, run_folder, sh, tool_sources, without_include,
+    Clock, NET_HOST, PLAIN_403_API, RATE_API_403, RATE_API_SECONDARY_403, RATE_LADDER, STDERR_HINT,
+    assert_cites, assert_one_rate_wait_line, cpu_wait, disk_floor, gh_i, http_code_of, install_model_guard,
+    printed, put, put_shim, run_folder, sh, tool_sources, without_include,
 )
 
 
@@ -58,7 +58,7 @@ class LockRetake(tm.Env):
 
     def rival_lock(self, lease):
         """Another run's live lock, pushed by the other clone under `lease`. -> its sha."""
-        sha = sh(self.other, "git", "commit-tree", self.EMPTY_TREE, "-m", merge.lock_message(600, self.now))
+        sha = sh(self.other, "git", "commit-tree", self.EMPTY_TREE, "-m", "merge lock\nowner: rival")
         sh(self.other, "git", "push", "-q", lease, "origin", f"{sha}:refs/heads/merge-lock/main")
         return sha
 
@@ -160,6 +160,18 @@ class LockRetake(tm.Env):
         self.assertEqual(self.head("merge-lock/main"), sha)
         self.assertGreater(merge.expiry_of(self.lock_text()), self.now)
 
+    def test_unlock_leaves_a_lock_another_run_took_after_the_read(self):
+        merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        lock2 = merge.GitLock(self.other, now=lambda: self.now)
+        moved = self.move_after_first_read(lock2)
+        try:
+            lock2.unlock("main")
+        except merge.Stop:
+            pass  # a refused unlock is one right answer; the ref below is the claim
+        self.assertEqual(len(moved), 1, "the rival never moved the ref, so the case proves nothing")
+        left = sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[:1]
+        self.assertEqual(left, moved, "--unlock removed a lock that was not the one it read")
+
     def test_a_live_lock_is_still_held(self):
         held = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
         self.assertEqual(self.head("merge-lock/main"), held)  # scope: the live lock is on origin before the take
@@ -236,7 +248,11 @@ class GhLockTest(unittest.TestCase):
         tok = self.lock.acquire("main", 600)
         with self.assertRaises(merge.Held):
             self.lock.acquire("main", 600)
-        self.now += 601
+        self.now += 7 * 3600  # no holder to prove gone: age alone frees nothing
+        with self.assertRaises(merge.Held, msg="a lock was taken because time passed"):
+            self.lock.acquire("main", 600)
+        with open(os.path.join(self.state, tok), "w") as f:
+            f.write("merge lock\nexpires: %d\nowner: older-run" % (self.now - 1))  # an older run's lock: its published expiry still frees it
         tok2 = self.lock.acquire("main", 600)  # broke the expired lock
         self.assertNotEqual(tok, tok2)
         self.lock.release("main", tok)  # not the holder: leaves it
@@ -792,8 +808,6 @@ class GhLockRateRetry(unittest.TestCase):
             self.lock().acquire("main", 600)
         self.assertEqual((self.calls["lock-commit-post"], self.pauses), (4, [60, 300, 900]))
 
-    # A wait past the lock's expiry is no stop: the run extends the lock and waits (LockExtendsForRateWaits).
-
     def test_a_header_that_holds_404_never_makes_a_permission_refusal_read_as_a_removed_lock(self):  # a guard: the headers are no part of the reply text
         self.reply("delete", (1, PLAIN_403_API, self.HDR_404))
         with self.assertRaises(merge.Stop) as cm:
@@ -807,398 +821,13 @@ class GhLockRateRetry(unittest.TestCase):
             self.lock().read("main")
 
 
-class BeforeWaitHost(FakeHost):
-    """Keeps the hook the run has handed it (Host.before_wait) at the first read the run makes under the lock: the head's read, the
-    per-lane confirm's only read before the claim (it waits on nothing)."""
-    seen = "never read"
-
-    def head_state(self, n, sha=None):
-        if self.seen == "never read":
-            self.seen = getattr(self, "before_wait", None)
-        return super().head_state(n, sha)
-
-
-class LockExtensionReachesHost(tm.Env):
-    """A rate wait is the exception to the lock's take expiry. So once the lock is
-    taken, confirm hands the host the lock's own extend_for (host.before_wait): the host runs it before each rate wait. It hands over no bound
-    (host.until) that stops a wait at the end of the lock's spare."""
-    def test_the_run_hands_the_host_the_lock_extension_before_its_first_read_under_the_lock(self):
-        host = BeforeWaitHost(self.co, self.other)
-        rc, out = self.run_merge("7", "--confirm", host=host)
-        self.assertEqual(rc, 0, out)
-        self.assertIsNotNone(host.seen, "the host was never given a way to extend the lock before a rate wait")
-        self.assertEqual(host.seen, self.lock.extend_for)  # this run's own lock, not a copy of it
-
-
-# ---- before each rate wait the run extends the lock's expiry past the wait (Lock.extend_for). The cases drive a rate-limited call under a held
-# lock, so they fail where the code waits without extending (or stops), and not on a missing name. 300 s and 6 h are written here as literals.
-
-def expires_in(text):
-    """The `expires:` epoch in a lock commit's message, read with a pattern of the test's own (never merge.expiry_of)."""
-    return int(re.search(r"^expires: (\d+)$", text, re.M).group(1))
-
-
-class TickClock(Clock):
-    """A clock that moves one second on at every read, as real time does between two reads of it."""
-    def now(self):
-        self.t += 1
-        return self.t
-
-
-class LockApi:
-    """A stateful `gh api` for the merge lock, patched in as merge.sh: the lock ref, the commits it points at, and `log`, one ordered list of every call
-    and (added by the test's pause) every pause. A call named by GhLockRateRetry.step_of answers the next reply queued for that step by `limit`
-    ((code, text) or (code, text, headers)), else what a working API answers. The ref moves only when a PATCH or a POST says so."""
-    def __init__(self):
-        self.ref, self.commits, self.log, self.queued, self.n, self.lost = None, {}, [], {}, 0, {}
-
-    def limit(self, step, *replies):
-        self.queued.setdefault(step, []).extend(replies)
-
-    def lose_reply(self, step, reply):
-        """The next call of `step` takes effect (the ref moves), then answers `reply` (code, text): the reply is lost on the way back."""
-        self.lost[step] = reply
-
-    def steps(self, since=0):
-        return [e[0] for e in self.log[since:]]
-
-    def __call__(self, args, cwd=None, input=None, env=None, stdout_only=False):
-        step = GhLockRateRetry.step_of(args)
-        assert "-i" in args, f"a lock call that does not ask for the headers: {args}"
-        rest = without_include(args[2:])
-        rest = rest[2:] if rest[:1] == ["-X"] else rest
-        fields = {}
-        for flag, pair in zip(rest, rest[1:]):
-            if flag in ("-f", "-F"):
-                key, _, value = pair.partition("=")
-                fields[key] = value
-        self.log.append((step, fields))
-        if step in self.lost:
-            self.answer(step, rest[0], fields)
-            ent = self.lost.pop(step)
-        else:
-            ent = self.queued[step].pop(0) if self.queued.get(step) else self.answer(step, rest[0], fields)
-        c, out = ent[0], ent[1]
-        return c, gh_i(200 if not c else http_code_of(out), out, **(ent[2] if len(ent) > 2 else {}))
-
-    def answer(self, step, path, fields):
-        if step == "lock-read":
-            return (0, self.ref) if self.ref else (1, "gh: Not Found (HTTP 404)")
-        if step == "lock-commit-read":
-            sha = path.rsplit("/", 1)[1]
-            return (0, self.commits[sha]) if sha in self.commits else (1, "gh: Not Found (HTTP 404)")
-        if step in ("base-ref", "base-tree"):
-            return 0, "base1" if step == "base-ref" else "tree1"
-        if step == "lock-commit-post":
-            self.n += 1
-            self.commits[f"c{self.n}"] = fields["message"]
-            return 0, f"c{self.n}"
-        if step == "refs-post":
-            if self.ref:
-                return 1, '{"message":"Reference already exists"}gh: Reference already exists (HTTP 422)'
-            self.ref = fields["sha"]
-            return 0, ""
-        if step == "ref-patch":
-            self.ref = fields["sha"]
-            return 0, "{}"
-        if step == "delete":
-            if not self.ref:
-                return 1, "gh: Not Found (HTTP 404)"
-            self.ref = None
-            return 0, ""
-        raise AssertionError(f"the fake API has no answer for {step}")
-
-
-class LockExtendsForRateWaits(unittest.TestCase):
-    """GhLock under a rate-limited call. The call is the read of a lock commit, rate limited with `Retry-After`. Before the wait the run
-    extends the lock to now + wait + 300 s (LOCK_MARGIN), the lock's text and `lock.until` agree on it, and the pause comes after the PATCH that moved the ref.
-    When the extension fails the run stops in place of the wait. `pause` events in api.log carry the lock's `until` and the expiry published on the ref at that moment."""
-    NOW, MARGIN, MAX_HOLD = 1000.0, 300, 6 * 3600
-
-    def setUp(self):
-        self.api = LockApi()
-        p = unittest.mock.patch.object(merge, "sh", self.api)
-        p.start(); self.addCleanup(p.stop)
-
-    def published(self):
-        return expires_in(self.api.commits[self.api.ref]) if self.api.ref in self.api.commits else None
-
-    def held(self, ttl, clock=None):
-        """-> a GhLock this run holds, expiring ttl seconds after NOW (self.token is its take). The clock moves on with each pause."""
-        self.clock = clock or Clock(self.NOW)
-        def pause(seconds):
-            self.api.log.append(("pause", {"wait": seconds, "until": self.lock.until, "published": self.published()}))
-            self.clock.pause(seconds)
-        self.lock = merge.GhLock(now=self.clock.now, pause=pause)
-        self.token = self.lock.acquire("main", ttl)
-        self.taken = len(self.api.log)
-        return self.lock
-
-    def rate_limited_read(self, retry_after=100):
-        """The next read of a lock commit answers a rate limit with this Retry-After. -> the read's result."""
-        self.api.limit("lock-commit-read", (1, RATE_API_403, {"Retry_After": retry_after}))
-        return self.lock.read("main")
-
-    def pauses(self):
-        return [e[1] for e in self.api.log if e[0] == "pause"]
-
-    def test_the_margin_and_the_hold_bound_are_the_ruling_values(self):  # control for the literals below
-        self.assertEqual((getattr(merge, "LOCK_MARGIN", None), getattr(merge, "LOCK_MAX_HOLD", None)), (self.MARGIN, self.MAX_HOLD))
-
-    def test_a_rate_wait_past_the_expiry_extends_the_lock_before_the_wait(self):
-        self.held(200)  # expires at 1200
-        self.assertEqual(self.lock.until, 1200)
-        first = self.api.commits[self.token]
-        self.rate_limited_read(100)  # a wait of 100 s needs 1000 + 100 + 300 = 1400
-        steps = self.api.steps(self.taken)
-        self.assertEqual(steps.count("ref-patch"), 1, steps)
-        self.assertLess(steps.index("ref-patch"), steps.index("pause"), steps)  # the pause comes after the PATCH
-        self.assertEqual(self.pauses(), [{"wait": 100, "until": 1400, "published": 1400}])  # the text on the ref and lock.until are one value, read before the wait
-        self.assertEqual(self.lock.until, 1400)
-        self.assertEqual(self.published(), int(self.NOW + 100 + self.MARGIN))
-        self.assertEqual(re.search(r"^owner: .*$", self.api.commits[self.api.ref], re.M).group(0), re.search(r"^owner: .*$", first, re.M).group(0))  # the same lock, a later expiry
-
-    def test_a_rate_wait_the_expiry_already_covers_extends_nothing(self):  # control: kills an extension that always writes
-        self.held(700)  # expires at 1700. 1000 + 100 + 300 = 1400 is inside it
-        self.rate_limited_read(100)
-        steps = self.api.steps(self.taken)
-        self.assertNotIn("ref-patch", steps)
-        self.assertNotIn("lock-commit-post", steps)
-        self.assertEqual(self.pauses(), [{"wait": 100, "until": 1700, "published": 1700}])
-
-    def test_a_rate_wait_that_ends_exactly_at_the_expiry_extends_nothing(self):  # control, the boundary: the lock covers a wait that needs the very second it expires
-        self.held(400)  # expires at 1400 = 1000 + 100 + 300
-        self.rate_limited_read(100)
-        self.assertNotIn("ref-patch", self.api.steps(self.taken))
-        self.assertEqual(self.lock.until, 1400)
-
-    def test_a_ladder_wait_with_no_reset_time_is_covered_the_same_way(self):  # no Retry-After: the 60 s rung
-        self.held(30)
-        self.api.limit("lock-commit-read", (1, RATE_API_403))
-        self.lock.read("main")
-        self.assertEqual(self.pauses(), [{"wait": 60, "until": 1360, "published": 1360}])
-
-    def test_each_wait_of_a_run_extends_the_lock_again_when_it_needs_to(self):
-        self.held(10)
-        self.rate_limited_read(100)  # to 1400
-        self.assertEqual(self.clock.t, 1100.0)
-        self.rate_limited_read(100)  # 1100 + 100 + 300 = 1500
-        self.assertEqual([p["published"] for p in self.pauses()], [1400, 1500])
-        self.assertEqual(self.lock.until, 1500)
-
-    # the extension fails: the run stops in place of the wait
-    def test_a_rate_limited_extension_stops_the_run_with_no_wait_and_no_retry(self):
-        self.held(200)
-        self.api.limit("ref-patch", (1, RATE_API_403))
-        with self.assertRaises(merge.NetStop) as cm:
-            self.rate_limited_read(100)
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        steps = self.api.steps(self.taken)
-        self.assertEqual((steps.count("pause"), steps.count("lock-commit-read"), steps.count("ref-patch")), (0, 1, 1), steps)  # no wait, no second try of the read, no second PATCH
-        self.assertEqual(self.lock.until, 1200)  # the lock was not extended
-
-    def test_an_extension_over_a_ref_that_is_not_this_runs_stops_the_run_and_writes_nothing(self):
-        self.held(200)
-        self.api.ref = "rival"
-        self.api.commits["rival"] = "merge lock\nexpires: 99999\nowner: someone-else"
-        with self.assertRaises(merge.NetStop) as cm:
-            self.rate_limited_read(100)
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        steps = self.api.steps(self.taken)
-        self.assertNotIn("ref-patch", steps)
-        self.assertNotIn("lock-commit-post", steps)
-        self.assertNotIn("pause", steps)
-        self.assertEqual(self.api.ref, "rival")  # the other run's lock is untouched
-        self.assertEqual(self.lock.until, 1200)
-
-    def test_a_wait_that_needs_a_hold_past_six_hours_from_the_take_stops_the_run_before_any_write(self):
-        self.held(self.MAX_HOLD)  # expires at the bound: began + 6 h
-        self.clock.t = self.NOW + self.MAX_HOLD - 1000
-        with self.assertRaises(merge.NetStop) as cm:
-            self.rate_limited_read(900)  # needs t + 900 + 300 = the bound + 200
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        steps = self.api.steps(self.taken)
-        self.assertNotIn("ref-patch", steps)
-        self.assertNotIn("lock-commit-post", steps)
-        self.assertNotIn("pause", steps)
-        self.assertEqual(self.lock.until, self.NOW + self.MAX_HOLD)
-
-    def test_a_wait_that_needs_exactly_six_hours_from_the_take_is_extended(self):  # the bound is "past": a hold of exactly 6 h is allowed
-        self.held(self.MAX_HOLD - 600)  # the lock is live at the read, 600 s left
-        self.clock.t = self.NOW + self.MAX_HOLD - 900 - self.MARGIN
-        self.rate_limited_read(900)
-        self.assertEqual(self.pauses()[0]["published"], self.NOW + self.MAX_HOLD)
-        self.assertEqual(self.lock.until, self.NOW + self.MAX_HOLD)
-
-    # a lock whose expiry has passed is not extended. A rival may already have broken it (acquire treats expiry <= now as free), so two runs would both hold it
-    def expired_stops_the_run(self, at):
-        """The lock expires at 1200. The clock reads `at`. The rate-limited read must stop the run: no write, no wait, no second try."""
-        self.held(200)
-        self.clock.t = at
-        with self.assertRaises(merge.NetStop) as cm:
-            self.rate_limited_read(100)
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        self.assertRegex(str(cm.exception), r"Run again")
-        steps = self.api.steps(self.taken)
-        self.assertNotIn("ref-patch", steps)
-        self.assertNotIn("lock-commit-post", steps)
-        self.assertNotIn("pause", steps)
-        self.assertEqual(steps.count("lock-commit-read"), 1, steps)  # no second try of the read
-        self.assertEqual(self.api.ref, self.token)  # the lock on the ref is not touched
-        self.assertEqual(self.lock.until, 1200)
-
-    def test_a_rate_wait_on_an_expired_lock_stops_the_run_before_any_write(self):
-        self.expired_stops_the_run(1300)  # 100 s past the expiry
-
-    def test_a_rate_wait_on_a_lock_that_expires_this_second_stops_the_run(self):  # the boundary: acquire frees a lock at expiry <= now, so extend_for must not extend it
-        self.expired_stops_the_run(1200)
-
-    def test_a_rate_wait_on_a_lock_with_one_second_left_is_still_extended(self):  # control: kills a guard that stops too early
-        self.held(200)
-        self.clock.t = 1199
-        self.rate_limited_read(100)
-        self.assertEqual(self.api.steps(self.taken).count("ref-patch"), 1)
-        self.assertEqual(self.pauses(), [{"wait": 100, "until": 1599, "published": 1599}])
-
-    def test_extend_for_on_an_expired_lock_names_the_merge_lock_and_says_run_again(self):  # direct: retry_net wraps every extend_for stop in a text that already says "merge lock"
-        self.held(200)
-        self.clock.t = 1300
-        with self.assertRaises(merge.NetStop) as cm:
-            self.lock.extend_for(100)
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        self.assertRegex(str(cm.exception), r"Run again")
-        self.assertNotIn("ref-patch", self.api.steps(self.taken))
-        self.assertNotIn("lock-commit-post", self.api.steps(self.taken))
-
-    # the new commit is this run's before the PATCH is sent. A PATCH that lands with a lost reply must still leave a lock that release can delete
-    def test_a_release_after_a_patch_whose_reply_was_lost_deletes_the_lock(self):
-        self.held(200)
-        self.api.lose_reply("ref-patch", (1, '{"message":"Server Error"}gh: Server Error (HTTP 502)'))
-        with self.assertRaises(merge.NetStop):
-            self.rate_limited_read(100)
-        self.assertNotEqual(self.api.ref, self.token, "the PATCH did not land: this case tests nothing")
-        self.assertEqual(release_out(self, self.lock, self.token), "")
-        self.assertIsNone(self.api.ref)
-        self.assertEqual(self.api.steps().count("delete"), 1)
-
-    # (c) one value: the expiry the lock holds is the expiry it published, after the take and after each extension, on a clock that moves between reads
-    def test_the_published_expiry_is_the_one_the_lock_holds_after_the_take_and_after_each_extension(self):
-        self.held(10, clock=TickClock(self.NOW))
-        self.assertEqual(self.lock.until, self.published())
-        self.rate_limited_read(100)
-        self.rate_limited_read(100)
-        pauses = self.pauses()
-        self.assertEqual(len(pauses), 2)
-        for p in pauses:
-            self.assertEqual(p["until"], p["published"], pauses)
-        self.assertLess(pauses[0]["published"], pauses[1]["published"])
-        self.assertEqual(self.lock.until, self.published())
-
-    # (e) the release of an extended lock
-    def extended(self, ttl=200):
-        self.held(ttl)
-        self.rate_limited_read(100)
-        self.assertNotEqual(self.api.ref, self.token, "the lock was not extended: the ref still holds the take")
-
-    def test_a_release_after_an_extension_deletes_the_lock(self):
-        self.extended()
-        self.assertEqual(release_out(self, self.lock, self.token), "")  # the token is the take: the ref holds a later commit of this run
-        self.assertIsNone(self.api.ref)
-        self.assertEqual(self.api.steps().count("delete"), 1)
-
-    def test_a_release_with_the_latest_token_after_an_extension_deletes_the_lock(self):
-        self.extended()
-        self.assertEqual(release_out(self, self.lock, self.api.ref), "")
-        self.assertIsNone(self.api.ref)
-
-    def test_a_release_leaves_a_ref_that_is_not_this_runs(self):  # guard: a release must not delete another run's lock, after an extension too (the setup extends)
-        self.extended()
-        self.api.ref = "rival"
-        self.api.commits["rival"] = "merge lock\nexpires: 99999\nowner: someone-else"
-        out = release_out(self, self.lock, self.token)
-        self.assertIn("not this run's", out)
-        self.assertEqual(self.api.ref, "rival")
-        self.assertNotIn("delete", self.api.steps())
-
-    def test_a_release_with_a_stale_token_leaves_this_runs_extended_lock(self):  # guard: the token must be this run's too, not only the ref
-        self.extended()
-        kept = self.api.ref
-        out = release_out(self, self.lock, "stale-token")
-        self.assertIn("not this run's", out)
-        self.assertEqual(self.api.ref, kept)
-        self.assertNotIn("delete", self.api.steps())
-
-    def test_a_rate_wait_after_the_release_extends_nothing(self):  # guard: no lock is held after the release
-        self.extended()
-        release_out(self, self.lock, self.token)
-        before = len(self.api.log)
-        self.api.limit("lock-read", (1, RATE_API_403, {"Retry_After": 100}))
-        self.assertIsNone(self.lock.read("main"))
-        steps = self.api.steps(before)
-        self.assertNotIn("ref-patch", steps)
-        self.assertNotIn("lock-commit-post", steps)
-        self.assertEqual(steps.count("pause"), 1)  # the wait itself still happens
-        self.assertIsNone(self.lock.until)
-
-
 class LockProseStatesTheCode(unittest.TestCase):
-    """The lock numbers and lines that the prose states are the code's values. Each is a plain text read of its file."""
-    GRANT = os.path.join(os.path.dirname(HERE), "docs", "decisions", "standing-merge-grant.md")
-    LOCK = os.path.join(os.path.dirname(HERE), "docs", "decisions", "merge-lock.md")
+    """The --unlock lines that the prose states are the code's behaviour. Each is a plain text read of its file."""
     README = os.path.join(os.path.dirname(HERE), "README.md")
 
     def read(self, path):
         with open(path, encoding="utf-8") as f:
             return f.read()
-
-    def lock_bullet(self):
-        """The top-level bullet of the standing merge grant that names LOCK_MAX_HOLD, with its continuation lines."""
-        bullets, cur = [], None
-        for line in self.read(self.GRANT).splitlines():
-            if line.startswith("- "):
-                cur = [line]
-                bullets.append(cur)
-            elif cur is not None and line.startswith("  "):
-                cur.append(line)
-            else:
-                cur = None
-        named = [" ".join(b) for b in bullets if "`LOCK_MAX_HOLD`" in " ".join(b)]
-        self.assertEqual(len(named), 1, "the grant record must hold one bullet that names LOCK_MAX_HOLD")
-        return named[0]
-
-    def test_the_grant_bullet_states_the_margin_and_the_hold_as_the_code_values(self):
-        bullet = self.lock_bullet()
-        margin = re.search(r"`LOCK_MARGIN`\D{0,40}?(\d+) s\b", bullet)
-        self.assertIsNotNone(margin, f"the bullet does not state LOCK_MARGIN as a number of seconds: {bullet}")
-        self.assertEqual(int(margin.group(1)), merge.LOCK_MARGIN, bullet)
-        hold = re.search(r"`LOCK_MAX_HOLD`\D{0,40}?(\d+) h\b", bullet)
-        self.assertIsNotNone(hold, f"the bullet does not state LOCK_MAX_HOLD as a number of hours: {bullet}")
-        self.assertEqual(int(hold.group(1)), merge.LOCK_MAX_HOLD // 3600, bullet)
-
-    def test_the_grant_bullet_names_the_take_expiry_as_the_fixed_lock_ttl(self):
-        bullet = self.lock_bullet()
-        self.assertIn("`LOCK_TTL_SECONDS`", bullet, f"the bullet does not name LOCK_TTL_SECONDS as the take expiry: {bullet}")
-        self.assertNotIn("`WAITS`", bullet, f"the bullet still sizes the take expiry from WAITS: {bullet}")
-        self.assertNotIn("600 s lock cap", bullet)
-
-    def test_the_grant_bullet_states_the_twenty_minute_take_expiry(self):
-        bullet = self.lock_bullet()
-        self.assertIn("20 minutes", bullet, f"the bullet does not state the twenty-minute take expiry: {bullet}")
-
-    def test_the_take_call_passes_the_lock_ttl_constant(self):
-        # merge.py's own take call: a copy of the line in a family file proves nothing, so the scan reads merge.py alone.
-        take = dict(tool_sources())["merge/merge.py"]
-        self.assertIsNotNone(re.search(r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)', take),
-                             "merge.py's take call does not pass LOCK_TTL_SECONDS as its TTL")
-
-    def test_the_grant_and_merge_lock_records_state_the_twenty_minute_take_expiry(self):
-        for doc in (self.GRANT, self.LOCK):
-            name = os.path.basename(doc)
-            text = self.read(doc)
-            with self.subTest(doc=name):
-                self.assertIn("20 minutes", text, f"{name} does not state the twenty-minute take expiry")
-                self.assertIn("LOCK_TTL_SECONDS", text, f"{name} does not name LOCK_TTL_SECONDS as the take expiry")
-                self.assertNotRegex(text, r"\bWAITS\b", f"{name} still sizes the take expiry from WAITS")
 
     def assert_unlock_line_never_checks_the_holder(self, line):
         self.assertNotIn("Reads no lock state", line)
@@ -1216,184 +845,11 @@ class LockProseStatesTheCode(unittest.TestCase):
         self.assert_unlock_line_never_checks_the_holder(lines[0])
 
 
-class GitLockExtendsForRateWaits(tm.Env):
-    """GitLock and Host under a rate-limited `gh` call: the run hands Host.before_wait the lock's extend_for, as confirm does
-    (`getattr`, so a lock without one gives None and the host waits plain). The lock is a ref on the bare origin: its text is read there at each pause."""
-    NOW, MARGIN = 1000.0, 300
-
-    def published(self):
-        if not self.lock_ref():
-            return None
-        return expires_in(sh(self.bare, "git", "log", "-1", "--format=%B", "refs/heads/merge-lock/main"))
-
-    def held(self, ttl, clock=None):
-        """-> the Host. self.glock is a GitLock this run holds, expiring ttl seconds after NOW. `gh` answers self.gh in order (the last repeats); git runs for real."""
-        self.clock = clock or Clock(self.NOW)
-        self.seen = []
-        def pause(seconds):
-            self.seen.append((seconds, self.glock.until, self.published()))
-            self.clock.pause(seconds)
-        self.glock = merge.GitLock(self.co, now=self.clock.now, pause=pause)
-        self.token = self.glock.acquire("main", ttl)
-        self.gh_calls, self.gh, self.cmds, self.lose_push = 0, [(0, "[]")], [], False  # cmds: every non-gh command after the take
-        real = merge.sh
-        def fake_sh(args, cwd=None, input=None, env=None, stdout_only=False, **kw):
-            if args[0] != "gh":
-                self.cmds.append(list(args))
-                if self.lose_push and "push" in args and not args[-1].startswith(":"):  # the next ref update lands on origin, and its reply is lost
-                    self.lose_push = False
-                    real(args, cwd=cwd, input=input, env=env, stdout_only=stdout_only, **kw)
-                    return 128, NET_HOST
-                return real(args, cwd=cwd, input=input, env=env, stdout_only=stdout_only, **kw)
-            self.gh_calls += 1
-            return self.gh[min(self.gh_calls, len(self.gh)) - 1]
-        p = unittest.mock.patch.object(merge, "sh", fake_sh)
-        p.start(); self.addCleanup(p.stop)
-        host = merge.Host(required=["checks"], base="main", minute=60, now=self.clock.now, pause=pause)
-        host.before_wait = getattr(self.glock, "extend_for", None)
-        return host
-
-    def rival_takes_the_lock(self):
-        other = merge.GitLock(self.other, now=self.clock.now)
-        other.unlock("main")
-        return other.acquire("main", 600)
-
-    def test_a_rate_wait_past_the_expiry_extends_the_lock_on_origin_before_the_wait(self):
-        host = self.held(30)  # expires at 1030
-        self.gh = [(1, RATE_403), (0, "[]")]
-        self.assertEqual(host.gh(["run", "list"]), (0, "[]"))
-        self.assertEqual(self.seen, [(60, 1360, 1360)])  # the wait, lock.until and the text on the ref: now + 60 + 300, all read before the wait
-        self.assertEqual(self.glock.until, int(self.NOW + 60 + self.MARGIN))
-
-    def test_a_rate_wait_the_expiry_already_covers_extends_nothing(self):  # control
-        host = self.held(900)  # expires at 1900
-        self.gh = [(1, RATE_403), (0, "[]")]
-        host.gh(["run", "list"])
-        self.assertEqual(self.seen, [(60, 1900, 1900)])
-        self.assertEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], self.token)  # the ref still holds the take
-
-    def test_an_extension_over_a_ref_that_moved_stops_the_run_with_no_wait_and_no_second_try(self):
-        host = self.held(30)
-        rival = self.rival_takes_the_lock()
-        self.gh = [(1, RATE_403)]
-        with self.assertRaises(merge.NetStop) as cm:
-            host.gh(["run", "list"])
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        self.assertEqual((self.seen, self.gh_calls), ([], 1))
-        self.assertEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], rival)  # the other run's lock is untouched
-
-    def test_the_published_expiry_is_the_one_the_lock_holds_after_the_take_and_after_each_extension(self):  # (c): on a clock that moves between reads
-        host = self.held(10, clock=TickClock(self.NOW))
-        self.assertEqual(self.glock.until, self.published())
-        self.gh = [(1, RATE_403), (0, "[]"), (1, RATE_403), (0, "[]")]
-        host.gh(["run", "list"])
-        host.gh(["run", "list"])
-        self.assertEqual(len(self.seen), 2)
-        for wait, until, published in self.seen:
-            self.assertEqual(until, published, self.seen)
-        self.assertLess(self.seen[0][2], self.seen[1][2])
-        self.assertEqual(self.glock.until, self.published())
-
-    # a lock whose expiry has passed is not extended (a rival may already have broken it)
-    def expired_stops_the_run(self, at):
-        """The lock expires at 1030. The clock reads `at`. The rate-limited call must stop the run: no push, no commit, no wait, no second try."""
-        host = self.held(30)
-        self.clock.t = at
-        self.gh = [(1, RATE_403), (0, "[]")]
-        with self.assertRaises(merge.NetStop) as cm:
-            host.gh(["run", "list"])
-        self.assertRegex(str(cm.exception), r"(?i)merge lock")
-        self.assertRegex(str(cm.exception), r"Run again")
-        self.assertEqual((self.seen, self.gh_calls), ([], 1))
-        self.assertEqual([c for c in self.cmds if "push" in c or "commit-tree" in c], [], "the run wrote a lock commit or pushed on an expired lock")
-        self.assertEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], self.token)  # the lock on origin is not touched
-        self.assertEqual(self.glock.until, 1030)
-
-    def test_a_rate_wait_on_an_expired_lock_stops_the_run_before_any_write(self):
-        self.expired_stops_the_run(1100)
-
-    def test_a_rate_wait_on_a_lock_that_expires_this_second_stops_the_run(self):  # the boundary: acquire frees a lock at expiry <= now
-        self.expired_stops_the_run(1030)
-
-    def test_a_rate_wait_on_a_lock_with_one_second_left_is_still_extended(self):  # control: kills a guard that stops too early
-        host = self.held(30)
-        self.clock.t = 1029
-        self.gh = [(1, RATE_403), (0, "[]")]
-        self.assertEqual(host.gh(["run", "list"]), (0, "[]"))
-        self.assertEqual(self.seen, [(60, 1389, 1389)])
-
-    # a push that lands with a lost reply must still leave a lock that release can delete
-    def test_a_release_after_a_push_whose_reply_was_lost_deletes_the_lock(self):
-        host = self.held(30)
-        self.lose_push = True
-        self.gh = [(1, RATE_403), (0, "[]")]
-        with self.assertRaises(merge.NetStop):
-            host.gh(["run", "list"])
-        self.assertNotEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], self.token, "the push did not land: this case tests nothing")
-        self.assertEqual(release_out(self, self.glock, self.token), "")
-        self.assertFalse(self.lock_ref())
-
-    def extended(self):
-        host = self.held(30)
-        self.gh = [(1, RATE_403), (0, "[]")]
-        host.gh(["run", "list"])
-        self.assertNotEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], self.token, "the lock was not extended")
-
-    def test_a_release_after_an_extension_deletes_the_lock(self):  # (e)
-        self.extended()
-        self.assertEqual(release_out(self, self.glock, self.token), "")
-        self.assertFalse(self.lock_ref())
-
-    def test_a_release_leaves_a_ref_that_is_not_this_runs(self):  # (e), guard
-        self.extended()
-        self.rival_takes_the_lock()
-        self.assertIn("not this run's", release_out(self, self.glock, self.token))
-        self.assertTrue(self.lock_ref())
-
-    def test_a_release_with_a_stale_token_leaves_this_runs_extended_lock(self):  # (e), guard
-        self.extended()
-        kept = sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0]
-        self.assertIn("not this run's", release_out(self, self.glock, "0" * 40))
-        self.assertEqual(sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[0], kept)
-
-
-# ------------------------------------------------------------------ the take's lock TTL is one fixed bound (decision merge-lock; debt lock-ttl-sized-for-gone-waits)
-FIXED_TAKE_TTL = 1200  # seconds, twenty minutes at every deadline: the value LOCK_TTL_SECONDS must hold and confirm must pass
-
-
-class LockTtlFixed(tm.Env):
-    """confirm takes the merge lock for LOCK_TTL_SECONDS at every deadline. The code the debt describes takes 780 s at a deadline of 1 and 65400 s
-    at 360 (the sizing from WAITS), so these cases are red there, and red on any TTL that scales with merge.deadlineMinutes."""
-
-    def test_lock_ttl_seconds_is_twenty_minutes(self):
-        self.assertEqual(getattr(merge, "LOCK_TTL_SECONDS", None), FIXED_TAKE_TTL,
-                         "merge.py names no LOCK_TTL_SECONDS of 1200 s: the take's TTL is still sized from the deadline")
-
-    def test_the_take_at_deadline_one_is_the_fixed_ttl(self):
-        push_base(self, {".github/stamp.json": merge_stamp_text(1)})
-        rc, out, _deadlines, ttls = confirmed_takes(self)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(ttls, "no lock take was recorded")
-        self.assertEqual(set(ttls), {FIXED_TAKE_TTL}, f"the take at deadline 1 was given {sorted(set(ttls))} s, not the fixed {FIXED_TAKE_TTL} s")
-
-    def test_the_take_at_deadline_360_is_the_fixed_ttl(self):
-        push_base(self, {".github/stamp.json": merge_stamp_text(360)})
-        rc, out, _deadlines, ttls = confirmed_takes(self)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(ttls, "no lock take was recorded")
-        self.assertEqual(set(ttls), {FIXED_TAKE_TTL}, f"the take at deadline 360 was given {sorted(set(ttls))} s, not the fixed {FIXED_TAKE_TTL} s")
-
-    def test_the_take_ttl_is_at_most_thirty_minutes_at_the_largest_deadline(self):
-        push_base(self, {".github/stamp.json": merge_stamp_text(360)})
-        rc, out, _deadlines, ttls = confirmed_takes(self)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(ttls, "no lock take was recorded")
-        self.assertLessEqual(max(ttls), 1800, f"the take at deadline 360 holds the lock for {max(ttls)} s, over thirty minutes")
-
+class NoWaitSizedTtl(unittest.TestCase):
     def test_no_tool_source_names_WAITS(self):
         named = [(rel, node.lineno) for rel, text in tool_sources() for node in ast.walk(ast.parse(text, rel))  # the parser reads names, so a comment or string cannot pass
                  if isinstance(node, ast.Name) and node.id == "WAITS"]
-        self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes the take's TTL from waits that are gone, at (file, line) %s" % named)
+        self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes a lock TTL from waits that are gone, at (file, line) %s" % named)
 
 
 class Race(tm.Env):
@@ -1522,13 +978,14 @@ class CloudProxy(tm.Env):
 
     def test_a_release_never_touches_a_lock_another_run_took(self):
         token = self.lock.acquire("main", 600)
-        self.now += 601  # expired: another run takes it by a leased push
-        rival = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        other = merge.GitLock(self.other, now=lambda: self.now)
+        self.assertTrue(other.unlock("main"))  # someone unlocked it, and another run takes it
+        rival = other.acquire("main", 600)
         self.lock.release("main", token)
         self.assertEqual(self.refs().split("\trefs/heads/merge-lock/main")[0].split("\n")[-1], rival)
 
     def test_a_live_lock_under_the_old_name_holds_a_new_run_off(self):
-        old = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", merge.lock_message(600, self.now))
+        old = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", f"merge lock\nexpires: {int(self.now + 600)}\nowner: older-run")  # as merge.py from before c53 wrote it
         hook = os.path.join(self.bare, "hooks", "pre-receive")
         os.rename(hook, hook + ".off")  # the old name was pushed by a Mac run, past no proxy
         sh(self.co, "git", "push", "-q", "origin", f"{old}:refs/merge-lock/main")
@@ -1543,6 +1000,100 @@ class CloudProxy(tm.Env):
             self.assertIsInstance(merge.default_lock(self.co), merge.GitLock)
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
             self.assertIsInstance(merge.default_lock(self.co), merge.GhLock)
+
+
+SEVEN_HOURS = 7 * 3600  # past every bound the tool ever put on a lock
+OLD_PID = 4 if os.name == "nt" else 1  # a live process that started at boot, long before this test run
+
+
+class LockFreesOnlyWhenTheHolderIsGone(tm.Env):
+    """A lock is free when its holder is gone, never because time passed (decision merge-lock).
+    The take goes through merge.take_merge_lock, so no case names an argument of acquire."""
+
+    def take(self):
+        self.lock.holder = {"pr": 7, "branch": "feat"}
+        return merge.take_merge_lock(self.lock, "main")
+
+    def rival_is_refused(self, why):
+        rival = merge.GitLock(self.other, now=lambda: self.now)
+        rival.holder = {"pr": 8, "branch": "other"}
+        with self.assertRaises(merge.Held, msg=why):
+            merge.take_merge_lock(rival, "main")
+
+    def test_a_live_holder_keeps_its_lock_after_seven_hours(self):
+        token = self.take()
+        self.now += SEVEN_HOURS
+        self.rival_is_refused("a second run took the lock from a live holder because time passed")
+        self.assertEqual(self.head("merge-lock/main"), token)
+
+    def test_a_holder_on_another_machine_keeps_its_lock_after_seven_hours(self):
+        with unittest.mock.patch.object(merge.socket, "gethostname", return_value="elsewhere.invalid"), \
+                unittest.mock.patch.dict(os.environ, {"COMPILE_QUEUE_HOST": "elsewhere.invalid"}):  # both names a machine may go by
+            token = self.take()
+        self.now += SEVEN_HOURS
+        self.rival_is_refused("a run took over a lock whose holder, on another machine, it cannot see")
+        self.assertEqual(self.head("merge-lock/main"), token)
+
+    def test_a_reused_pid_is_taken_over(self):
+        self.take()
+        msg = self.lock_text()
+        reused, count = re.subn(r"(?m)^pid: \d+$", "pid: %d" % OLD_PID, msg)
+        self.assertEqual(count, 1, msg)  # scope: the lock names one pid
+        self.assertTrue(merge.pid_alive(OLD_PID), "scope: the other process is not alive")
+        sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", reused)
+        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/reused-pid")  # brings the commit to the bare origin
+        sh(self.bare, "git", "update-ref", "refs/heads/merge-lock/main", sha)
+        rival = merge.GitLock(self.other, now=lambda: self.now)
+        try:
+            token = merge.take_merge_lock(rival, "main")
+        except merge.Held as e:
+            self.fail("the pid now names a process that started at another time, so the holder is gone, but the lock stays held: %s" % e)
+        self.assertEqual(self.head("merge-lock/main"), token)
+
+    def test_a_holder_whose_start_time_cannot_be_read_keeps_its_lock(self):  # control: an unreadable read is never a death
+        import git_reads  # hooks/git_reads.py, on sys.path once merge is loaded
+        token = self.take()
+        with unittest.mock.patch.object(git_reads, "_process_start_ms", return_value=git_reads.PROCESS_START_UNREADABLE):
+            self.rival_is_refused("a run took over a lock whose holder's start time it could not read")
+        self.assertEqual(self.head("merge-lock/main"), token)
+
+
+class ARunThatLostItsLockStops(tm.Env):
+    """Someone runs `merge --unlock` and another run takes the lock. The first run reads that before it claims and before it merges."""
+
+    def steal(self):
+        other = merge.GitLock(self.other, now=lambda: self.now)
+        self.assertTrue(other.unlock("main"), "scope: the run held no lock at this point")
+        other.holder = {"pr": 8, "branch": "other"}
+        self.rival = merge.take_merge_lock(other, "main")
+
+    def assert_stopped(self, rc, out):
+        self.assertFalse(getattr(self.host, "merged", False), "a run that lost its lock merged beside the run that holds it: " + out)
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.head("merge-lock/main"), self.rival, "the run touched the other run's lock")
+
+    def test_a_lock_lost_before_the_claim_stops_the_run_with_nothing_pushed(self):
+        real, done = self.host.head_state, []
+        def head_state(n, sha=None):
+            if not done:
+                done.append(True)
+                self.steal()
+            return real(n, sha)
+        self.host.head_state = head_state
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never read the head under the lock")
+        self.assert_stopped(rc, out)
+        self.assertEqual(self.claims("feat"), 0, "a run that lost its lock pushed a claim: " + out)
+
+    def test_a_lock_lost_after_the_claim_push_stops_the_run_before_the_merge(self):
+        done = []
+        def on_claim(*a, **k):
+            done.append(True)
+            self.steal()
+        self.host.on_claim = on_claim
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never pushed a claim")
+        self.assert_stopped(rc, out)
 
 
 class Unlock(tm.Env):
