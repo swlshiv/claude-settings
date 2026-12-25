@@ -40,19 +40,21 @@ design: screen readiness against docs/design/. The shoot config names the screen
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
 lanecap: a guessed lane cap in a brief or a plan (rule parallelism-no-guessed-lane-cap). A line that
   cites its owner or ruling source, "(owner, ...)" or "owner ... <date>", passes. A cap inside a pair
-  of quotes is cited, and passes.
+  of quotes is cited, and passes. With no hit, a brief or plan file that cannot be read makes the group unknown.
 playwright: a Playwright install that also runs apt (`--with-deps`, `install-deps`) in a workflow, an
   action, a Makefile, a shell script, a Dockerfile, a justfile, a Taskfile, a dev container file or a
   package.json script. The runner image already has Chromium's libraries, and that apt step once
   timed a job out on a slow mirror. The shared actions/playwright-setup runs no apt for Chromium.
   WebKit and Firefox opt in through its `system-deps` input, which this probe does not flag.
-  Comments do not count.
+  Comments do not count. With no hit, a file it reads that cannot be read makes the group unknown; a file under
+  .devcontainer that is not text is skipped.
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
-  iOS app is n/a. Comments do not count.
+  iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
+  one that turns on an `if:`, a command or a Make variable that cannot be resolved.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
@@ -266,6 +268,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from xml.etree import ElementTree
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -307,7 +310,8 @@ SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|t
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 # The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
 WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
-GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
+# A source may say what "is generated from this file"; that is no claim about itself.
+GENERATED = re.compile(r"(?<!not )\bgenerated\b(?!\s+from\s+this\s+file)|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
 RANGE = NUM + r"( ?(-|to|or) ?" + NUM + r")?"
@@ -618,6 +622,11 @@ def probe_design(root):
     return finish("design", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
 
+def unread_lines(unread):
+    """One `unknown` item line for each file a group needed and could not read."""
+    return ["  unreadable file: unknown - %s cannot be read" % rel for rel in unread]
+
+
 def cited(text, match):
     """True when the cap sits inside a pair of quotes, so the line quotes it."""
     start, end = match.start(), match.end()
@@ -631,12 +640,17 @@ def probe_lanecap(root):
     except (layout.LayoutError, KeyError) as err:
         raise CannotRun(str(err))
     where = [f for f in tracked(root) if f.endswith(".md") and (f.startswith(tuple(p + "/" for p in plans)) or re.search(r"(^|/)[^/]*brief", f, re.I))]
-    hits, owned = [], []
+    hits, owned, unread = [], [], []
     for rel in where:
-        for number, text in enumerate((read(root, rel) or "").splitlines(), 1):
+        body = read(root, rel)
+        if body is None:
+            unread.append(rel)
+        for number, text in enumerate((body or "").splitlines(), 1):
             if any(not cited(text, m) for m in LANE_CAP.finditer(text)):
                 (owned if OWNER_NAMED.search(text) else hits).append("%s:%d: %s" % (rel, number, text.strip()[:160]))
-    lines = ["  guessed cap? %s" % h for h in hits] + ["  owner-named, passes: %s" % h for h in owned]
+    lines = ["  guessed cap? %s" % h for h in hits] + ["  owner-named, passes: %s" % h for h in owned] + unread_lines(unread)
+    if unread and not hits:
+        return finish("lanecap", lines, "unknown - %d brief or plan file(s) cannot be read" % len(unread), 2)
     if hits:
         return finish("lanecap", lines, "out - %d cap(s) to read in %d brief or plan file(s)" % (len(hits), len(where)), 1)
     return finish("lanecap", lines, "in shape - %d brief or plan file(s) read" % len(where), 0)
@@ -1019,24 +1033,33 @@ PW_APT = re.compile(r"\bplaywright\b[^\n;&|]*\s(--with-deps\b|install-deps\b)")
 
 def probe_playwright(root):
     files = tracked(root)
-    hits, seen = [], False
+    hits, unread, seen = [], [], False
     for rel in files:
-        if PW_FILE.search(rel):
-            lines = list(enumerate(uncommented(read(root, rel) or ""), 1))
-        elif rel == "package.json" or rel.endswith("/package.json"):
+        manifest = rel == "package.json" or rel.endswith("/package.json")
+        if not (PW_FILE.search(rel) or manifest):
+            continue
+        body = read(root, rel)
+        if body is None:
+            import check_glossary  # the one home of what reads as not text
+            if not (".devcontainer/" in rel and check_glossary.binary(rel, root)):
+                unread.append(rel)
+            continue
+        if manifest:
             try:
-                scripts = json.loads(read(root, rel) or "{}").get("scripts") or {}
+                scripts = json.loads(body or "{}").get("scripts") or {}
             except (ValueError, AttributeError):
                 continue
             lines = [("script " + k, v) for k, v in scripts.items() if isinstance(v, str)]
         else:
-            continue
+            lines = list(enumerate(uncommented(body), 1))
         for where, text in lines:
             seen = seen or "playwright" in text
             if PW_APT.search(text):
                 hits.append("  apt install: %s:%s: %s" % (rel, where, text.strip()[:160]))
     if hits:
-        return finish("playwright", hits, "out - %d install(s) run apt; use actions/playwright-setup" % len(hits), 1)
+        return finish("playwright", hits + unread_lines(unread), "out - %d install(s) run apt; use actions/playwright-setup" % len(hits), 1)
+    if unread:
+        return finish("playwright", unread_lines(unread), "unknown - %d file(s) cannot be read" % len(unread), 2)
     return finish("playwright", [], "in shape - no apt step" if seen else "n/a - no Playwright install", 0)
 
 
@@ -1060,9 +1083,17 @@ SLOW_TESTS = "slow tests"  # the item's name
 UI_ASKED_EVENTS = ("workflow_dispatch", "schedule")  # a run by hand or at a set time, never one per change
 UI_SPARED_RUNNERS = ("ubuntu-", "windows-")  # a runner with no Xcode runs no command of the workflow-level `env:`
 LABEL_TEST = re.compile(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'[^']*'\s*\)")
+COMPILE_ACTIONS = {"build", "build-for-testing", "test", "archive", "analyze"}
+# `${{ env.NAME }}`, `${NAME}` or `$NAME` in a `run:` script.
+ENV_REF = re.compile(r"\$\{\{ *env\.(\w+) *\}\}|\$\{(\w+)\}|\$(\w+)")
 INFO_FLAGS = {"-version", "-showsdks", "-list", "-showBuildSettings", "-help"}  # xcodebuild prints and builds nothing
 TEST_ACTIONS = {"test", "test-without-building"}
 UI_BUNDLE = "bundle.ui-testing"
+XCSCHEME = re.compile(r"([^/]+\.xcodeproj)/xcshareddata/xcschemes/([^/]+)\.xcscheme$")
+# One pass over a project.pbxproj: a quoted string is kept, so a comment opener inside it opens no comment.
+PBX_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*', re.S)
+PBX_OBJECT = re.compile(r'\{((?:"(?:\\.|[^"\\])*"|[^{}"])*)\}')
+PBX_VALUE = r'(?<![\w.])%s\s*=\s*("(?:\\.|[^"\\])*"|[^;\s]+)\s*;'
 # A mark that opens or ends a command. Quote marks are read as nothing: a quoted `run:` value and a `bash -c "..."` argument hold
 # commands, so `;`, `|`, `&` and a backtick are marks inside quotes too. A parenthesis in quotes is text, as in a simulator name
 # (`iPad Pro (12.9-inch)`), unless it closes a `$(` opened in the same quote. A backtick pair is one `$(` and one `)`.
@@ -1077,6 +1108,9 @@ MAKE_REF = re.compile(r"\$[({]([A-Za-z_][\w.-]*)[)}]")
 MAKE_COMMENT = re.compile(r"(?<!\\)#.*")  # Make cuts a `#` comment from an assignment; `\#` is a literal `#`
 MAKE_RECIPE_PREFIXES = "@-+"  # a recipe line may open with these: silent, ignore errors, always run
 PARAM_DEFAULT = re.compile(r"^\$\{\w+:?[-=]([^}]*)\}$")  # `${XCB:-xcodebuild}`: the default is the command when XCB is unset
+MAKE_INCLUDE = re.compile(r"^ *[-s]?include\s", re.M)
+MAKE_SHELL_TOOL = r"(?<!\$)\$[({]shell\s.*[)}]"  # a tool a command prints, so it cannot be read
+MAKE_UNSET_TOOL = r"(?<!\$)\$[({][A-Za-z_][\w.-]*[)}]"  # left by expand_make_vars: an included file may set it
 DEV_TEAM = re.compile(r"\bDEVELOPMENT_TEAM\s*[:=]\s*[\"']?[A-Z0-9]")
 
 
@@ -1151,18 +1185,13 @@ def shell_words(line, make=False):
     return words + ["".join(word)] * bool(word)
 
 
-def xcodebuild_runs(text, make=False):
-    """The arguments of each `xcodebuild` command in `text` (comments already cut), one list per command. A command
-    ends at a COMMAND_MARKS mark or the line end. A `$(` or a backtick opens an inner command and keeps the outer group
-    aside, restored at the close, so an action after a substitution in an argument stays in the run. A Make recipe
-    prefix (`@`, `-`, `+`) is no part of the name."""
-    runs = []
-
-    def end(group):  # `${NAME:-xcodebuild}` names xcodebuild; `make` reads each line as a Make recipe line
-        names = [PARAM_DEFAULT.sub(r"\1", w.lstrip(MAKE_RECIPE_PREFIXES)).rsplit("/", 1)[-1] for w in group]
-        if "xcodebuild" in names and not PRINTERS & set(names[:names.index("xcodebuild")]):
-            runs.append(group[names.index("xcodebuild") + 1:])
-
+def command_words(text, make=False):
+    """The words of each command in `text` (comments already cut), one list per command. A command ends at a
+    COMMAND_MARKS mark or the line end. A `$(` or a backtick opens an inner command and keeps the outer group aside,
+    restored at the close, so an argument after a substitution stays in its command. `make` reads each line as a Make
+    recipe line. A step name line is text."""
+    commands = []
+    end = commands.append
     for line in text.splitlines():
         group, outer = [], []  # `outer`: (opener, the group set aside at it), innermost last
         for word in [] if STEP_NAME.match(line) else shell_words(line, make):
@@ -1181,6 +1210,17 @@ def xcodebuild_runs(text, make=False):
         end(group)
         for _opener, held in reversed(outer):  # a substitution left open at the line end
             end(held)
+    return commands
+
+
+def xcodebuild_runs(text, make=False):
+    """The arguments of each `xcodebuild` command in `text` (command_words). A Make recipe prefix (`@`, `-`, `+`) is no
+    part of the name, and `${NAME:-xcodebuild}` names xcodebuild."""
+    runs = []
+    for group in command_words(text, make):
+        names = [PARAM_DEFAULT.sub(r"\1", w.lstrip(MAKE_RECIPE_PREFIXES)).rsplit("/", 1)[-1] for w in group]
+        if "xcodebuild" in names and not PRINTERS & set(names[:names.index("xcodebuild")]):
+            runs.append(group[names.index("xcodebuild") + 1:])
     return runs
 
 
@@ -1233,9 +1273,86 @@ def lacks_diagnostics(text, make=False):
     return False
 
 
-def compiles_app(text):
-    """True when a workflow compiles the app: a make target that does, or an `xcodebuild` that is no info-only call."""
-    return bool(MAKE_COMPILE.search(text)) or any(not INFO_FLAGS & set(run) for run in xcodebuild_runs(text))
+def make_or_swift(pattern, script):
+    """True when one command of `script` matches `pattern`. The words from a printer on are text."""
+    for words in command_words(script):
+        printer = next((i for i, w in enumerate(words) if w in PRINTERS), len(words))
+        if pattern.search(" ".join(words[:printer])):
+            return True
+    return False
+
+
+def tests_package(script):
+    """True when a `run:` script runs the package tests."""
+    return make_or_swift(PACKAGE_TESTS, script)
+
+
+def compiles_app(script):
+    """True when a `run:` script compiles the app: a make target that does, or an `xcodebuild` that is no info-only call
+    and does more than `test-without-building`."""
+    return make_or_swift(MAKE_COMPILE, script) or any(
+        not INFO_FLAGS & set(run) and ("test-without-building" not in run or COMPILE_ACTIONS & set(run))
+        for run in xcodebuild_runs(script))
+
+
+def unread_command(script):
+    """True when a command of `script` is named by a `${{ }}` expression that stayed in it, so what runs is not read."""
+    for words in command_words(script):
+        first = next((w for w in words if w not in LOOP_KEYWORDS and not ASSIGNMENT.match(w)), "")
+        if first.startswith("${{"):
+            return True
+    return False
+
+
+def env_values(text, indent):
+    """{name: value} of the one-line entries of the `env:` map whose key sits at `indent` spaces."""
+    from all_jobs_passed_rules import yaml_scalar
+    found = re.search(r"^(?: {%d}| {%d}- )env:[ \t]*\n((?: {%d,}\S.*(?:\n|$)|[ \t]*\n)*)"
+                      % (indent, max(indent - 2, 0), indent + 1), text, re.M)
+    body = found.group(1) if found else ""
+    return {name: yaml_scalar(value) for name, value in re.findall(r"^ *([A-Za-z_]\w*):[ \t]*(\S.*?)[ \t]*$", body, re.M)}
+
+
+def ready_scripts(text):
+    """(scripts, gated, unread) of one uncommented workflow. `scripts`: each `run:` script that can start on a ready
+    pull request with no label, with each `env:` value put in place of its name. A job or step whose `if:` depends on an
+    output counts. `gated`: (job, script) of each script behind an `if:` that is not read. `unread`: True when the
+    `on:`, the jobs or a job's steps have a shape that is not read."""
+    events = ci_triggers(text)
+    names = ci_job_names(text)
+    if events is None:
+        return [], [], True
+    if "pull_request" not in events:
+        return [], [], False
+    if names is None:
+        return [], [], True
+    types = events["pull_request"]
+    kinds = [k for k in (CI_EVENT_TYPES[:3] if types is None else types) if k in CI_EVENT_TYPES]
+    flows = [(kind, CiWorkflow(text, (kind,), True)) for kind in kinds]
+    shared = env_values(text, 0)
+    scripts, gated, unread = [], [], False
+    for job in names:
+        for kind, flow in flows:
+            if flow.runs(job, "pull_request", False) is False:
+                continue
+            steps = flow.steps(job)
+            unread = unread or (not steps and re.search(r"^    steps:", flow.block(job), re.M) is not None)
+            job_env = {**shared, **env_values(flow.block(job), 4)}
+            hidden = flow.job_unread(job, "pull_request", False)
+            for step in steps:
+                state = flow.step_runs(job, step, "pull_request", False)
+                if state is False:
+                    continue
+                values = {**job_env, **env_values(step, 8)}
+                script = strip_heredoc_bodies(ci_script(step))
+                script = ENV_REF.sub(lambda m: values.get(m.group(1) or m.group(2) or m.group(3), m.group(0)), script)
+                if not script:
+                    continue
+                if hidden or state is None and flow.step_unread(job, step, "pull_request", False):
+                    gated.append((job, script))
+                elif script not in scripts:
+                    scripts.append(script)
+    return scripts, gated, unread
 
 
 def xcodegen_tests(text):
@@ -1274,19 +1391,51 @@ def xcodegen_tests(text):
     return targets, schemes
 
 
+def xcodeproj_tests(files, texts):
+    """[({target: type}, {scheme: [test target]})] of each tracked .xcodeproj, in xcodegen_tests' shape. `texts`:
+    {path: text} of each project.pbxproj and shared .xcscheme that could be read. A scheme that does not parse, or
+    that names a test plan, is left out, so a run that needs it stays unresolved."""
+    out = []
+    for pbx in (f for f in files if PBXPROJ.search(f)):
+        folder = pbx.rsplit("/", 1)[0]
+        targets, schemes = {}, {}
+        bare = PBX_COMMENT.sub(lambda m: m.group(1) or " ", texts.get(pbx, ""))
+        for block in PBX_OBJECT.findall(bare):
+            found = {key: re.search(PBX_VALUE % key, block) for key in ("isa", "name", "productType")}
+            if found["isa"] and found["isa"].group(1) == "PBXNativeTarget" and found["name"] and found["productType"]:
+                name, kind = (found[key].group(1).strip('"') for key in ("name", "productType"))
+                targets[name] = kind.replace("com.apple.product-type.", "")
+        for rel in files:
+            match = XCSCHEME.search(rel)
+            if not match or not rel.startswith(folder + "/") or rel not in texts:
+                continue
+            try:
+                tree = ElementTree.fromstring(texts[rel].encode("utf-8"))
+            except ElementTree.ParseError:
+                continue
+            action = tree.find("TestAction")
+            if action is None or action.find("TestPlans") is not None:
+                continue
+            schemes[match.group(2)] = [ref.get("BlueprintName") for ref in
+                                       action.findall("Testables/TestableReference/BuildableReference")]
+        out.append((targets, schemes))
+    return out
+
+
 def runs_ui_bundle(args, specs):
     """True when an `xcodebuild test` run may cover a UI-test bundle: it does, or it cannot be resolved (today's gap).
     `-only-testing:<target>` names what runs; with none, the scheme's test targets do (XcodeGen makes a scheme named for each
-    target). `specs`: the (targets, schemes) of each iOS project.yml."""
+    target). `specs`: the (targets, schemes) of each iOS project.yml, or with none, of each tracked .xcodeproj. A
+    third value False marks a .xcodeproj, where only a shared scheme file says what a scheme tests."""
     only = [a.split(":", 1)[1].split("/")[0] for a in args if a.startswith("-only-testing:")]
     scheme = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-scheme"), None)
     verdicts = []
-    for targets, schemes in specs:
+    for targets, schemes, *generated in specs:
         if only:
             names = only
         elif scheme in schemes:
             names = schemes[scheme]
-        elif scheme in targets and targets[scheme] != "application":
+        elif generated != [False] and scheme in targets and targets[scheme] != "application":
             names = [scheme]
         else:
             continue
@@ -1389,9 +1538,12 @@ def ci_exemption(root, files):
 
 
 def ios_sources(root, files):
-    """(the tracked Xcode projects, the XcodeGen specs for iOS): a repo with either has an iOS app."""
+    """(the tracked Xcode projects, the XcodeGen specs for iOS, the specs that cannot be read): a repo with one of the
+    first two has an iOS app."""
+    specs = {f: read(root, f) for f in files if XCODEGEN.search(f)}
     return ([f for f in files if PBXPROJ.search(f)],
-            [f for f in files if XCODEGEN.search(f) and re.search(r"\biOS\b", read(root, f) or "")])
+            [f for f, text in specs.items() if text is not None and re.search(r"\biOS\b", text)],
+            [f for f, text in specs.items() if text is None])
 
 
 def newer_xcode(label):
@@ -1412,11 +1564,16 @@ def comment_blocks(text):
 
 
 def sdk_statement(root, files, flows, label):
-    """The first tracked file that states why the repo picks `label`, else None: one comment block of a workflow, or one
-    paragraph of a decision record."""
+    """(file, lost). `file`: the first tracked file that states why the repo picks `label`, else None: one comment block
+    of a workflow, or one paragraph of a decision record. `lost`: with no file, those that cannot be read, so one may
+    hold the statement."""
+    lost = []
     for rel in flows:
-        if any(states_sdk(label, block) for block in comment_blocks(read(root, rel) or "")):
-            return rel
+        text = read(root, rel)
+        if text is None:
+            lost.append(rel)
+        elif any(states_sdk(label, block) for block in comment_blocks(text)):
+            return rel, []
     try:
         homes = tuple(where.strip("/") + "/" for where in layout.candidates(root, "decisions"))
     except layout.LayoutError as err:
@@ -1424,112 +1581,163 @@ def sdk_statement(root, files, flows, label):
     for rel in files:
         if not (rel.startswith(homes) and rel.endswith(".md")):
             continue
-        text = read(root, rel) or ""
+        text = read(root, rel)
+        if text is None:
+            lost.append(rel)
+            continue
         # Only a record that holds both is split, so another record's open fence does not stop the group.
         if states_sdk(label, text) and any(states_sdk(label, unit) for _, unit in paragraphs(text, rel)):
-            return rel
-    return None
+            return rel, []
+    return None, lost
 
 
 def probe_ios(root):
     files = tracked(root)
-    pbx, specs = ios_sources(root, files)
+    pbx, specs, lost_specs = ios_sources(root, files)
     if not pbx and not specs:
+        if lost_specs:  # an unread project.yml may be an iOS app's
+            return finish("ios", unread_lines(lost_specs), "unknown - a project.yml cannot be read", 2)
         return finish("ios", [], "n/a - no iOS app (no project.yml for iOS, no .xcodeproj)", 0)
     grades, lines = [], []
+    flows = [f for f in files if WORKFLOW.search(f)]
+    packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
+    scripts = [f for f in files if f == "Makefile" or f.endswith(".sh")]
+    raw = {f: read(root, f) for f in files if f in pbx or f in flows or f in packages or f in scripts
+           or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
+    # A scheme that cannot be read is not named here: a run that needs it stays a `slow tests` gap.
+    unread = lost_specs + [f for f, t in raw.items() if t is None and not XCSCHEME.search(f)]
 
-    def item(name, grade, why):
+    def item(name, grade, why, reads=(), absent=False):
+        """`reads`: the files that could change the line. `absent`: the gap says a thing was found nowhere."""
+        lost = [f for f in reads if f in unread]
+        if lost and (grade != "gap" or absent):
+            grade, why = "unknown", "%s cannot be read" % ", ".join(lost)
         grades.append(grade)
         lines.append("  %s: %s - %s" % (name, grade, why))
 
-    text = {f: "\n".join(uncommented(read(root, f) or "")) for f in files
-            if f in pbx or f in specs or WORKFLOW.search(f) or f.endswith("Package.swift") or f in ("tools/ios-ship.json", "Makefile")}
-    make = make_recipes(read(root, "Makefile") or "") if "Makefile" in files else None
-    if make is None:
+    text = {f: "\n".join(uncommented((read(root, f) if f in specs else raw.get(f)) or ""))
+            for f in [*specs, *raw]}
+    makefile = raw.get("Makefile")
+    make = make_recipes(expand_make_vars(makefile or "")) if "Makefile" in files else None
+    if "Makefile" in unread:
+        for name in ("make targets", "ship path"):
+            item(name, "unknown", "Makefile cannot be read")
+    elif make is None:
         item("make targets", "gap", "no Makefile with %s" % ", ".join(IOS_TARGETS))
         item("ship path", "gap", "no Makefile, so no phone or testflight target")
     else:
         missing = [t for t in IOS_TARGETS if t not in make]
         item("make targets", "gap" if missing else "pass", "Makefile lacks %s" % ", ".join(missing) if missing else "Makefile has %s" % ", ".join(IOS_TARGETS))
-        # A recipe may name the tool through a variable, as in `$(SHIP) install`.
+        # The recipes are expanded, so a variable reads as its value. Only an unset SHIP or IOS_SHIP may stand unread.
         wrapped = [t for t, job in (("phone", "install"), ("testflight", "testflight"))
-                   if t in make and not re.search(r"(\bios-ship|\$[({]\w+[)}])\s+%s\b" % job, make[t])]
-        item("ship path", "gap" if wrapped else "pass",
-             "Makefile target does not call ios-ship: %s" % ", ".join(wrapped) if wrapped else "phone and testflight call ios-ship")
+                   if t in make and not re.search(r"((?<![\w-])ios-ship|\$[({](IOS_)?SHIP[)}])\s+%s\b" % job, make[t])]
+        tools = [MAKE_SHELL_TOOL] + [MAKE_UNSET_TOOL] * bool(MAKE_INCLUDE.search("\n".join(uncommented(makefile or ""))))
+        opaque_tools = [t for t in wrapped if re.search(r"(?:%s)\s+%s\b" % (
+            "|".join(tools), "install" if t == "phone" else "testflight"), make[t])]
+        wrapped = [t for t in wrapped if t not in opaque_tools]
+        if wrapped:
+            item("ship path", "gap", "Makefile target does not call ios-ship: %s" % ", ".join(wrapped))
+        elif opaque_tools:
+            item("ship path", "unknown", "Makefile target calls a tool through a variable that cannot be resolved: %s"
+                 % ", ".join(opaque_tools))
+        else:
+            item("ship path", "pass", "phone and testflight call ios-ship")
     item("project file", "partial" if pbx else "pass",
          "%s is tracked; use a project.yml and XcodeGen" % ", ".join(pbx) if pbx else "XcodeGen: %s" % ", ".join(specs))
-    packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
     item("kit package", "pass" if packages else "partial",
          "in-repo package: %s" % ", ".join(packages) if packages else "no tracked Package.swift; app logic lives in the app target")
     old = []
-    for f in pbx + specs:
+    for f in (f for f in pbx + specs if f not in unread):
         versions = sorted(set(SWIFT_VERSION.findall(text[f])))
         old += ["%s: SWIFT_VERSION %s" % (f, v) for v in versions if not v.startswith("6")]
         if not versions:
             old.append("%s: no SWIFT_VERSION, so Xcode builds in Swift 5 mode" % f)
     for f in packages:
-        tools = TOOLS_VERSION.search(read(root, f) or "")
+        tools = TOOLS_VERSION.search(raw[f] or "")
         if tools and not tools.group(1).startswith("6"):
             old.append("%s: swift-tools-version %s" % (f, tools.group(1)))
         if MODE_5.search(text[f]):
             old.append("%s: language mode 5" % f)
-    item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode")
-    flows = [f for f in files if WORKFLOW.search(f)]
+    item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode",
+         pbx + lost_specs + packages)
     # The pinned image, or a larger runner of it (macos-26-xlarge).
     images = [(f, r) for f in flows for r in sorted(
         {r for line in MACOS_IMAGE.finditer(text[f]) for r in re.findall(MACOS_LABEL, line.group())})]
     on_pin = [r for _, r in images if r == IOS_RUNNER or r.startswith(IOS_RUNNER + "-")]
     # One statement of the SDK serves every workflow that names the label.
-    stated = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    found = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    stated = {r: where for r, (where, _) in found.items()}
+    hidden = sorted({f for where, lost in found.values() if not where for f in lost})
     floating = ["%s: %s" % (f, r) for f, r in images if r not in on_pin and not stated.get(r)]
     unstated = sorted(r for r, where in stated.items() if not where)
     pinned = any(RUNS_ON.search(text[f]) and MACOS_IMAGE.search(text[f]) for f in flows)
     exempt_sdk, exempt_problem = ci_exemption(root, files)
     if exempt_problem:
         item("ci runner", "gap", exempt_problem)
+    elif floating and hidden and all(newer_xcode(r) for _, r in images if r not in on_pin and not stated.get(r)):
+        item("ci runner", "unknown", "%s cannot be read, so the SDK statement for %s may be there"
+             % (", ".join(hidden), ", ".join(unstated)))
     elif floating:
         hint = "".join("; to keep %s, say why in one workflow comment block or one decision record paragraph that holds"
                        " %s and the word SDK" % (label, label) for label in unstated)
         item("ci runner", "gap", "; ".join(floating) + " (want %s)%s" % (IOS_RUNNER, hint))
     else:
         passed = ([IOS_RUNNER] if on_pin else []) + ["%s (SDK stated in %s)" % (r, where) for r, where in stated.items()]
-        item("ci runner", "pass" if pinned else "gap", "; ".join(passed) if pinned else "no workflow runs on macOS")
+        item("ci runner", "pass" if pinned else "gap", "; ".join(passed) if pinned else "no workflow runs on macOS", flows, absent=True)
     on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
-    package_wants = (("runs the package tests", PACKAGE_TESTS.search),) * bool(packages)
+    package_wants = (("runs the package tests", tests_package),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
+    ready, gated, unshaped, opaque = [], [], [], []
+    for f in on_pr:
+        found, behind, unsure = ready_scripts(text[f])
+        ready += found
+        gated += [(f, job, script) for job, script in behind]
+        unshaped += [f] * unsure
+        opaque += [f] * any(unread_command(script) for script in found + [script for _, script in behind])
 
-    def missing(wants):
+    def missing(wants, scripts=ready):
         return ([] if on_pr else ["no pull_request workflow"]) + [
-            "no workflow " + what for what, test in wants if not any(test(text[f]) for f in on_pr)]
+            "no workflow " + what for what, test in wants if not any(test(script) for script in scripts)]
 
     # A valid form waives the app compile only; the package tests and the pull_request workflow stay required.
-    lacks = missing(package_wants + (() if exempt_sdk else compile_wants))
+    wants = package_wants + (() if exempt_sdk else compile_wants)
+    lacks = missing(wants)
     app_compile_missing = bool(exempt_sdk) and not lacks and missing(compile_wants)
     if exempt_problem:
         item("ci checks", "gap", exempt_problem)
+    elif lacks and unshaped:
+        item("ci checks", "unknown", "%s has a shape that is not read, and %s" % (", ".join(unshaped), "; ".join(lacks)))
+    elif lacks and opaque:
+        item("ci checks", "unknown", "%s runs a command from an expression that is not read, and %s"
+             % (", ".join(opaque), "; ".join(lacks)))
+    elif lacks and not missing(wants, ready + [script for _, _, script in gated]):
+        jobs = sorted({"%s: job %s" % (f, job) for f, job, script in gated
+                       if any(test(script) and "no workflow " + what in lacks for what, test in wants)})
+        item("ci checks", "unknown", "%s runs behind an `if:` that is not read, and %s" % (", ".join(jobs), "; ".join(lacks)))
     elif lacks:
-        item("ci checks", "gap", "; ".join(lacks))
+        item("ci checks", "gap", "; ".join(lacks), flows, absent=True)
     elif app_compile_missing:
         item("ci checks", "pass", "exempt: %s (app compile waived)" % exempt_sdk)
     else:
         item("ci checks", "pass", "%s on each pull request" % ("package tests and an app compile" if packages else "an app compile"))
-    projects = [xcodegen_tests(text[f]) for f in specs]
+    projects = [xcodegen_tests(text[f]) for f in specs] or [
+        (targets, schemes, False) for targets, schemes in xcodeproj_tests(files, {f: t for f, t in raw.items() if t is not None})]
     slow = [(f, why) for f in flows for why in [slow_ui_tests(text[f], projects)] if why]
     for f, why in slow:  # a line per workflow
         item(SLOW_TESTS, "gap", "%s %s" % (f, why))
     if not slow:
-        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label")
+        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label", flows + lost_specs)
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
-    diag = [f for f in files if f == "Makefile" or f.endswith(".sh") or WORKFLOW.search(f)
-            if lacks_diagnostics("\n".join(uncommented(
-                expand_make_vars(read(root, f) or "") if f == "Makefile" else read(root, f) or "")), f == "Makefile")]
+    runners = [f for f in files if f in scripts or f in flows]
+    diag = [f for f in runners if lacks_diagnostics("\n".join(uncommented(
+        expand_make_vars(raw[f] or "") if f == "Makefile" else raw[f] or "")), f == "Makefile")]
     item("test diagnostics", "gap" if diag else "pass",
          "%s runs xcodebuild test without -collect-test-diagnostics never" % ", ".join(diag) if diag
-         else "every xcodebuild test run sets -collect-test-diagnostics never")
+         else "every xcodebuild test run sets -collect-test-diagnostics never", runners)
     ids, overrides = [], []
     if "tools/ios-ship.json" in text:
         try:
-            config = json.loads(read(root, "tools/ios-ship.json") or "{}")
+            config = json.loads(raw["tools/ios-ship.json"] or "{}")
         except ValueError:
             config = {}
         if isinstance(config, dict):
@@ -1537,13 +1745,14 @@ def probe_ios(root):
             overrides += ["tools/ios-ship.json overrides %s" % k for k in ACCOUNT_KEYS if k in config]
     # ios-ship passes the team to xcodebuild itself, so a team in the build files is a copy.
     ids += ["%s sets DEVELOPMENT_TEAM" % f for f in specs + pbx + flows + ["Makefile"] if f in text and DEV_TEAM.search(text[f])]
+    named = specs + lost_specs + pbx + flows + ["Makefile", "tools/ios-ship.json"]
     if ids or overrides:
         item("account ids", "gap" if ids else "partial",
-             "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json")
+             "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json", named)
     else:
-        item("account ids", "pass", "none in the repo")
-    worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
-    return finish("ios", lines, worst, 0 if worst == "in shape" else 1)
+        item("account ids", "pass", "none in the repo", named)
+    worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
+    return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
 
 EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
@@ -1615,7 +1824,7 @@ def probe_excel(root):
     for name in EXCEL_ACTIONS:
         if not os.path.isdir(os.path.join(ACTIONS_DIR, name)):
             item(name, "unknown", "the shared action actions/%s does not exist yet in claude-settings" % name)
-        elif re.search(r"\buses:\s*[^\s,}]*/actions/%s@" % re.escape(name), body):
+        elif re.search(r"\buses:\s*[\"']?%s/actions/%s@" % (re.escape(SETTINGS_REPO), re.escape(name)), body):
             item(name, "pass", "a workflow uses the shared %s action" % name)
         elif unreadable:
             item(name, "unknown", "%s cannot be read, so a use of %s may hide there" % (", ".join(unreadable), name))
@@ -2391,6 +2600,11 @@ CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
 CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
                         r"|needs\.[\w-]+\.result\b|needs\.scope\.outputs\.\w+|(?:always|success|failure|cancelled)\(\)"
                         r"|contains\b|True\b|False\b|==|!=|&&|\|\||!|\(|\)|,)*")
+# What is fixed on a ready pull request: its ref is no branch, and it is not merged.
+CI_PR_REF_TEST = re.compile(r"github\.ref\s*(==|!=)\s*'refs/heads/[^']*'")
+CI_PR_MERGED_TEST = re.compile(r"github\.event\.pull_request\.merged\b(?:\s*(==|!=)\s*(true|false)\b)?")
+CI_ENV_TEST = re.compile(r"(?<![\w.])env\.(\w+)")
+CI_FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded `if:` that `uncommented` joined
 CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_ref\b|github\.event\.before\b"
                          r"|github\.event\.merge_group\.base_(?:sha|ref)\b")
 CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
@@ -2416,6 +2630,29 @@ CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that sta
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
 
 
+def ci_facts(inner, event, actions, unlabeled):
+    """`inner`, an `if:` expression, with what is known of an unlabeled run, and of a ready pull request, put in."""
+    if not unlabeled:
+        return inner
+    inner = LABEL_TEST.sub("False", inner)
+    if event == "pull_request" and set(actions or ()) <= set(CI_EVENT_TYPES):
+        inner = CI_PR_REF_TEST.sub(lambda m: str(m.group(1) == "!="), inner)
+        inner = CI_PR_MERGED_TEST.sub(lambda m: str(bool(m.group(1)) and (m.group(1) == "==") == (m.group(2) == "false")), inner)
+    return inner
+
+
+def ci_literals(inner):
+    """`inner` with each `true` and `false` outside quotes as Python writes it."""
+    return re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
+
+
+def ci_unread(expr, event, actions=None, unlabeled=False):
+    """True when `expr` has a form that is not read, whatever values the outputs it names take."""
+    from all_jobs_passed_rules import unwrap
+    inner = ci_facts(unwrap(expr) or "", event, actions, unlabeled)
+    return not inner or not CI_IF_FORM.fullmatch(ci_literals(CI_OUTPUT_REF.sub("needs.scope.outputs.o", inner)))
+
+
 def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
     """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
     `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
@@ -2426,8 +2663,7 @@ def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, un
     inner = unwrap(expr)
     if not inner:
         return None
-    if unlabeled:
-        inner = LABEL_TEST.sub("False", inner)
+    inner = ci_facts(inner, event, actions, unlabeled)
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     # Both queue states, each with its own values: the outputs of one run stay together.
     head_tests = list(dict.fromkeys(CI_HEAD_REF_TEST.findall(inner)))
@@ -2439,7 +2675,7 @@ def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, un
     for number, test in enumerate(head_tests, len(refs)):
         inner = inner.replace(test, "(needs.scope.outputs.o%d == 'true')" % number)
     values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
-    inner = re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
+    inner = ci_literals(inner)
     if not CI_IF_FORM.fullmatch(inner):
         return None
     actions = actions or (("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened"))
@@ -2861,7 +3097,54 @@ class CiWorkflow:
         if not found:
             return ""
         after = next((line for line in block[found.end():].split("\n")[1:] if line.strip()), "")
-        return None if after.startswith("     ") else yaml_scalar(found.group(1)) or None
+        return None if after.startswith("     ") else yaml_scalar(self.unfolded(found.group(1))) or None
+
+    def unfolded(self, expr):
+        """An `if:` without the mark of a folded block, on the unlabeled reads."""
+        return CI_FOLD_MARK.sub("", expr) if self.unlabeled else expr
+
+    def step_if(self, job, step, event, draft):
+        """The step's `if:`, or None. On the unlabeled reads each `env.NAME` that the file sets and that can be read
+        stands as its value: the text, `'true'` or `'false'` for a fixed test, else an output of a step that is guessed."""
+        from all_jobs_passed_rules import step_key
+        expr = step_key(step, "if")
+        if expr is None or not self.unlabeled:
+            return expr
+        env = {**env_values(self.text, 0), **env_values(self.block(job), 4), **env_values(step, 8)}
+
+        def value(found):
+            text = env.get(found.group(1))
+            whole = CI_EXPR.fullmatch(text or "")
+            if not whole:
+                return found.group(0) if text is None or "${{" in text or "'" in text else "'%s'" % text
+            inner = whole.group(1).strip()
+            if ci_unread(inner, event, self.actions, self.unlabeled):
+                return found.group(0)
+            answer = None
+            if re.search(r"==|!=", inner) and not re.search(r"(&&|\|\|)\s*'|'\s*(&&|\|\|)", inner):  # a test, no chosen text
+                answer = ci_eval(inner, event, draft, dict.fromkeys(self.ancestors(job), "success"),
+                                 self.known(job, event, draft), self.actions, self.unlabeled)
+            return "steps.env-%s.outputs.value" % found.group(1) if answer is None else "'%s'" % str(answer).lower()
+
+        return CI_ENV_TEST.sub(value, self.unfolded(expr))
+
+    def step_unread(self, job, step, event, draft):
+        expr = self.step_if(job, step, event, draft)
+        return expr is not None and ci_unread(expr, event, self.actions, self.unlabeled)
+
+    def job_unread(self, job, event, draft):
+        """True when it cannot be told that `job` starts because an `if:` of it, or of a job it needs, is not read. An
+        `if:` that only depends on an output is read."""
+        from test_windows_split import condition_of
+        if self.runs(job, event, draft) is not None:
+            return False
+        for name in [job, *self.ancestors(job)]:
+            if self.runs(name, event, draft) is None:
+                expr = self.condition(name)
+                if expr is None or any(self.block(need) is None for need in self.needs(name)) \
+                        or expr and ci_unread(condition_of(expr), event, self.actions, self.unlabeled):
+                    return True
+        return False
 
     def runs(self, job, event, draft):
         """True, False or None (cannot tell): does `job` start on a run of `event`?"""
@@ -2894,8 +3177,7 @@ class CiWorkflow:
         return step_blocks(steps_part(self.block(job)))
 
     def step_runs(self, job, step, event, draft):
-        from all_jobs_passed_rules import step_key
-        expr = step_key(step, "if")
+        expr = self.step_if(job, step, event, draft)
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
                                                  self.known(job, event, draft), self.actions, self.unlabeled)
 
@@ -4046,7 +4328,7 @@ def lag_items(root):
     try:
         where = layout.layout()["extras"]
         extras = lag_json(os.path.join(root, *where.split("/")), where)
-        pbx, specs = ios_sources(root, files)
+        pbx, specs, _ = ios_sources(root, files)
         waiting = layout.path(root, "waiting-data").strip("/") + "/" if extras is not None else "waiting/"
         screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES
                    and not f.startswith(("docs/", "artifacts/", waiting)) and not TEST_PATH.search(f)]
