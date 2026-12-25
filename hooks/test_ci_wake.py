@@ -3411,7 +3411,7 @@ def commit_on(folder, flows):
     write_checkout(folder, flows)
     git_run(folder, "add", "-A", ".github")
     git_run(folder, "-c", "user.name=ci-wake-test", "-c", "user.email=ci-wake-test@example.invalid",
-            "-c", "commit.gpgsign=false", "commit", "-q", "-m", "flows")
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "flows")
     sha = git_run(folder, "rev-parse", "HEAD")
     git_run(folder, "reset", "-q", "--soft", was)
     return sha
