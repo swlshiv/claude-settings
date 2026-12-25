@@ -2148,7 +2148,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
 
 # judge() reads the first two tool names; DATA_TOOL is re-exported, and the page rules that read it live in hooks/guard_pages.py.
-from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402, F401  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL, is_page_call  # noqa: E402, F401  the one home of the tool names, shared with hooks/call_judge.py
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session
@@ -2270,7 +2270,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
-    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+    sent_tool = tool
+    if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
@@ -2416,6 +2417,10 @@ def judge(payload) -> None:
     if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
             and not mcp_allow_covers(tool, mcp_allow_entries())):
         refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
+    if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
+            and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
+        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
 
     # 9. The agent model floor. A spawn that names a Haiku model is refused. The reason names no
     # model; the log holds what the call asked for. A lane start's floor is judged with the lane-start rules (8a).
