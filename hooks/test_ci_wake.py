@@ -262,11 +262,13 @@ def repo_of(args):
 
 def call_repo(args, fx):
     """The repo a gh call reaches, as gh picks it: its own -R or --repo or the repo in its api path,
-    else GH_REPO, else the folder's repo (the fixture's cwd_repo)."""
+    else GH_REPO, else the folder's repo: the fixture's folder_repos entry for the name of the folder gh runs in,
+    else its cwd_repo."""
     named = repo_of(args)
     if named:
         return named
-    return os.environ.get("GH_REPO") or fx.get("cwd_repo", "")
+    folder = os.path.basename(os.getcwd())
+    return os.environ.get("GH_REPO") or fx.get("folder_repos", {}).get(folder) or fx.get("cwd_repo", "")
 
 def here(entry, args, fx):
     """True when a gh call reaches a fixture entry. An entry with no repo is in every repo."""
@@ -5238,6 +5240,94 @@ def case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_conf
     check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
 
 
+REPO_SESSION, REPO_CLONE, REPO_TWIN = "o/session", "o/clone", "o/twin"
+# The name of the folder gh runs in picks the repo it reads (folder_repos). "my clone" is a path with a space.
+FOLDER_REPOS = {"session": REPO_SESSION, "clone": REPO_CLONE, "my clone": REPO_CLONE, "twin": REPO_TWIN}
+
+
+CD_BASE = []   # the one folder tree of the cd cases, built at its first use: no case writes into it
+TWIN_SHA = "a1" * 20   # the merge commit of the twin's merged pull request
+
+
+def cd_base():
+    """The base folder of the cd cases: the session's own folder, two clones, a clone below another folder, and a path
+    with a space. Each is a checkout whose origin's main holds the merge config, which the merge watch reads."""
+    if not CD_BASE:
+        base = tempfile.mkdtemp(prefix="cd-", dir=TMP)
+        for name in ("session", "clone", "my clone", "twin", "work/clone"):
+            folder = os.path.join(base, *name.split("/"))
+            os.makedirs(folder)
+            write_checkout(folder, CHECKOUT_DEFINES)
+            write_origin_main(folder, PAGES_MERGE_CONFIG)
+        CD_BASE.append(base)
+    return CD_BASE[0]
+
+
+def folder_case(command):
+    """Run `command` (with {base} for cd_base) from the session folder. PR 12 is red in the session's repo and green in
+    the clone's. The confirm cases' pull request is open in the session's and merged in the clone's and the twin's.
+    PR 5 is green in the clone's
+    and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
+    base = cd_base()
+    prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
+           pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
+           pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
+           pr(5, repo=REPO_CLONE), pr(5, sha=SHA_B, repo=REPO_TWIN)]
+    runs = [in_repo(RED_B, REPO_SESSION), in_repo(GREEN, REPO_CLONE), in_repo(RED_B, REPO_TWIN),
+            in_repo(PUSH_GREEN, REPO_CLONE), in_repo(dict(PUSH_GREEN, databaseId=934, headSha=TWIN_SHA), REPO_TWIN)]
+    green = merge_tool_outcome("RUN_GREEN")
+    env = verdict_env(green, merge_line(green))
+    payload = dict(bash(command.replace("{base}", base)), cwd=os.path.join(base, "session"))
+    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
+                   launcher=VERDICT_LAUNCHER if "4399" in command else None)
+    return res, env
+
+
+def case_the_watch_reads_the_folder_the_call_runs_in():
+    """A `cd` ahead of a merge or ready call, and a merge call's own -C, name the folder the watch reads. A move that
+    does not reach the call, or that cannot be told, leaves the session's folder."""
+    ready_rows = (
+        ("cd, then merge --ready", "cd {base}/clone && merge 12 --ready"),
+        ("cd, then verdict merge --ready", "cd {base}/clone && verdict merge 12 --ready"),
+        ("quoted cd to a path with a space, then merge --ready", 'cd "{base}/my clone" && merge 12 --ready'),
+        ("cd, then gh pr ready", "cd {base}/clone && gh pr ready 12"),
+        ("cd, then a relative merge -C", "cd {base}/work && merge -C clone 12 --ready"),
+    )
+    for name, command in ready_rows:
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    for name, command in (("cd, then merge --confirm", "cd {base}/clone && merge 4399 --confirm"),
+                          ("merge -C, then --confirm", "merge -C {base}/clone 4399 --confirm")):
+        expect_main_run_wake("%s: the clone's folder is read" % name, folder_case(command)[0],
+                             merge_tool_outcome("RUN_GREEN"))
+
+    res, _env = folder_case("cd {base}/clone && merge 5 --ready; cd {base}/twin && merge 5 --ready")
+    vs = verdicts_of(res)
+    check("merge 5 --ready in two folders: one wake per folder, the clone's green and the twin's red",
+          res.rc == 2 and not res.hung and vs is not None
+          and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]), why(res))
+    res, env = folder_case("merge -C {base}/clone 4399 --confirm; merge -C {base}/twin 4399 --confirm")
+    judged = sorted(word for call in verdict_calls(env) for word in call if word in (MERGE_SHA, TWIN_SHA))
+    check("merge 4399 --confirm in two folders: the merge tool judges each folder's merge commit, once",
+          res.rc == 2 and not res.hung and judged == sorted([MERGE_SHA, TWIN_SHA]), "judged=%r %s" % (judged, why(res)))
+
+    # Controls: the session's folder is read, so PR 12 is red.
+    session_rows = (
+        ("no cd", "merge 12 --ready"),
+        ("cd after the call", "merge 12 --ready; cd {base}/clone"),
+        ("cd in a subshell", "(cd {base}/clone); merge 12 --ready"),
+        ("cd in a pipe", "cd {base}/clone | cat; merge 12 --ready"),
+        ("cd to an unset variable", 'cd "$CI_WAKE_UNSET" && merge 12 --ready'),
+        ("cd that may not have run", "false && cd {base}/clone; merge 12 --ready"),
+        ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
+        ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
+        ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
+        ("no cd, gh pr ready", "gh pr ready 12"),
+        ("cd, then gh pr ready -R: the flag wins", "cd {base}/clone && gh pr ready 12 -R " + REPO_SESSION),
+    )
+    for name, command in session_rows:
+        expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
+
+
 def main():
     hook_exists = os.path.isfile(MODULE)
     check("module under test exists (missing module = red for this reason)", hook_exists, MODULE)
@@ -5414,6 +5504,7 @@ def main():
     case_background_push_whose_tip_never_reaches_the_pr_ends_silent()
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
+    case_the_watch_reads_the_folder_the_call_runs_in()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
     case_watch_run_reads_the_status_until_completed()
