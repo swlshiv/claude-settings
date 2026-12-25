@@ -25,7 +25,7 @@ What covers the gap: a page write by a name that the settings do not list starts
 ## Still not caught
 
 - An unlisted name before the call: only the Stop sees it.
-- An unlisted name that a subagent calls: no Stop check reads an agent's transcript. Most agent files withhold MCP tools.
+- An unlisted name that an agent calls: no Stop check reads an agent's transcript. Most agent files withhold MCP tools.
 - A page tool whose method has no `db_` prefix, or a call of a renamed server with no `slug`.
 - A known method whose meaning changes while its shape stays.
 - A page write by a shell, a browser or another client.
@@ -35,7 +35,7 @@ What covers the gap: a page write by a name that the settings do not list starts
 
 ## Cost
 
-No new hook, process, file, timer or model call. The settings list the same names, so each call starts the same hooks as before. Measured Dec 24, 2026, in a cloud session, median of 15 guard runs per call, main then this change: `ArtifactData` get 146 and 146 ms, `db_write` 152 and 151 ms, `Bash` 133 and 133 ms.
+No new hook, process, file, timer or model call. The settings list the same names, so each call starts the same hooks as before. Measured by hand and not pinned by a test (Dec 24, 2026, a cloud session, median of 15 guard runs per call), main then this change: `ArtifactData` get 146 and 146 ms, `db_write` 152 and 151 ms, `Bash` 133 and 133 ms.
 
 Kind: build
 Plan: docs/decisions/page-call-one-form.md#the-ruling (all)
