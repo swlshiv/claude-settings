@@ -386,6 +386,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        Cost: see the decision. (silent-undo-check-design)
   frozen-path          deny. A write to the settings, hooks or global CLAUDE.md under
                        `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`. (frozen-path-resolves-shell-vars)
+                       Also work in the live pin (guard_frozen.pin_hit; merge-reinstalls-from-main).
   config-edit          noted. A write to a project's own settings or hooks. See below.
   agent-model-cap   ask. A write to a settings file that sets or changes
                        `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` or the `_FORCE` form.
@@ -773,7 +774,7 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, left_to_frozen, is_opened_link, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, left_to_frozen, is_opened_link, is_project_config, pin_hit, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -2206,7 +2207,7 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: boo
     if tool in SHELL_TOOLS:
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
-        return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen)
+        return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen) or pin_hit(raw, stripped, cwd)
                     or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))

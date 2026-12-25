@@ -160,6 +160,50 @@ def _in_live_pin(target: str) -> bool:
         target = parent
 
 
+# NO WORK RUNS IN A PIN (decision merge-reinstalls-from-main, ruling 1). A file write is refused above; this half refuses
+# the git verbs that move the pin's HEAD, index or files, and a relative write after a `cd` into it. The install moves
+# the pin from inside its own process, which no hook judges. A script that writes through a variable is not seen.
+PIN_GIT_VERBS = frozenset(("switch", "checkout", "commit", "reset", "merge", "restore"))
+PIN_REASON = (
+    "Rule (configuration): this checkout is the live pin, which every session runs from, so no work runs in it. "
+    "Remedy: work in a clone of your own, or start an agent with `isolation: worktree`."
+)
+
+
+def _is_pin_checkout(folder: str) -> bool:
+    """True when FOLDER sits in a checkout the install made: a locked linked worktree under a pin's name, beside the
+    clone that holds the install script. The lock is read from the worktree's admin folder, so no process starts."""
+    root = guard_core._checkout_root_by_stat(os.path.realpath(folder))
+    found = PIN_TREE.fullmatch(os.path.basename(root)) if root else None
+    if not found or not os.path.isfile(os.path.join(os.path.dirname(root), found["clone"], PIN_SCRIPT)):
+        return False
+    try:
+        with open(os.path.join(root, ".git"), encoding="utf-8") as handle:
+            first = handle.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return False   # a `.git` folder is a clone of its own, not a worktree
+    return first.startswith("gitdir: ") and os.path.isfile(os.path.join(root, first[len("gitdir: "):], "locked"))
+
+
+def pin_hit(raw: str, stripped: str, cwd: str) -> str:
+    """What a shell command does to a live pin: a git verb of PIN_GIT_VERBS run in one, or a write whose path, read
+    from the folder a `cd` moved to, is in the pin. Else ''. A call that names no pin reads nothing."""
+    if LIVE_PIN_SUFFIX not in raw and LIVE_PIN_SUFFIX not in cwd:
+        return ""
+    from guard_checkout import session_home_git_hit   # imported late: guard_checkout imports this file
+    verb = session_home_git_hit(stripped, cwd, lambda folder, _at: _is_pin_checkout(folder), PIN_GIT_VERBS)
+    if verb:
+        return "git " + verb + " in the live pin"
+    return shell_write_hit(raw, cwd, lambda path, at: _in_live_pin(_resolved(path, at)), follow_cd=True)
+
+
+def shell_hit(call) -> None:
+    """Rule frozen-path for work in the live pin (`pin_hit`)."""
+    matched = pin_hit(call.raw, call.stripped, call.cwd)
+    if matched:
+        guard_core.refuse(call.tool, "deny", "frozen-path", PIN_REASON, matched)
+
+
 def _in_main_mirror(target: str) -> bool:
     """True when the path is the main mirror folder directly under the home directory, or inside it."""
     root = os.path.normcase(os.path.normpath(os.path.join(os.path.expanduser("~"), MAIN_MIRROR_NAME)))
