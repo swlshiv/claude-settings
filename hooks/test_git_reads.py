@@ -119,8 +119,31 @@ class DeadRefLockTests(unittest.TestCase):
         tip = run_git(bare, "commit-tree", "main^{tree}", "-p", "main", "-m", "next " + branch)
         run_git(bare, "update-ref", "refs/heads/" + branch, tip)
 
-    def lock(self, work, name="refs/remotes/origin/main.lock", age=DEAD_AGE, text=""):
-        path = os.path.join(work, ".git", *name.split("/"))
+    def other_layout(self, kind):
+        """A clone whose git folder is not the `.git` of its working folder: a submodule, or `--separate-git-dir`.
+        -> (the working folder, the git folder). Its origin's main has moved on, as in `clone`."""
+        work = self.clone()
+        top = os.path.dirname(work)
+        if kind == "submodule":
+            outer = os.path.join(top, "super")
+            run_git(top, "init", "-q", "-b", "main", outer)
+            run_git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", os.path.join(top, "o.git"), "sub")
+            where, gitdir = os.path.join(outer, "sub"), os.path.join(outer, ".git", "modules", "sub")
+        else:
+            where, gitdir = work, os.path.join(top, "gitdir")
+            run_git(work, "init", "-q", "--separate-git-dir=" + gitdir)
+        self.move(work, "main")
+        self.assertTrue(os.path.isfile(os.path.join(where, ".git")) and os.path.isdir(os.path.join(gitdir, "refs", "remotes")),
+                        "scope: the %s fixture has not the layout it names" % kind)
+        return where, gitdir
+
+    def linked(self, work):
+        where = os.path.join(os.path.dirname(work), "linked")
+        run_git(work, "worktree", "add", "-q", "--detach", where)
+        return where
+
+    def lock(self, work, name="refs/remotes/origin/main.lock", age=DEAD_AGE, text="", gitdir=None):
+        path = os.path.join(gitdir or os.path.join(work, ".git"), *name.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
@@ -200,6 +223,13 @@ class DeadRefLockTests(unittest.TestCase):
                 path = self.lock(work)
                 with self.processes(listed and [(work if cwd == "HERE" else cwd, start) for cwd, start in listed]):
                     self.assert_kept(path, work)
+        with self.subTest("cleared: from a linked worktree of an ordinary clone"), self.processes([]):
+            work = self.clone()
+            self.assert_cleared(self.lock(work), self.linked(work))
+        for kind in ("submodule", "separate-git-dir"):
+            with self.subTest("kept: no git process, in a " + kind), self.processes([]):
+                where, gitdir = self.other_layout(kind)
+                self.assert_kept(self.lock(where, gitdir=gitdir), where)
         with self.subTest("kept: another empty lock took its place while the processes were read"):
             work = self.clone()
             path = self.lock(work)
@@ -338,7 +368,9 @@ class DeadRefLockTests(unittest.TestCase):
         rows = (("cleared: a git here younger than the lock", "here", DEAD_AGE, False),
                 ("cleared: an older git in another clone", "elsewhere", -60, False),
                 ("kept: an older git here", "here", -60, True),
-                ("kept: an older git in a linked worktree", "linked", -60, True))
+                ("kept: an older git in a linked worktree", "linked", -60, True),
+                ("kept: an older git in a submodule's working folder", "submodule", -60, True),
+                ("kept: an older git in the working folder of a --separate-git-dir clone", "separate-git-dir", -60, True))
         if not sys.platform.startswith("win"):  # no cheap read of another process's arguments there
             rows += (("kept: an older git elsewhere that names this clone by --git-dir=", "--git-dir=", -60, True),
                      ("kept: an older git elsewhere that names this clone by --git-dir", "--git-dir", -60, True),
@@ -346,13 +378,16 @@ class DeadRefLockTests(unittest.TestCase):
         for what, folder, age, kept in rows:
             with self.subTest(what):
                 ours.clear()
-                work = self.clone("c " if folder.endswith("space") else "c")
+                gitdir = None
+                if folder in ("submodule", "separate-git-dir"):
+                    work, gitdir = self.other_layout(folder)
+                else:
+                    work = self.clone("c " if folder.endswith("space") else "c")
                 where = work
                 if folder == "elsewhere":
                     where = self.clone()
                 elif folder == "linked":
-                    where = os.path.join(os.path.dirname(work), "linked")
-                    run_git(work, "worktree", "add", "-q", "--detach", where)
+                    where = self.linked(work)
                 if folder.startswith("--git-dir"):
                     named = os.path.join(work, ".git")
                     words = ("--git-dir", named) if folder == "--git-dir" else ("--git-dir=" + named,)
@@ -360,7 +395,7 @@ class DeadRefLockTests(unittest.TestCase):
                 else:
                     waiting("-C", where, cwd=where)  # cwd too: on Windows the listed pid may be a launcher, which -C does not move
                 # age < 0: the lock is newer than the process's start. The clock then reads an hour later, so it is old.
-                path = self.lock(work, age=age)
+                path = self.lock(work, age=age, gitdir=gitdir)
                 ahead, clock = (2 * DEAD_AGE if age < 0 else 0), time.time
                 with mock.patch("time.time", lambda: clock() + ahead), \
                         mock.patch.object(git_reads, "_git_pids", lambda: [p for p in listing() if p in ours]):
