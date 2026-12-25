@@ -21,14 +21,15 @@
                           (each ci-job step has only the hang stop, no time limit from merge), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
                           roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
-                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
+                          (a lane to archive, a joint line, a lane flagged HOLD, or a `hold (merge still inside the CI wake watch window until HH:MM:SSZ; lane SID)` line) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
                           says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report is read in full and holds no lane line prints nothing. A read that fails (a missing or
                           unreadable file, a file read over the roadmap build's STALE_LIVE_MINUTES before the merge, for which no report is built, a report that reads unknown, or an unknown line with no lane line,
                           whose hold and unknown lines print without the count line) prints one `could not read` line that names what it could not read, never the owed line.
                           A failed fetch of origin/roadmap prints that line and nothing after it.
                           After each of these but a fully read fresh report and a failed fetch, the merged step's lane (its record's `lane`,
                           else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
-                          no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
+                          no line (a step still doing under it holds it unless a Step trailer on main shows that step landed; so does an open pull on its head).
+                          A lane whose newest merge is younger than the watch budget prints the `hold (merge still inside the CI wake watch window ...)` line in place of `check this lane`. The merged steps are those of
                           `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
                           None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file, and a stale one within the limit, then
                           run the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured); a file stale by its age alone runs none. The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
@@ -9449,13 +9450,13 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
     prints nothing and returns. Every other path then runs the checks after it (idle_lanes_to_check), except a fully read fresh report.
     A file read after the merge commit's time prints the command's report, and nothing more follows a report read in full.
     A file read before the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane
-    flagged HOLD; a hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
+    flagged HOLD, or a hold line for a lane inside the CI wake watch window; any other hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
     beside a lane line) prints the owed line too. A report read in part with no lane line, fresh or stale, prints its hold and unknown lines
     without the count line, then one could-not-read line. A read that fails prints one could-not-read line that names what it could not read,
     never the owed line: the file, a readAt or merge time that gives no order, a file read over the build's STALE_LIVE_MINUTES before the merge
     (no report is built for it), a file with no sessions list or any other report that reads unknown (the report's lines print above).
     After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
-    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
+    session's hold line or a watch-window hold line may print there; a lane with an open pull on its head prints nothing. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
     the merge has landed.
     Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads for a file within the limit,
     a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.

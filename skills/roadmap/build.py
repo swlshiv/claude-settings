@@ -2344,8 +2344,8 @@ def lanes_to_check(steps, slugs, body, raw, landed, open_heads, landed_at=None):
     under it and has no Step trailer on main, or an open pull is on its head; a step in `slugs` just landed, so its doing record does not hold the lane) or archived. A session in keepSessions (read at any age) prints one hold
     line; a keepSessions that could not be read, or a live file that could not be read (`raw` None), prints an unknown line for a lane not already
     skipped as working. A lane whose newest merge among its steps is younger than the watch budget (`landed_at`, landed_marks'
-    {step id: epoch seconds}) reads a window hold (watch_window_hold) in place of the check line. That test runs before the open
-    pulls are read, so a window lane gets the hold line even with an open pull on its head; the line archives nothing.
+    {step id: epoch seconds}) reads a window hold (watch_window_hold) in place of the check line. That test runs after the open
+    pulls are read, so a lane with an open pull on its head prints nothing, inside the budget or past it; the hold line archives nothing.
     Reads only what the caller loaded."""
     now = datetime.datetime.now(datetime.timezone.utc)
     keep, keep_why = keep_sessions(raw) if raw is not None else ({}, None)
@@ -2392,12 +2392,12 @@ def lanes_to_check(steps, slugs, body, raw, landed, open_heads, landed_at=None):
             out.append(kept_hold(keep[sid], sid))
             continue
         mine = {slug} | {k for k, d in steps.items() if isinstance(d.get("lane"), str) and d["lane"].strip() == sid}
+        heads = heads_read()
+        if heads is not None and {h for k in mine for h in lane_head_refs(k)} & heads:
+            continue
         window = watch_window_hold(mine, landed_at, sid, now)
         if window:
             out.append(window)
-            continue
-        heads = heads_read()
-        if heads is not None and {h for k in mine for h in lane_head_refs(k)} & heads:
             continue
         unread = [why for why, missing in (("its session state is not in the live file", row is None),
                                           ("open pull requests were not read", heads is None)) if missing]
