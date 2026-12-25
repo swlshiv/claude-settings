@@ -1823,7 +1823,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, firstAnswers: false, all: [], lastSend: undefined, failed: new Set() };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, loading: false, all: [], lastSend: undefined, failed: new Set() };
 // What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
 const UNREAD_SAYS = {
   items: "Your questions are missing here.",
@@ -3273,18 +3273,32 @@ function releaseHeld(el) {
   if (mark) window.scrollBy(0, mark.getBoundingClientRect().top - was);
 }
 const heldWatch = new IntersectionObserver((entries) => entries.forEach((e) => { if (!e.isIntersecting) releaseHeld(e.target); }));
+// Runs a change that folds cards, then scrolls by what it moved the first card in view, the one he types in before any other. It works with the browser's
+// scroll anchoring on or off: the read after the change takes any scroll the browser made. A card that changes section is no witness, and neither is one that
+// `folds` and starts above the band: its top moves with the scroll, not with the layout. Cards before the witness do not move.
+function keepPlace(change, folds) {
+  const band0 = document.querySelector(".hdr").getBoundingClientRect().bottom, section = (c) => (c.closest("section") || {}).id;
+  const seen = [...document.querySelectorAll("article.card")].map((c) => ({ c, r: c.getBoundingClientRect(), s: section(c) })).filter((x) => x.r.bottom > band0);
+  const typed = seen.find((x) => x.r.top < innerHeight && x.c.contains(document.activeElement));
+  change();
+  const mark = (typed ? [typed, ...seen] : seen).find((x) => x.c.isConnected && section(x.c) === x.s && !(x.r.top < band0 && folds(x.c)));
+  const d = mark ? mark.c.getBoundingClientRect().top - mark.r.top : 0;
+  if (d) window.scrollBy(0, d);
+}
+// The first read of the answers or the receipts finishes the load, and may land after he has scrolled into the list. A card it turns into a receipt takes
+// the receipt's own height (feed.loading), so the scroll keeps his place. At the top of the page there is no place to keep.
+function paintRead(first, paint) {
+  feed.loading = first;
+  if (first && window.scrollY) keepPlace(paint, (c) => !!c.querySelector(":scope > .receipt")); else paint();
+  feed.loading = false;
+}
 // Cards the owner just sent. The render that turns them into receipts lets their holds go at once, and the scroll moves with the layout, so nothing in the reading band jumps.
 let sentNow = [];
 function releaseSent() {
   const ids = sentNow; sentNow = [];
   const held = ids.map((id) => cards[id] && cards[id].el).filter((el) => el && el.isConnected && el.style.minHeight);
   if (!held.length) return;
-  const band0 = document.querySelector(".hdr").getBoundingClientRect().bottom;
-  // A sent card that starts above the band is skipped: its top moves with the scroll, not with the layout. Cards before the anchor do not move.
-  const mark = [...document.querySelectorAll("article.card")].find((c) => { const r = c.getBoundingClientRect(); return r.bottom > band0 && !(held.includes(c) && r.top < band0); });
-  const before = mark ? mark.getBoundingClientRect().top : 0;
-  held.forEach((el) => { el.style.minHeight = ""; heldWatch.unobserve(el); });
-  if (mark) window.scrollBy(0, mark.getBoundingClientRect().top - before);
+  keepPlace(() => held.forEach((el) => { el.style.minHeight = ""; heldWatch.unobserve(el); }), (c) => held.includes(c));
 }
 // One home for holding the cards in view still across a render that moves cards (Send, Undo) or changes the rail above the list. It works with the browser's scroll anchoring on or off:
 // it measures one anchor before the render and scrolls by the anchor's viewport-top change after it, and the forced layout of that read has already taken any scroll the browser made.
@@ -3349,10 +3363,9 @@ function patch(old, nu) {
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
-  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves. The first
-  // answers read is the load itself, not an answer that lands while he reads, so it holds none.
+  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves. At load it takes none (paintRead).
   if (!wasReceipt) heights[old.id] = old.getBoundingClientRect().height;
-  const minH = !isReceipt || feed.firstAnswers ? "" : wasReceipt ? old.style.minHeight : heights[old.id] ? heights[old.id] + "px" : "";
+  const minH = !isReceipt ? "" : wasReceipt ? old.style.minHeight : !feed.loading && heights[old.id] ? heights[old.id] + "px" : "";
   copyAttrs(old, nu);
   if (keeps.length) graft(old, keeps, nu); else old.replaceChildren(...nu.childNodes);
   old.style.minHeight = minH;
@@ -6399,9 +6412,9 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
     if (state.hidItems === null) state.hidItems = new Set(all.filter(isRead).map((i) => i.id));
     feed.items = true; freezeSeen(); freezeSunk(); armMetaWait(); render();
   }, readFailed("items"));
-  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.firstAnswers = !feed.answers; feed.answers = true; freezeSeen(); freezeSunk(); render(); feed.firstAnswers = false; }, readFailed("answers"));
+  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); const first = !feed.answers; feed.answers = true; paintRead(first, () => { freezeSeen(); freezeSunk(); render(); }); }, readFailed("answers"));
   db.collection("groups").onSnapshot((s) => { feed.failed.delete("groups"); state.groups = map(s); render(); }, readFailed("groups"));
-  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, readFailed("receipts"));
+  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); const first = !feed.receipts; feed.receipts = true; paintRead(first, () => { freezeSunk(); render(); }); }, readFailed("receipts"));
   db.collection("meta").doc("page").onSnapshot((s) => { feed.failed.delete("meta"); const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); readFailed("meta")(); });
   db.collection("asks").onSnapshot((s) => { askState.map = map(s); askState.bad = false; renderAsks(); }, () => { askState.bad = true; renderAsks(); });
 })();
