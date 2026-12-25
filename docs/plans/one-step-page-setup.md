@@ -1,6 +1,6 @@
 # Plan: one-step page setup for every repo
 
-Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
+Status: steps 1 to 4 done, nothing deployed; steps 5 to 11 not built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
 
@@ -10,11 +10,11 @@ Owner's condition (ruling `own-old-page-checks-at-switch`, owner, 2026-12-24 19:
 
 One Worker, one address and one device key serve every repo in the `swlshiv` org. A repo needs no deploy, key, registry line or act by him.
 
-- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`.
+- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`. The mark means "this repo has switched to the hosted page". It is set only at the repo's switch, so claude-settings stays unmarked until then, and a send test before the switch uses a test repo.
 - **Repo list.** New route `GET /repos` (device key needed). One GraphQL call with the shared read App lists the org's repos and reads that file from each `roadmap` branch. It returns address, name and colour. A partial reply gets 502, never a short list. Nothing stores the list.
 - **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max, whose reach by the shared App is unread).
-- **Session address.** The hosted origin is one key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo. This lands before the switch, so `page_link_check` accepts the hosted link.
-- **Cost of the mark read.** `layout.waiting_page` reads the mark from the record branch: one git process per call, from the turn-start and Stop hooks. It writes no file. An unfetched branch reads as unknown, never as "no page".
+- **Session address.** The hosted origin is the `hosted-origin` key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo of the `swlshiv` account with the default record branch (`hosted_page`). This lands before the switch, so `page_link_check` accepts the hosted link.
+- **Cost of the mark read.** One `git show` of the mark on the fetched record branch, per root per process, stopped only on a hang. No fetch; only the hang stop's temp files are written. An unread mark gives no hosted address, and today's answer stays. Each `swlshiv` repo with the default record branch pays it at session start and at turn start only when a behind or freshness-unknown line is about to print, in a merge that changes `page.html`, and in the guard and Stop checks that read the page's address.
 - **Setup, in `store_write.py`.** No new script. A missing record branch starts from an empty tip; a failed fetch stays an error. The first write also sets `meta/page`. Triage start and the store writer's first item both run it. No timer.
   - Already set up: no-op.
   - Live artifact page: refuses unless its export is passed.
@@ -22,7 +22,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
   - Gives up: setup makes no `scaffold.py` skeleton (project-ops still does). No first `status.json`; the Worker reads a missing file as "none yet".
 - **Apps.** The mailbox App writes mail only. The shared read App reads views, status and mockups, public and private. No view copies in the mailbox repo: they lag, and each write adds a push.
 - **Phone.** One Home Screen icon, one paste. Tapping the repo name opens the list; the page reopens the last repo. Drafts, asks and other stored items get a per-repo key. Today only `waiting.sent.<addr>` does.
-- **Cloud sessions.** A cloud session needs write access to `swlshiv/session-mailbox`. The session-start line (`mail_line`, `hooks/session_start.sh`) says to add it, "else ask the owner". Widening the line to every swlshiv origin spreads that ask to each new repo. Step 8 proves the access; if it cannot, the access act per new cloud repo is named as his act.
+- **Cloud sessions.** A cloud session needs write access to `swlshiv/session-mailbox`. The session-start line (`mail_line`, `hooks/session_start.sh`) says to add it, "else ask the owner". Widening the line to every swlshiv origin spreads that ask to each new repo. Step 9 proves the access in a real cloud session of a new repo; if it cannot, the access act per new cloud repo is named as his act.
 
 ## Order of work (tests red first, `test-practices`)
 
@@ -32,13 +32,13 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
    - `/repos` with no key gets 401; an unmarked repo is absent; a partial reply gets 502;
    - store reads use the read App's token; mail uses the mailbox App's;
    - a missing status file reads as "none yet".
-3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Red: a marked repo gets its hosted address; an unfetched branch reads unknown; one git process per call, no file written.
-4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`, `turn_line`, `hooks/local_time.py`). Red: a hosted repo prints no "behind" line and no republish of the frozen page.
+3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Done.
+4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`). Done: a hosted repo prints no "behind" line, no "freshness unknown" line and no republish ask.
 5. **Page** (`page.html`, `tests/page.test.mjs`). Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
 6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret.
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.
-8. **Cloud mail.** Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
-9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, and no deploy, key or act by him was needed.
+8. **Cloud mail.** The line is built; the mailbox access of a new repo's cloud session is unproven (step 9). Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
+9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, a cloud session there gets write access to `swlshiv/session-mailbox`, and no deploy, key or act by him was needed.
 10. **Roll-out.** Repos with no page run setup. Repos with an artifact page (banchi, mailaudit, degen, home; q_max not checked) freeze the old Send, take the last export, move open mockups to the design folder, then run setup. Done: `/repos` lists each; open-item counts match.
 11. **Retire old checks** after the last artifact page switches, not at claude-settings' own switch. Departs from: ruling `own-old-page-checks-at-switch` (card 1351) and decision `page-moves-off-claude-artifacts` slice 3, which retire them at the switch. Reason: the old checks are shared hooks; removing them at claude-settings' switch would uncover the four other repos still on artifact pages.
 

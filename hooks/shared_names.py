@@ -364,6 +364,21 @@ def lane_lease_lead(lease_name: str) -> str:
     return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
 
 
+MAILBOX_SLUG = "swlshiv/session-mailbox"  # the repository of settings.json's MAILBOX_REPO, which lint/test_lane_start.py compares
+
+
+def mailbox_attach(slug: str = MAILBOX_SLUG) -> str:
+    """The act that gives a cloud session its mail: a session reaches only the repositories attached to it, and no setup
+    script or variable can attach one (docs/decisions/session-messages.md)."""
+    return "call `add_repo` with owner `%s`, repo `%s` and access `push`" % tuple(slug.split("/"))
+
+
+def lane_mail_line() -> str:
+    """The prompt line that follows the lease line: create_session gives a session its source_url's repository only."""
+    return ("Then attach the mailbox, since this session starts with its own repository only: " + mailbox_attach() + ". No clone is needed. "
+            "Then keep `~/.claude/bin/mail wait` running in the background.")
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
