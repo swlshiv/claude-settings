@@ -259,6 +259,7 @@ FAMILIES = {
     "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
     "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
     "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
+    "shape-variants": "each rule's one canonical deny row, re-run as a mistake shape: a command wrapper, eval, a shell's -c or -Command, an env prefix, a chain; the shape words are read from guard_core's lists, and each variant must print the canonical's rule; ANSI-C and nested bash -c are the excused open shapes",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
