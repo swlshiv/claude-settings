@@ -381,7 +381,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
    (a closed item is not on the page). Open no question box (`questions-go-to-owner`).
 4. Keep working on what does not depend on the answer.
 
-A store write (`store_write.py`) of a question waits for the question reviewer's model call. Give its shell call a
+A store write (`store_write.py`) of a question or a reply waits for one model review. Give its shell call a
 timeout of 600000 ms: a shorter one stops the command before the review answers.
 
 ## Read the answers
