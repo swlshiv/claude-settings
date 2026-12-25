@@ -130,7 +130,7 @@ from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
 import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py), beside this file
-from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the merge tool's enqueued line, its one home
+from shared_names import MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE  # noqa: E402  the merge tool's enqueued and merged lines, their one home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -8150,7 +8150,9 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
     """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close and a return to draft each end the debt, at
     this Stop and after the next user turn. Control: the same session without it blocks"""
     repo = gu_repo()
-    closers = (("enqueued", gu_call(repo, GU_ENQUEUED)), ("merged by the tool", gu_call(repo, "merge: merged as 1234abc.")),
+    closers = (("enqueued", gu_call(repo, GU_ENQUEUED)),
+               ("merged by the tool", gu_call(repo, MERGED_AS_LINE.format(n=CI_PR, commit="1234abc"))),
+               ("merged by the queue", gu_call(repo, MERGED_BY_QUEUE_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by hand", [shell("gh pr merge %s --squash" % CI_PR)]), ("closed", [shell("gh pr close %s" % CI_PR)]),
                ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]))
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
@@ -8285,17 +8287,21 @@ def GU15_demanded_only_where_the_session_may_merge():
 @case
 def GU16_the_owners_typed_override_holds_it():
     """GU16. green-unqueued: the owner types `override green-unqueued 2h`: the grant is written and the Stop asks nothing.
-    An override of another rule does not hold it"""
+    Once the 2h have passed the Stop asks again, and an override of another rule does not hold it"""
     repo = gu_repo()
     import override
     problems = []
-    for typed, holds in (("override green-unqueued 2h", True), ("override agent-full-lint 2h", False)):
+    for typed, ago, holds in (("override green-unqueued 2h", 0, True), ("override green-unqueued 2h", 3 * 3600, False),
+                              ("override agent-full-lint 2h", 0, False)):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": new_dir()}):
             os.environ.pop(REMOTE_ENV, None)
-            granted = override.grant("test-stall-watch-stop", typed, NOW)
+            # hooks/local_time.py grant_override: a typed rule id with a length is granted by grant_override_ask
+            at_time = datetime.datetime.fromtimestamp(NOW - ago, datetime.timezone.utc)
+            granted = override.grant_override_ask("test-stall-watch-stop", typed, at_time)
             problems += expect(granted is not None, f"`{typed}` granted nothing")
             check = gu_no_demand if holds else gu_demand
-            problems += ["after `%s`: %s" % (typed, p) for p in check(gu_owed(repo), remote=False)]
+            problems += ["after `%s` typed %d s ago: %s" % (typed, ago, p)
+                         for p in check(gu_owed(repo), remote=False)]
     return problems
 
 
