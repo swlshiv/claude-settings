@@ -1,6 +1,7 @@
 {
   "added": "2026-12-25T06:54:19Z",
   "alone": true,
+  "closed": "2026-12-25T06:57:00Z",
   "context": "Goal: a change is tested once, not in two places at the same time\nProblem (goal): a session ran the whole guard suite for an hour while the merge queue ran the same one, and only your word can widen the refusal\nBased on (measured): at 21:05 CST Dec 24 the run stopped at its one hour limit with no verdict, and the queue ran the suite from 21:39 CST\nBased on (read): the agent-full-lint record says the session's own call passes\nDeparts from: main refuses only an agent's whole run \u2014 a session's own whole run is refused too\nWaiting on: nothing stopped; the page writer files the build when you answer\nYou asked about this in the translator lane at 00:53 CST Dec 25.",
   "home": "session-whole-suite-run-unguarded",
   "kind": "decision",
@@ -43,7 +44,7 @@
       "label": "Leave it as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a session also be refused when it runs the whole guard suite itself?",
   "why": "A session has the same cheaper route as an agent, so the refusal costs it little."
 }
