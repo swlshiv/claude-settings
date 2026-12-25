@@ -260,6 +260,7 @@ from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy c
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+from workflow_steps import ci_block, ci_triggers, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -947,43 +948,7 @@ def probe_restates(root):
 
 PW_FILE = re.compile(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|action\.ya?ml|(GNU)?[Mm]akefile|[^/]+\.sh"
                      r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$")
-FOLDED = re.compile(r"^(\s*)(- )?[\w-]+:\s*>[+-]?\d?\s*$")
 PW_APT = re.compile(r"\bplaywright\b[^\n;&|]*\s(--with-deps\b|install-deps\b)")
-
-
-def uncommented(text):
-    """`text` with each `#` comment cut, one pass that skips quoted strings. Backslash-continued
-    lines join, so a flag on a continuation line stays with its command."""
-    out = []
-    for line in text.replace("\\\n", " ").splitlines():
-        quote, cut = None, len(line)
-        for i, ch in enumerate(line):
-            if quote:
-                if ch == quote:
-                    quote = None
-            elif ch in "\"'" and not (i and line[i - 1].isalnum()):
-                quote = ch  # a quote after a letter is an apostrophe in text, as in "don't"
-            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
-                cut = i
-                break
-        out.append(line[:cut])
-    return folded(out)
-
-
-def folded(lines):
-    """A YAML folded scalar (`run: >`) is one command over several lines, so its lines join onto
-    the key's line, and the line count stays the same."""
-    out, key, indent = [], None, 0
-    for line in lines:
-        if key is not None and (not line.strip() or len(line) - len(line.lstrip()) > indent):
-            out[key] += " " + line.strip()
-            out.append("")
-            continue
-        key, match = None, FOLDED.match(line)
-        if match:
-            key, indent = len(out), len(match[1])
-        out.append(line)
-    return out
 
 
 def probe_playwright(root):
@@ -2370,110 +2335,6 @@ CI_GIT_READS = frozenset(("diff", "log", "show", "rev-parse", "rev-list", "merge
                           "cat-file", "diff-tree", "status", "name-rev", "describe"))  # git commands that only read and print
 CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
-
-
-def ci_block(text, key):
-    """(inline value, body lines) of the top-level `key:` of an uncommented workflow, or None."""
-    found = re.search(r"""^(["']?)%s\1:[ \t]*(.*?)[ \t]*$""" % key, text, re.M)
-    if not found:
-        return None
-    body = []
-    for line in text[found.end():].split("\n")[1:]:
-        if line.strip() and not line.startswith((" ", "- ")):
-            break
-        body.append(line)
-    return found.group(2), [line for line in body if line.strip()]
-
-
-def ci_list(inline, body):
-    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape."""
-    if inline.startswith("[") and inline.endswith("]"):
-        words = inline[1:-1].split(",")
-    elif inline:
-        words = [inline]
-    else:
-        words = [line.strip()[2:] for line in body if line.strip().startswith("- ")]
-        if len(words) != len(body):
-            return None
-    words = [word.strip().strip("\"'") for word in words if word.strip()]
-    return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
-
-
-def ci_group_types(value, lines):
-    """The `types` of a `merge_group` event, from its inline `value` and its body `lines`: a list, None when it names none,
-    False when unreadable."""
-    if value:
-        if lines:
-            return False
-        if value in ("{}", "null", "~"):
-            return None
-        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
-        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
-            return False
-        types = dict(re.findall(pair, value[1:-1])).get("types")
-        if types is None:
-            return None
-        names = ci_list(types.strip(), [])
-        return False if names is None else names
-    types, at = None, 0
-    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
-    while at < len(lines):
-        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
-        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
-            return False
-        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
-                                         lines[at + 1:]))
-        if entry.group(1) == "types":
-            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
-            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
-            if types is None or (entry.group(2) and under and not flow.startswith("[")):
-                return False
-        at += 1 + len(under)
-    return types
-
-
-def ci_triggers(text):
-    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
-    found = ci_block(text, "on")
-    if found is None:
-        return None
-    inline, body = found
-    if inline or not body or body[0].lstrip().startswith("- "):
-        names = ci_list(inline, body)
-        return None if names is None else dict.fromkeys(names)
-    indent = len(body[0]) - len(body[0].lstrip())
-    events, values, event = {}, {}, None
-    for line in body:
-        if len(line) - len(line.lstrip()) == indent:
-            entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
-            if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
-                return None
-            event = entry.group(1)
-            events[event], values[event] = [], entry.group(2)
-        elif event is None:
-            return None
-        else:
-            events[event].append(line)
-    for name, lines in events.items():
-        if name == "merge_group":
-            events[name] = ci_group_types(values[name], lines)
-            if events[name] is False:
-                return None
-            continue
-        types = None
-        for at, line in enumerate(lines):
-            entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
-            if entry:
-                depth, items = len(entry.group(1)), []
-                for later in lines[at + 1:]:
-                    if len(later) - len(later.lstrip()) < depth or not later.lstrip().startswith("- "):
-                        break
-                    items.append(later)
-                types = ci_list(entry.group(2), items)
-                if types is None and name == "pull_request":
-                    return None
-        events[name] = types
-    return events
 
 
 def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
