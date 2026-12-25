@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# compile-queue-shim: this line marks every copy of this program, so that none takes another for the real tool.
 """`xcodebuild` and `swift` (the same file, by a link) inside a queued run on a Mac: compile-queue puts this folder first on PATH
 (decision machine-load-brake, Modes). It reads the brake mode at each start. On light or normal a build starts behind `taskpolicy`,
 and a test run that also compiles builds first, slowed, then runs as given at full speed. Everything else, turbo, and any fault
@@ -9,6 +10,7 @@ import sys
 
 SHIMS = os.path.dirname(os.path.realpath(__file__))
 HOOKS = os.path.dirname(SHIMS)
+MARK = b"# compile-queue-shim:"
 
 # xcodebuild: the actions, the switches with no value that both halves of a test run take, and those of the test half alone.
 BUILDS = ("build", "build-for-testing", "archive", "analyze", "install", "docbuild")
@@ -38,14 +40,22 @@ SWIFT_SWITCHES = ("-v", "--verbose", "--very-verbose", "--vv", "-q", "--quiet", 
                   "--enable-parseable-module-interfaces")
 
 
+def is_shim(path):
+    """True when `path`, links followed, is this program or a copy of it. A file that cannot be read is not."""
+    try:
+        with open(path, "rb") as handle:
+            return MARK in handle.read(200)
+    except OSError:
+        return False
+
+
 def real_tool(name):
     """The first `name` on PATH after this folder that is no shim of any checkout, else None."""
     entries = [entry or "." for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)]
     mine = [at for at, entry in enumerate(entries) if os.path.realpath(entry) == SHIMS]
     for entry in entries[mine[0] + 1 if mine else 0:]:
         path = os.path.join(entry, name)
-        folders = (os.path.realpath(entry), os.path.dirname(os.path.realpath(path)))
-        if os.path.isfile(path) and os.access(path, os.X_OK) and os.path.basename(SHIMS) not in map(os.path.basename, folders):
+        if os.path.isfile(path) and os.access(path, os.X_OK) and not is_shim(path):
             return path
     return None
 
