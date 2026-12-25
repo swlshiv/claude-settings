@@ -1,0 +1,11 @@
+{
+ "id": "own-standing-title-name-alone",
+ "at": "2026-12-25T04:04:00-06:00",
+ "title": "Triage, coordinator and consultant session titles show the name alone",
+ "ruling": "The title of a triage, coordinator or consultant session shows its full role name alone, as in [cs-c] Coordinator, with no words after it.",
+ "quote": "agreed",
+ "source": "the title lane's chat at 04:04 CST Dec 25, under Name alone of waiting page card 1399, relayed by that session",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "session-title-shape"
+}

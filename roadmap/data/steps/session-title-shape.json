@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-25T04:04:40-06:00",
+ "id": "session-title-shape",
+ "title": "Give session titles a short shape with full role names",
+ "why": "You read your session list by title.",
+ "source": "Title lane mail d8992a4e1697; waiting page cards 1399 and 1400.",
+ "note": "Name alone for standing sessions (04:04 CST Dec 25). Card 1400 asks whether to build now."
+}
