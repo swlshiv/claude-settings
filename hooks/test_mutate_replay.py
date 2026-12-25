@@ -14,7 +14,8 @@ asks for the score. The failure classes under test:
 - a mutant that a suite kills is not run on the suites after it, and a mutant that suite misses is;
 - each finished mutant prints one line before its pull request's row, so a long pull request shows progress;
 - a profile's `select` gives the suites to run against each product file's mutants, and a failed select falls
-  back to every changed suite, with a note in the row;
+  back to every changed suite, with a note in the row. A line `all: <reason>` does the same, and under `select_all`
+  runs every suite the commit holds;
 - a `pr_budget` leaves the mutants not started past it as `not_run`, never as a kill, a survivor or a crash;
 - a replay leaves the repository, the temp folders and the child processes as it found them;
 - a banchi pull request that changes a T7 group module, harness/tests/t7/<group>.py, is scored by that group's own
@@ -584,12 +585,13 @@ LATER_BOTH = {"harness/tests-for.mjs": SELECTOR_LISTS_BOTH}
 LATER_BARE_NODE = dict(LATER_IMPORTS, node="not a program\n")
 
 
-def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None):
+def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None, unchanged=False):
     """One merged pull request, 1, that changes src/x.mjs, src/y.mjs, test/a.test.mjs and test/b.test.mjs. Its base
     holds `selector` at harness/tests-for.mjs, or no selector when `selector` is None. With `pr_deletes_selector` the
     pull request deletes that file, so the selector is missing at its commit. With `later`, a {path: text} map, a
     second merged pull request, 2, writes those files after pull request 1: the repository's HEAD is then pull
-    request 2's merge, and `sha` stays pull request 1's. Built once per `name`."""
+    request 2's merge, and `sha` stays pull request 1's. With `unchanged` the base also holds test/unchanged.test.mjs,
+    a suite the pull request does not change, with its own run log. Built once per `name`."""
     key = "select-" + name
     if key not in CACHE:
         repo = new_repo(name)
@@ -597,9 +599,12 @@ def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, lat
                 "test/a.test.mjs": SELECT_A_BASE, "test/b.test.mjs": SELECT_B_BASE}
         if selector is not None:
             base["harness/tests-for.mjs"] = selector
+        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
+        if unchanged:
+            logs["unchanged"] = os.path.join(fresh(), "runs-unchanged.txt")
+            base["test/unchanged.test.mjs"] = counting_suite(SELECT_A_BASE, logs["unchanged"], wait_ms=0)
         put(repo, base)
         commit(repo, "Base")
-        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
         files = {"src/x.mjs": SELECT_X_PR, "src/y.mjs": SELECT_Y_PR,
                  "test/a.test.mjs": counting_suite(SELECT_A_PR, logs["a"], wait_ms=0),
                  "test/b.test.mjs": counting_suite(SELECT_B_PR, logs["b"], wait_ms=0)}
@@ -2028,11 +2033,18 @@ class SelectTests(unittest.TestCase):
         self.assertIn("src/x.mjs", notes, "the row must record the fallback for src/x.mjs")
         self.assertIn("src/y.mjs", notes, "the row must record the fallback for src/y.mjs")
 
+    def replay_select_all(self, name, selector):
+        """A `select_all` replay of a fixture whose commit also holds a suite it did not change. (row, runs, fixture)"""
+        fixture = select_fixture(name, selector=selector, unchanged=True)
+        row = api("replay_pr")(fixture["repo"], fixture["sha"], SELECT_PROFILE, limit=1000, seed=0,
+                               suite_timeout=60, jobs=2, select_all=True)
+        return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
+
     def assert_every_suite_ran(self, row, runs, fixture):
-        """Both suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
         made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, {"a": 1 + made, "b": 1 + made}, "an `all:` line must run every changed suite on "
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
                          "each of the %d mutants" % made)
         for path in ("src/x.mjs", "src/y.mjs"):
             self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
@@ -2045,13 +2057,17 @@ class SelectTests(unittest.TestCase):
         self.assert_every_suite_ran(*select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A))
 
     def test_an_all_line_in_select_all_mode_never_reads_as_no_tests_needed(self):
-        fixture = select_fixture("all-mode", selector=SELECTOR_SAYS_ALL)
-        row = api("replay_pr")(fixture["repo"], fixture["sha"], SELECT_PROFILE, limit=1000, seed=0,
-                               suite_timeout=60, jobs=2, select_all=True)
-        runs = {suite: runs_in(path) for suite, path in fixture["logs"].items()}
+        row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
         self.assertFalse([note for note in row["notes"] if "reaches it" in note],
                          "an `all:` line reads as no tests needed: %r" % row["notes"])
         self.assert_every_suite_ran(row, runs, fixture)
+
+    def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", row["reason"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+                         "a plain list no longer runs exactly the suites it names for each file")
 
     def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
         row, runs, fixture = select_run("says-nothing", selector=SELECTOR_SAYS_NOTHING)

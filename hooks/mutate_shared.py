@@ -1156,7 +1156,8 @@ def format_report(rows, gold=None) -> str:
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
 # "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
-# that fails, or is missing, runs every changed suite and adds a row note). A part whose `code` is
+# that fails, or is missing, runs every changed suite and adds a row note; a line `all: <reason>` does the same, and
+# under `select_all` runs every suite at the commit). A part whose `code` is
 # mutate_guard.NO_PRODUCT only lets an edited test file run, and readers of `select` leave it out.
 # A script the argv names that the commit
 # lacks is read from the clone's HEAD instead, with its whole folder, so the siblings it loads come along; the row
@@ -1500,10 +1501,12 @@ def _head_copy(repo: str, rel: str, own: str):
     return found if os.path.isfile(found) else None
 
 
-def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None):
+def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None,
+                   said_all: set = None):
     """The changed `suites` that the profile's `select` lists for product file `path`, run in checkout `dest`:
-    (suites or None, note). None means no list: select is missing from the profile, or failed, and the note says why
-    for a failure. A suite name is a line of the output; any other line is ignored. A line may be `file::family`
+    (suites or None, note). None means no list: select is missing from the profile, failed, or printed a line
+    `all: <reason>` (it cannot tell), and the note says why for the last two. An `all:` line adds `path` to `said_all`.
+    A suite name is a line of the output; any other line is ignored. A line may be `file::family`
     (`split_suite`): the regex and the file check read its file part. With `suites` None, every listed line that the
     profile's `tests` regex matches and `dest` holds is a suite, changed or not. Otherwise a changed file is chosen by
     its own line, and by each family line listed for it.
@@ -1523,6 +1526,13 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     if timed_out or code != 0:
         return None, "%s: select %s, every changed suite runs" % (path, "timed out" if timed_out else "exited %d" % code)
     listed = {line.strip() for line in output.splitlines()}
+    # `all::family` is a family line of a file named `all`, not the picker's `all:` answer
+    cannot_tell = sorted(line for line in listed if line.startswith("all:") and not line.startswith("all::"))
+    if cannot_tell:
+        if said_all is not None:
+            said_all.add(path)
+        return None, "%s: select said `%s`, every %s runs" % (path, "`, `".join(cannot_tell),
+                                                             "test" if suites is None else "changed suite")
     if suites is None:
         return sorted(name for name in listed if name and re.search(profile["tests"], split_suite(name)[0])
                       and os.path.isfile(os.path.join(dest, split_suite(name)[0]))), ""
@@ -1618,14 +1628,18 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                     row["notes"].append("%s: missing at the commit, read from HEAD" % part)
             return head_copies[part]
 
-        listed_by = {}
+        listed_by, said_all = {}, set()
         for path in paths:
             listed, note = borrow(lambda dest: _select_suites(profile, dest, path, None if select_all else changed,
-                                                              suite_timeout, head))
+                                                              suite_timeout, head, said_all))
             if note:
                 row["notes"].append(note)
             listed_by[path] = listed
         if select_all:
+            if said_all:  # an `all:` answer: every suite the commit holds, changed or not
+                held = _git(repo, "ls-tree", "-r", "-z", "--name-only", sha).split("\0")
+                every = edited_suites(repo, sha, profile, {name: "A" for name in held if name})
+                listed_by.update({path: every for path in said_all})
             suites = sorted({name for path in paths for name in (changed if listed_by[path] is None
                                                                   else listed_by[path])})
         else:
