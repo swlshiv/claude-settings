@@ -238,7 +238,7 @@ Kind of risk: likely. Landed 2026-11-08.
 **The lane title.** A lane's title is a free label. No rule judges it. Owner, typed in the parent lane's chat and
 relayed by it (relayed): "Titles for sure makes no sense it's so undurable" (19:00 CST Dec 13 2026), and "give that part
 over to the relabel session to handle below u" (19:23 CST). The guard rule that refused a lane start whose title did not
-open `Lane <branch slug>:` is removed. `bin/lane-start` prints `<slug>: <topic>` as a default label. A lane's name is
+open `Lane <branch slug>:` is removed. `bin/lane-start` prints a cloud title as the default label. `cloud_title` in `hooks/title_status.py` builds it from the repo's short name with `-c`, then the slug's words. The title form is in decision `session-title-status`. A lane's name is
 still its branch slug (rule `git-slug-then-claim-number`). Known gap: `bin/lane-start` no longer refuses a slug with an
 underscore or a capital.
 

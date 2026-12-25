@@ -12,10 +12,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath
 import _nowindow  # noqa: E402
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import git_reads  # noqa: E402
+import title_status  # noqa: E402  the one home of the title form
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
     CREATE_SESSION_TOOL, LANE_BRIEF_LINE, LANE_BRIEF_MARKER, LANE_EFFORT, LANE_GRANT_MARKER, LANE_MODEL, LANE_SOURCE_HOST,
-    lane_brief_first_line, lane_brief_line, lane_lease_line, lane_lease_lead, lane_source_repo, lane_switch_line, lane_title,
+    lane_brief_first_line, lane_brief_line, lane_lease_line, lane_lease_lead, lane_source_repo, lane_switch_line,
     step_lease_name,
 )
 USAGE = "usage: lane-start <slug> <topic> <grant-line> <brief-file> [--repo owner/name] [--transcript <file>]"
@@ -73,7 +74,7 @@ def main(argv):
         print("lane-start: no repo: pass --repo owner/name, or run it in a checkout with a GitHub origin\n" + USAGE, file=sys.stderr)
         return 2
     fields = {
-        "title": lane_title(slug, topic),
+        "title": title_status.cloud_title(repo, slug),
         "model": LANE_MODEL,
         "effort": LANE_EFFORT,
         "source_url": LANE_SOURCE_HOST + repo,

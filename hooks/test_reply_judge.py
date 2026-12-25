@@ -2373,19 +2373,6 @@ def case_cloud_session_carries_cloud_rows_not_local_ones():
     check("surface, cloud: a local row does not ride the prompt", SAME_ACT_ROW["route"] not in prompt, prompt[:300])
 
 
-# Forty same-act rows come before the alternate-act rows in the file. The outcome pinned is that an alternate-act
-# row still reaches the prompt, not how the cap orders the rows.
-
-def case_alternate_act_row_survives_forty_same_act_rows():
-    same = [judge_row("same-%02d" % n, ROUTE_ACT, "cherry-pick route %02d" % n, "works") for n in range(40)]
-    run = run_hook(TRAILER_REPLY, answer=OK_ANSWER, rows=[CITED_ROW] + same + [ALT_ROW, ALT_ROW_B])
-    check("cap order: claude called once", len(run.calls) == 1, run.calls)
-    prompt = run.prompt()
-    check("cap order: the cited row rides the prompt", CITED_ROW["route"] in prompt, prompt[:300])
-    check("cap order: at least one alternate-act row rides the prompt",
-          ALT_ROW["route"] in prompt or ALT_ROW_B["route"] in prompt, prompt[:300])
-
-
 # The block must not tell the judge to flag every time. One sentence says to flag only when a works row on this
 # surface covers the act.
 
@@ -2397,7 +2384,7 @@ def case_route_block_flags_only_on_a_works_row_on_this_surface():
           has_pin(block, ("flag",), ("only", "unless", "when", " if "), ("works",), ("surface",)), block)
 
 
-# --------------------------------------------------------------------------- route rows: one id, two surfaces, the cap
+# --------------------------------------------------------------------------- route rows: one id, two surfaces, no cap
 # The cite names one id, and two rows carry it: a local refused row and a cloud works row. Each row lists its own
 # alternate act. A local session carries only its own surface's rows, so the cloud row and the works row for the
 # cloud row's alternate act stay out, while the local row and the works row for the local row's alternate act ride.
@@ -2432,26 +2419,26 @@ def case_shared_route_id_carries_only_its_surface_rows():
           SPLIT_C_WORKS["route"] not in prompt, prompt[:300])
 
 
-# One act holds thirty-one refused rows, and its one works row comes last in the file. The cite names the first
-# refused row. The cap holds at thirty rows, so the works row must be one of the thirty that ride: a works row
-# behind a long run of refused rows of its own act is still the act's evidence for the judge.
+# One act holds more rows than the removed cap of thirty, and its alternate act holds one more. Every one of them
+# rides the prompt: the cap is gone (step fixed-number-limits-census).
 
-CAP_ACT = "rename a pushed branch on the remote"
-CAP_REFUSED = [judge_row("cap-refused-%02d" % n, CAP_ACT, "cap refused route %02d" % n, "refused")
-               for n in range(31)]
-CAP_WORKS = judge_row("cap-works", CAP_ACT, "cap works route", "works")
+OLD_ROUTE_ROWS_CAP = 30
+MANY_ACT = "rename a pushed branch on the remote"
+MANY_ALT_ACT = "delete a pushed branch on the remote"
+MANY_ROWS = ([judge_row("many-refused-%02d" % n, MANY_ACT, "many refused route %02d" % n, "refused",
+                        alternates=[MANY_ALT_ACT]) for n in range(41)]
+             + [judge_row("many-works", MANY_ACT, "many works route", "works"),
+                judge_row("many-alternate", MANY_ALT_ACT, "many alternate route", "works")])
 
 
-def case_cap_keeps_a_works_row_behind_thirty_one_refused_rows():
-    run = run_hook(cite_reply(CAP_REFUSED[0]["id"]), answer=OK_ANSWER, rows=CAP_REFUSED + [CAP_WORKS],
-                   surface="local")
-    check("cap, one act: claude called once", len(run.calls) == 1, run.calls)
+def case_every_route_row_rides_past_the_old_cap():
+    run = run_hook(cite_reply(MANY_ROWS[0]["id"]), answer=OK_ANSWER, rows=MANY_ROWS, surface="local")
+    check("many rows: claude called once", len(run.calls) == 1, run.calls)
+    check("many rows, scope: more rows than the old cap", len(MANY_ROWS) > OLD_ROUTE_ROWS_CAP, len(MANY_ROWS))
     prompt = run.prompt()
-    check("cap, one act: the works row rides the prompt under the thirty-row cap",
-          CAP_WORKS["route"] in prompt, prompt[:300])
-    carried = prompt.count('"outcome": ')
-    check("cap, one act: no more than thirty route rows ride the prompt", carried <= 30,
-          "%d route rows in the prompt" % carried)
+    missing = [row["id"] for row in MANY_ROWS if row["route"] not in prompt]
+    check("many rows: every row of the act and of its alternate act rides the prompt", not missing,
+          "%d of %d rows left out: %s" % (len(missing), len(MANY_ROWS), missing[:5]))
 
 
 # --------------------------------------------------------------------------- counts-from-rest
@@ -2476,7 +2463,8 @@ DIGIT_BEFORE_LEG = "Done: 7 rows came back from the search for the rule."  # a d
 FAR_FROM_DIGIT = ("Done: the search of the docs took a long time, because it read every page of the handbook for "
                   "the rule text and then the rule text again, and the final count of pages was 40.")  # 155 characters
 RESEARCH_REPLY = "Done: the research on the rule took 3 passes."  # holds the letters search, not the word
-LONG_FILLER = "Next: open the follow-up lane. " * 250  # about 8,250 characters, so the reply passes REPLY_MAX
+LONG_FILLER = "Next: open the follow-up lane. " * 250  # about 7,750 characters; a reply with one on each side passes OLD_REPLY_CLIP_CHARS
+OLD_REPLY_CLIP_CHARS = 12000  # the removed clip on the reply in the prompt (ruling own-reply-clip-goes-too)
 
 
 def stop_payload(text, session=SESSION_ALPHA):
@@ -2555,10 +2543,11 @@ def case_search_word_far_from_a_digit_is_not_judged_off_sample():
 def case_long_reply_search_total_past_the_clip_is_judged():
     reply = "Done: shipped the check.\n" + LONG_FILLER + SEARCH_COUNT_REPLY + "\n" + LONG_FILLER
     module = reference_module()
-    # Scope first: the reply is clipped for the prompt, and the clip cuts the search total out of it.
-    check("long reply: the reply is longer than the prompt clip", len(reply) > module.REPLY_MAX, len(reply))
-    check("long reply: the prompt clip cuts the search total out of the prompt",
-          SEARCH_COUNT_REPLY not in module.build_prompt(reply), "the clip kept the search total")
+    # Scope first: the reply is longer than the removed clip, with the search total in the part that clip cut out.
+    check("long reply: the reply is longer than the old clip", len(reply) > OLD_REPLY_CLIP_CHARS, len(reply))
+    built = module.build_prompt(reply)
+    check("long reply: the prompt carries the reply whole", reply in built,
+          "%d characters of reply, %d of prompt" % (len(reply), len(built)))
     run, _ = second_stop(reply, label="counts-long", session="counts-long")
     check("long reply: Stop 2 calls the model once, so the trigger read the whole reply", len(run.calls) == 1,
           run.calls)
@@ -3036,9 +3025,9 @@ def case_most_of_the_time_is_not_judged_off_sample():
 def case_cost_rank_phrase_past_the_clip_is_judged():
     reply = "Done: shipped the check.\n" + LONG_FILLER + COST_REPLY + "\n" + LONG_FILLER
     module = reference_module()
-    check("cost rank long reply: the reply is longer than the prompt clip", len(reply) > module.REPLY_MAX, len(reply))
-    check("cost rank long reply: the prompt clip cuts the phrase out of the prompt",
-          COST_REPLY not in module.build_prompt(reply), "the clip kept the phrase")
+    check("cost rank long reply: the reply is longer than the old clip", len(reply) > OLD_REPLY_CLIP_CHARS, len(reply))
+    check("cost rank long reply: the phrase rides the prompt", COST_REPLY in module.build_prompt(reply),
+          "the phrase was cut out of the prompt")
     run, _ = second_stop(reply, label="cost-long", session="cost-long")
     check("cost rank long reply: Stop 2 calls the model once, so the trigger read the whole reply",
           len(run.calls) == 1, run.calls)
@@ -3969,6 +3958,9 @@ IDLE = {"background_tasks": [], "session_crons": []}
 ASKED = [{"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "go"}}]
 
 
+OLD_WAKE_LOOK_BACK_BYTES = 2000000  # the removed bound on the walk back to the newest sent prompt
+
+
 def wake_run(rule=None, reply=WAKE_REPLY, extra=None, transcript=ASKED, scenario="ok"):
     answer = two_field_answer(True, None, [new_entry(rule or NEW_WAIT_RULE, "WAKE-ME-91")])
     return run_hook(reply, scenario=scenario, answer=answer, transcript=transcript,
@@ -4069,6 +4061,29 @@ def case_keep_going_wake_is_held():
     check("wake held: a prompt that landed after the hook started", held == "stale", held)
     run = wake_run(transcript=ASKED + [woke] + ASKED)
     check("wake: a new prompt after a wake frees the next one", run.code == 2, (run.code, run.out))
+    # The walk back reaches the newest sent prompt however far it is: many lines and one line of 3 MB after it.
+    long_turn = [padding_record(64 * 1024) for _ in range(40)] + [padding_record(3 * 1024 * 1024)]
+    size = sum(len(tail_bytes_line(rec)) for rec in long_turn)
+    check("wake, scope: the turn is longer than the old look-back", size > OLD_WAKE_LOOK_BACK_BYTES, size)
+    run = wake_run(transcript=ASKED + long_turn)
+    check("wake: a sent prompt more than 2,000,000 bytes back still wakes", run.code == 2,
+          (run.code, run.out, run.err))
+    far = write_jsonl(os.path.join(ROOT, "wake-far.jsonl"), ASKED + [woke] + long_turn)
+    held = judge.wake_hold(dict(IDLE, transcript_path=far), WAKE_REPLY, os.path.getsize(far))
+    check("wake held: a wake more than 2,000,000 bytes back is found", held == "after-a-wake", held)
+    # A prompt near the end costs no read of the history before it. Traced memory shows it with no clock: a walk
+    # that parses the whole file holds more than the file, and a walk from the end a small part of it.
+    near = write_jsonl(os.path.join(ROOT, "wake-near.jsonl"),
+                       [padding_record(64 * 1024) for _ in range(512)] + ASKED)  # 32 MiB before the prompt
+    tracemalloc.start()
+    try:
+        held = judge.wake_hold(dict(IDLE, transcript_path=near), WAKE_REPLY, os.path.getsize(near))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    check("wake: the prompt at the end of a long transcript is found", held == "", held)
+    check("wake: finding it holds less than half the transcript, so the whole file is not parsed",
+          peak < os.path.getsize(near) // 2, "%d bytes traced for a %d byte file" % (peak, os.path.getsize(near)))
 
 
 CASES = (
@@ -4168,10 +4183,9 @@ CASES = (
     case_route_rows_are_read_once_and_only_for_a_why_yours_line,
     case_local_session_carries_no_cloud_row,
     case_cloud_session_carries_cloud_rows_not_local_ones,
-    case_alternate_act_row_survives_forty_same_act_rows,
     case_route_block_flags_only_on_a_works_row_on_this_surface,
     case_shared_route_id_carries_only_its_surface_rows,
-    case_cap_keeps_a_works_row_behind_thirty_one_refused_rows,
+    case_every_route_row_rides_past_the_old_cap,
     case_search_total_reply_is_judged_off_sample,
     case_search_total_finding_is_a_note_logged_as_its_rule,
     case_rest_count_reply_is_not_judged_off_sample,

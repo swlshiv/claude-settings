@@ -135,8 +135,8 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | --- | --- | --- |
 | `MAILBOX_REPO` | var | `owner/repo` of the mailbox |
 | `ALLOWED_ADDRS` | var | comma-joined page addresses a send may target |
-| `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
-| `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
+| `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
+| `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |

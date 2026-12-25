@@ -3454,7 +3454,7 @@ def _dirty_reads(path: str, excludes):
     others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
     status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
     indexed = _git_ok(path, ["ls-files", "-s", "-z"])
-    cached = _git_ok(path, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
+    cached = _git_ok(path, ["diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
     if others is None or status is None or indexed is None or cached is None:
         return None
     fields = [item for item in status.split("\0") if item]
@@ -3477,14 +3477,28 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     "keep" (WHY is the reason), or "" (clean). Run by the judge and again by the archive just before it builds the
     commit."""
     new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
+    names = untracked + [name for status, name in changed if status != "D"]
+    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
+    code, why = _file_leaks(path, new_names, names, blobs)
+    if code:
+        return code, why
+    if not head:
+        return "unreadable", NO_UNPUSHED
+    heads = git_reads.ls_remote_heads(path, "origin")
+    if heads is None:  # no push can be checked against a remote that does not answer
+        return "keep", "origin's branches could not be read"
+    return _unpushed_leaks(path, head, heads)
+
+
+def _file_leaks(path: str, new_names, names, blobs):
+    """`(code, why)`, as `_leaks`, for files: the secret names and token shapes in NEW_NAMES, and the content of
+    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps."""
     for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", NO_DIRTY
         if secret:
             return "keep", "secret-named file %s" % name
-    names = untracked + [name for status, name in changed if status != "D"]
-    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
     kind, found = _content_scan(path, names, blobs)
     if kind is None:
         return "unreadable", NO_DIRTY
@@ -3496,14 +3510,28 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     kind = _token_kind("\n".join(new_names))
     if kind is None:
         return "unreadable", NO_DIRTY
-    if kind:
-        return "keep", "a %s shape in a file name" % kind
-    if not head:
-        return "unreadable", NO_UNPUSHED
-    heads = git_reads.ls_remote_heads(path, "origin")
-    if heads is None:  # no push can be checked against a remote that does not answer
-        return "keep", "origin's branches could not be read"
-    return _unpushed_leaks(path, head, heads)
+    return ("keep", "a %s shape in a file name" % kind) if kind else ("", "")
+
+
+def _tree_leaks(path: str, head: str, trees):
+    """`_file_leaks` for every name and blob a tree of TREES adds or changes against commit HEAD: what the
+    archive push would send, read from the trees it pushes."""
+    new_names, blobs = set(), set()
+    for tree in trees:
+        listed = _git_ok(path, ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-abbrev",
+                                "--no-renames", head, tree])
+        if listed is None:
+            return "unreadable", NO_DIRTY
+        items = [item for item in listed.split("\0") if item]
+        for meta, name in zip(items[0::2], items[1::2]):
+            parts = meta.lstrip(":").split()
+            if len(parts) != 5:
+                return "unreadable", NO_DIRTY
+            if parts[4] == "A":
+                new_names.add(name)
+            if parts[4] != "D":
+                blobs.add((name, parts[3]))
+    return _file_leaks(path, sorted(new_names), [], blobs)
 
 
 def _archive_name(entry: dict):
@@ -3552,15 +3580,28 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
 
 
 def _state_tree(path: str, excludes):
-    """The tree object of PATH's dirty state: HEAD, plus every change, delete and untracked file that git
-    does not ignore, outside EXCLUDES. Built in a temp index, so the tree's index, branch and files do
-    not move. An index-only delete whose file is still on disk is archived with that file. None on a failed read."""
+    """The tree object of PATH's dirty state: the files on disk of every path the index holds, git-ignored or
+    not, plus every untracked file git does not ignore, outside EXCLUDES. Built in a temp index from the tree
+    of PATH's index, which carries no assume-unchanged or skip-worktree bit, so the tree's index, branch and
+    files do not move. None on a failed read."""
+    index_tree = _index_tree(path)
+    if index_tree is None:
+        return None
+    indexed = _git_ok(path, ["ls-files", "-z", "--cached"])
+    held = _git_ok(path, ["ls-tree", "-r", "-z", "--name-only", index_tree])
+    if indexed is None or held is None:
+        return None
+    # `write-tree` leaves out an intent-to-add path, and `add -A` skips it when git ignores it.
+    omitted = [name for name in sorted(set(indexed.split("\0")) - set(held.split("\0")))
+               if os.path.islink(os.path.join(path, name)) or os.path.isfile(os.path.join(path, name))]
     folder = tempfile.mkdtemp(prefix="janitor-archive-")
     try:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-        if _git_ok(path, ["read-tree", "HEAD"], env) is None:
+        if _git_ok(path, ["read-tree", index_tree], env) is None:
             return None
         if _git_ok(path, ["add", "-A", "--", *_specs(excludes)], env) is None:
+            return None
+        if omitted and _git_ok(path, ["add", "-f", "--", *[":(literal)" + name for name in omitted]], env) is None:
             return None
         written = _git_ok(path, ["write-tree"], env)
         return written.strip() if written else None
@@ -3821,7 +3862,7 @@ def archive_own_tree(where: str, entry: dict):
 def archive_dirty_tree(root: str, path: str, decision: dict):
     """Run DECISION's `dirty_plan` just before the removal. True when the tree may be removed (the archive
     is proven, or nothing needs one). Otherwise DECISION is a keep, and nothing was removed. Archive: the
-    judge's secret checks run again; the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
+    judge's secret checks run again, then on the two trees built to be pushed (`_tree_leaks`); the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
     when that name is taken, with the staged index as a second parent when it differs from HEAD; the remote
     ref must read back as the pushed sha. DECISION["archive_state"] is the fingerprint `remove_worktree`
     checks again right before the removal."""
@@ -3856,6 +3897,12 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     head_commit, head_tree = head.split()
     if head_commit != scanned:
         return keep("HEAD moved after the secret check")
+    code, why = _tree_leaks(path, head_commit, (tree, index_tree))
+    if code == "unreadable":
+        decision.update(_blind(path, why))
+        return False
+    if code:
+        return keep(why)
     if tree == head_tree and index_tree == head_tree:
         decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
         decision["archive_state"] = "%s %s" % (tree, index_tree)
