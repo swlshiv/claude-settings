@@ -7,7 +7,7 @@ This file never imports merge: under the guard the merge module is named merge_t
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
 
-PROSE_JUDGE_MAX_CALLS = 3  # model calls one merge makes. They run at once, after the lock is released, so the judge adds at most PROSE_JUDGE_TIMEOUT s to the merge command, whatever the count; the where-else read runs beside them. A line that fits no call reads UNKNOWN
+PROSE_JUDGE_MAX_CALLS = 3  # time-pinned-ok: the judge only reports, so this cap changes only which lines a person reads a verdict on. Model calls one merge makes. They run at once, after the lock is released, so the judge adds at most PROSE_JUDGE_TIMEOUT s to the merge command, whatever the count; the where-else read runs beside them. A line that fits no call reads UNKNOWN
 PROSE_JUDGE_TIMEOUT = 300  # seconds one judge call may run: one sample took 195 s for a 24 KB call, past MODEL_TIMEOUT; today's prompt is unmeasured. Only this judge passes it; every other invoke_model caller keeps MODEL_TIMEOUT
 PROSE_JUDGE_CALL_BYTES = 24000  # UTF-8 bytes one prose judge prompt may hold, excerpts included; the lines are packed into at most PROSE_JUDGE_MAX_CALLS calls by this budget
 PROSE_JUDGE_MAX_LINES = 20  # time-pinned-ok: the cap only keeps the merge output readable, and the count line says how many rows there were; finding rows (stale, unbacked, unknown) one merge prints for the prose judge, in file order; past the cap the stale rows stay first, then the unbacked, then the unknown, and the rest are one count line. The UNKNOWN count line of lines not judged never counts against it
