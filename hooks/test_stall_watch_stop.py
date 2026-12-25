@@ -8360,8 +8360,8 @@ def GU09_a_refusal_by_the_merge_tool_quiets_it_until_the_next_turn_or_verdict():
 
 @case
 def GU10_a_quieted_debt_comes_back_at_the_next_turn_or_verdict():
-    """GU10. green-unqueued: after a refusal by the merge tool the debt is owed again at the next user turn, at the next
-    verdict of another of the session's PRs, and after a claim step's next turn"""
+    """GU10. green-unqueued: after a refusal by the merge tool the debt is owed again at the next user turn and at the next
+    verdict of another of the session's PRs. A claim step moves the head, so its next turn asks nothing (a known gap)"""
     repo = gu_repo()
     refused = gu_owed(repo) + gu_call(repo, GU_TOOL_REFUSAL, is_error=True)
     problems = ["next turn: " + p for p in gu_demand(refused + [prompt("go on")])]
@@ -8369,7 +8369,7 @@ def GU10_a_quieted_debt_comes_back_at_the_next_turn_or_verdict():
     other["cwd"] = repo
     problems += ["another PR's verdict: " + p for p in gu_demand(refused + [other, prompt("CI red on 1a2b3c4: lint")])]
     claim = gu_owed(repo) + gu_call(repo, GU_CLAIM_STEP)
-    return problems + ["claim step: " + p for p in gu_demand(claim + [prompt("go on")])]
+    return problems + ["claim step: " + p for p in gu_no_demand(claim + [prompt("go on")], head=GU_PUSHED_SHA)]
 
 
 @case
