@@ -4040,7 +4040,7 @@ def pick_line_kinds():
 
 
 # What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
-# mapped to pick_check's answer (`213/319 wide`, `gone`), or None while unread. Empty outside strict and with no row.
+# mapped to pick_check's answer (`213/319 wide`, `no rule`, `gone`), or None while unread. Empty outside strict and with no row.
 PICK_ALSO = {}
 
 
@@ -4801,11 +4801,11 @@ class Exceptions:
     """The list's rows for one child, and what the run read of each row's item.
 
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
-    in each run. A row of this child whose item passes is stale.
+    in each run. A stale row of this child is a miss: its item passes.
 
-    The shared row is judged by its own files (`picked`), since a `shared` line names only files a recent change
-    holds. It is in use when one of them is wide, and stale when none is. A narrow or gone file is a miss. A failed
-    select never makes it stale."""
+    The shared row is judged by its own files (`picked`) instead, since a `shared` line names only files a recent
+    change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
+    names a test for. It is stale when none of its files is wide, has no rule or had a failed select."""
 
     def __init__(self, repo):
         self.repo, self.rows, self.faults = repo, [], []
@@ -4866,6 +4866,8 @@ class Exceptions:
             return "`paths` is for `%s` only" % SHARED_ROW if "paths" in row else None
         if not (isinstance(paths, list) and paths and all(isinstance(p, str) and p for p in paths)):
             return "`paths` does not name the files it excuses"
+        if row["grade"] != "partial":  # the item grades `partial`, so any other grade excuses nothing
+            return "the grade of a `%s` row is `partial`" % SHARED_ROW
         return None
 
     def apply(self, key, grade, finding, row):
@@ -4896,13 +4898,17 @@ class Exceptions:
             if group in self.unread_groups:
                 continue
             answers = {path: self.picked[path] for path in rule.get("paths", ()) if self.picked[path]}
-            kept = key == SHARED_ROW and (any(answer.endswith(" wide") for answer in answers.values())
+            kept = key == SHARED_ROW and (any(answer.endswith((" wide", "no rule")) for answer in answers.values())
                                           or "test-pick: select-failed" in self.unread)
             if not kept and key not in self.missed | self.unread:
                 lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
                 continue
             for path, answer in answers.items():
                 if answer.endswith(" wide"):
+                    continue
+                if answer == "no rule":
+                    lines.append("%s: `%s`: no rule names a test for `%s`, so add it to the picker's map"
+                                 % (EXCEPTIONS_FILE, key, path))
                     continue
                 now = "is gone" if answer == "gone" else "picks %s of %s now" % tuple(answer.split()[0].split("/"))
                 lines.append("%s: `%s`: `%s` %s, so take it out of the row" % (EXCEPTIONS_FILE, key, path, now))

@@ -9,8 +9,9 @@ changed file that is not `.md`, one run per core at most. The stored runs share 
 profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a path, and do not count in the totals of
 `shared` and `skip-any`. A path of `NEEDS_NO_TEST`, a profile's own lockfile aside, is no `no-rule`.
 `--also PATH` picks a path whether or not a change holds it, once, and judges it as `shared` does: `also: <path>
-<picked>/<total> wide` or `narrow`, or `also: <path> gone` when HEAD does not hold it. A path that no rule names a test
-for is `0/<total> narrow`. It changes no other line. A failed select gives `select-failed` and no `also` line.
+<picked>/<total> wide` or `narrow`, `also: <path> no rule` when the path runs every test because no part names a test
+for it, or `also: <path> gone` when HEAD does not hold it. A listed test that does not exist gives `missing-test`, as for
+a changed path. It changes no other line. A failed select gives `select-failed` and no `also` line.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
@@ -579,12 +580,13 @@ def judge(args, selects):
         if path in picks:
             chosen, broke = picks[path], path in failed_paths
         else:
-            tests, why, _ = path_tests(args.root, parts, path, is_test, selects.answer)
+            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer)
             chosen, broke = None if tests is None else tests & every, bool(why)
             also_failed += why
+            missing |= lost
         if not broke:
-            out.append("also: %s %d/%d %s" % (path, len((chosen or set()) & counted), len(counted),
-                                              "wide" if wide(path, chosen) else "narrow"))
+            out.append("also: %s no rule" % path if chosen is None else "also: %s %d/%d %s" % (
+                path, len(chosen & counted), len(counted), "wide" if wide(path, chosen) else "narrow"))
     if name == OWN_PROFILE:
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:
