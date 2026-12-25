@@ -167,7 +167,7 @@ def main(argv):
     why = ""
     if body is None and any((merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) == merge.RECORDS_STEP for c in checks):  # only a list that names the records CI step needs a body
         if diff:  # --diff makes no GitHub read: without PR_BODY the step is not run
-            why = "PR_BODY is not set and --diff reads no GitHub; set PR_BODY to run it here, or run `cheap-lints %s` (the full run, a session's and not an agent's), which reads the open pull request" % base
+            why = "PR_BODY is not set and --diff reads no GitHub; set PR_BODY to run it here. The draft run on GitHub runs it too"
         else:
             body, why = open_pr_body(_nowindow, top)
     if body is None:  # the records CI step reads the PR body; with none it cannot judge, and the merge tool's ready pass (which has the body) is the gate for it
