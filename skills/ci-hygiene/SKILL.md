@@ -531,7 +531,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    `grep -n "uses:" .github/workflows/*.y*ml` and read each line. Run `git grep -nE 'claude-settings/[0-9a-f]{40}' -- .github`
    too: a claude-settings file fetched at a fixed commit goes stale in the same way. Read it from the folder that a
    `uses: ...@stable` step downloads. A job that holds signing
-   secrets keeps its pin only on the owner's word. A local `./` call is a finding under
+   secrets keeps its pin only with the owner's grant. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
    `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds -->
