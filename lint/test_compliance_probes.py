@@ -3096,6 +3096,34 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                     lines = self.queue_lines(text)
                     grades = {line.split(": ", 1)[1].split(" - ")[0] for line in lines}
                     self.assertEqual("unknown" if "unknown" in grades else "pass", want, lines)
+        # A job that hands the output on under its own name: each further hop is read the same way.
+        hop = "    needs: %s\n    outputs:\n      x: ${{ %s }}\n"
+        direct = ('      - name: The suite\n'
+                  '        run: \'[ "${{ needs.%s.outputs.x }}" = false ] && npm test || echo skip\'\n')
+        through_env = reader % (step_env % "needs.%s.outputs.x")
+        for case, last, step in (("a re-export read through `env:`", "relay", through_env),
+                                 ("a re-export read by the script itself", "relay", direct),
+                                 ("two re-exports in a row", "again", through_env)):
+            for source, want in ((across, "unknown"), ("github.sha", "pass")):
+                with self.subTest(case=case, source=source):
+                    text = passes
+                    jobs = [("relay", "already-passed", source)]
+                    if last == "again":
+                        jobs.append(("again", "relay", "needs.relay.outputs.x"))
+                    for name, need, value in jobs:
+                        text = self.job(text, name, hop % (need, value), run="echo done")
+                    text = self.job(text, "takes", "    needs: %s\n" % last, run=None,
+                                    more=HANG_DOWNLOAD + step % last)
+                    lines = self.queue_lines(text)
+                    grades = {line.split(": ", 1)[1].split(" - ")[0] for line in lines}
+                    self.assertEqual("unknown" if "unknown" in grades else "pass", want, lines)
+        with self.subTest(case="q_max's form: the re-export is read only in an `if:` that is evaluated"):
+            value = "needs.already-passed.outputs.skip == 'true' && 'false' || 'true'"
+            text = self.job(passes, "relay", hop % ("already-passed", value), run="echo done")
+            steps = "      - name: The suite\n        if: needs.relay.outputs.x != 'false'\n        run: npm test\n"
+            text = self.job(text, "takes", "    needs: relay\n", run=None, more=HANG_DOWNLOAD + steps)
+            lines = self.queue_lines(text)
+            self.assertEqual(self.of_job(lines, "already-passed"), [], lines)
 
     def test_the_record_job_with_only_an_upload_behind_a_flag_passes(self):
         record = ("github.event_name != 'push' && needs.design-check.result == 'success' && "
@@ -3146,6 +3174,41 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 found = self.of_job(out.splitlines(), "design-check")
                 self.assertTrue(found, out)
                 self.assertIn(code, (1, 2), out)
+        with self.subTest(case="ten flag steps in a chain are walked a few times each, not once per order"):
+            self.walks_a_flag_chain(10)
+
+    def walks_a_flag_chain(self, count):
+        """Run `ci` in this process on `count` flag steps, each reading the output of the one before, and count the calls
+        of CiWorkflow.outputs_judged. The call past the limit ends the run, so a walk of each order cannot hang it."""
+        flags, read = [], "github.event_name != 'push'"
+        for at in range(count):
+            flags.append(self.flag_step("run", "RUN%d" % at, read).replace("id: gate\n", "id: g%d\n" % at))
+            read = "steps.g%d.outputs.run == 'true'" % at
+        steps = "".join(flags) + "      - name: The suite\n        if: %s\n        run: npm test\n" % read
+        text = self.job(self.banchi(self.QUEUE_TERM + self.BANCHI_RUN + ")"), "chain", "", run=None,
+                        more=HANG_DOWNLOAD + steps)
+        repo = self.repo(text)
+        probes = load_probes()
+        walk, calls, limit = probes.CiWorkflow.outputs_judged, [0], 30 * count
+
+        class PastLimit(BaseException):  # no `except Exception` of the probe takes it
+            pass
+
+        def counted(*args, **kwargs):
+            calls[0] += 1
+            if calls[0] > limit:
+                raise PastLimit
+            return walk(*args, **kwargs)
+
+        out = io.StringIO()
+        try:
+            with mock.patch.object(probes.CiWorkflow, "outputs_judged", counted), contextlib.redirect_stdout(out):
+                probes.main(["ci", repo.root])
+        except PastLimit:
+            self.fail("over %d calls of CiWorkflow.outputs_judged for %d flag steps" % (limit, count))
+        self.assertGreater(calls[0], 0, "the walk did not run, so the count proves nothing")
+        self.assertEqual([line for line in out.getvalue().splitlines()
+                          if line.startswith("  queue-ready: ") and " pass - " not in line], [], out.getvalue())
 
     def test_a_step_the_queue_may_skip_is_named_with_the_edit_that_clears_it(self):
         with self.subTest(case="behind a `steps.` gate"):
