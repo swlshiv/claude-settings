@@ -35,6 +35,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import tree_export  # noqa: E402  the one home of the export manifest's name (hooks/tree_export.py, MANIFEST)
+from shared_names import LOCK_FILES  # noqa: E402
 
 MAX_BYTES = 1_000_000
 MIN_BYTES = 200  # a byte-equal file smaller than this is boilerplate, not a copy
@@ -42,7 +43,7 @@ MIN_LINES = 12  # a near-equal file needs this many significant lines on the par
 CHILD_GROWTH = 2  # a child with more than this many times the parent's lines only quotes it
 COMMON = 20  # a line in more parent files than this picks no candidate
 SKIP_NAMES = re.compile(r"^(LICENSE|LICENCE|NOTICE|COPYING)(\..*)?$|^\.git(ignore|attributes|keep)$|"
-                        r"^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock)$",
+                        r"^(%s)$" % "|".join(map(re.escape, LOCK_FILES)),
                         re.IGNORECASE)
 TEMPLATE_DIRS = {"examples", "templates"}  # a parent file here is meant to be copied, so it is no copy
 OWN_FILES = {".github/pull_request_template.md"}  # each repo keeps its own, so the same path is no copy

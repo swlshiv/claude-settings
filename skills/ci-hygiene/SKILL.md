@@ -368,7 +368,7 @@ lint is owed.
       file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
       `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
-    - No test covers it. A test-author extends or writes one, or you record the gap.
+    - No test covers it. A test-author extends or writes one. A recorded gap still counts as a miss: the probe reads no record.
     - Never print an unrelated test to clear the line.
 
 ## Public repos
