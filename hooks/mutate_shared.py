@@ -170,7 +170,9 @@ def assemble_mutations(table, folder: str):
 def guard_tree(dest: str) -> None:
     """Copy every module in HOOKS_DIR (module_files) and every data file beside them (data_files) into `dest`, so a
     copied guard.py finds its siblings beside it, never the real ones, and a module they import or a file they read
-    cannot be left out."""
+    cannot be left out. bin/verdict goes to <parent of dest>/bin/verdict, where _nowindow.py looks for it, so `dest`
+    sits one folder below a folder the caller owns. A verdict already there stays: copies that share a parent run at
+    the same time, and a rewrite could be read half done."""
     os.makedirs(dest, exist_ok=True)
     for path in module_files(HOOKS_DIR) + data_files(HOOKS_DIR):
         shutil.copy(path, dest)
@@ -178,6 +180,12 @@ def guard_tree(dest: str) -> None:
     prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")
     if os.path.isfile(prompt):
         shutil.copy(prompt, dest)
+    # A copy with no bin/verdict has no hang check, so every hang limit read from it is 0.
+    verdict = os.path.join(HOOKS_DIR, os.pardir, "bin", "verdict")
+    beside = os.path.join(os.path.dirname(os.path.abspath(dest)), "bin")
+    if os.path.isfile(verdict) and not os.path.isfile(os.path.join(beside, "verdict")):
+        os.makedirs(beside, exist_ok=True)
+        shutil.copy(verdict, beside)
 
 
 def find_anchor(folder: str, old: str, files=None):
@@ -927,7 +935,7 @@ CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and co
 _VERDICT = {}  # bin/verdict as a module, loaded once: its hang_wait is the one hang check
 
 
-def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None):
+def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None, beat: bool = True):
     """Run `command` in its own process group and return (exit code, output, timed_out). Output goes to a file:
     a grandchild that holds a pipe open would make a pipe read wait for it. `stderr` None merges the error
     stream into the output; a file takes it apart. The child is registered while it runs, so `request_stop` kills it.
@@ -935,7 +943,8 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
     With no `timeout`, the only stop is the hang stop: bin/verdict's `hang_wait`, at the N of
     `_nowindow.hang_seconds_default()`, which ends a child that prints nothing and uses no CPU for N seconds.
     A `timeout` in seconds is a cap a caller passed on purpose, and past it the group is killed. Either stop
-    returns timed_out True. Raises RuntimeError once `request_stop` has been called."""
+    returns timed_out True. `beat` False keeps the wait's heartbeat lines off this process's stdout, for a caller
+    whose stdout is a report. Raises RuntimeError once `request_stop` has been called."""
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
     hang = 0
     if timeout is None:
@@ -958,7 +967,7 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
             else:
                 if hang:
                     _nowindow.put_in_job(proc)
-                timed_out = _VERDICT["module"].hang_wait(proc, log, hang, beat=True)[1] is not None
+                timed_out = _VERDICT["module"].hang_wait(proc, log, hang, beat=beat)[1] is not None
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_group(proc.pid, proc)
@@ -1166,7 +1175,7 @@ def format_report(rows, gold=None) -> str:
 # "suite_filter": {"paths": regex, "keep": a SUITE_FILTERS name} (optional); a changed file that "tests" matches
 # and "paths" matches is a suite only when the filter reads its text as one,
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
-# each part and keeps the rows that hold something.
+# each part and keeps the rows that hold something. A part with "pick_only": True is skipped, and named on `progress`.
 
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -1797,9 +1806,15 @@ def replay_profile(repo: str, sha: str, profile: dict, **options) -> list:
         return [safely(profile)]
     rows = []
     for name, part in profile["parts"].items():
+        if part.get("pick_only"):
+            if options.get("progress"):
+                options["progress"]("part %s skipped: it is pick_only, so no mutant of it is made or counted" % name)
+            continue
         row = safely(part)
         row["part"] = name
         rows.append(row)
+    if not rows:  # every part is pick_only
+        return []
     live = [row for row in rows if row["status"] != "NO_PRODUCT"]
     if live:
         return live

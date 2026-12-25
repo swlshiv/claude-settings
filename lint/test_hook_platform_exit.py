@@ -718,7 +718,8 @@ class PrunedTreeWatch(unittest.TestCase):
         green = w.run(901, "checks", "success", [w.job("unit", "success"), w.job(w.REQUIRED_CHECK, "success")],
                       in_progress_reads=1)
         res = self.watch("gh pr ready 12", w.fixture([w.pr(12)], [green]))
-        self.assertEqual((res.rc, res.lines), (2, ["CI green on %s: no failing jobs" % w.SHA7]), w.why(res))
+        want = "CI green on %s: no failing jobs; run merge 12 --confirm" % w.SHA7
+        self.assertEqual((res.rc, res.lines), (2, [want]), w.why(res))
 
     def test_a_tree_that_never_held_clear_rule_reads_unknown(self):
         w = self.w

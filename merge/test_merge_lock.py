@@ -17,6 +17,7 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -85,15 +86,15 @@ class LockRetake(tm.Env):
 
     NET_DROP = "fatal: unable to access 'https://example.invalid/origin.git/': Failed to connect to example.invalid port 443 after 21 ms"
 
-    def drop_lock_pushes(self):
-        """Every push of the lock ref fails as a dropped network call: the origin never sees it, so the ref stays as it was.
-        Other git calls run for real. -> (the patch, the list that receives each faked push)."""
+    def drop_lock_pushes(self, times=None, match=lambda args: True, reply=None):
+        """A push of the lock ref that `match` picks fails as a dropped network call: the origin never sees it, so the ref stays as it was.
+        `times` caps the drops; None drops every one. `reply` is the text the faked push prints in place of NET_DROP. Other git calls run for real. -> (the patch, the list that receives each faked push)."""
         self.assertTrue(merge.is_net(128, self.NET_DROP), "scope: the faked push output is no network error line")
         real, pushes = merge.git, []
         def git(cwd, *args, input=None):
-            if args[:1] == ("push",):
+            if args[:1] == ("push",) and match(args) and (times is None or len(pushes) < times):
                 pushes.append(args)
-                return 128, self.NET_DROP
+                return 128, reply or self.NET_DROP
             return real(cwd, *args, input=input)
         return unittest.mock.patch.object(merge, "git", side_effect=git), pushes
 
@@ -159,6 +160,18 @@ class LockRetake(tm.Env):
         self.assertFalse([a for args in pushes for a in args if a.startswith(":refs/heads/merge-lock/")], pushes)
         self.assertEqual(self.head("merge-lock/main"), sha)
         self.assertGreater(merge.expiry_of(self.lock_text()), self.now)
+
+    def test_unlock_leaves_a_lock_another_run_took_after_the_read(self):
+        merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        lock2 = merge.GitLock(self.other, now=lambda: self.now)
+        moved = self.move_after_first_read(lock2)
+        try:
+            lock2.unlock("main")
+        except merge.Stop:
+            pass  # a refused unlock is one right answer; the ref below is the claim
+        self.assertEqual(len(moved), 1, "the rival never moved the ref, so the case proves nothing")
+        left = sh(self.co, "git", "ls-remote", "origin", "refs/heads/merge-lock/main").split()[:1]
+        self.assertEqual(left, moved, "--unlock removed a lock that was not the one it read")
 
     def test_a_live_lock_is_still_held(self):
         held = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
@@ -294,7 +307,23 @@ def release_out(test, lock, token):
     return out.getvalue() + err.getvalue()
 
 
+def check_held(lock):
+    """lock.check_held(), or nothing while the lock has none: a case then fails on what the run did not stop, not on a missing name."""
+    getattr(lock, "check_held", lambda: None)()
+
+
 class ReleaseReports(tm.Env):
+    NET_DROP, drop_lock_pushes = LockRetake.NET_DROP, LockRetake.drop_lock_pushes
+
+    def test_a_release_whose_delete_push_drops_once_still_removes_the_ref(self):
+        tok = self.lock.acquire("main", 600)
+        self.lock.pause = lambda seconds: None
+        patch, pushes = self.drop_lock_pushes(times=1)
+        with patch:
+            out = release_out(self, self.lock, tok)
+        self.assertEqual(len(pushes), 1, "scope: the release push was not dropped")
+        self.assertFalse(self.lock_ref(), "the dropped delete push was not sent again, so the lock ref stays: " + out)
+
     def test_a_normal_acquire_then_release_prints_no_line(self):
         tok = self.lock.acquire("main", 600)
         self.assertEqual(release_out(self, self.lock, tok), "")
@@ -611,6 +640,7 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(self.pauses, [])
 
     def test_a_rate_limited_unlock_is_retried_and_a_404_after_it_counts_as_done(self):
+        self.reply("lock-read", (0, self.OLD))  # the lock to remove is there, and stays this one
         self.reply("delete", (1, RATE_API_403), (1, "gh: Not Found (HTTP 404)"))
         try:
             self.lock().unlock("main")
@@ -628,6 +658,64 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(self.calls["delete"], 2)
         self.assertEqual(self.pauses, RATE_LADDER[:1])
 
+    def test_an_unlock_leaves_a_lock_that_another_run_took_between_its_two_reads(self):
+        self.reply("lock-read", (0, self.OLD), (0, self.NEW))
+        said = None
+        try:
+            said = self.lock().unlock("main")
+        except merge.Stop:
+            pass  # a refused unlock is one right answer
+        self.assertEqual(self.calls.get("delete", 0), 0, "unlock removed the lock another run took")
+        self.assertIsNot(said, True, "unlock said it removed a lock it left in place")
+
+    def release_after_a_5xx_delete(self, *reread):
+        """A release whose DELETE answers a 5xx once; `reread` is what the lock ref reads from then on. -> the printed text."""
+        self.reply("lock-read", (0, "tok"), reread)
+        self.reply("lock-commit-read", self.LIVE)
+        self.reply("delete", (1, self.LOCK_5XX), (0, ""))
+        return release_out(self, self.lock(), "tok")
+
+    def test_a_5xx_on_the_release_delete_is_resent_while_the_ref_holds_this_runs_token(self):
+        out = self.release_after_a_5xx_delete(0, "tok")
+        self.assertEqual(self.calls["delete"], 2, "the delete was not resent although the ref still held this run's token: " + out)
+        self.assertNotIn("the lock release failed", out, "the resent delete landed, yet the release reported a failure")
+
+    def test_a_5xx_on_the_release_delete_of_a_ref_now_gone_is_done_with_no_resend(self):
+        out = self.release_after_a_5xx_delete(1, "gh: Not Found (HTTP 404)")
+        self.assertEqual(self.calls["delete"], 1, "the delete was resent although the ref was gone: " + out)
+        self.assertNotIn("the lock release failed", out, "the delete landed, yet the release reported a failure")
+
+    def test_a_5xx_on_the_release_delete_of_a_ref_another_run_now_holds_is_never_resent(self):
+        out = self.release_after_a_5xx_delete(0, self.NEW)
+        self.assertEqual(self.calls["delete"], 1, "the delete was resent although another run held the ref: " + out)
+        self.assertNotIn("the lock release failed", out, "this run's lock is off the ref, yet the release reported a failure")
+
+    def lock_taken_during_the_wait(self):
+        """A GhLock whose ref another run takes while the lock call waits out a rate limit: from the first pause on, the ref reads NEW."""
+        def pause(wait):
+            self.pauses.append(wait)
+            self.reply("lock-read", (0, self.NEW))
+        return merge.GhLock(now=lambda: self.NOW, pause=pause)
+
+    def test_a_rate_limited_release_delete_is_never_resent_once_another_run_holds_the_ref(self):
+        self.reply("lock-read", (0, "tok"))
+        self.reply("lock-commit-read", self.LIVE)
+        self.reply("delete", (1, RATE_API_403), (0, ""))
+        out = release_out(self, self.lock_taken_during_the_wait(), "tok")
+        self.assertEqual(self.pauses, RATE_LADDER[:1], "scope: the delete did not wait out the rate limit: " + out)
+        self.assertEqual(self.calls["delete"], 1, "the release delete was resent after the wait although another run held the ref: " + out)
+
+    def test_a_rate_limited_unlock_delete_is_never_resent_once_another_run_holds_the_ref(self):
+        self.reply("lock-read", (0, self.OLD))
+        self.reply("delete", (1, RATE_API_403), (0, ""))
+        said = "unlock returned"
+        try:
+            self.lock_taken_during_the_wait().unlock("main")
+        except merge.Stop as e:
+            said = f"unlock stopped: {e}"
+        self.assertEqual(self.pauses, RATE_LADDER[:1], "scope: the delete did not wait out the rate limit: " + said)
+        self.assertEqual(self.calls["delete"], 1, "the unlock delete was resent after the wait although another run held the ref: " + said)
+
     # a 404 inside a rate-limit text is no "ref gone"; a lock read that cannot finish is a NetStop; a wait prints a line.
     RATE_404_ID = RATE_API_403.replace("309471439", "4040404")  # the user id holds "404": a rate limit a bare "404" check reads as gone
     LOCK_5XX = '{"message":"Server Error"}gh: Server Error (HTTP 502)'  # gh's own 5xx line after the body, as GH_API_TAIL reads it
@@ -638,6 +726,7 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertIn("404", self.RATE_404_ID)
 
     def test_a_rate_limit_whose_text_holds_404_is_never_a_removed_lock(self):
+        self.reply("lock-read", (0, self.OLD))  # the lock to remove is there, and stays this one
         self.reply("delete", (1, self.RATE_404_ID))
         try:
             self.lock().unlock("main")
@@ -659,6 +748,7 @@ class GhLockRateRetry(unittest.TestCase):
         return rc, buf.getvalue()
 
     def test_unlock_main_on_a_rate_limit_whose_text_holds_404_stops_and_never_says_removed(self):  # the CLI line
+        self.reply("lock-read", (0, self.OLD))  # the lock to remove is there, and stays this one
         self.reply("delete", (1, self.RATE_404_ID))
         rc, out = self.run_unlock(self.lock())
         self.assertEqual(rc, 1, out)
@@ -672,6 +762,12 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotRegex(out, r"lock on main removed")
         self.assertRegex(out, r"(?i)no (merge )?lock|not found|does not exist|nothing to remove")
+        # the holder releases between the two reads of the ref: there is nothing to remove, and no other run took it
+        self.reply("lock-read", (0, self.OLD), (1, "gh: Not Found (HTTP 404)"))
+        rc, out = self.run_unlock(self.lock())
+        self.assertNotIn("another run took", out, "a lock its holder released reads as another run's take")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("nothing to remove", out)
 
     def test_a_rate_limit_outlasting_the_retries_on_the_lock_commit_read_is_a_net_stop(self):
         self.reply("lock-read", (0, self.OLD))
@@ -795,6 +891,7 @@ class GhLockRateRetry(unittest.TestCase):
     # A wait past the lock's expiry is no stop: the run extends the lock and waits (LockExtendsForRateWaits).
 
     def test_a_header_that_holds_404_never_makes_a_permission_refusal_read_as_a_removed_lock(self):  # a guard: the headers are no part of the reply text
+        self.reply("lock-read", (0, self.OLD))  # the lock to remove is there, and stays this one
         self.reply("delete", (1, PLAIN_403_API, self.HDR_404))
         with self.assertRaises(merge.Stop) as cm:
             self.lock().unlock("main")
@@ -1081,6 +1178,32 @@ class LockExtendsForRateWaits(unittest.TestCase):
         self.assertIsNone(self.api.ref)
         self.assertEqual(self.api.steps().count("delete"), 1)
 
+    # the held check (Lock.check_held): the lock is this run's while the ref holds a commit of this run, an extension included
+    def test_the_held_check_passes_after_an_extension(self):  # control
+        self.held(200)
+        self.rate_limited_read(100)
+        self.assertNotEqual(self.api.ref, self.token, "scope: the lock was not extended")
+        try:
+            check_held(self.lock)
+        except merge.Stop as e:
+            self.fail(f"an extension read as a lost lock: {e}")
+
+    def test_the_held_check_stops_once_the_ref_is_not_this_runs(self):
+        for state, ref in (("another run's lock", "rival"), ("no lock", None)):
+            with self.subTest(ref=state):
+                self.api.ref, self.api.commits = None, {}
+                self.held(200)
+                self.api.ref = ref
+                with self.assertRaises(merge.NetStop, msg=f"the run went on as the holder with {state} on the ref"):
+                    check_held(self.lock)
+
+    def test_a_rate_limited_release_delete_after_an_extension_is_resent(self):  # control: the extension before the wait moves the ref to this run's new commit
+        self.held(200)
+        self.api.limit("delete", (1, RATE_API_403, {"Retry_After": 100}))
+        out = release_out(self, self.lock, self.token)
+        self.assertEqual(len(self.pauses()), 1, "scope: the delete did not wait out the rate limit: " + out)
+        self.assertIsNone(self.api.ref, "this run's own extended lock was left on the ref: " + out)
+
     # (c) one value: the expiry the lock holds is the expiry it published, after the take and after each extension, on a clock that moves between reads
     def test_the_published_expiry_is_the_one_the_lock_holds_after_the_take_and_after_each_extension(self):
         self.held(10, clock=TickClock(self.NOW))
@@ -1344,6 +1467,13 @@ class GitLockExtendsForRateWaits(tm.Env):
         self.assertEqual(release_out(self, self.glock, self.token), "")
         self.assertFalse(self.lock_ref())
 
+    def test_the_held_check_passes_after_an_extension(self):  # control
+        self.extended()
+        try:
+            check_held(self.glock)
+        except merge.Stop as e:
+            self.fail(f"an extension read as a lost lock: {e}")
+
     def test_a_release_leaves_a_ref_that_is_not_this_runs(self):  # (e), guard
         self.extended()
         self.rival_takes_the_lock()
@@ -1483,6 +1613,11 @@ class Race(tm.Env):
 class CloudProxy(tm.Env):
     """The cloud proxy, measured on throwaway branches (c53): a push to refs/heads/* passes, any other ref and any ref delete get
     HTTP 403, and every REST write under git/ is refused. A pre-receive hook on the origin refuses the same pushes."""
+    NET_DROP = LockRetake.NET_DROP
+    # git's text for a ref delete the proxy refuses (measured, decision archive-then-delete-join). It reads as a network error too.
+    DELETE_REFUSED = ("error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\n"
+                      "send-pack: unexpected disconnect while reading sideband packet\nfatal: the remote end hung up unexpectedly")
+
     def setUp(self):
         super().setUp()
         hook = os.path.join(self.bare, "hooks", "pre-receive")
@@ -1499,12 +1634,28 @@ class CloudProxy(tm.Env):
         self.assertLessEqual(merge.expiry_of(self.lock_text()), self.now, out)  # released by a swap to an expired commit, never deleted
         self.assertNotIn("lock release failed", out)
 
+    def test_a_release_whose_expiring_push_drops_once_still_frees_the_lock(self):
+        tok = self.lock.acquire("main", 600)
+        self.lock.pause = lambda seconds: None
+        patch, pushes = LockRetake.drop_lock_pushes(self, times=1, match=lambda args: not args[-1].startswith(":"))  # the push after the refused delete
+        with patch:
+            out = release_out(self, self.lock, tok)
+        self.assertEqual(len(pushes), 1, "scope: the release's second push was not dropped")
+        self.assertEqual(merge.expiry_of(self.lock_text()), 0, "the dropped push was not sent again, so the lock stays held: " + out)
+
     def test_a_second_run_is_held_while_the_first_holds_then_takes_the_released_lock(self):
         lock2 = merge.GitLock(self.other, now=lambda: self.now)
         token = self.lock.acquire("main", 600)
         with self.assertRaises(merge.Held):
             lock2.acquire("main", 600)
-        self.lock.release("main", token)
+        pauses = []
+        self.lock.pause = pauses.append
+        patch, deletes = LockRetake.drop_lock_pushes(self, match=lambda args: args[-1].startswith(":"), reply=self.DELETE_REFUSED)
+        with patch:
+            out = release_out(self, self.lock, token)
+        self.assertTrue(deletes, "scope: the release sent no delete push")
+        self.assertEqual((len(deletes), pauses), (1, []), "the proxy's refusal of the delete was retried as a network error: " + out)
+        self.assertEqual(out, "")
         self.assertTrue(lock2.acquire("main", 600))
 
     def test_unlock_through_the_proxy_leaves_a_lock_anyone_may_take(self):
@@ -1543,6 +1694,145 @@ class CloudProxy(tm.Env):
             self.assertIsInstance(merge.default_lock(self.co), merge.GitLock)
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
             self.assertIsInstance(merge.default_lock(self.co), merge.GhLock)
+
+
+class ARunThatLostItsLockStops(tm.Env):
+    """Someone runs `merge --unlock` and another run takes the lock. The first run reads that before it claims, proves, enqueues and merges."""
+
+    def steal(self):
+        other = merge.GitLock(self.other, now=lambda: self.now)
+        self.assertTrue(other.unlock("main"), "scope: the run held no lock at this point")
+        other.holder = {"pr": 8, "branch": "other"}
+        self.rival = merge.take_merge_lock(other, "main")
+
+    def stolen_first(self, real, done):
+        """-> `real`, with the lock stolen before its first call. `done` is filled once stolen."""
+        def call(*a, **k):
+            if not done:
+                done.append(True)
+                self.steal()
+            return real(*a, **k)
+        return call
+
+    def assert_stopped(self, rc, out):
+        self.assertFalse(getattr(self.host, "merged", False), "a run that lost its lock merged beside the run that holds it: " + out)
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.head("merge-lock/main"), self.rival, "the run touched the other run's lock")
+
+    def test_a_lock_lost_before_the_claim_stops_the_run_with_nothing_pushed(self):
+        done = []
+        self.host.head_state = self.stolen_first(self.host.head_state, done)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never read the head under the lock")
+        self.assertEqual(self.claims("feat"), 0, "a run that lost its lock pushed a claim: " + out)
+        self.assert_stopped(rc, out)
+
+    def test_a_lock_lost_after_the_claim_push_stops_the_run_in_the_fresh_base_proof(self):
+        done = []
+        def on_claim():
+            done.append(True)
+            self.steal()
+        self.host.on_claim = on_claim
+        rc, out = self.run_merge_once("7", "--confirm")  # the first step ends after the proof, with no merge call, so only the proof's check is left
+        self.assertTrue(done, "scope: the run never pushed a claim")
+        self.assert_stopped(rc, out)
+        self.assertEqual(self.claims("feat"), 1, "a lost lock is no refusal of the claim, so the claim stays: " + out)
+
+    def test_a_lock_lost_after_the_proof_stops_the_run_before_the_merge_call(self):
+        done = []
+        with unittest.mock.patch.object(merge, "lift_message", self.stolen_first(merge.lift_message, done)):  # built after the proof, just before the merge call
+            rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never came to the merge call")
+        self.assert_stopped(rc, out)
+
+    def test_a_lock_lost_during_the_clash_check_stops_the_run_before_the_enqueue(self):
+        self.host.queue = tm.QUEUE_RULE
+        done = []
+        with unittest.mock.patch.object(merge, "queue_clash", self.stolen_first(merge.queue_clash, done)):
+            rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never read for a clash in its enqueue span")
+        self.assertEqual((self.host.enqueued, self.host.cloud_enqueued), ([], []), "a run that lost its lock enqueued beside the run that holds it: " + out)
+        self.assert_stopped(rc, out)
+
+
+OLD_PID = 4 if os.name == "nt" else 1  # a live process that started at boot, long before this test run
+
+
+@unittest.skipIf(os.name == "nt", "the case stands in a Mac, whose start-time read is `ps`")
+class MacHolderIsNamedByMachineAndStartTime(tm.Env):
+    """On a Mac the lock names the machine and the holder's process start time, so a reboot or a reused pid reads dead, and another Mac of the
+    same hostname does not. sys.platform stands in a Mac; COMPILE_QUEUE_HOST is the machine's identity (hooks/compile_queue.py host_hash)."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(merge._lk.boot_stamp.cache_clear)  # glossary-ok: the machine's boot stamp, not a Verified line
+        for patch in (unittest.mock.patch.object(merge.sys, "platform", "darwin"),
+                      unittest.mock.patch.dict(os.environ, {"COMPILE_QUEUE_HOST": "this-mac.invalid"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def booted(self, stamp):
+        return unittest.mock.patch.object(merge._lk, "boot_stamp", return_value=stamp)  # glossary-ok: the machine's boot stamp, not a Verified line
+
+    def take(self):
+        self.lock.holder = {"pr": 7, "branch": "feat"}
+        with self.booted("1000"):
+            return merge.take_merge_lock(self.lock, "main")
+
+    def republish_with_pid(self, pid):
+        """The lock on origin, with only its pid changed. -> its new sha."""
+        msg, count = re.subn(r"(?m)^pid: \d+$", "pid: %d" % pid, self.lock_text())
+        self.assertEqual(count, 1, "scope: the lock names one pid")
+        sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", msg)
+        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/republished")  # brings the commit to the bare origin
+        sh(self.bare, "git", "update-ref", "refs/heads/merge-lock/main", sha)
+        return sha
+
+    def ended_pid(self):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def rival_take(self, stamp):
+        """-> (the sha another run took, or None when it was held off, and the refusal's text)."""
+        rival = merge.GitLock(self.other, now=lambda: self.now)
+        rival.holder = {"pr": 8, "branch": "other"}
+        with self.booted(stamp):
+            try:
+                return merge.take_merge_lock(rival, "main"), ""
+            except merge.Held as e:
+                return None, str(e)
+
+    def test_a_holder_from_before_a_reboot_reads_dead(self):
+        self.take()
+        self.republish_with_pid(self.ended_pid())
+        token, why = self.rival_take("999000")  # the machine booted again since
+        self.assertIsNotNone(token, "the Mac rebooted and the pid is gone, but the lock stays held: " + why)
+
+    def test_a_reused_pid_reads_dead(self):
+        first = self.take()
+        self.assertIsNone(self.rival_take("1000")[0], "scope: the live holder was taken over before its pid changed")
+        self.assertEqual(self.head("merge-lock/main"), first)
+        self.assertTrue(merge.pid_alive(OLD_PID), "scope: the other process is not alive")
+        self.republish_with_pid(OLD_PID)
+        token, why = self.rival_take("1000")
+        self.assertIsNotNone(token, "the pid now names a process that started at another time, but the lock stays held: " + why)
+
+    def test_another_mac_of_the_same_hostname_keeps_its_lock(self):
+        with unittest.mock.patch.dict(os.environ, {"COMPILE_QUEUE_HOST": "other-mac.invalid"}):
+            self.take()
+        sha = self.republish_with_pid(self.ended_pid())
+        token, _why = self.rival_take("1000")
+        self.assertIsNone(token, "a run took over a lock whose holder is on another machine of the same hostname")
+        self.assertEqual(self.head("merge-lock/main"), sha)
+
+    def test_a_holder_whose_start_time_cannot_be_read_keeps_its_lock(self):  # control: an unreadable read is never a death
+        import git_reads  # hooks/git_reads.py, on sys.path once merge is loaded
+        first = self.take()
+        with unittest.mock.patch.object(git_reads, "_process_start_ms", return_value=git_reads.PROCESS_START_UNREADABLE):
+            token, _why = self.rival_take("1000")
+        self.assertIsNone(token, "a run took over a lock whose holder's start time it could not read")
+        self.assertEqual(self.head("merge-lock/main"), first)
 
 
 class Unlock(tm.Env):

@@ -278,10 +278,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `case_held_refusal_git_starts_match_the_docs` in `hooks/test_feedback_inbox.py`: the tip holds item n, 1 start; a
   deleted answer, 3; a read-back that answers first, 0. The bound, read by `case_held_refusal_git_starts_match_the_docs`
   in `hooks/test_feedback_inbox.py`, is one grep plus two starts per distinct owner time. Each waits at most 10 s
-  (`ruling_home.GIT_TIMEOUT`). The repeat check's 90 s margin (`judge-margin-repeat-check`) counts 54 s of reads; with
-  two distinct owner times and every start timing out, these reads add at most 5 starts, 50 s, on top, so the margin does
-  not hold in that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its
-  full wait, and the margin row is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
+  (`ruling_home.GIT_TIMEOUT`). The room after the repeat check's call (one full hang stop, 80 s) holds 54 s of reads; with
+  every start timing out, the reads of one owner time are enough to pass that room, and each further owner time adds
+  more, so the room does not hold in that worst case. Accepted: it needs every start at its limit and the repeat call at
+  its full wait, and the room is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
   Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
   from about 14:20 CST on Dec 11, 2026 after the page writer had answered them. Ask: owner, 16:20 CST Dec 11, 2026,
   "approved to land this right now" (typed in the coordinator chat). Cases: `hooks/test_feedback_inbox.py`, the
@@ -293,7 +293,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   items are well-formed, open items whose ids the turn state's `judged` list lacks; a state file
   from before the key counts the items already there as judged. One call per Stop covers all of
   them, through `decision_watch.invoke_model` (`haiku`, no effort; the Stop hook's
-  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less `judge-margin-repeat-check` (90 s) and less the time since the Stop started (decision `outsider-fixed-numbers`; the margin is generous under the owner's grant, question 109, 2026-12-05 00:28 CST, and its 90 s is the Sim Manager's number, not ruling 92). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
+  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less one full hang stop and less the time since the Stop started (decision `outsider-fixed-numbers`, section Judge limits). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
   source has its own share, so one cannot crowd out the rest: 200 roadmap steps, 100 backlog lines,
   100 inbox blocks. Within a source the share keeps the front: roadmap steps not marked done come
   first, todo and notes lines go newest (last) line first, and inbox blocks newest first. They are: steps at `refs/remotes/origin/roadmap` (one `git grep`,
