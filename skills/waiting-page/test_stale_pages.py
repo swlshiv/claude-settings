@@ -5200,8 +5200,11 @@ class SessionLine(unittest.TestCase):
         moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
         git(root, "update-ref", "refs/remotes/origin/main", moved)
 
-    def roadmap(self, root, record, branch="roadmap"):
-        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
+    def roadmap(self, root, record, branch="roadmap", hosted=None):
+        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None.
+        `hosted`, when not None, is the page mark's value in waiting/meta/page.json."""
+        if hosted is not None:
+            write_text(os.path.join(root, "waiting", "meta", "page.json"), json.dumps({"hosted": hosted}))
         if record is not None:
             write_text(os.path.join(root, self.RECORD), record)
         git(root, "add", "-A")
@@ -5335,6 +5338,25 @@ class SessionLine(unittest.TestCase):
                 lines = r.stdout.splitlines()
                 self.assertEqual(len(lines), 1, "want one behind line from the local stamp when the record has no usable blob:\n" + r.stdout)
                 self.assertIn(self.BEHIND, lines[0], "the fallback line does not say behind: " + lines[0])
+
+    def test_a_hosted_repo_gets_no_behind_line_at_session_start_or_turn_start(self):
+        for name, hosted in (("hosted", True), ("nothosted", False)):
+            with self.subTest(hosted=hosted):
+                root = self.root(name)
+                git(root, "remote", "add", "origin", "https://github.com/swlshiv/%s.git" % name)
+                self.roadmap(root, self.record(self.other_blob), hosted=hosted)
+                self.local_stamp(root, self.other_blob)  # glossary-ok: the fixture of the page file in .git; only the mark can silence now
+                start = self.session_run(root)
+                self.assert_clean(start)
+                turn = self.turn(root, "turn-" + name)
+                self.assert_turn_ran(turn)
+                if hosted:
+                    self.assertNotIn(self.BEHIND, start.stdout, "session start asks a hosted repo to republish")
+                    self.assertEqual(self.behind_lines(turn), [], "turn start asks a hosted repo to republish")
+                    self.assertNotIn("republish", turn.stdout.lower(), "turn start asks for a republish")
+                else:
+                    self.assertIn(self.BEHIND, start.stdout, "a repo that is not hosted lost its session line")
+                    self.assertEqual(len(self.behind_lines(turn)), 1, "a repo that is not hosted lost its turn line")
 
     def test_6_a_repo_without_the_page_prints_nothing(self):
         root = self.root("nopage", extras=False)

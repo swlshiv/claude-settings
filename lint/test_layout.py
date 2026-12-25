@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 import warnings
 from unittest import mock
 
@@ -917,6 +918,90 @@ class DefaultBranchPage(GitTree):
         self.hooks_unimportable()
         self.assertEqual(self.read_without_raising(self.layout.waiting_page), "unknown",
                          "the read returns None without the no-window helper, so the page reads as unknown")
+
+
+class HostedMark(GitTree):
+    """A repo is on the hosted page when waiting/meta/page.json on origin's record branch holds `hosted: true`
+    (docs/plans/one-step-page-setup.md, "Session address"). Its page is then the origin of lint/layout.json's
+    "hosted-origin" key with "/" and addr repo/<owner>-<repo>, the form host/core.mjs reads."""
+    URL = "https://claude.ai/artifact/abc123"
+    MARK = "waiting/meta/page.json"
+
+    def setUp(self):
+        super().setUp()
+        self.layout = load("layout_under_test", os.path.join(LINT, "layout.py"))
+
+    def repo(self, mark=None, link=True, fetched=True, slug="widgets", extras=None):
+        """Turns self.tree into a swlshiv repo. `mark` is the text of the mark file, None writes none; `link` gives the
+        extras file a claude.ai page link (`extras` replaces that file); `fetched` False leaves no record ref at all."""
+        self.tree = tempfile.mkdtemp(prefix="hosted_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, self.tree)
+        self.git("init", "-q")
+        self.git("remote", "add", "origin", "https://github.com/swlshiv/%s.git" % slug)
+        self.put(EXTRAS, extras or json.dumps(dict({"kinds": {}}, **({"waiting-page": self.URL} if link else {}))))
+        if fetched:
+            files = {"briefs/a.md": "# Brief\n"}
+            if mark is not None:
+                files[self.MARK] = mark
+            self.record("refs/remotes/origin/roadmap", files)
+
+    def assert_hosted_address(self, got, slug):
+        origin = self.layout.layout().get("hosted-origin")
+        parts = urllib.parse.urlsplit(got)
+        self.assertEqual((parts.scheme, parts.path, urllib.parse.parse_qs(parts.query)),
+                         ("https", "/", {"addr": ["repo/swlshiv-" + slug]}),
+                         "the marked repo's page is not the hosted address: %r" % got)
+        self.assertEqual("https://" + parts.netloc, origin, "the address is not at lint/layout.json's hosted-origin")
+
+    def test_a_marked_repo_gets_its_hosted_address(self):
+        for label, link, slug in (("with a claude.ai link", True, "widgets"), ("with no link", False, "gadgets")):
+            with self.subTest(label):
+                self.repo('{"hosted": true}', link=link, slug=slug)
+                self.assert_hosted_address(self.layout.waiting_page(self.tree), slug)
+
+    def test_a_repo_not_marked_exactly_true_keeps_todays_answer(self):
+        real = open(os.path.join(REPO, *EXTRAS.split("/")), encoding="utf-8").read()
+        self.repo(extras=real, slug="claude-settings", mark='{"repo": "swlshiv/claude-settings"}')
+        today = self.layout._page_links(self.tree)[0]["url"]
+        self.assertTrue(today.startswith("https://claude.ai/"), "scope: this repo's extras name no claude.ai page")
+        self.assertEqual(self.layout.waiting_page(self.tree), today, "claude-settings, unmarked, lost its page")
+        for mark in (None, '{"hosted": false}', '{"hosted": "true"}', '{"hosted": 1}', "{}", "[true]", "{not json"):
+            for link, want in ((True, self.URL), (False, "unknown")):
+                with self.subTest(mark=mark, link=link):
+                    self.repo(mark, link=link)
+                    self.assertEqual(self.layout.waiting_page(self.tree), want)
+
+    def test_an_unfetched_record_branch_drops_no_page_and_gives_no_hosted_address(self):
+        for link, want in ((True, self.URL), (False, "unknown")):
+            with self.subTest(link=link):
+                self.repo(link=link, fetched=False)
+                self.assertFalse(self.ref_exists("refs/remotes/origin/roadmap"), "scope: the branch is fetched")
+                self.assertEqual(self.layout.waiting_page(self.tree), want)
+
+    def files_now(self, *folders):
+        return {os.path.join(top, name): os.stat(os.path.join(top, name)).st_mtime_ns
+                for folder in folders for top, _dirs, names in os.walk(folder) for name in names}
+
+    def test_the_mark_read_is_one_git_process_and_writes_no_file(self):
+        for mark in ('{"hosted": true}', None):
+            with self.subTest(mark=mark):
+                self.repo(mark)
+                config = tempfile.mkdtemp(prefix="cfg_", dir=RUN_FOLDER)
+                self.addCleanup(tracked_tree.rm_tree, config)
+                real, started = subprocess.Popen, []
+
+                class Counted(real):
+                    def __init__(self, args, *rest, **kwargs):
+                        started.append(args)
+                        super().__init__(args, *rest, **kwargs)
+
+                before = self.files_now(self.tree, config)
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                        mock.patch.object(subprocess, "Popen", Counted):
+                    self.layout.waiting_page(self.tree)
+                self.assertEqual(len(started), 1, "want one process for the mark read, got %r" % (started,))
+                self.assertIn("git", os.path.basename(str(started[0][0])), "the one process is not git")
+                self.assertEqual(self.files_now(self.tree, config), before, "the mark read wrote a file")
 
 
 class SetWaitingPage(Tree):

@@ -311,6 +311,33 @@ def case_p13_store_write_reply_lacks_link_blocks():
         twe.expect_pass(label, mixed_stop(label, records))
 
 
+def marked_repo(name, mark):
+    """A swlshiv repo whose origin/roadmap holds the page mark `mark`, and whose waiting entry has no "hosted-origin"."""
+    root = twe.roadmap_repo(name, [(twe.at(17), twe.item(twe.FOLDER, 1)),
+                                   (twe.at(20), dict(twe.item(twe.FOLDER, 2), **{twe.FOLDER + "/meta/page.json": mark}))])
+    twe.git(root, "remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
+    return root
+
+
+def case_h02_a_marked_repos_hosted_link_pays_and_no_other():
+    """A store write in a repo marked `hosted: true`: the reply's hosted address, at lint/layout.json's "hosted-origin",
+    answers it. Another repo's addr or another origin does not. A repo marked false refuses the same hosted link."""
+    origin = layout.layout().get("hosted-origin")
+    twe.check("H02: lint/layout.json names the hosted origin", bool(origin), repr(origin))
+    origin = origin or HOSTED
+    own = "Page: %s/?addr=repo/swlshiv-widgets" % origin
+
+    def stop(label, reply, mark='{"hosted": true}'):
+        return twe.run_stop(label, marked_repo(label, mark), store_turn(reply), writer=None)
+
+    twe.expect_pass("H02 the marked repo's hosted link pays", stop("h02", own))
+    for label, reply in (("another repo's addr", "Page: %s/?addr=repo/swlshiv-gadgets" % origin),
+                         ("another origin", "Page: https://other.made-up.workers.dev/?addr=repo/swlshiv-widgets")):
+        twe.expect_block("H02 %s" % label, stop("h02-" + label.split()[1], reply), ())
+    expect_link_block("H02 unmarked repo, hosted link", stop("h02-off", own, mark='{"hosted": false}'),
+                      LINK + twe.PAGE_ID)
+
+
 # --------------------------------------------------------------------------- pass cases (green on the old code)
 
 def case_g01_reply_with_the_link_passes():
@@ -592,6 +619,7 @@ CASES = (
     case_p12_link_refusal_ends_with_the_correction_tail,
     case_h01_write_to_the_hosted_address_is_a_page_write,
     case_p13_store_write_reply_lacks_link_blocks,
+    case_h02_a_marked_repos_hosted_link_pays_and_no_other,
     case_g01_reply_with_the_link_passes,
     case_g02_code_form_link_passes,
     case_g03_queue_page_reply_with_its_own_link_passes,
