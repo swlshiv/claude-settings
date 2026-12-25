@@ -84,7 +84,7 @@ Run it last, after step 4, with the scorecard committed and a clean tree. Its ou
 `scorecard`: pipe each probe's own output there.
 
 `python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
-probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
 `strict: fail` exits 1: a gap, a `known gap`, `not rolled out`, `partial`, a copy, no workflow, an exemption the child

@@ -373,7 +373,9 @@ class PrBodyEscape(unittest.TestCase):
         for body in ("Summary.\n\n%s\n\n\n" % L,
                      "Summary.\n\n%s\n\n```\nlog output\n\nmore\n```\n" % L,
                      "Summary.\n\n%s\n\n<!--\nreviewer note\n-->\n" % L,
-                     "Summary.\n\n%s\n\n```\nx\n```\n\n<!-- y -->\n\n" % L):
+                     "Summary.\n\n%s\n\n```\nx\n```\n\n<!-- y -->\n\n" % L,
+                     "Summary.\n\n%s\n```\nx\n```\n\n---\n%s\n" % (L, self.FOOT),  # a fence with the footer below
+                     "Summary.\n\n%s\n\n```\nx\n```\n---\n%s\n" % (L, self.FOOT)):
             with self.subTest(body=body):
                 ok, why = self.excused(body)
                 self.assertTrue(ok, why)
@@ -423,6 +425,17 @@ class PrBodyEscape(unittest.TestCase):
             with self.subTest(body=body):
                 ok, why = self.excused(body)
                 self.assertTrue(ok, why)
+        # Extra blank lines, or a comment's leftover lines, above the footer are no paragraph.
+        gaps = {"%d blank lines" % n: "\n" * (n + 1) for n in (2, 3, 5)}
+        gaps.update({"blank lines with spaces": "\n" + "  \n" * 3, "blank lines with tabs": "\n" + "\t\n" * 3,
+                     "a comment on its own lines": "\n\n<!-- note -->\n\n",
+                     "a comment over more lines": "\n\n<!--\nnote\n-->\n\n"})
+        for name, gap in gaps.items():
+            body = "Summary.\n\n%s%s---\n%s\n" % (L, gap, F)
+            for ends, text in (("lf", body), ("crlf", body.replace("\n", "\r\n"))):
+                with self.subTest(gap=name, ends=ends):
+                    ok, why = self.excused(text)
+                    self.assertTrue(ok, "what stands above the footer hid the Drops-lines line: %r" % (why,))
 
     def test_a_trailer_above_prose_and_the_posting_footer_excuses_nothing(self):  # control
         L, F = self.LINE, self.FOOT
@@ -431,7 +444,10 @@ class PrBodyEscape(unittest.TestCase):
                                      "Summary.\n\n%s\n\n---\nSee %s\n" % (L, F),
                                      "Summary.\n\n%s\n\n---\n%s extra\n" % (L, F),
                                      "Summary.\n\n%s\n\nNotes\n---\n%s\n" % (L, F),
-                                     "Summary.\n\n%s\n\n%s\n" % (L, F)])  # no rule: not the posting footer
+                                     "Summary.\n\n%s\n\n%s\n" % (L, F),  # no rule: not the posting footer
+                                     "Summary.\n\n%s\n\n\n\nClosing prose.\n\n\n\n---\n%s\n" % (L, F),
+                                     "Summary.\n\n%s\n\n\n\n\n\nClosing prose.\n\n\n\n\n\n---\n%s\n" % (L, F),
+                                     "Summary.\n\n%s\n\n```\nx\n```\n\n---\n%s\n" % (L, F)])  # a fenced block set off by blank lines
 
     # Claude's session URL line follows the attribution: as its own paragraph, or on the attribution's next line. The URL is
     # no prose, so the key line above the attribution still counts, as it does without the URL.
@@ -456,6 +472,13 @@ class PrBodyEscape(unittest.TestCase):
             ("Summary.\n\n%s\n\n%s\n\n---\n%s\n" % (L, A, F), "Summary.\n\n%s\n\n%s\n%s\n\n---\n%s\n" % (L, A, S, F)),  # next line, then footer
             ("%s\n\n%s\n" % (L, A), "%s\n\n%s\n\n%s\n" % (L, A, S)),  # no Summary: the key line is the only paragraph left
         ])
+        # Extra blank lines between the attribution and the URL, bare or holding spaces or tabs, lf and crlf.
+        plain = "Summary.\n\n%s\n\n%s\n" % (L, A)
+        pairs = []
+        for gap in ["\n" * (n + 1) for n in (2, 3, 5)] + ["\n" + "  \n" * 3, "\n" + "\t\n" * 3]:
+            with_url = "Summary.\n\n%s\n\n%s%s%s\n" % (L, A, gap, S)
+            pairs += [(plain, with_url), (plain.replace("\n", "\r\n"), with_url.replace("\n", "\r\n"))]
+        self.assert_reads_as_without_url(pairs)
 
     def test_a_session_url_after_the_attribution_reads_as_no_url_with_crlf(self):
         L, A, S = self.LINE, self.ATTR, self.SESSION
