@@ -2085,6 +2085,10 @@ def _start_identity(pid: int):
 
 def _folder_is_gone(path: str) -> bool:
     """True only when PATH is proven missing; a read that fails for another reason is not proof."""
+    # `lsof` escapes a byte its locale cannot print (`\xc3\xa9`, `^X`, `\\`), so such a path is not
+    # the folder's name. Both reads of the pass end here.
+    if "\\" in path or "^" in path:
+        return False
     try:
         os.stat(path)
     except FileNotFoundError:
@@ -5179,7 +5183,7 @@ def print_grace_period_report(reaped, out=sys.stdout):
     if not reaped:
         return
     print("", file=out)
-    print("waiting %.0fs, then checking every signalled listener ..."
+    print("waiting %.0fs, then checking every signalled process ..."
           % LISTENER_GRACE_PERIOD_SECONDS, file=out)
     time.sleep(LISTENER_GRACE_PERIOD_SECONDS)
     still_alive = [d for d in reaped if pid_alive(d["pid"])]
@@ -5189,7 +5193,7 @@ def print_grace_period_report(reaped, out=sys.stdout):
             print("    pid=%s port=%s %s" % (d["pid"], d.get("port", "-"),
                                             d.get("cwd") or d.get("missing") or "?"), file=out)
     else:
-        print("  every signalled listener is gone.", file=out)
+        print("  every signalled process is gone.", file=out)
 
 
 def print_purge_report(decisions, confirm: bool, out=sys.stdout):
