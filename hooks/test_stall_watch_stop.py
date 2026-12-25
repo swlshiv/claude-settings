@@ -8075,14 +8075,20 @@ def gu_prefixed(line):
             ("grep of files", "%s:%s\n" % (path, line)), ("grep -n of files", "%s:2:%s\n" % (path, line)))
 
 
-def gu_job(repo, job, number=CI_PR, then="", timed_out=False):
+def gu_job(repo, job, number=CI_PR, then="", timed_out=False, first=""):
     """A background `merge <number> --confirm` run in repo, and its launch result. Its tool_use id is the one the notice
-    of job names. then is what the command line runs after the merge call. timed_out True is a foreground call that its
+    of job names. first and then are what the command line runs before and after the merge call. timed_out True is a foreground call that its
     timeout moved to the background."""
     call_id = "toolu_" + job
-    rec = call(call_id, "merge %s --confirm%s" % (number, then), background=not timed_out, desc="Merge the PR")
+    rec = call(call_id, "%smerge %s --confirm%s" % (first, number, then), background=not timed_out, desc="Merge the PR")
     rec["cwd"] = repo
     return [rec, started(call_id, job, win_path(job), timed_out)]
+
+
+def gu_tracked_chains(number=CI_PR):
+    """(label, gu_job words) for each line that chains the merge call with a command the Stop tracks by its own result."""
+    return (("a read after it", {"then": "; gh pr view %s --json state,headRefOid" % number}),
+            ("a push before it", {"first": "git push origin HEAD && "}))
 
 
 def gu_task_ends(job):
@@ -8101,21 +8107,24 @@ def gu_task_ends(job):
             ("restart queued notice", [queued(note)]))
 
 
-def gu_gh(per=None, fail=(), **pr):
+def gu_gh(per=None, fail=(), heads=None, **pr):
     """(folder for path_first, call log) of a gh that answers every call with the REST object of one PR. It applies the
     call's own --jq filter with jq, so it answers whatever fields the check asks `gh api repos/<o>/<r>/pulls/<n>` for.
-    pr sets the fields of the object; per is {number: fields} for the PRs that differ; a PR number in fail exits 1."""
+    pr sets the fields of the object; per is {number: fields} for the PRs that differ; a PR number in fail exits 1.
+    heads is {number: sha}: the head of a PR whose fields name none, GU_HEAD for a PR it lacks."""
     if not shutil.which("jq"):
         raise Skip("needs jq for the gh stub, which this host lacks")
 
-    def body(state="open", merged_at=None, draft=False, base="main", default="main"):
+    def body(state="open", merged_at=None, draft=False, base="main", default="main", head=GU_HEAD):
         own = dict(full_name=GU_OWN)
         return shlex.quote(json.dumps(dict(state=state, merged_at=merged_at, merged=merged_at is not None, draft=draft,
                                            base=dict(ref=base, repo=dict(own, default_branch=default)),
-                                           head=dict(ref=OWN_HEAD, sha=GU_HEAD, repo=own))))
+                                           head=dict(ref=OWN_HEAD, sha=head, repo=own))))
 
     arms = "".join("*pulls/%s*) exit 1;;\n" % number for number in fail)
-    arms += "".join("*pulls/%s*) body=%s;;\n" % (number, body(**fields)) for number, fields in (per or {}).items())
+    heads, per = heads or {}, per or {}
+    arms += "".join("*pulls/%s*) body=%s;;\n" % (number, body(**{"head": heads.get(number, GU_HEAD), **per.get(number, pr)}))
+                    for number in {**heads, **per})
     return slow_gh("case \"$*\" in\n%s*) body=%s;;\nesac\n" % (arms, body(**pr))
                    + "expr=; prev=\nfor a in \"$@\"; do case \"$prev\" in --jq|-q) expr=$a;; esac; prev=$a; done\n"
                      "if [ -n \"$expr\" ]; then printf '%s' \"$body\" | jq -r \"$expr\"; else printf '%s' \"$body\"; fi")
@@ -8123,8 +8132,9 @@ def gu_gh(per=None, fail=(), **pr):
 
 def gu_run(items, stop_hook_active=False, remote=True, **pr):
     """Run the Stop on items with a gh that answers for the PRs (gu_gh(**pr)). Return (problems, the block's reason or
-    "", the gh calls made)."""
-    bindir, log = gu_gh(**pr)
+    "", the gh calls made). Each PR's head is the sha of its last green line in items, unless pr or per names a head."""
+    greens = re.findall(r"CI green on ([0-9a-f]+): no failing jobs; run merge ([0-9]+) --confirm", json.dumps(items))
+    bindir, log = gu_gh(heads={number: sha + "0" * (40 - len(sha)) for sha, number in greens}, **pr)
     problems, out = ci_run(items, stop_hook_active=stop_hook_active, path_first=bindir, remote=remote)
     reason = ""
     if out.strip():
@@ -8315,14 +8325,19 @@ def GU07_red_or_unknown_on_that_head_clears_and_on_another_head_does_not():
 
 @case
 def GU08_a_push_to_the_pr_clears_it():
-    """GU08. green-unqueued: a push to the PR's branch after the green line ends the debt: the green head is gone. Control:
-    the same session with no push blocks"""
+    """GU08. green-unqueued: a push to the PR's branch after the green line ends the debt: the green head is gone. A push
+    of another branch whose old tip is that head, as a stacked branch's is, keeps it. A PR whose live head is not the
+    green sha is not asked for. Control: the same session with no push blocks"""
     repo = gu_repo()
     made = opened("gh", head=OWN_HEAD, check_in=False, owner="swlshiv")
     made[0]["cwd"] = repo
     items = made + gu_owed(repo, sha=OWN_SHA[:7])
-    return (["control: " + p for p in gu_demand(items)]
-            + gu_no_demand(items + pushed(OWN_HEAD, OWN_SHA, GU_PUSHED_SHA)))
+    problems = ["control: " + p for p in gu_demand(items)]
+    problems += gu_no_demand(items + pushed(OWN_HEAD, OWN_SHA, GU_PUSHED_SHA))
+    for label, stacked in (("branch unknown", gu_owed(repo) + pushed("feat-child", GU_HEAD, GU_PUSHED_SHA)),
+                           ("branch known", items + pushed("feat-child", OWN_SHA, GU_PUSHED_SHA))):
+        problems += ["stacked branch pushed, PR %s: %s" % (label, p) for p in gu_demand(stacked)]
+    return problems + ["live head moved, no push seen: " + p for p in gu_no_demand(gu_owed(repo), head=GU_PUSHED_SHA)]
 
 
 @case
@@ -8634,6 +8649,9 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
             for label, items in (("next turn", chained + [prompt("go on")]),
                                  ("green after the call", [owed[0]] + gu_job(repo, "bgu22", then=then) + [owed[1]])):
                 problems += ["`%s` still running, %s: %s" % (then.strip(), label, p) for p in gu_no_demand(items)]
+        read = gu_tracked_chains()[0][1]
+        problems += ["%s notice, a tracked read after the merge call: %s" % (form, p)
+                     for p in gu_demand(owed + gu_job(repo, "bgu22", **read) + [make("bgu22", "completed")])]
         moved_done = gu_job(repo, "bgu22", timed_out=True) + [make("bgu22", "completed")]
         for label, items, owes in (("next turn", owed + moved_done + [prompt("go on")], False),
                                    ("same head green again", owed + moved_done + [gu_green()], False),
@@ -8663,6 +8681,10 @@ def GU23_a_background_merge_that_did_not_complete_is_owed_again():
             for label, items in (("after the green line", owed + made + end),
                                  ("before the green line", [owed[0]] + made + end + [owed[1]])):
                 problems += ["%s call, %s, %s: %s" % (kind, how, label, p) for p in gu_demand(items)]
+    for label, words in gu_tracked_chains():
+        for form, make in (("message", notice), ("queued", attachment_notice)):
+            items = owed + gu_job(repo, "bgu23", **words) + [make("bgu23", "failed")]
+            problems += ["chained line, %s, failed %s notice: %s" % (label, form, p) for p in gu_demand(items)]
     moved_failed = owed + gu_job(repo, "bgu23", timed_out=True) + [attachment_notice("bgu23", "failed")]
     return problems + ["timed out call, failed notice: " + p for p in gu_demand(moved_failed)]
 
@@ -8682,6 +8704,7 @@ def CI270_a_real_wake_line_is_read_as_the_ci_verdict():
     return problems + ["quoted mid-text: " + p for p in expect_block([ready(), quoted])]
 
 
+@case
 def BZ3_open_agent_keeps_busy_and_a_finished_one_does_not():
     """BZ3. silent while an own agent is open. Control: its completed notice brings the block"""
     folder, aid = new_dir(), agent_id(901)
