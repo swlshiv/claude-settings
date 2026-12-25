@@ -154,7 +154,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [] } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], query = "" } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -176,9 +176,9 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   await page.route("**/*", (r) => {
     const url = r.request().url();
     page.requested.push(url);
-    if (url === ORIGIN) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
+    if (url === ORIGIN || (host && host.served && url.startsWith(ORIGIN + "?"))) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
     if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
-    if (host && /^(state|status|send|undo|mail|design)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|status|send|undo|mail|design|repos)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
@@ -190,7 +190,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   if (clock && !timers) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install(clock ? { time: new Date(clock) } : {});
   if (host && host.served) await page.addInitScript(() => { window.__blocked = []; document.addEventListener("securitypolicyviolation", (e) => window.__blocked.push(e.violatedDirective + " " + e.blockedURI)); });
-  await page.goto(ORIGIN);
+  await page.goto(ORIGIN + query);
   // A hosted page is loaded once its first read has settled; a case then asserts what it drew. A served one is asserted
   // whole by its case: a route that serves no page must fail an assert there, not a wait here.
   if (host && (host.served || host.noWait)) return page;
@@ -17474,7 +17474,7 @@ const HOST_ENV = { DEVICE_KEY_HASHES: keyHashes([HOST_KEY]), ALLOWED_ADDRS: HOST
 // The view file view.py writes, from the collections given.
 const viewOf = ({ items = [], answers = {}, asks = {}, parked = null, lastSend = null, docs = null } = {}) => ({
   v: 1, items: Object.fromEntries(items.map((i) => [i.id, i])), answers, asks, groups: {}, receipts: {}, ...docs,
-  meta: { page: docs ? docs.meta.page : { writer: "triage", ...(parked ? { parked } : {}) }, lastSend },
+  meta: { page: { hosted: true, ...(docs ? docs.meta.page : { writer: "triage", ...(parked ? { parked } : {}) }) }, lastSend },
 });
 // One open mail file, as the Worker writes it. body is an object, or raw text.
 const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, text: buildMessage(id, from, HOST_ADDR, kind, re, 1, typeof body === "string" ? body : JSON.stringify(body)) });
@@ -17483,7 +17483,9 @@ const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, 
 // .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
 // served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
 // .fonts lists each font request, and window.__blocked each thing the served policy refused.
-function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false } = {}) {
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null } = {}) {
+  // views: the view of each address, else .view. repos: the org's marked repos, [{ name, identity }], which GET /repos reads through the
+  // Worker's own route; .reposSeen lists each request, .reposFail "502" | "offline" | "refused", .reposHold a promise the reply waits for.
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
@@ -17494,8 +17496,10 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
   // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
   // .loseAt n: access is lost as the n-th /mail request arrives.
-  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0, keys: [HOST_KEY] };
-  const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys) });
+  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0, keys: [HOST_KEY],
+    views, repos, reposSeen: [], reposFail: "", reposHold: null };
+  const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys),
+    ...(store.repos ? { ALLOWED_ADDRS: config.addr, READ_APP_ID: "3", READ_INSTALLATION_ID: "4", READ_APP_PRIVATE_KEY: APP_KEY } : {}) });
   // GET /design, answered by the Worker's route() from .view. .designs maps "<file>@<commit>", or "<item id>/<design slug>" for the file that
   // entry names, to the file's text; a file in neither is one GitHub does not have. .workerView: the view the Worker reads, when it lags .view.
   // .designSeen lists each request. .designFail "502" | "offline". .designHold: a request waits until store.releaseDesigns(n).
@@ -17594,6 +17598,12 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     if (String(url) === "https://api.github.com/repos/acme/store") return new Response('{"full_name":"acme/store"}', { status: 200 });
     // The store repo's page mark, which POST /send reads before its write.
     if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
+    if (store.repos && String(url).endsWith("/graphql") && String(opts.body).includes("organization(")) {
+      const nodes = store.repos.map(({ name, identity }) => ({ name, object: { text: JSON.stringify({ hosted: true, identity }), isTruncated: false } }));
+      return new Response(JSON.stringify({ data: { organization: { repositories: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } }), { status: 200 });
+    }
+    const org = store.repos && /^https:\/\/api\.github\.com\/repos\/(swlshiv\/[^/?]+)(\/contents\/waiting\/meta\/page\.json\?ref=roadmap)?$/.exec(String(url));
+    if (org) return new Response(org[2] ? '{"hosted":true}' : JSON.stringify({ full_name: org[1] }), { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
@@ -17601,9 +17611,9 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const oid = createHash("sha256").update(JSON.stringify(store.mail)).digest("hex");
     return new Response(JSON.stringify({ data: { repository: { object: { oid, entries }, ref: { target: { history: { nodes: [{ author: { name: "app[bot]" } }] } } } } } }), { status: 200 });
   };
-  const readView = async () => {
+  const readView = async (addr) => {
     if (store.fail === "502") throw new Error("down");
-    return store.fail === "garbled" ? '{"items":' : store.fail === "shapeless" ? '{"meta":{}}' : JSON.stringify(store.view);
+    return store.fail === "garbled" ? '{"items":' : store.fail === "shapeless" ? '{"meta":{}}' : JSON.stringify((store.views && store.views[addr]) || store.view);
   };
   const readStatus = async () => {
     if (store.statusFail === "502") throw new Error("down");
@@ -17619,6 +17629,18 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
     // With no status file the Worker's own read runs, so its answer for a 404 is the one the page gets.
     const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), store.status === null && !store.statusFail ? { fetch: github } : { fetch: github, readStatus });
+    seen.status = res.status;
+    return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  const answerRepos = async (r) => {
+    const req = r.request(), headers = await req.allHeaders();
+    const seen = { method: req.method(), key: headers.authorization, status: 0 };
+    store.reposSeen.push(seen);
+    await store.reposHold;
+    if (store.reposFail === "offline") return r.abort();
+    if (store.reposFail === "502") return r.fulfill({ status: 502, contentType: "application/json", body: '{"error":"repo list read failed"}' });
+    if (store.reposFail === "refused") headers.authorization = "Bearer a-revoked-key";
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github });
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
@@ -17660,6 +17682,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     if (new URL(r.request().url()).pathname === "/status") return answerStatus(r);
     if (new URL(r.request().url()).pathname === "/design") return answerDesign(r);
     if (new URL(r.request().url()).pathname === "/mail") return askMail(r);
+    if (new URL(r.request().url()).pathname === "/repos") return answerRepos(r);
     const req = r.request(), headers = await req.allHeaders();
     const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
     store.seen.push(seen);
@@ -19471,6 +19494,265 @@ test("hosted designs: under the served policy a mockup's script that carries a n
   assert.ok(await says(page, at, "a nonce=\"kept\" string"), "setup: the last script did not run, or its string changed");
   assert.deepEqual(await frame.locator("#a, #b, #c").allTextContents(), ["ran", "ran", "ran"], "a script with its own nonce (quoted, unquoted, spaced) did not run");
   assert.equal(await frame.locator("#d").textContent(), "ran keep", "a data-nonce attribute was changed");
+});
+
+// ---------------------------------------------------------------- the hosted page: the repo list and per-repo storage
+
+// docs/design/page-repo-list.html. The page is served by the Worker's GET /, so ?addr= picks the repo as it does live; with none, the
+// Worker's own default, the first of ALLOWED_ADDRS (core.mjs firstAddr), which is HERE below.
+const HERE_ADDR = "repo/swlshiv-claude-settings", ALPHA_ADDR = "repo/swlshiv-alpha", BETA_ADDR = "repo/swlshiv-beta";
+const REPO_NAMES = { [HERE_ADDR]: "claude-settings", [ALPHA_ADDR]: "Alpha", [BETA_ADDR]: "beta" };
+const SIZES_REPO = [{ width: 390, height: 844 }, { width: 1100, height: 760 }];
+const REPLIED_ASK = { q1: { ...askSent("q1"), reply: "Here is the answer.", replied: WAIT_READ } };
+// One repo's view. Every repo holds the same item id and ask id, so a stored item read under the wrong repo shows.
+const repoView = (addr, { asks = {}, hosted = true } = {}) => {
+  const view = viewOf({ items: [{ ...DECISION, title: "Question of " + REPO_NAMES[addr] }], asks });
+  view.meta.page = { writer: "triage", identity: { name: REPO_NAMES[addr] }, ...(hosted ? { hosted: true } : {}) };
+  return view;
+};
+// The server's order is not the list's order.
+const listedRepos = (...addrs) => addrs.map((a) => ({ name: a.slice("repo/swlshiv-".length), identity: { name: REPO_NAMES[a] } }));
+const repoStore = ({ addrs = [BETA_ADDR, HERE_ADDR, ALPHA_ADDR], asks = REPLIED_ASK, hosted = true } = {}) =>
+  hostStore({ config: { addr: HERE_ADDR }, served: true, repos: listedRepos(...addrs),
+    views: Object.fromEntries(Object.keys(REPO_NAMES).map((a) => [a, repoView(a, { asks, hosted })])) });
+const loadedRepo = (page) => holds(page, () => typeof state !== "undefined" && state.loaded && !!document.querySelector("article.card"));
+async function openRepo(t, store, { query = "", storage = {}, ...opts } = {}) {
+  const page = await open(t, { host: store, query, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...storage }, ...opts }); if (!page) return null;
+  assert.ok(await loadedRepo(page), "setup: the served page did not load its questions");
+  return page;
+}
+const gotoRepo = async (page, addr) => {
+  await page.goto(ORIGIN + (addr ? "?addr=" + encodeURIComponent(addr) : ""));
+  assert.ok(await loadedRepo(page), "setup: the page did not load " + (addr || "the bare link"));
+};
+const nameButton = (page) => page.locator("header.hdr").getByRole("button");
+const repoDialog = (page) => page.getByRole("dialog", { name: "Your repos" });
+const dialogSays = (page, words) => repoDialog(page).filter({ hasText: words }).waitFor({ timeout: 3000 }).then(() => true, () => false);
+const dialogShut = (page) => repoDialog(page).waitFor({ state: "hidden", timeout: 3000 }).then(() => true, () => false);
+async function openList(page) {
+  assert.equal(await nameButton(page).count(), 1, "the repo name in the header is no button, so no list of repos can open from it");
+  await nameButton(page).click();
+  assert.ok(await holds(page, () => document.querySelector("header.hdr button").getAttribute("aria-expanded") === "true"), "after a tap on the name the button does not say expanded");
+  await repoDialog(page).waitFor();
+}
+const rowNames = (page) => repoDialog(page).getByRole("link").allTextContents().then((all) => all.map((x) => x.trim().replace(/^.(?=(Alpha|beta|claude-settings)$)/, "")));
+const listShows = async (page, n) => (await repoDialog(page).getByRole("link").nth(n - 1).waitFor({ timeout: 3000 }).then(() => true, () => false)) && (await repoDialog(page).getByRole("link").count()) === n;
+const focusAt = (page) => page.evaluate(() => { const a = document.activeElement; return a.closest('dialog, [role="dialog"]') ? "list:" + (a.getAttribute("aria-current") || "other") : a.closest("header.hdr") ? "name" : a.id || a.tagName; });
+const openSheetAny = async (page) => { await page.locator((await page.locator("#askFab").isVisible()) ? "#askFab" : "#askNew").click(); await page.locator("#askText").waitFor(); };
+
+for (const viewport of SIZES_REPO) {
+  const at = ", at " + viewport.width + " px";
+  test("repo list: a tap on the name opens the repos by name with this one marked, from one GET /repos with the device key" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    assert.equal(await nameButton(page).count(), 1, "the repo name in the header is no button, so no list of repos can open from it");
+    assert.equal(await nameButton(page).getAttribute("aria-expanded"), "false", "shut, the button does not say it is not expanded");
+    assert.match(await nameButton(page).textContent(), /claude-settings/, "the button is not named by the repo");
+    assert.equal(store.reposSeen.length, 0, "GET /repos was read before the list was opened");
+    await openList(page);
+    assert.ok(await listShows(page, 3), "the list does not show the three repos");
+    assert.deepEqual(await rowNames(page), ["Alpha", "beta", "claude-settings"], "the rows are not sorted by name");
+    assert.deepEqual(await repoDialog(page).locator('[aria-current="page"]').allTextContents().then((a) => a.map((x) => x.includes("claude-settings"))), [true], "this repo's row alone is not marked as the current page");
+    assert.deepEqual(store.reposSeen.map((r) => [r.method, r.key]), [["GET", "Bearer " + HOST_KEY]], "the list was not read with one GET /repos under the device key");
+    assert.ok(await holds(page, () => document.activeElement.getAttribute("aria-current") === "page"), "focus did not go into the list, on this repo's row: it is on " + (await focusAt(page)));
+    await page.keyboard.press("Escape");
+    assert.ok(await dialogShut(page), "Escape did not close the list");
+    assert.equal(await nameButton(page).getAttribute("aria-expanded"), "false", "after Escape the button still says expanded");
+    assert.equal(await focusAt(page), "name", "after Escape focus did not go back to the name button");
+  });
+
+  test("repo list: a tap outside closes it and does nothing else, on Send too" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await choose(page, DECISION, "b");
+    assert.ok(await holds(page, () => !document.getElementById("send").disabled), "setup: Send is not ready");
+    await openList(page);
+    assert.ok(await listShows(page, 3), "setup: the list did not load");
+    const sendBox = await page.locator("#send").boundingBox(), list = await repoDialog(page).boundingBox();
+    const x = sendBox.x + sendBox.width - 3, y = sendBox.y + sendBox.height / 2;
+    assert.ok(x > list.x + list.width || y > list.y + list.height, `setup: the list covers Send (list ${JSON.stringify(list)}, Send ${JSON.stringify(sendBox)})`);
+    await page.mouse.click(x, y);
+    assert.ok(await dialogShut(page), "a tap outside did not close the list");
+    await waitFrames(page);
+    assert.deepEqual(store.writes, [], "the tap outside that fell on Send sent the pick");
+    assert.equal(await page.isChecked(`#o-${DECISION.id}-b`), true, "the tap outside dropped the pick");
+    await send(page);
+    assert.ok(await store.until(() => store.writes.length > 0), "setup: with the list shut, Send sends nothing");
+  });
+
+  test("repo list: a choice closes it and opens that repo's page, which is then the last repo" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await openList(page);
+    assert.ok(await listShows(page, 3), "setup: the list did not load");
+    await repoDialog(page).getByRole("link", { name: /Alpha/ }).click();
+    assert.ok(await holds(page, () => typeof state !== "undefined" && state.loaded && document.body.textContent.includes("Question of Alpha")), "the choice did not open Alpha's questions");
+    assert.equal(new URL(page.url()).searchParams.get("addr"), ALPHA_ADDR, "the choice did not open Alpha's address");
+    assert.ok(await dialogShut(page), "the list is still open after a choice");
+    assert.match(await nameButton(page).textContent(), /Alpha/, "the header does not name the chosen repo");
+    await gotoRepo(page, "");
+    assert.ok((await page.locator("#list").textContent()).includes("Question of Alpha"), "the bare link did not reopen the repo chosen last");
+  });
+
+  test("repo list: while it loads it says so, and a failed read leaves this repo working, with Try again" + at, async (t) => {
+    const store = repoStore();
+    let release; store.reposHold = new Promise((r) => { release = r; });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await openList(page);
+    assert.ok(await dialogSays(page, "Loading your repos…"), "while GET /repos is out the list does not say it is loading");
+    store.reposFail = "502"; release(); store.reposHold = null;
+    assert.ok(await dialogSays(page, /Your repos did not load\.\s*You can still use claude-settings\./), "a failed read does not say so and that this repo still works");
+    const again = repoDialog(page).getByRole("button", { name: "Try again" });
+    assert.equal(await again.count(), 1, "a failed read offers no Try again");
+    store.reposFail = "";
+    await again.click();
+    assert.ok(await listShows(page, 3), "Try again did not read the list once more");
+    assert.equal(store.reposSeen.length, 2, "Try again did not make one more read");
+    await page.keyboard.press("Escape");
+    store.reposFail = "offline";
+    await openList(page);
+    assert.ok(await dialogSays(page, "Your repos did not load."), "a read with no reply does not say the repos did not load");
+    await page.keyboard.press("Escape");
+    assert.ok(await dialogShut(page), "setup: the list did not close");
+    await choose(page, DECISION, "b");
+    await send(page);
+    assert.ok(await store.until(() => store.writes.some((w) => w.input.addr === HERE_ADDR)), "after a failed list read this repo takes no Send");
+  });
+
+  test("repo list: a refused key says so in the list, and one tap on Paste new key opens the form" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    store.reposFail = "refused";
+    await openList(page);
+    assert.ok(await dialogSays(page, "Your repos did not load: the key was refused."), "a 401 on GET /repos does not say the key was refused");
+    assert.equal(await repoDialog(page).getByRole("button", { name: "Try again" }).count(), 0, "a refused key offers Try again, which cannot help");
+    assert.ok(await sendReads(page, "Paste new key"), "after a 401 the bar offers no Paste new key");
+    await page.locator("#send").click();
+    assert.ok(await formShown(page), "one tap on Paste new key did not open the key form");
+  });
+
+  test("repo list: with one repo it says no other repo has a page yet" + at, async (t) => {
+    const store = repoStore({ addrs: [HERE_ADDR] });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    await openList(page);
+    assert.ok(await listShows(page, 1), "the one repo does not show");
+    assert.ok(await dialogSays(page, "No other repo has a page yet."), "with one repo the list does not say there is no other");
+  });
+
+  test("repo list: each opening makes one read, and nothing polls it" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport, timers: true }); if (!page) return;
+    await openList(page);
+    assert.ok(await listShows(page, 3), "setup: the list did not load");
+    await poll(page, 3 * HOST_POLL_MS);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await waitFrames(page);
+    assert.equal(store.reposSeen.length, 1, "an open list was read again by a poll or a focus");
+    await page.keyboard.press("Escape");
+    await poll(page, 3 * HOST_POLL_MS);
+    assert.equal(store.reposSeen.length, 1, "a shut list was read");
+    await openList(page);
+    assert.ok(await store.until(() => store.reposSeen.length === 2), "the second opening did not read the list again");
+    assert.ok(await listShows(page, 3), "setup: the second read did not show");
+    assert.equal(store.reposSeen.length, 2, "the second opening made more than one read");
+  });
+
+  test("repo storage: with no address in the link the last repo opens with no read of another, and a link that names a repo wins" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport, storage: { "waiting.repo": BETA_ADDR } }); if (!page) return;
+    assert.ok((await page.locator("#list").textContent()).includes("Question of beta"), "with no address in the link the page did not reopen the last repo");
+    assert.deepEqual([...new Set(store.seen.map((r) => r.addr))], [BETA_ADDR], "GET /state was read for a repo other than the last one");
+    store.seen.length = 0;
+    await gotoRepo(page, ALPHA_ADDR);
+    assert.ok((await page.locator("#list").textContent()).includes("Question of Alpha"), "a link that names a repo did not win over the last repo");
+    assert.deepEqual([...new Set(store.seen.map((r) => r.addr))], [ALPHA_ADDR], "GET /state was read for a repo the link did not name");
+    store.seen.length = 0;
+    await gotoRepo(page, "");
+    assert.ok((await page.locator("#list").textContent()).includes("Question of Alpha"), "the repo a link opened is not the one the bare link reopens");
+    assert.deepEqual([...new Set(store.seen.map((r) => r.addr))], [ALPHA_ADDR], "GET /state was read for a repo other than the last one");
+  });
+
+  test("repo storage: a pick, a comment, asks and a reply typed in one repo are absent in another and still there back in the first" + at, async (t) => {
+    const store = repoStore();
+    const page = await openRepo(t, store, { viewport, query: "?addr=" + encodeURIComponent(ALPHA_ADDR) }); if (!page) return;
+    await choose(page, DECISION, "b");
+    await addNote(page, DECISION, "Comment typed in Alpha");
+    await page.locator("#reply-q1").click();
+    await page.locator("#asks textarea").fill("Reply typed in Alpha");
+    await openSheetAny(page);
+    await page.fill("#askText", "Listed in Alpha");
+    await page.locator("#askAdd").click();
+    await page.fill("#askText", "Half typed in Alpha");
+    const held = async () => {
+      const box = page.locator("#asks textarea");
+      const reply = (await box.count()) ? await box.inputValue() : (await page.locator("#reply-q1").click(), await box.inputValue());
+      await openSheetAny(page);
+      return { pick: await page.isChecked(`#o-${DECISION.id}-b`), note: await page.inputValue("#n-" + DECISION.id), reply,
+        listed: (await page.locator("#askStack").textContent()).includes("Listed in Alpha"), typed: await page.inputValue("#askText") };
+    };
+    await gotoRepo(page, BETA_ADDR);
+    assert.deepEqual(await held(), { pick: false, note: "", reply: "", listed: false, typed: "" }, "what was typed in Alpha shows in beta");
+    await gotoRepo(page, ALPHA_ADDR);
+    assert.deepEqual(await held(), { pick: true, note: "Comment typed in Alpha", reply: "Reply typed in Alpha", listed: true, typed: "Half typed in Alpha" }, "back in Alpha, what was typed there is gone");
+    const unkeyed = await page.evaluate((addrs) => Object.keys(localStorage).filter((k) => !["waiting.key", "waiting.repo"].includes(k) && !addrs.some((a) => k.includes(a))), [ALPHA_ADDR, BETA_ADDR]);
+    assert.deepEqual(unkeyed, [], "stored items other than the key and the last repo carry no repo, so every repo reads them");
+  });
+
+  // Before this change the one page stored its items with no repo in the key. The bare link, the Home Screen icon's, opens the Worker's
+  // default address (core.mjs servePage and firstAddr), so those items are that repo's.
+  test("repo storage: items stored before the change stay with the repo the bare link opened, and no other shows them" + at, async (t) => {
+    const store = repoStore();
+    const old = { "waiting.draft": JSON.stringify({ [DECISION.id]: { choice: "b", note: "Old comment" } }), "waiting.askDraft": "Old half typed", "waiting.askStack": JSON.stringify(["Old listed"]) };
+    const page = await openRepo(t, store, { viewport, storage: old }); if (!page) return;
+    const held = async () => {
+      await openSheetAny(page);
+      return { pick: await page.isChecked(`#o-${DECISION.id}-b`), note: await page.inputValue("#n-" + DECISION.id),
+        listed: (await page.locator("#askStack").textContent()).includes("Old listed"), typed: await page.inputValue("#askText") };
+    };
+    const kept = { pick: true, note: "Old comment", listed: true, typed: "Old half typed" };
+    assert.deepEqual(await held(), kept, "the items stored before the change are lost in the repo they belong to");
+    // The init script re-seeds only a key that is absent, so a moved old key would come back: the old names are blanked, not removed.
+    await page.evaluate((keys) => keys.forEach((k) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, k === "waiting.askDraft" ? "" : k === "waiting.draft" ? "{}" : "[]"); }), Object.keys(old));
+    await gotoRepo(page, BETA_ADDR);
+    assert.deepEqual(await held(), { pick: false, note: "", listed: false, typed: "" }, "items stored before the change show in another repo");
+    await gotoRepo(page, HERE_ADDR);
+    assert.deepEqual(await held(), kept, "back in their repo, the items stored before the change are gone");
+  });
+
+  test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
+    const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
+    const CONTROLS = "#send, .csend, #askFab, #askNew, #askSend, .replybtn, [id^='add-send-'], [id^='keptreply-']";
+    const shown = (page) => page.evaluate((sel) => [...new Set([...document.querySelectorAll(sel)].filter((e) => e.checkVisibility()).map((e) => e.id.replace(/-.*/, "") || e.className))].sort(), CONTROLS);
+    const make = (hosted) => {
+      const store = repoStore({ hosted });
+      const view = store.views[HERE_ADDR];
+      view.items[kept.id] = kept; view.answers[kept.id] = held(kept, "a", WAIT_SENT);
+      return store;
+    };
+    const on = await openRepo(t, make(true), { viewport }); if (!on) return;
+    await choose(on, DECISION, "b");
+    const offered = await shown(on);
+    for (const id of ["send", "reply"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
+    const store = make(false);
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    assert.ok((await page.locator("#list").textContent()).includes("Question of claude-settings"), "a repo that is not hosted does not show its questions");
+    await choose(page, DECISION, "b");
+    assert.deepEqual(await shown(page), [], "a repo that is not hosted still offers these controls");
+    // Each control is left out, or hidden, where it is drawn: one style rule over a list of them would miss a new one.
+    assert.deepEqual(await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => !e.closest("[hidden]")).map((e) => e.id || e.className), CONTROLS), [], "these controls are not hidden at their own source");
+    assert.match(await page.locator("#barStatus").textContent(), /^This repo takes no answers here yet\.$/, "the bar does not say this repo takes no answers");
+  });
+}
+
+test("claude.ai page: with no host config the name is no button, and stored items keep their names", async (t) => {
+  const page = await open(t); if (!page) return;
+  await choose(page, DECISION, "b");
+  await openSheetAny(page);
+  await page.fill("#askText", "Half typed");
+  assert.equal(await page.locator("header.hdr button").count(), 0, "the claude.ai page's header has a button");
+  const keys = await page.evaluate(() => Object.keys(localStorage).sort());
+  for (const k of ["waiting.askDraft", "waiting.draft", "waiting.visit"]) assert.ok(keys.includes(k), `the claude.ai page no longer stores ${k}: ${keys}`);
+  assert.deepEqual(keys.filter((k) => k === "waiting.repo" || k.includes("repo/")), [], "the claude.ai page stores a repo");
 });
 
 shardDone();
