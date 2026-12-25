@@ -309,8 +309,8 @@ from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one ho
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
-from workflow_steps import (  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
-    ci_block, ci_list, ci_triggers, job_block, job_ids, ready_job_groups, uncommented)
+from workflow_steps import ci_block, ci_list, ci_triggers, ready_job_groups, uncommented  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
+from workflow_steps import job_block, job_ids  # noqa: E402  the same home: a workflow's jobs
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
