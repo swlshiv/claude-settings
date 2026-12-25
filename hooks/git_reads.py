@@ -164,6 +164,11 @@ def rev_input(revs, excluded=()):
     return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
 
 
+# The markers in a git directory of an operation git stopped in the middle: the refs, and the state folders of a
+# rebase (`rebase-apply` also holds a stopped `am`). Read by hooks/guard_shared_tree.py and janitor/sweep.py.
+CONFLICT_STATE_REFS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
+REBASE_STATE_DIRS = ("rebase-merge", "rebase-apply")
+
 FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
 FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
 
@@ -404,6 +409,18 @@ def _first_line(path: str) -> str:
         return handle.readline(4096).strip()
 
 
+def checkout_git_dir(top: str):
+    """The git directory the `.git` entry of checkout top TOP names, with no git start: the folder itself, or what a
+    `gitdir: <path>` file points at. None for another file; OSError or UnicodeDecodeError when it cannot be read."""
+    dot = os.path.join(top, ".git")
+    if os.path.isdir(dot):
+        return dot
+    first = _first_line(dot)
+    if not first.startswith("gitdir: "):
+        return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
+    return os.path.join(top, first[len("gitdir: "):].strip())
+
+
 def _section_header(line: str):
     """Split a config header line into (lowercased section name, the text after its `]`), or None when the header is
     malformed (no closing `]`, or no section name, as in `[ ]` and `[`). A `]` inside a quoted subsection does not close it."""
@@ -490,17 +507,6 @@ def _is_git_dir(path: str) -> bool:
     return _head_ok(path) and os.path.isdir(os.path.join(path, "objects")) and os.path.isdir(os.path.join(path, "refs"))
 
 
-def _git_dir_of(top: str):
-    """The git directory that TOP's `.git` entry is or names, or None for a `.git` file that is not a gitfile."""
-    dot = os.path.join(top, ".git")
-    if os.path.isdir(dot):
-        return dot
-    first = _first_line(dot)
-    if not first.startswith("gitdir: "):
-        return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
-    return os.path.join(top, first[len("gitdir: "):].strip())
-
-
 def _common_dir_from_files(where: str):
     """The realpath'd git common directory of the checkout that holds `where`, read from files alone, or None when the
     files do not answer and git must be asked (the caller falls back; None here is never "no repo"). No git is spawned.
@@ -525,7 +531,7 @@ def _common_dir_from_files(where: str):
             if parent == folder:
                 return None  # no checkout above: a bare repository or no repository, git tells which
             folder = parent
-        git_dir = _git_dir_of(folder)
+        git_dir = checkout_git_dir(folder)
         if git_dir is None or not os.path.isdir(git_dir) or not _head_ok(git_dir):
             return None  # a linked worktree's admin folder with no valid HEAD: git refuses it
         common = git_dir
@@ -694,7 +700,7 @@ def tips_from_files(top: str, ref: str):
         keys = None if common is None else _config_keys(os.path.join(common, "config"))
         if keys is None or "refstorage" in keys:
             return None
-        branch = _head_branch(_git_dir_of(top), common)
+        branch = _head_branch(checkout_git_dir(top), common)
         if branch is None or branch is _HEAD_UNREAD:
             return None
         tips = _ref_from_files(common, branch), _ref_from_files(common, ref)

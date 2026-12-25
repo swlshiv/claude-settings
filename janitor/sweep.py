@@ -751,6 +751,7 @@ NO_TRACKING = "the remote-tracking refs could not be read"
 NO_DIRTY = "the dirty files could not be read"
 NO_UNPUSHED = "the unpushed commits could not be read"
 UNMERGED_PATH = "the index holds an unmerged path"
+NO_STOPPED = "the markers of a stopped operation could not be read"
 NO_HIDDEN = "the files under assume-unchanged or skip-worktree could not be read"
 NO_PRIMARY = "the primary checkout could not be read"
 NO_SESSIONS = "the session records could not be read"
@@ -933,6 +934,41 @@ def _remote_tracking_keep(path: str):
     return None
 
 
+def _stopped_work(path: str):
+    """`(why, merge_heads)` from the marker files in PATH's git directory, with no git start. WHY names a stopped
+    operation or a held autostash that keeps the tree, or is "". MERGE_HEADS holds the commits of an open merge.
+    None when a read failed."""
+    try:
+        admin = git_reads.checkout_git_dir(path)
+        if admin is None:
+            return None
+        names = set(os.listdir(admin))
+        merge_heads = []
+        if "MERGE_HEAD" in names:
+            with open(os.path.join(admin, "MERGE_HEAD"), encoding="ascii") as handle:
+                merge_heads = handle.read().split()
+            if not merge_heads or not all(map(git_reads._is_hex_id, merge_heads)):
+                return None
+    except (OSError, UnicodeDecodeError):
+        return None
+    why = ""
+    # REBASE_HEAD can outlive its rebase, so only the state folders say one is open.
+    refs = [ref[:-len("_HEAD")].lower().replace("_", "-") for ref in git_reads.CONFLICT_STATE_REFS
+            if ref in names and ref not in ("MERGE_HEAD", "REBASE_HEAD")]
+    if names.intersection(git_reads.REBASE_STATE_DIRS):
+        am = os.path.exists(os.path.join(admin, "rebase-apply", "applying"))
+        why = "an am is in progress" if am else "a rebase is in progress"
+    elif refs:
+        why = "a %s is in progress" % refs[0]
+    elif "sequencer" in names:  # a series of picks or reverts, between two commits
+        why = "a cherry-pick or revert series is in progress"
+    elif "BISECT_LOG" in names:
+        why = "a bisect is in progress"
+    elif "MERGE_AUTOSTASH" in names:
+        why = "a merge autostash is held"
+    return why, merge_heads
+
+
 def _idle_then_dirty(entry: dict, attended: bool):
     """(idle, path, dirty) for ENTRY. Idle is read first: `git status` can rewrite the index and
     make every tree look active."""
@@ -1051,7 +1087,8 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     `host_lock` set. ENTRY["archive_dirty"] (absent by default; only a sweep run with no deadline sets it)
     lets a dirty tree through every check above and below as if clean, then asks `_dirty_verdict`: a
     tree that passes is `reap` with a `dirty_plan`, and `archive_dirty_tree` archives it before the
-    removal. With it absent, a dirty tree is kept as `dirty`.
+    removal. With it absent, a dirty tree is kept as `dirty`. An open merge makes a tree dirty, and any other
+    stopped operation keeps it (`_stopped_work`).
     ENTRY["archive_unpushed"] (absent by default; set with `archive_dirty`) lets an unlocked tree directly
     under `.claude/worktrees/` with unpushed commits pass, clean or (under `archive_dirty`) dirty, once idle 4 hours (agent tree) or 24 (any other),
     ATTENDED or not: after the live-session and process checks, `_unpushed_verdict` makes it a keep, or a `reap`
@@ -1076,6 +1113,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         dirty = git_reads.porcelain(path)
     else:
         idle, path, dirty = _idle_then_dirty(entry, attended)
+    stopped = None if dirty is None else _stopped_work(path)
+    if stopped and stopped[1] and not dirty:
+        dirty = ["an open merge"]  # git status can be empty; only the archive keeps MERGE_HEAD
     dirty_tree = bool(entry.get("archive_dirty") and dirty)
     if dirty_tree:
         dirty = []
@@ -1090,6 +1130,10 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                                    fast, own_lock_rule)
         return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
+    if dirty is not None and stopped is None:
+        return _blind(path, NO_STOPPED)
+    if stopped and stopped[0]:
+        return {"path": path, "action": "keep", "reason": "stopped: " + stopped[0]}
     if dirty is None:
         return _blind(path, NO_STATUS)
     if dirty:
@@ -3509,20 +3553,21 @@ ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janito
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
 
 
-def _git_long(path: str, args, env=None):
+def _git_long(path: str, args, env=None, stdin=None):
     """One git run in PATH, for the reads and writes that outlast the bound of a `git_reads._git` read. A prompt
     never opens. No bound of ours: the caller's hook or Bash timeout stops a hang. None when git did not run."""
     try:
         return _nowindow.run(
             ["git", "-C", path, *args], capture_output=True, encoding="utf-8", errors="replace",
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})})
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})},
+            **({} if stdin is None else {"input": stdin}))
     except Exception:
         return None
 
 
-def _git_ok(path: str, args, env=None):
+def _git_ok(path: str, args, env=None, stdin=None):
     """The stdout of `_git_long`, or None when it failed."""
-    done = _git_long(path, args, env)
+    done = _git_long(path, args, env, stdin)
     return done.stdout if done is not None and done.returncode == 0 else None
 
 
@@ -3777,11 +3822,11 @@ def _specs(excludes):
 
 
 def _dirty_reads(path: str, excludes):
-    """What the archive would hold, from git, outside EXCLUDES: `(untracked, changed, gitlinks, staged)`.
+    """What the archive would hold, from git, outside EXCLUDES: `(untracked, changed, gitlinks, staged, stages)`.
     UNTRACKED: the untracked paths git does not ignore (a nested repository ends in `/`). CHANGED: `(status, path)`
     of the files on disk against HEAD, renames split. GITLINKS: the submodule paths. STAGED: `(status, path, sha)`
     of the index against HEAD, the new blob's sha being "" for a delete; empty when the index equals HEAD.
-    None when any read failed. UNMERGED_PATH, a string, when the index is in conflict: there is nothing to archive."""
+    STAGES: `(path, stage, sha)` of every unmerged path, which STAGED leaves out. None when any read failed."""
     specs = _specs(excludes)
     others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
     status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
@@ -3792,23 +3837,58 @@ def _dirty_reads(path: str, excludes):
     fields = [item for item in status.split("\0") if item]
     changed = list(zip(fields[0::2], fields[1::2]))
     gitlinks = [entry.split("\t", 1)[1] for entry in indexed.split("\0") if entry.startswith("160000 ") and "\t" in entry]
+    stages = []
+    for meta, tab, name in (entry.partition("\t") for entry in indexed.split("\0")):
+        parts = meta.split()
+        if tab and len(parts) == 3 and parts[2] != "0":
+            stages.append((name, parts[2], parts[1]))
     staged, items = [], [item for item in cached.split("\0") if item]
     for meta, name in zip(items[0::2], items[1::2]):
         parts = meta.lstrip(":").split()
         if len(parts) != 5:
             return None
         if parts[4][0] == "U":
-            return UNMERGED_PATH
+            continue
         staged.append((parts[4][0], name, "" if parts[4][0] == "D" else parts[3]))
-    return [item for item in others.split("\0") if item], changed, gitlinks, staged
+    return [item for item in others.split("\0") if item], changed, gitlinks, staged, stages
 
 
-def _leaks(path: str, head: str, untracked, changed, staged):
+def _merge_keep(path: str, merge_heads, stages):
+    """`(code, why)`, as `_leaks`: clean only when the archive can give the open merge back. Each of MERGE_HEADS must be
+    in a branch origin lists now, and each side of a conflict (stage 2, stage 3) must be what HEAD, or the one merge
+    head, holds at that path, so that merging again makes it."""
+    if not merge_heads:
+        return ("keep", UNMERGED_PATH) if stages else ("", "")
+    live = git_reads.ls_remote_heads(path, "origin")
+    if live is None:
+        return "keep", "origin's branches could not be read"
+    beyond = git_reads._git(path, "rev-list", "--ignore-missing", "--max-count=1", "--stdin",
+                            stdin=git_reads.rev_input(merge_heads, live), capped=False)
+    if beyond is None or beyond.returncode != 0:
+        return "unreadable", NO_UNPUSHED
+    if beyond.stdout.strip():
+        return "keep", "origin does not hold the merge head"
+    if not stages:
+        return "", ""
+    if len(merge_heads) != 1:
+        return "keep", UNMERGED_PATH
+    for stage, rev in (("2", "HEAD"), ("3", merge_heads[0])):
+        listed = _git_ok(path, ["ls-tree", "-r", "-z", "--full-tree", rev])
+        if listed is None:
+            return "unreadable", NO_DIRTY
+        held = {name: meta.split()[2] for meta, tab, name in (item.partition("\t") for item in listed.split("\0")) if tab}
+        for name, at, sha in stages:
+            if at == stage and held.get(name) != sha:
+                return "keep", "a conflict stage of %s is in neither parent" % name
+    return "", ""
+
+
+def _leaks(path: str, head: str, untracked, changed, staged, conflicted=()):
     """`(code, why)` for what the archive push would send: the dirty files and their names, and every commit of
     HEAD (the sha the caller read, and the only one it may build on) that origin's branches lack, merges included (`_unpushed_leaks`). CODE is "unreadable" (a read failed, WHY names it),
     "keep" (WHY is the reason), or "" (clean). Run by the judge and again by the archive just before it builds the
     commit."""
-    new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
+    new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"] + sorted(set(conflicted))
     names = untracked + [name for status, name in changed if status != "D"]
     blobs = [(name, sha) for status, name, sha in staged if status != "D"]
     code, why = _file_leaks(path, head, new_names, names, blobs, set(untracked))
@@ -3904,16 +3984,23 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     reads = None if excludes is None else _dirty_reads(path, excludes)
     if reads is None:
         return _blind(path, NO_DIRTY)
-    if isinstance(reads, str):
-        return keep(reads)
-    untracked, changed, gitlinks, staged = reads
+    untracked, changed, gitlinks, staged, stages = reads
     if gitlinks or any(name.endswith("/") for name in untracked):
         return keep("a submodule or a nested repository holds work the archive cannot copy")
-    if not untracked and not changed and not staged:
+    stopped = _stopped_work(path)
+    if stopped is None:
+        return _blind(path, NO_STOPPED)
+    merge_heads = stopped[1]
+    code, why = _merge_keep(path, merge_heads, stages)
+    if code == "unreadable":
+        return _blind(path, why)
+    if code:
+        return keep(why)
+    if not untracked and not changed and not staged and not merge_heads:
         decision.update(dirty_plan="none", force_dirty=True,
                         reason="removable: dirty with build output only, nothing to archive")
         return decision
-    code, why = _leaks(path, _head_of(path), untracked, changed, staged)
+    code, why = _leaks(path, _head_of(path), untracked, changed, staged, [name for name, _at, _sha in stages])
     if code == "unreadable":
         return _blind(path, why)
     if code:
@@ -3954,16 +4041,48 @@ def _state_tree(path: str, excludes):
 
 
 def _index_tree(path: str):
-    """The tree object of PATH's own index, as it stands. None on a failed read, or an unmerged index."""
+    """The tree object of PATH's own index, an unmerged path left out. None on a failed read."""
     written = _git_ok(path, ["write-tree"])
-    return written.strip() if written and written.strip() else None
+    if written and written.strip():
+        return written.strip()
+    # git writes no tree from a conflicted index: drop its unmerged paths in a copy.
+    unmerged = _git_ok(path, ["ls-files", "-u", "-z"])
+    if not unmerged:
+        return None
+    names = {entry.partition("\t")[2] for entry in unmerged.split("\0") if entry}
+    folder = tempfile.mkdtemp(prefix="janitor-archive-")
+    try:
+        index = os.path.join(folder, "index")
+        shutil.copyfile(os.path.join(git_reads.checkout_git_dir(path), "index"), index)
+        env = {"GIT_INDEX_FILE": index}
+        if _git_ok(path, ["update-index", "-z", "--force-remove", "--stdin"], env,
+                   "".join(name + "\0" for name in sorted(names))) is None:
+            return None
+        written = _git_ok(path, ["write-tree"], env)
+        return written.strip() if written and written.strip() else None
+    except (OSError, UnicodeDecodeError, TypeError):
+        return None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _fingerprint(path: str, excludes):
-    """What the archive holds of PATH now: the tree of the files on disk and the tree of the index, as one
-    string. None on a failed read. Two equal fingerprints mean no file the archive holds changed between them."""
+    """What the archive holds of PATH now (`_state_words`), read again. None on a failed read, or a stopped operation
+    that keeps the tree. Two equal fingerprints mean nothing the archive holds changed between them."""
+    stopped = _stopped_work(path)
+    if stopped is None or stopped[0]:
+        return None
+    unmerged = _git_ok(path, ["ls-files", "-u", "-z"]) if stopped[1] else ""
     state, index = _state_tree(path, excludes), _index_tree(path)
-    return None if state is None or index is None else "%s %s" % (state, index)
+    if state is None or index is None or unmerged is None:
+        return None
+    return _state_words(state, index, stopped[1], unmerged)
+
+
+def _state_words(state: str, index: str, merge_heads, unmerged: str):
+    """One string for the tree of the files on disk, the tree of the index, and, in an open merge, the merge heads and
+    the `ls-files -u -z` text."""
+    return " ".join([state, index, *merge_heads, unmerged])
 
 
 def dirty_tree_unchanged(root: str, path: str, decision: dict):
@@ -3976,7 +4095,7 @@ def dirty_tree_unchanged(root: str, path: str, decision: dict):
         return False
     if decision.get("dirty_plan") == "none":
         reads = _dirty_reads(path, excludes)
-        return isinstance(reads, tuple) and not reads[0] and not reads[1] and not reads[3]
+        return reads is not None and not reads[0] and not reads[1] and not reads[3] and _stopped_work(path) == ("", [])
     return decision.get("archive_state") is not None and _fingerprint(path, excludes) == decision["archive_state"]
 
 
@@ -4202,11 +4321,42 @@ def archive_own_tree(where: str, entry: dict):
     return {"archive": ref} if ref else {"notArchived": why}
 
 
+def _merge_message(path: str, branch: str, head: str, merge_heads, index_commit: str, stages):
+    """The archive commit's message for a stopped merge: the commits, and restore commands that run as printed, the
+    first in a clone, the rest in the folder it makes."""
+    merged = " ".join(merge_heads)
+    # git refuses histories with no merge base unless told; a failed read prints the flag, which is then harmless
+    related = all(_git_ok(path, ["--no-replace-objects", "merge-base", head, other]) for other in merge_heads)
+    # AUTO_MERGE comes from the ort strategy only, and a recorded resolution would change the files the patch reads
+    git = "git -c rerere.enabled=false" if stages else "git"
+    strategy = "-s ours " if not stages else "-s ort " if len(merge_heads) == 1 else ""
+    flags = ("" if related else "--allow-unrelated-histories ") + strategy
+    lines = ["Dirty state of %s, a stopped merge of %s into %s, archived by the janitor sweep before the tree was removed"
+             % (branch, merged, head), "",
+             "To restore, fetch origin, and run the first in the clone, the rest in <dir>. <archive> is this commit.",
+             "`git worktree add --detach <dir> %s`" % head,
+             "`%s merge --no-commit --no-ff %s%s`" % (git, flags, merged)]
+    if stages:
+        # `git restore --source` stops on an unmerged path the source lacks. A patch from the merge's own tree
+        # (AUTO_MERGE) changes the files only, so the conflict stages stay.
+        lines += ["`git diff-tree -r -p --binary --output=janitor-restore.patch AUTO_MERGE <archive>`",
+                  "`git apply --allow-empty --whitespace=nowarn janitor-restore.patch`",
+                  "`git clean -fqx -- janitor-restore.patch`"]
+        if index_commit:
+            lines.append("These commands do not bring back changes you staged beside the conflict. They are in the tree of "
+                         "<archive>^2, which is the index without the conflicted paths.")
+    else:
+        lines += ["`git restore --source=%s --staged --worktree -- :/`" % ("<archive>^2" if index_commit else head),
+                  "`git restore --source=<archive> --worktree -- :/`"]
+    return "\n".join(lines)
+
+
 def archive_dirty_tree(root: str, path: str, decision: dict):
     """Run DECISION's `dirty_plan` just before the removal. True when the tree may be removed (the archive
     is proven, or nothing needs one). Otherwise DECISION is a keep, and nothing was removed. Archive: the
     judge's secret checks run again, then on the two trees built to be pushed (`_tree_leaks`); the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
-    when that name is taken, with the staged index as a second parent when it differs from HEAD; the remote
+    when that name is taken, with the staged index as a second parent when it differs from HEAD, and each
+    MERGE_HEAD of a stopped merge as a parent after it; the remote
     ref must read back as the pushed sha. DECISION["archive_state"] is the fingerprint `remove_worktree`
     checks again right before the removal."""
     def keep(why):
@@ -4221,13 +4371,26 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     if reads is None:
         decision.update(_blind(path, NO_DIRTY))
         return False
-    if isinstance(reads, str):
-        return keep(reads)
-    untracked, changed, _gitlinks, staged = reads
+    untracked, changed, _gitlinks, staged, stages = reads
+    stopped = _stopped_work(path)
+    if stopped is None:
+        decision.update(_blind(path, NO_STOPPED))
+        return False
+    why, merge_heads = stopped
     if decision["dirty_plan"] == "none":
-        return True if not untracked and not changed and not staged else keep("the tree changed after it was judged")
+        same = not untracked and not changed and not staged and not why and not merge_heads
+        return True if same else keep("the tree changed after it was judged")
+    if why:
+        return keep(why)
+    code, why = _merge_keep(path, merge_heads, stages)
+    if code == "unreadable":
+        decision.update(_blind(path, why))
+        return False
+    if code:
+        return keep(why)
+    unmerged = _git_ok(path, ["ls-files", "-u", "-z"]) if merge_heads else ""
     scanned = _head_of(path)
-    code, why = _leaks(path, scanned, untracked, changed, staged)
+    code, why = _leaks(path, scanned, untracked, changed, staged, [name for name, _at, _sha in stages])
     if code == "unreadable":
         decision.update(_blind(path, why))
         return False
@@ -4235,7 +4398,7 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
         return keep(why)
     tree, index_tree = _state_tree(path, excludes), _index_tree(path)
     head = _git_ok(path, ["rev-parse", "HEAD", "HEAD^{tree}"])
-    if tree is None or index_tree is None or head is None or len(head.split()) != 2:
+    if tree is None or index_tree is None or unmerged is None or head is None or len(head.split()) != 2:
         return keep("could not read the dirty state to archive")
     head_commit, head_tree = head.split()
     if head_commit != scanned:
@@ -4246,27 +4409,31 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
         return False
     if code:
         return keep(why)
-    if tree == head_tree and index_tree == head_tree:
+    state_words = _state_words(tree, index_tree, merge_heads, unmerged)
+    if tree == head_tree and index_tree == head_tree and not merge_heads:
         decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
-        decision["archive_state"] = "%s %s" % (tree, index_tree)
+        decision["archive_state"] = state_words
         return True
     branch = decision["archive_branch"]
-    parents = ["-p", head_commit]
+    parents, index_commit = ["-p", head_commit], ""
     if index_tree != head_tree:  # the staged blobs are not in the files on disk: keep them as a second parent
         staged_commit = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", index_tree, "-p", head_commit, "-m",
                                        "Staged state of %s, archived by the janitor sweep" % branch], ARCHIVE_IDENT)
         if not staged_commit or not staged_commit.strip():
             return keep("could not write the archive commit")
-        parents += ["-p", staged_commit.strip()]
-    made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, *parents, "-m",
-                          "Dirty state of %s, archived by the janitor sweep before the tree was removed" % branch],
-                   ARCHIVE_IDENT)
+        index_commit = staged_commit.strip()
+        parents += ["-p", index_commit]
+    for merged in merge_heads:
+        parents += ["-p", merged]
+    message = (_merge_message(path, branch, head_commit, merge_heads, index_commit, stages) if merge_heads
+               else "Dirty state of %s, archived by the janitor sweep before the tree was removed" % branch)
+    made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, *parents, "-m", message], ARCHIVE_IDENT)
     if not made or not made.strip():
         return keep("could not write the archive commit")
     shown, why = _push_archive(path, branch, made.strip())
     if shown is None:
         return keep(why)
-    decision.update(archive_ref=shown, archive_state="%s %s" % (tree, index_tree),
+    decision.update(archive_ref=shown, archive_state=state_words,
                     reason="removable: dirty tree archived to %s, then removed" % shown)
     return True
 
