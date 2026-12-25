@@ -120,7 +120,8 @@ def exclude_patterns():
 
 def changed_paths_default():
     """The changed_paths default the step uses when the caller omits it, read from action.yml."""
-    return re.search(r"changed_paths:.*?\n    default: \"([^\"]*)\"", text, re.S).group(1)
+    with open(os.path.join(HERE, "action.yml"), encoding="utf-8") as f:  # its own read: cases below rebind `text`
+        return re.search(r"changed_paths:.*?\n    default: \"([^\"]*)\"", f.read(), re.S).group(1)
 
 
 def make_repo(d, base, change, on_main=False):
