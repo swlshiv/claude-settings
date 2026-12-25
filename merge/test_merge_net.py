@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
 
@@ -619,6 +620,35 @@ class GhApiBudget(tm.Env):
         got = merge.wait_pushed_head(h, 7, {"head": prior, "branch": "feat", "base": "main"}, want=pushed)
         self.assertIsNotNone(got, "the poll ended with no read before it, although GitHub shows the pushed head")
         self.assertEqual(got["head"], pushed, "the poll returned a head other than the pushed one")
+
+    def claimed_head_stop(self, host, want):
+        """wait_claimed_head for the head `want`. -> the Stop it ends with."""
+        with self.assertRaises(merge.Stop) as got:
+            merge.wait_claimed_head(host, 7, want, "feat")
+        return got.exception
+
+    def test_a_claimed_head_wait_that_ends_on_a_failed_read_says_run_again(self):
+        for kind in ("unknown", "network"):
+            with self.subTest(kind):
+                h = self.gh_host()
+                h.cwd = self.co
+                if kind == "unknown":
+                    h.cwd = tempfile.mkdtemp(dir=self.co)  # its own repo with no origin, so the read of origin fails
+                    subprocess.run(["git", "init", "-q", h.cwd], check=True)
+                else:
+                    info = h.pr(7)
+                    h.pr = unittest.mock.Mock(side_effect=[info, merge.NetStop("the pull request read failed")])
+                stop = self.claimed_head_stop(h, "0" * 40)
+                self.assertIsInstance(stop, merge.UnknownStop if kind == "unknown" else merge.NetStop, "scope: the wait did not end on a failed read: " + str(stop))
+                self.assertIn("Run again: it merges the pushed head", str(stop), "a failed read left the pushed head mergeable, but the stop does not say to run again")
+
+    def test_a_claimed_head_wait_that_ends_on_a_refusal_does_not_say_run_again(self):
+        h = self.gh_host()
+        h.cwd = self.co
+        stop = self.claimed_head_stop(h, "0" * 40)  # origin's feat holds another head: a refusal, not a failed read
+        self.assertIn("moved on origin", str(stop), "scope: the wait did not end on the moved branch")
+        self.assertIn("The claim stays on feat", str(stop), "scope: the refusal does not say where the claim is")
+        self.assertNotIn("Run again", str(stop), "a refusal told the reader to run again, which would merge a head the refusal ruled out")
 
     def test_a_reply_with_a_header_block_and_no_budget_header_makes_the_next_bulk_read_go_out(self):  # pins the head: an unknown budget never refuses
         self.budget(100, 15000)

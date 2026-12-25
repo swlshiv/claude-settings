@@ -660,6 +660,28 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(self.calls["delete"], 2)
         self.assertEqual(self.pauses, RATE_LADDER[:1])
 
+    def release_after_a_5xx_delete(self, *reread):
+        """A release whose DELETE answers a 5xx once; `reread` is what the lock ref reads before a resend. -> the printed text."""
+        self.reply("lock-read", (0, "tok"), reread)
+        self.reply("lock-commit-read", self.LIVE)
+        self.reply("delete", (1, self.LOCK_5XX), (0, ""))
+        return release_out(self, self.lock(), "tok")
+
+    def test_a_5xx_on_the_release_delete_is_resent_while_the_ref_holds_this_runs_token(self):
+        out = self.release_after_a_5xx_delete(0, "tok")
+        self.assertEqual(self.calls["delete"], 2, "the delete was not resent although the ref still held this run's token: " + out)
+        self.assertNotIn("the lock release failed", out, "the resent delete landed, yet the release reported a failure")
+
+    def test_a_5xx_on_the_release_delete_of_a_ref_now_gone_is_done_with_no_resend(self):
+        out = self.release_after_a_5xx_delete(1, "gh: Not Found (HTTP 404)")
+        self.assertEqual(self.calls["delete"], 1, "the delete was resent although the ref was gone: " + out)
+        self.assertNotIn("the lock release failed", out, "the delete landed, yet the release reported a failure")
+
+    def test_a_5xx_on_the_release_delete_of_a_ref_another_run_now_holds_is_never_resent(self):
+        out = self.release_after_a_5xx_delete(0, self.NEW)
+        self.assertEqual(self.calls["delete"], 1, "the delete was resent although another run held the ref, so it could remove that run's lock: " + out)
+        self.assertNotIn("the lock release failed", out, "this run's lock is off the ref, yet the release reported a failure")
+
     # a 404 inside a rate-limit text is no "ref gone"; a lock read that cannot finish is a NetStop; a wait prints a line.
     RATE_404_ID = RATE_API_403.replace("309471439", "4040404")  # the user id holds "404": a rate limit a bare "404" check reads as gone
     LOCK_5XX = '{"message":"Server Error"}gh: Server Error (HTTP 502)'  # gh's own 5xx line after the body, as GH_API_TAIL reads it
