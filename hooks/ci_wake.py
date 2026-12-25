@@ -91,7 +91,9 @@ background one when a group run shows or it wakes on a drop). On that base a PR 
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read), and neither does a merge commit that starts no
-watched push run (`no_run_can_start`, after the config read). The merge commit's sha holds one per-sha lock, so a
+watched push run (`no_run_can_start`, after the config read): its own files start none, and either the base's tip starts none or
+the head of the push that covers it does (`main_run_covering`, asked only when the tip does start one; no head listed yet
+keeps the watch). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
 merge tool leaves it out of its verdict, so a hung one holds no wake). A failed job in a run that goes on ends nothing: the merge tool
@@ -101,11 +103,12 @@ this watch. Before the wait it reads merge.ignoreChecks from the merge config on
 so a green pages run never stands in for the checks run) in this process and exits 2 with its
 line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, carried and superseded, which exit
 0 with no output. A green verdict wakes once, with its line. No `CI` line starts it, so the Stop check's CI wait is neither
-closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
+closed nor opened by it. An unknown that says a run is still going (a run of the push, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
-`pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
+`pauses` schedule until a push run shows, then once more at once; a merge commit that lists no push run is, from the second such list on, also asked each pause
+for the run that covers it, at one runs read per event of events.json and one compare read), one status read and one view per push run, then the
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
@@ -908,7 +911,7 @@ def checks_missing(runs, cwd):
             and not any(judge(merge, runs)) and has_workflows(checkout_root(cwd)))
 
 
-def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
+def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False, cover=None):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
     A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
     While no run that ran is judged, list again, `pauses` apart; the last pause ends at the deadline, with one list there. After the first run that ran is judged,
@@ -921,16 +924,19 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     Runs that `settled` does not accept (draft-era runs only) end no wait and start no at-once re-list: the lists follow `pauses`,
     each run is viewed once, and the deadline ends in Unknown. The rollup job's name is merge.py ROLLUP_JOB, read from the runs' own jobs; whether the
     checkout defines it is read from its workflow files (`defines_job`): no GitHub read.
-    push: the sha is a merge commit on main (watch_merge). A run that ends skipped is a run there (a push-skip run: the merge
+    push: the sha is a merge commit on main (watch_merge). Only a run of event `push` counts there, in each list. A run that ends skipped is a run there (a push-skip run: the merge
     tool judges it `no verdict`), and `push_done` ends the wait in place of `settled`. The deadline then ends in Unknown.
     ignore: the run names merge.ignoreChecks holds (the pages run). Such a run is no run here: it is neither listed for a view nor waited on, so a pages run that hangs holds no
     wake, and the merge tool leaves it out of its verdict the same way.
     any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait.
-    A settled head that `checks_missing` accepts ends in Unknown (not for a push)."""
+    A settled head that `checks_missing` accepts ends in Unknown (not for a push).
+    cover: -> (head sha, why) of the run that covers `sha` (merge.py `main_run_covering`). It is asked from the second list that shows no run (for a push, no push run), once per pause; a head it names is listed and watched in place of `sha`,
+    and the wait ends after that one watch: the caller's verdict then reads the covering run until it completes."""
     extra = ["-R", repo] if repo else []
     list_args = ["run", "list", "--commit", sha, "--limit", "100", *extra, "--json", RUN_FIELDS]
     gaps = pauses()
     seen, viewed, relisted, failed_early = set(), [], False, False
+    empty, why, covered = 0, "", False
     while True:
         try:
             listed = gh_json(list_args, cwd, deadline=deadline)
@@ -939,7 +945,16 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
                 return viewed   # the at-once re-list failed: a red run stays red, whatever the list hid
             raise   # no run judged yet, or the judged runs are not red: a green line would claim the unread list passed
         skipped = () if push else ("skipped",)
-        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore]
+        # A merge commit also lists its queue's merge_group run, which is no run of the push: main_run_verdict judges event `push` alone.
+        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore and (not push or r.get("event") == "push")]
+        if cover and not runs and not seen:
+            empty += 1
+            if empty > 1:   # the first empty list is the usual one of a run that has not shown yet
+                head, why = cover()
+                if head:
+                    list_args[list_args.index(sha)] = head
+                    cover, covered = None, True
+                    continue
         live = {r["name"] for r in runs if r["conclusion"] != "cancelled"}
         fresh = [r for r in runs if r["databaseId"] not in seen
                  and not (r["conclusion"] == "cancelled" and r["name"] in live)]   # a cancelled twin: judge_runs reads the run that ran
@@ -957,6 +972,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
         seen.update(r["databaseId"] for r in fresh)
         ran = [r for r in got if r.get("conclusion") not in skipped]   # it ended skipped: no run
         viewed = ran + viewed   # newest first: gh lists newest first, and a later list shows newer runs
+        if covered and viewed:
+            return viewed   # the covering run has been watched once: the verdict says whether it still goes, and the caller reads that again
         done = push_done if push else (lambda got_runs, _cwd: bool(got_runs)) if any_run else settled
         if ran and not relisted and done(viewed, cwd):
             relisted = True
@@ -968,7 +985,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
         left = deadline - time.monotonic()
         if left <= 0:
             # a viewed run left unsettled: on a defining checkout only, or for a push, a run still going
-            raise Unknown("the push run is still going" if push and viewed else "no run with a passed rollup job yet" if viewed else "no run yet")
+            raise Unknown("the push run is still going" if push and viewed else "no run with a passed rollup job yet" if viewed else f"no run yet ({why})" if why else "no run yet")
         time.sleep(min(next(gaps), left))
 
 
@@ -1530,9 +1547,16 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
-        if no_run_can_start(sha, cwd, pr.get("baseRefName") or MERGE_BASE_DEFAULT, merged=True, ignore=set(ignore)):
-            return None   # no push to the base starts a run that the verdict reads
-        wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore))
+        base = pr.get("baseRefName") or MERGE_BASE_DEFAULT
+        starts_none = lambda rev: no_run_can_start(rev, cwd, base, merged=True, ignore=set(ignore))
+        if starts_none(sha):
+            # a later merge of the same push may start the run that covers this one; the base's tip (fetched above) is read first, so a repo with no push run costs no API read
+            if starts_none("refs/remotes/origin/" + base):
+                return None   # no push to the base starts a run that the verdict reads
+            head = merge.main_run_covering(sha, cwd, ignore)[0]
+            if head and starts_none(head):
+                return None
+        wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore), cover=lambda: merge.main_run_covering(sha, cwd, ignore))
         gaps = pauses()
         while True:
             # A fresh Host each read: Host memoizes its GETs, so a kept one would answer the same run state again.
