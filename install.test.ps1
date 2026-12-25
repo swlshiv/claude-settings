@@ -1028,6 +1028,28 @@ try {
     $hwBareStamp = ($null -ne $hwText) -and (($hwText -match '\$\(date\)') -or ($hwText -match 'date \+%Y-%m-%dT%H:%M:%S\)'))
     Check "hookwrite1: the post-merge hook writes no date stamp without the zone offset" (($null -ne $hwText) -and -not $hwBareStamp)
     Check "hookwrite1: the post-merge hook formats its stamps with the zone offset" (($null -ne $hwText) -and ($hwText -match '%:?z|-Iseconds'))
+    # The hook body still puts the clone's settings.json over ~\.claude\settings.json in place, so a pull refreshes the copy.
+    # Read here, not run: the gap note at the end of this file says the hook body is not run by this harness.
+    $hwRefresh = ($null -ne $hwText) -and $hwText.Contains('dest="$cfg/settings.json"') -and $hwText.Contains('put "$repo/settings.json" "$dest"')
+    Check "hookwrite1: the post-merge hook body still refreshes settings.json in place (dest, then put over it)" $hwRefresh
+    # A rerun over a settings.json whose bytes differ from the hash of the last write backs the edited bytes up as
+    # settings.json.bak.<time>.<pid>, then refreshes the file. The rerun stands for install.ps1 run again after a pull.
+    $hwSrcText = [IO.File]::ReadAllText($hwSet)
+    [IO.File]::WriteAllText($hwSet, "{`"edited`": true}`n", $HookUtf8)
+    $env:CLAUDE_SETTINGS_FORCE_COPY = '1'
+    try { $hwRes2 = Invoke-InstallProc (Join-Path $hwMain 'install.ps1') $HwCfg $HwHome $HwLogs }
+    finally { Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue }
+    $hwBak2 = @(Find-ByName $HwCfg $PidBakRe)
+    $hwBakHasEdit = @($hwBak2 | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains('"edited"') }).Count -ge 1
+    Check "hookwrite1: the rerun over an edited settings.json exits 0" ($hwRes2.Exit -eq 0)
+    Check "hookwrite1: the rerun backs the edited bytes up as settings.json.bak.<time>.<pid>" $hwBakHasEdit
+    Check "hookwrite1: the rerun refreshes settings.json to the clone's bytes" ([IO.File]::ReadAllText($hwSet) -eq $hwSrcText)
+    # Now settings.json holds the last write's bytes, so a rerun over it takes no new backup.
+    $hwBakCount2 = $hwBak2.Count
+    $env:CLAUDE_SETTINGS_FORCE_COPY = '1'
+    try { $hwRes3 = Invoke-InstallProc (Join-Path $hwMain 'install.ps1') $HwCfg $HwHome $HwLogs }
+    finally { Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue }
+    Check "hookwrite1: a rerun over an unedited settings.json adds no settings.json.bak.<time>.<pid>" ((@(Find-ByName $HwCfg $PidBakRe).Count) -eq $hwBakCount2)
     if ($hwRes.Exit -ne 0) { Write-Host "  hookwrite1 output: $($hwRes.Text)" }
 } finally {
     Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
