@@ -348,7 +348,7 @@ def _tell(say, text, mode, cpu, memory):
     swap = None
     if memory:
         try:
-            swap = _read_swap_used()
+            swap = _read_swap_used_gb()
         except Exception:
             swap = None
     _wait_row(text if swap is None else "swap %.1f GB used; %s" % (swap, text))
@@ -574,7 +574,7 @@ def _read_memory_critical():
     return level.value >= MACOS_PRESSURE_CRITICAL
 
 
-def _read_swap_used():
+def _read_swap_used_gb():
     """GB of swap a Mac has in use (vm.swapusage, one in-process read), None off a Mac or when unread. It judges nothing."""
     if sys.platform != "darwin" or is_cloud():
         return None
