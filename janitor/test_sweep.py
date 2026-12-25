@@ -16465,8 +16465,12 @@ class OwnAgentLockTests(unittest.TestCase):
         self.assertEqual(decision["action"], "keep", "reaped a tree idle 5 min: %s" % decision["reason"])
         self.assertFalse(decision.get("unlock"))
 
-    def test_a_live_lock_holder_that_is_not_an_ancestor_keeps(self):
-        # Green today: a lock on a live child is kept. The child is not in this process's ancestry.
+    def later_child(self):
+        """A live child of this process that started well over one clock step after it (POSIX reads
+        start times in whole seconds). Under a fake parent read its pid is a reused parent number."""
+        started = this_process_start_ms()
+        while time.time() * 1000 - started < 3000:
+            time.sleep(0.05)  # time-pinned-ok: the child needs a later OS start time, which only real time gives
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
@@ -16476,21 +16480,37 @@ class OwnAgentLockTests(unittest.TestCase):
             child.wait(timeout=10)
 
         self.addCleanup(reap_child)
-        require(child.poll() is None, "the child exited before the lock")
+        require(child.poll() is None, "the child exited before the case used it")
         require(child.pid not in (os.getpid(), os.getppid()), "the child is an ancestor")
+        later = guard._process_start_ms(child.pid)
+        require(isinstance(later, int) and later - started >= 2000, "the child did not start later: %r" % later)
+        return child
+
+    def assert_kept_with_the_lock_alone(self, root, path, parents, message):
+        """The sweep, reading parents from PARENTS alone, keeps the tree as `locked: <reason>`."""
+        entry = self.entry_for(root, path)
+        with mock.patch.object(sweep, "_parent_pid", parents.get):
+            decision = sweep.decide_worktree(root, entry)
+        self.assertEqual((decision["action"], decision["reason"]),
+                         ("keep", "locked: " + entry["locked_reason"]), message)
+
+    def test_a_live_lock_holder_that_is_not_an_ancestor_keeps(self):
+        # The parent read is faked in every arm, so no verdict rests on the runner's process tree.
+        child = self.later_child()
         root, path = self.own_lock_tree("child", child.pid)
-        decision = sweep.decide_worktree(root, self.entry_for(root, path))
-        self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "locked: " + self.entry_for(root, path)["locked_reason"],
-                         "kept for another reason, or a live holder gained words")
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait(timeout=60)
         with self.subTest(arm="the parent has ended, as Windows shows it"):
-            ended = subprocess.Popen([sys.executable, "-c", ""])
-            ended.wait(timeout=60)
-            with mock.patch.object(sweep, "_parent_pid", {os.getpid(): ended.pid}.get):
-                decision = sweep.decide_worktree(root, self.entry_for(root, path))
-            self.assertEqual((decision["action"], decision["reason"]),
-                             ("keep", "locked: " + self.entry_for(root, path)["locked_reason"]),
-                             "an ended parent was reported as a failed read")
+            self.assert_kept_with_the_lock_alone(root, path, {os.getpid(): ended.pid},
+                                                 "kept for another reason, or a live holder gained words")
+        with self.subTest(arm="the holder has the ended parent's number"):
+            self.assert_kept_with_the_lock_alone(root, path, {os.getpid(): child.pid},
+                                                 "a holder that started after its child was taken for the parent")
+        with self.subTest(arm="the climb passes through a reused number"):
+            older_root, older_path = self.own_lock_tree("through", os.getppid())
+            self.assert_kept_with_the_lock_alone(
+                older_root, older_path, {os.getpid(): child.pid, child.pid: os.getppid()},
+                "the climb went past a parent that started after its child")
 
     def test_an_unreadable_ancestor_read_keeps_the_own_lock(self):
         # Red on the positive arm today (kept as "locked: ..."). The negative arm keeps today, but the
@@ -16505,6 +16525,20 @@ class OwnAgentLockTests(unittest.TestCase):
                 decision = sweep.decide_worktree(root, entry)
             self.assertTrue(read.called, "the ancestor read was never made")
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable ancestor: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_PARENT, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the start time of a parent cannot tell"):
+            between = self.later_child()
+            parents = {os.getpid(): between.pid, between.pid: os.getppid()}
+            real = sweep.git_reads._process_start_ms
+
+            def start(pid):
+                return sweep.git_reads.PROCESS_START_UNREADABLE if pid == between.pid else real(pid)
+
+            with mock.patch.object(sweep, "_parent_pid", parents.get), \
+                    mock.patch.object(sweep.git_reads, "_process_start_ms", side_effect=start):
+                decision = sweep.decide_worktree(root, entry)
+            self.assertEqual(decision["action"], "keep", "reaped past an unreadable start: %s" % decision["reason"])
             self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
             self.assertIn(sweep.NO_PARENT, decision["reason"], "the line does not say which read failed")
         with self.subTest(arm="the merged read fails"):
