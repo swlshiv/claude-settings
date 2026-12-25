@@ -72,7 +72,7 @@ LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
 LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
 REACHED_SUITE = "hooks/test_checks_never_raise.py"  # a reached suite: its Linux command names the changed modules after `--modules`
 EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
-EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (cases: false in suite-seconds.json) that owes a ci-pending red
+EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (listed in suite-seconds.json), edited
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
@@ -735,8 +735,7 @@ class LegsMatrix(unittest.TestCase):
         self.assertEqual(out.get("any"), "true")
 
     def test_an_edited_long_linux_file_keeps_its_linux_entry(self):
-        """An edited long Linux file keeps its ubuntu-latest entry. hooks/test_ci_wake.py runs whole on Linux (cases: false in
-        suite-seconds.json), so a ci-pending red on it can be proven only when its Linux entry runs."""
+        """An edited long Linux file keeps its ubuntu-latest entry: the draft run runs the file whole only when that entry runs."""
         sel = selector_outputs([], [], [EDITED_LONG_LINUX])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
