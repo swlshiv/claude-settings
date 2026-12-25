@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T04:05:50-06:00",
+ "id": "limits-line-vs-ruling-check",
+ "title": "Flag a record's new Limits line that leaves part of the owner's ruling unbuilt",
+ "why": "Part of a ruling can stay unbuilt and nobody tells the owner.",
+ "source": "Title lane, 04:05 CST Dec 25.",
+ "note": "PR 5766 left duplicate repo short names unbuilt under Limits in docs/decisions/session-title-status.md; session-mailbox and shiv-mac both show sm. The title lane fixes that and adds the debt record."
+}
