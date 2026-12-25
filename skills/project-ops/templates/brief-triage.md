@@ -1,3 +1,4 @@
+Standing brief: triage for {{repo}}.
 Grant: <owner words that set up the standing build, as the coordinator relays them>, <time>
 Triage brief: {{repo}}. Record branch: {{record_branch}}.
 
