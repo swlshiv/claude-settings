@@ -1175,6 +1175,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
             if not own_lock:
                 unread = (_unread_lock_start(holder) if stale_agent_lock is None
                           else NO_PARENT if own is None or host_ours is None
+                          else NO_IDLE if own is True and lock_idle is None
                           else NO_MERGED if ready is None else None)
                 return {"path": path, "action": "keep",
                         "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}
@@ -3389,9 +3390,15 @@ def _drop_marker_of_intact_tree(path: str, marker: str, before):
 _LOCK_UNREADABLE = object()
 
 
-def _archive_stays(decision: dict) -> str:
-    """The end of a keep's reason for a tree already archived: where the archive is, else nothing."""
-    return "; the archive stays at %s" % decision["archive_ref"] if decision.get("archive_ref") else ""
+def _name_archive(decision: dict):
+    """End the reason of a keep for a tree already archived with where the archive is. The one home of
+    those words: the sweep pass and `remove_worktree` call it on their final DECISION, and a second
+    call adds nothing."""
+    if decision["action"] != "keep" or not decision.get("archive_ref"):
+        return
+    words = "; the archive stays at %s" % decision["archive_ref"]
+    if not decision["reason"].endswith(words):
+        decision["reason"] += words
 
 
 def _lock_unlockable(root: str, path: str, decision: dict):
@@ -3415,7 +3422,7 @@ def _lock_unlockable(root: str, path: str, decision: dict):
     decision.pop("unlock", None)
     decision["action"] = "keep"
     decision["reason"] = ("unreadable-subject: " + NO_LOCK if reason is _LOCK_UNREADABLE
-                          else "locked: %s" % reason) + _archive_stays(decision)
+                          else "locked: %s" % reason)
     return False
 
 
@@ -3488,14 +3495,18 @@ def relock_worktree(root: str, path: str, decision: dict):
 
 
 def remove_worktree(root: str, path: str, decision: dict):
+    _remove_worktree(root, path, decision)
+    _name_archive(decision)
+
+
+def _remove_worktree(root: str, path: str, decision: dict):
     if decision.get("force_dirty") and not dirty_tree_unchanged(root, path, decision):
-        decision.update(action="keep", reason="dirty: the tree changed after the archive" + _archive_stays(decision))
+        decision.update(action="keep", reason="dirty: the tree changed after the archive")
         for key in ("dirty_plan", "force_dirty"):
             decision.pop(key, None)
         return
     if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:
-        decision.update(action="keep", reason="unpushed: HEAD moved after the archive; the archive stays at %s"
-                        % decision.get("archive_ref"))
+        decision.update(action="keep", reason="unpushed: HEAD moved after the archive")
         return
     if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
@@ -3505,7 +3516,7 @@ def remove_worktree(root: str, path: str, decision: dict):
     if hidden:
         if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
             decision["relocked"] = relock_worktree(root, path, decision)
-        decision.update(action="keep", reason=hidden["reason"] + _archive_stays(decision))
+        decision.update(action="keep", reason=hidden["reason"])
         for key in ("dirty_plan", "force_dirty"):
             decision.pop(key, None)
         return
@@ -4307,8 +4318,6 @@ def _archive_unpushed(path: str, decision: dict, judge_again):
     decision.update(again, archive_ref=ref)
     if again["action"] == "reap":
         decision.update(unpushed_head=sha, reason="removable: unpushed commits archived to %s, then removed" % ref)
-    else:
-        decision["reason"] += "; the archive stays at %s" % ref
 
 
 def archive_own_tree(where: str, entry: dict):
@@ -5269,6 +5278,7 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
                     # holder's session now, last before the delete, so the branch cut can use it.
                     holder_sessions[entry["path"]] = git_reads.worktree_live_session(entry["path"])
                 remove_worktree(root, entry["path"], decision)
+        _name_archive(decision)  # a keep from any step above: an archive, the deadline or the removal
         gone = decision["action"] == "reap"
         gone = gone and not decision.get("error")
         if gone:
@@ -5450,7 +5460,7 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
                 line += "  [ERROR: %s]" % b["error"]
             print(line, file=out)
         for w in result["worktrees"]:
-            worktree_counts[(w["action"], w["reason"].split(":", 1)[0])] += 1
+            worktree_counts[(w["action"], w["reason"].split(":", 1)[0].split(";", 1)[0])] += 1
             tag = "REAP" if w["action"] == "reap" else "KEEP"
             line = "  worktree  %-4s %-60s %s" % (tag, w["path"], w["reason"])
             if w.get("error"):
@@ -5499,6 +5509,8 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
               file=out)
     elif unscanned:
         print("  leftover folders: %s" % unscanned, file=out)
+    elif any(r.get("refused") for r in results) and not sum(husk_counts.values()):
+        print("  leftover folders: unknown (a refused repository was not scanned)", file=out)
     else:
         print("  leftover folders: %d, kept: %d"
               % (husk_counts["husk"], husk_counts["keep"]), file=out)
