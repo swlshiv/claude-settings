@@ -5279,7 +5279,8 @@ def folder_case(command):
             in_repo(PUSH_GREEN, REPO_CLONE), in_repo(dict(PUSH_GREEN, databaseId=934, headSha=TWIN_SHA), REPO_TWIN)]
     green = merge_tool_outcome("RUN_GREEN")
     env = verdict_env(green, merge_line(green))
-    payload = dict(bash(command.replace("{base}", base)), cwd=os.path.join(base, "session"))
+    # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
+    payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
     res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
                    launcher=VERDICT_LAUNCHER if "4399" in command else None)
     return res, env
