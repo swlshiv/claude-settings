@@ -3,7 +3,7 @@
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
 
-Not deployed; the deploy needs the owner's grant. Nothing here has run under wrangler.
+Deployed for a test page only (decision `page-moves-off-claude-artifacts`, "The live test"). Each later deploy needs the owner's grant.
 
 ## Files
 
@@ -112,7 +112,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the read App's installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). These store reads do not use the raw host: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
-- Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not run under wrangler.
+- Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not checked on the live Worker.
 
 ## Design rules
 

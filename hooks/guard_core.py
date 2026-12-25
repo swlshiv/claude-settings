@@ -2446,19 +2446,22 @@ def set_override_context(session_id, agent_id, cwd=None, transcript=None, hook=N
     _override_hook = hook if isinstance(hook, str) else None
 
 
-def set_override_veto(veto) -> None:
+def set_override_veto(veto, by_rule=None) -> None:
     """Register the test judge() builds for this call: veto() is true when the call holds an act no
-    override lifts. Until it is set, no refusal is liftable."""
-    global _override_veto
+    override lifts. Until it is set, no refusal is liftable. `by_rule` maps a rule id to the test its own
+    refusals read in place of `veto`."""
+    global _override_veto, _override_veto_by_rule
     _override_veto = veto
+    _override_veto_by_rule = by_rule or {}
 
 
 _override_veto = lambda: True  # noqa: E731 - fail closed until judge() registers its own
+_override_veto_by_rule: dict = {}
 
 
-def _vetoed() -> bool:
+def _vetoed(rule=None) -> bool:
     try:
-        return bool(_override_veto())
+        return bool(_override_veto_by_rule.get(rule, _override_veto)())
     except Exception:
         return True  # a veto that cannot be read is a veto: the refusal stands
 
@@ -2518,7 +2521,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     start's rules, the load brake's); any other outcome exits as before. The caller then prints the lift notice.
     context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
-    vetoed = _vetoed()
+    vetoed = _vetoed(rule)
     if not vetoed:
         try:  # an import or read failure is no override: the refusal stands
             import override

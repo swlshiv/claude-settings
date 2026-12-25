@@ -51,7 +51,7 @@ class Host:
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `once`: no retry at all, a rate limit included.
         `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait (before_wait runs one) never sees it
+        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait never sees it
         raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
