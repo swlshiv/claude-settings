@@ -17,10 +17,12 @@ The contract the cases hold.
     at it) and page-item-design (check_designs.mjs on a copy of page.html that holds each mockup's bytes at its commit, once
     per item, on the item as the batch leaves it). An unreadable transcript, and a picture check that cannot run, allow the
     write and print a line.
-  Then the item-question review, call_judge.review_page_writes on the items the batch writes, never the reply review: one
-    model call for a batch with a question, none for another, once however often the push is retried, after the lease
-    check. A refusal carries the review's rule name (question-judge) and reason, and an owner override lifts it once. A
-    judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it through.
+  Then the model review, call_judge.review_page_writes on the item questions the batch writes and its replies to items
+    and asks: one model call for a batch with either, none for another, once however often the push is retried, after the
+    lease check. An ask's reply is judged beside the ask's `text` as the store holds it at --tip. A refusal carries the
+    review's rule name (question-judge, or page-reply-in-proportion for a reply) and reason, and an owner override lifts
+    it once. A judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it
+    through.
 
 Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
@@ -1717,28 +1719,37 @@ class QuestionReview(StoreCase):
         self.assertIn(REASON, done.stdout + done.stderr, "the review's reason is lost")
 
     def test_an_allowed_review_writes_after_one_call_and_a_batch_with_no_question_makes_none(self):
-        new = self.assertWrote(self.store([question(1), question(2, "Which wood is the shed door?"),
-                                           write("update", "items/item-0001", {"reply": "Painted it blue."})]))
+        note, on_item, on_ask = "Is the blue one washable?", "Yes, it washes clean.", "The shed door is next."
+        new = self.assertWrote(self.store([
+            question(1), question(2, "Which wood is the shed door?"),
+            write("update", "items/item-0001", {"reply": on_item, "lastAnswer": {"at": WHEN, "note": note}}),
+            write("update", "asks/ask-1", {"reply": on_ask, "answered": WHEN})]))
+        self.assertEqual(self.doc("items/item-0001")["reply"], on_item, "a passed reply to an item was not written")
+        self.assertEqual(self.doc("asks/ask-1")["reply"], on_ask, "a passed reply to an ask was not written")
         calls = self.model_calls()
-        self.assertEqual(len(calls), 1, "not one model call for one batch with questions")
+        self.assertEqual(len(calls), 1, "not one model call for one batch with questions and replies")
         self.assertIn(ASKED, calls[0])
         self.assertIn("Which wood is the shed door?", calls[0], "the one call did not read every question")
-        self.assertNotIn(call_judge.REPLY_PROMPT.split("%s")[0], calls[0], "the writer ran the reply review")
+        for words in (on_item, note, on_ask, "What is next"):
+            self.assertIn(words, calls[0], "the one call did not read the replies and the owner's words")
         self.answer_model(FLAG)
         rank = self.assertWrote(self.store([write("update", "items/item-0002", {"rank": 1, "rankWhy": "next"})], tip=new),
                                 parent=new)
-        self.assertWrote(self.store([write("update", "items/item-0002", {"reply": "Oak."})], tip=rank), parent=rank)
-        self.assertEqual(len(self.model_calls()), 1, "a batch with no question called the model")
+        self.assertWrote(self.store([write("update", "asks/ask-1", {"owner": ME})], tip=rank), parent=rank)
+        self.assertEqual(len(self.model_calls()), 1, "a batch with no question and no reply called the model")
+
+    def typed_override(self, rule):
+        """The owner's typed line, through the hook Claude Code runs on it: it binds only to a refusal the log holds."""
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": ME, "cwd": self.clone,
+                   "prompt": "override " + rule}
+        done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
 
     def test_an_override_lets_the_refused_write_through_once(self):
         self.answer_model(FLAG)
         self.assertRefused(self.store([question(1)]), call_judge.QUESTION_RULE)
-        # The owner's typed line, through the hook Claude Code runs on it: it binds only to a refusal the log holds.
-        payload = {"hook_event_name": "UserPromptSubmit", "session_id": ME, "cwd": self.clone,
-                   "prompt": "override " + call_judge.QUESTION_RULE}
-        done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
-                              capture_output=True, text=True, timeout=120)
-        self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
+        self.typed_override(call_judge.QUESTION_RULE)
         # A write the remote rejects did not happen: the grant is given back, and the owner types nothing again.
         hook = self.refuse_pushes(self.bare)
         self.assertRefused(self.store([question(1)]), "push")
@@ -1746,6 +1757,40 @@ class QuestionReview(StoreCase):
         new = self.assertWrote(self.store([question(1)]))
         self.assertEqual(len(self.model_calls()), 3, "the override skipped the review")
         self.assertRefused(self.store([question(2)], tip=new), call_judge.QUESTION_RULE, at=new)
+        said = [write("update", "items/item-0002", {"reply": "Oak."})]
+        self.assertRefused(self.store(said, tip=new), call_judge.REPLY_RULE, at=new)
+        self.typed_override(call_judge.REPLY_RULE)
+        lifted = self.assertWrote(self.store(said, tip=new), parent=new)
+        self.assertRefused(self.store([write("update", "items/item-0002", {"reply": "Pine."})], tip=lifted),
+                           call_judge.REPLY_RULE, at=lifted)
+
+    def assertReplyRefused(self, path, fields):
+        """The reply passes under an allowing model, and under a refusing one moves no branch."""
+        passed = self.assertWrote(self.store([write("update", path, fields)]))
+        self.answer_model(FLAG)
+        done = self.store([write("update", path, dict(fields, reply="A second, far longer answer."))], tip=passed)
+        self.assertRefused(done, call_judge.REPLY_RULE, at=passed)
+        said = done.stdout + done.stderr
+        self.assertIn(REASON, said, "the review's reason is lost")
+        self.assertIn(call_judge.REPLY_CITE, said, "the refusal does not cite the reply rule's record")
+
+    def test_a_refused_reply_to_an_item_moves_no_branch(self):
+        self.assertReplyRefused("items/item-0001", {"reply": "Painted it blue.",
+                                                    "lastAnswer": {"at": WHEN, "note": "Which colour?"}})
+
+    def test_a_refused_reply_to_an_ask_moves_no_branch(self):
+        self.assertReplyRefused("asks/ask-1", {"reply": "The shed door.", "answered": WHEN})
+
+    def test_the_review_of_an_ask_reply_reads_the_owners_words_from_the_store_at_the_tip(self):
+        # The ask lands after the clone, and this session has no transcript: only the store at --tip holds his words.
+        words = "Which roller fits the shed wall?"
+        self.elsewhere("asks/ask-2", {"id": "ask-2", "at": WHEN, "text": words})
+        self.git(self.seeder, "push", "-q", "origin", STORE)
+        held = self.tip()
+        self.assertWrote(self.store([write("update", "asks/ask-2", {"reply": "The wide one."})], tip=held), parent=held)
+        calls = self.model_calls()
+        self.assertEqual(len(calls), 1, "the reply to the ask was not reviewed")
+        self.assertIn(words, calls[0], "the review did not get the owner's words the store holds")
 
     def test_a_judge_that_fails_refuses_with_the_alert_and_an_unvetted_line_writes_with_it(self):
         self.answer_model("fail")
