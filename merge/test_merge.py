@@ -1188,6 +1188,7 @@ class Flow(Env):
                 self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
                 self.assertEqual(set_codes(out + err), [] if rival_holds else ["fin"], "the title line of the after-merge run is wrong:\n" + out + err)
                 if not rival_holds:
+                    self.assertIn("Write the words fresh", out + err, "the `fin` line, after a merge, does not ask for fresh words")
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
                     self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
@@ -1468,6 +1469,9 @@ class ConfirmHead(Env):
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
                     if i != 1:
                         self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
+                        # Owner, card 1400, 04:06 CST Dec 25, 2026: an enqueue changes no words.
+                        self.assertNotIn("Write the words fresh", out + err, "the `mq` line asks for fresh words")
+                        self.assertRegex(out + err, r"(?i)\bkeep\b(?: [\w`]+){0,3} words\b", "the `mq` line does not say to keep the words")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")

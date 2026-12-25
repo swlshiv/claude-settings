@@ -10,6 +10,9 @@ Contract:
 - A work title is `<code> [<repo>] <Kind>: <words>`, and a role title `<code> [<repo>] <Role>`, with `[<repo>-c]` in a
   cloud session. At most 35 characters.
 - The rename check refuses new words or a new kind until the owner types a message or a pull request opens or merges.
+  A rename to or from a role title is always allowed.
+- Words change only then (owner, card 1400, 04:06 CST Dec 25, 2026): the message line and the pull-request lines ask for
+  fresh words; the next-step box, Stop and merge-queue lines say to keep the words and set only the code.
 - A PreToolUse hook of settings.json runs title_status.py on the two rename tools and refuses a wrong title.
 - hooks/local_time.py on UserPromptSubmit: a typed message that ends a `!!` or `??` code prints the rename line, and
   any other typed message of a titled session prints a title check. Each line asks for `bz` with the first tool call.
@@ -124,6 +127,18 @@ class Lines(unittest.TestCase):
             self.assertNotRegex(line, r"\b%s\W{1,5}%s\b" % (repo, short), "the short line holds the short-name table")
         self.assertNotIn("first letter", line, "the short line holds the unlisted-repo rule")
         self.assertNotIn("claude-settings Triage", line, "the short line holds the role conversion")
+
+    def assert_keeps(self, text):
+        """A line that fires on no message and no pull request (owner, card 1400, 04:06 CST Dec 25, 2026)."""
+        self.assertNotIn("Write the words fresh", text, "the line asks for fresh words")
+        self.assertNotRegex(text, r"(?i)do not copy|<new words>", "the line asks for other words")
+        self.assertRegex(text, r"(?i)\bkeep\b(?: [\w`]+){0,3} words\b", "the line does not say to keep the words")
+
+    def assert_code_only(self, text, code):
+        """The one title `text` asks for starts with `code`, or with the repo when `code` is ""."""
+        titles = asked(text)
+        self.assertEqual(len(titles), 1, "the line does not ask for one title: %r" % titles)
+        self.assertRegex(titles[0], r"^%s\[" % re.escape(code + " " if code else ""), "the line asks for another code")
 
     def assert_bz(self, text):
         self.assertRegex(text, r"\bbz\b[^\n]*first tool call|first tool call[^\n]*\bbz\b", "no `bz` with the first tool call")
@@ -247,6 +262,7 @@ class OwnerMessage(Lines):
         self.assertIn("Title code: set this session's title to `", run["out"], "the hook printed no rename line")
         out = output_text(run)
         self.assert_asked(out, code, bz_too=True)
+        self.assertIn("Write the words fresh", out, "the message line does not ask for fresh words")
         self.assertIn("(%s)" % DESKTOP_TOOL, out)
         self.assert_old_only(out, "The old title was `%s`: do not copy its words." % old, old)
         self.assert_form(out, old)
@@ -432,10 +448,9 @@ class WrapUp(Lines):
                 run, text, changed = wrap_up(tool_input, title)
                 self.assertEqual(run["code"], 0, run["err"])
                 self.assertIn(DESKTOP_TOOL, text, run["out"] + run["err"])
-                self.assert_asked(text, want)
-                self.assertIn("The old title was `%s`: do not copy its words." % title, text)
-                self.assertEqual(text.count("Ship It"), 1, "the old words appear a second time")
-                self.assertIn("Write the words fresh from what this session is working on now", text)
+                self.assert_code_only(text, want)
+                self.assertIn("old title was `%s`" % title, text)
+                self.assert_keeps(text)
                 self.assert_form(text, title)
                 self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
         gone = [("!!", "rev [cs] Fix: Older Title", "rev"), ("??", "rev [cs] Fix: Older Title", "rev"),
@@ -444,13 +459,14 @@ class WrapUp(Lines):
             with self.subTest("the ask is gone", code=code, under=under):
                 run, text, changed = wrap_up(done, "%s %s" % (code, x), under=under)
                 self.assertIn(DESKTOP_TOOL, text, run["out"] + run["err"])
-                self.assert_asked(text, want)
-                self.assertIn("The old title was `%s %s`" % (code, x), text)
-                self.assertEqual(text.count("Ship It"), 1, "the old words appear a second time")
+                self.assert_code_only(text, want)
+                self.assertIn("old title was `%s %s`" % (code, x), text)
+                self.assert_keeps(text)
                 self.assert_form(text, "%s %s" % (code, x))
         with self.subTest("the ask is gone from an old-form title"):
             run, text, changed = wrap_up(done, "?? - Ship It - C3")
-            self.assertIn("The old title was `?? - Ship It - C3`", text, run["out"] + run["err"])
+            self.assertIn("old title was `?? - Ship It - C3`", text, run["out"] + run["err"])
+            self.assert_keeps(text)
             self.assert_form(text, "?? - Ship It - C3")
         check = [("already blocked", stuck, "!! " + x), ("already asking", ask, "?? " + x),
                  ("no code", done, x), ("review", done, "rev " + x), ("fin", done, "fin " + x),
@@ -461,15 +477,14 @@ class WrapUp(Lines):
                 self.assertIn("Title check: the old title reads `%s`" % title, text, run["out"] + run["err"])
                 self.assertEqual((asked(text), text.count("Ship It")), ([], 1), "the old words are handed as the title to set")
                 self.assertIn(DESKTOP_TOOL, text)
-                self.assertIn("Write the words fresh from what this session is working on now", text)
+                self.assert_keeps(text)
                 self.assert_form(text, title)
                 self.assertEqual((run["code"], run["children"], changed), (0, [], []), run["err"])
         with self.subTest("the Stop backstop quotes the old `bz` title"):
             with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}):
                 text = load_module().busy_line("bz " + x)
             self.assertIn("`bz %s`" % x, text, "scope: the reason quotes the old title")
-            self.assertIn("Write the words fresh", text, "the Stop reason does not ask for fresh words")
-            self.assertRegex(text, r"(?i)do not copy", "the Stop reason does not say not to copy the old words")
+            self.assert_keeps(text)
         with self.subTest("an agent cannot rename the session it runs in"):
             run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
             self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
@@ -539,8 +554,13 @@ class Cloud(Lines):
                 self.assertIn("%s, session_id `session_abc`" % CLOUD_TOOL, text)
                 held = re.search(r"old title (?:was|reads) `([^`]*)`", text)
                 self.assert_form(text, held.group(1) if held else None, in_cloud=True)
+                if held:
+                    self.assert_keeps(text)
                 if tool_input.get("ask"):
-                    self.assert_asked(text, "??", in_cloud=True)
+                    if held:
+                        self.assert_code_only(text, "??")
+                    else:
+                        self.assert_asked(text, "??", in_cloud=True)
                 else:
                     self.assertEqual(asked(text), [])
 
@@ -594,6 +614,7 @@ class PullRequestOpened(Lines):
                 text = output_of(run).get("additionalContext", "")
                 self.assertEqual((run["code"], set_codes(text)), (0, ["rev"]), "no `rev [` line reached the session: " + run["out"] + run["err"])
                 self.assert_asked(text, "rev")
+                self.assertIn("Write the words fresh", text, "the pull-request line does not ask for fresh words")
                 self.assert_rules(text)
                 self.assertEqual(run["children"], [], "the line cost a process")
                 self.assertIn("at the end of this turn", text)
@@ -613,6 +634,12 @@ class PullRequestOpened(Lines):
             groups = json.load(f)["hooks"]["PostToolUse"]
         rows = [(g.get("matcher"), h.get("if")) for g in groups for h in g["hooks"] if "--pr-opened" in h.get("command", "")]
         self.assertEqual(sorted(rows), [("Bash", "Bash(*create*)"), ("PowerShell", "PowerShell(*create*)")])
+
+
+def queued(prompt, **more):
+    """A message that reached the session while a turn ran (lint/_transcript.py queued_prompt)."""
+    return {"type": "attachment", "isSidechain": False,
+            "attachment": dict({"type": "queued_command", "commandMode": "prompt", "prompt": prompt}, **more)}
 
 
 def result_of(call, text, is_error=False):
@@ -753,6 +780,9 @@ class RenameCheck(unittest.TestCase):
         self.assert_locked("a read of a pull request", last + shell_call("gh pr view 7", URL + "\n"))
         self.assert_locked("an enqueue merges nothing", last + shell_call("~/.claude/bin/merge 7 --confirm",
                                                                           MERGE_ENQUEUED_LINE + "\n"))
+        self.assert_locked("a queued task notification", last + [queued(
+            TASK_NOTIFICATION_TAG + "\n<status>completed</status>\n</task-notification>")])
+        self.assert_locked("a queued peer message", last + [queued("go on", origin={"kind": "peer"})])
         self.assert_locked("a refused rename set no title",
                            last + own_rename("mq [cs] Plumb: Wake Fixes", ok=False))
         cloud = [renamed("mq [cs-c] Plumb: Title Shape")]
@@ -768,6 +798,10 @@ class RenameCheck(unittest.TestCase):
         self.assert_free("a new ending", last, "mq [cs] Plumb: Title Shape - C1")
         self.assert_free("a typed message", last + [user_record("now fix the wake", origin={"kind": "human"},
                                                                 promptSource="typed")])
+        self.assert_free("a role taken", last, "mq [cs] Triage")
+        self.assert_free("a role left", own_rename("mq [cs] Triage - C1"), "mq [cs] Fix: Wake Fixes")
+        self.assert_free("a message typed while a turn ran", last + [queued("now fix the wake", origin={"kind": "human"})])
+        self.assert_free("a queued message with no origin", last + [queued("now fix the wake")])
         self.assert_free("a pull request opened", last + shell_call("gh pr create --draft --title t --body b", URL + "\n"))
         create = {"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "m", "name": "mcp__github__create_pull_request",
