@@ -231,7 +231,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
 .opt { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; text-align: left; }
 @supports (grid-template-rows: subgrid) { .opts { grid-auto-rows: auto; } .opt { grid-row: span 4; grid-template-rows: subgrid; } }
-.opt:hover { border-color: var(--faint); }
+.opt:where(:not(.card.ro .opt)):hover { border-color: var(--faint); }
 .opt input { position: absolute; opacity: 0; pointer-events: none; }
 .opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
 .opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
@@ -339,7 +339,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .card .opts.rows > .opt:first-child { border-radius: var(--r) var(--r) 0 0; }
 .card .opts.rows > .opt:last-child { border-radius: 0 0 var(--r) var(--r); }
 .card .opts.rows > .opt:only-child { border-radius: var(--r); }
-.card .opts.rows > .opt:hover { background: var(--chip); }
+.card .opts.rows > .opt:where(:not(.card.ro .opt)):hover { background: var(--chip); }
 /* Picked: the accent ground and a bar on the left edge, with the filled letter or tick, so it never rests on colour alone. */
 .card .opts.rows > .opt.sel { background: var(--acc-soft); box-shadow: inset 4px 0 0 var(--acc); }
 .card .opts.rows > .opt:has(input:focus-visible) { outline-offset: -3px; }
@@ -1532,6 +1532,20 @@ body.sheet-open { overflow: hidden; }
 :root[data-theme="dark"] .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); } }
 @media (forced-colors: active) { .rpanel .rmark { border: 1px solid CanvasText; } .rpanel li > a[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* The claude.ai page once its repo moved (docs/design/old-page-moved.html). */
+/* The one way on, where Send stood. On a narrow bar it takes the whole row, so it is the largest thing on the bar. */
+.btn.movedgo { min-height: 56px; padding: 8px 20px; justify-content: space-between; gap: 16px; text-decoration: none; }
+.movedgo .mw { display: grid; min-width: 0; font-size: 17px; line-height: 1.3; font-weight: 700; }
+.movedgo .ma { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.movedgo .mx { font-size: 20px; line-height: 1; }
+.bar .brow:has(> .movedgo:not([hidden])) > .st { font-size: 16px; color: var(--ink); text-wrap: balance; }
+/* Then the bar holds that line and the link only: the receipts of a Send and the copy box go. */
+.bar:has(.movedgo:not([hidden])) :is(.askrcpt, .sent, #copyBox) { display: none; }
+@media (hover: hover) { .btn.movedgo:hover { filter: brightness(1.08); } }
+@media (max-width: 640px) { .bar .brow:has(> .movedgo:not([hidden])) > .st { flex-basis: 100%; } .btn.movedgo { flex: 1 1 100%; } }
+/* A read-only option keeps its full colours: it is there to read. */
+.opt:has(input:disabled) { cursor: default; }
+.card.ro .opt label { -webkit-tap-highlight-color: transparent; }
 /* The hosted page's device key form (docs/design/page-device-key-box.html). The claude.ai page draws none of it. */
 /* No key, no repo name yet: no empty tile either. */
 .nokey .mark:empty { display: none; }
@@ -1635,7 +1649,8 @@ body.sheet-open { overflow: hidden; }
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
-      <button class="btn send" type="button" id="send" aria-describedby="barStatus" disabled>Send</button></div>
+      <button class="btn send" type="button" id="send" aria-describedby="barStatus" disabled>Send</button>
+      <a class="btn movedgo" id="movedGo" target="_blank" rel="noopener" hidden><span class="mw">Open the new page<span class="ma" id="movedAt"></span></span><span class="mx" aria-hidden="true">↗</span><span class="sr">, opens in a new tab</span></a></div>
     <textarea id="copyBox" rows="2" hidden readonly></textarea>
   </div>
 </div>
@@ -1700,9 +1715,21 @@ const HOST = (() => {
     }
   } catch (e) {} // a failed move leaves the rest for the next such visit
   try { localStorage.setItem(REPO_NAME, addr); } catch (e) {}
-  return { addr };
+  return { addr, byDefault: c.addr };
 })();
 const hostConfig = () => HOST;
+// The one origin that serves the hosted page. Its home is "hosted-origin" in lint/layout.json, and a page test keeps the two equal.
+const HOSTED_ORIGIN = "https://waiting-page.shivamsemwal01.workers.dev";
+// A remembered address the server no longer allows would leave a bare link with nothing to read, so the server's default takes its place and the page loads again.
+// `keep` runs before the load. A link that names its repo is left as it is.
+function forgetRefused(status, text, keep) {
+  if (status !== 400 || !text.includes("address not allowed") || new URLSearchParams(location.search).get("addr") !== null) return false;
+  if (localStorage.getItem(REPO_NAME) !== HOST.addr || HOST.addr === HOST.byDefault) return false;
+  localStorage.setItem(REPO_NAME, HOST.byDefault);
+  if (keep) keep();
+  location.reload();
+  return true;
+}
 const hereKey = (k) => (HOST ? k + "." + HOST.addr : k);
 // The hosted page's device key. `refused` is the bar's words while the server refuses the stored key, "" while it does not.
 const heldKey = () => localStorage.getItem(KEY_NAME) || "";
@@ -1929,7 +1956,27 @@ const metaSettled = () => feed.meta || feed.metaFailed;
 const metaKnown = () => feed.meta && !feed.metaFailed;
 // GET /state says whether this address takes sends (core.mjs takesSends). Only a no hides a control that sends (SENDS): with no field,
 // as on the claude.ai page, an older Worker or a page mark it could not read, the Worker decides at the send.
-const noSends = () => feed.takesSends === false;
+// The claude.ai page reads its own mark, meta/page.hosted, and takes no send once the repo moved. The hosted page reads the same mark and sends.
+const moved = () => !hostConfig() && !!state.meta && state.meta.hosted === true;
+const noSends = () => moved() || feed.takesSends === false;
+// Until the claude.ai page has read that mark, it cannot know that the repo has not moved, so a send writes nothing and says so.
+const markUnread = () => !hostConfig() && !feed.meta;
+const MARK_UNREAD = "Not sent. This page cannot yet check whether it has moved. Your words stay here.";
+// Every write of his to the claude.ai page's store passes through gated(), so none goes once the repo moved, or before the page can know that.
+const STOPPED = "moved";
+const stopped = (e) => !!e && e.code === STOPPED;
+function gated(db) {
+  const write = (go) => async (v) => { if (moved() || markUnread()) throw { code: STOPPED }; return go(v); };
+  return { collection: (name) => ({ doc: (id) => {
+    const r = db.collection(name).doc(id);
+    return { get: () => r.get(), set: write((v) => r.set(v)), update: write((v) => r.update(v)), delete: write(() => r.delete()) };
+  } }) };
+}
+function heldForMark() {
+  if (!markUnread()) return false;
+  state.markHeld = true; renderBar(); renderAskForm();
+  return true;
+}
 // Words typed into a box that sends, shown where that box would be when no send is taken.
 const heldWords = (text) => h("div", { class: "msgrow msgbox" }, h("p", { class: "msgtext" }, h("b", {}, "Not sent:"), " " + text));
 // A box that sends, or the words typed into it when no send is taken.
@@ -2920,7 +2967,7 @@ function buildRuling(it) {
   if (saved) { card.append(receipt(it)); return card; }
   card.append(h("p", { class: "ruledline" }, h("span", { class: "sr" }, "The arbiter ruled "), r.letters ? h("span", { class: "key" }, r.letters) : null, h("b", {}, r.label)),
     h("p", { class: "rwhy" }, it.why || ""),
-    h("p", { class: "ready" + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it)),
+    moved() ? heldPick(it, d) || "" : h("p", { class: "ready" + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it)),
     h("div", { class: "rfoot" }, h("p", { class: "dest" }, "Recorded in " + it.home + "."),
       h("button", { class: "btn dash overturn", type: "button", id: "b-over-" + it.id, disabled: blocked(it), "aria-pressed": String(armed), "aria-label": "Overturn the ruling on No. " + it.n, onclick: () => { edited(); setDraft(it, { choice: armed ? null : OVERTURN }); repaint(it); } }, "Overturn")));
   return card;
@@ -2981,7 +3028,7 @@ const stopsMark = (list, cls) => h("span", { class: "stops" + (cls ? " " + cls :
 const TURN = { you: "Your turn", tri: "Triage's turn" };
 const PEN_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/></svg>';
 const turnShape = (who) => (who === "you" ? svgEl(PEN_SVG) : glyph("wait"));
-const turnMark = (who) => h("span", { class: "turn " + who }, turnShape(who));
+const turnMark = (who) => moved() ? null : h("span", { class: "turn " + who }, turnShape(who));
 // Runs after the list is drawn. It edits the marks in place, so words that move to another card rebuild no card and no box the owner types in.
 function wordTurns() {
   Object.entries(TURN).forEach(([who, word]) => $("list").querySelectorAll(".turn." + who).forEach((m, i) => {
@@ -3025,7 +3072,8 @@ function keptBand(it, rec) {
   return h("div", { class: "keptpick" },
     h("span", { class: "g done", "aria-hidden": "true" }),
     h("p", { class: "what" }, ...standsWords(it, rec)),
-    h("p", { class: "acted" }, ...(filedFor(it, rec) ? [h("span", {}, leadName(who) + " acted on it." + (home ? " Filed in" : "")), home ? homeTag(home) : null] : ["Goes to " + who + " to act on now."])),
+    filedFor(it, rec) ? h("p", { class: "acted" }, h("span", {}, leadName(who) + " acted on it." + (home ? " Filed in" : "")), home ? homeTag(home) : null)
+      : moved() ? null : h("p", { class: "acted" }, "Goes to " + who + " to act on now."),
     h("button", { class: "btn quiet", type: "button", id: "keptchange-" + it.id, "aria-label": "Change your pick on No. " + it.n, disabled: blocked(it), onclick: () => changeKept(it, rec) }, "Change"));
 }
 function changeKept(it, rec) {
@@ -3099,7 +3147,7 @@ function lineBody(it, a, msgs, kept) {
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
-  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {},
+  const waiting = moved() ? null : h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {},
     kept ? "Waiting for " + ownerName(it) + (age ? ": " : lane || (state.db && state.db.pageMail) ? "." : "") : age ? "Waiting for triage to reply: " : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake."),
     age, age ? "." : null, lane ? " It waits on lane " + lane + "." : null));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
@@ -3185,7 +3233,7 @@ async function writeAdd(it, text) {
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
   const text = typedAdd(it);
-  if (!text || !state.db || keyState.refused || noSends() || state.adding[it.id]) return;
+  if (!text || !state.db || keyState.refused || noSends() || state.adding[it.id] || heldForMark()) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
@@ -3193,7 +3241,7 @@ async function addToQuestion(it) {
     render();
     const told = await notifyClaude(noticeText([addedEntry(it, text)], "Added on the page."), can);
     if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
-  } catch (e) { state.notice[it.id] = notAdded(e); refusedSend([it], []); }
+  } catch (e) { if (!stopped(e)) { state.notice[it.id] = notAdded(e); refusedSend([it], []); } }
   finally { delete state.adding[it.id]; render(); }
 }
 // The card a card's own Send just sent, while its Undo window is open.
@@ -3209,6 +3257,16 @@ function pickedWords(it) {
   if (Array.isArray(a.choice)) return "You picked " + a.choice.map((k) => letterOf(it, k)).join(it.ranked === true ? ", then " : " and ") + ".";
   return "You picked " + letterOf(it, a.choice) + ", " + String(((it.options || []).find((o) => o.key === a.choice) || {}).label || "") + ".";
 }
+// The picked options' whole labels, by letter where a label is missing.
+const fullNames = (it, choice) => [].concat(choice || []).map((k) => { const o = (it.options || []).find((x) => x.key === k); return o ? String(o.label || "").trim() || letterOf(it, k) : ""; }).filter(Boolean);
+// A pick he made and never sent, in words, for a page that takes no sends. "" when there is none.
+function unsentPick(it, d) {
+  if (d.act === "park") return "Park";
+  if (d.choice === OVERTURN) return "Overturn";
+  if (it.kind === "task") return d.done ? "Mark done" : "";
+  return d.choice === NONE ? "None of these" : fullNames(it, d.choice).join(it.ranked === true ? ", then " : " and ");
+}
+const heldPick = (it, d) => (noSends() && unsentPick(it, d) ? heldWords(unsentPick(it, d)) : null);
 // What he picked, in the options' words, for a Sent line and a strip row. "" when no record holds a pick.
 function pickLine(it) {
   const sv = savedOf(it) || supersededOf(it) || lastOf(it);
@@ -3216,7 +3274,7 @@ function pickLine(it) {
   if (sv.act === "park") return "You parked it.";
   if (it.kind === "task") return sv.done ? "You marked it done." : "";
   if (sv.choice === NONE) return sv.commentOnly === true ? "" : "You picked: none of these";
-  const names = (Array.isArray(sv.choice) ? sv.choice : [sv.choice]).map((k) => { const o = (it.options || []).find((x) => x.key === k); return o ? String(o.label || "").trim() || letterOf(it, k) : ""; }).filter(Boolean);
+  const names = fullNames(it, sv.choice);
   return names.length ? "You picked: " + names.join(it.ranked === true ? ", then " : " and ") : "";
 }
 function soloCard(it) {
@@ -3251,7 +3309,7 @@ function buildCard(it) {
   }
   if (newReply(it)) num.after(replyMark(it));
   // A card in a tier is the owner's turn. An answered card has no mark.
-  if (!sunk && !saved) num.after(turnMark("you"));
+  if (!sunk && !saved && !moved()) num.after(turnMark("you"));
   if (it.minutes && !saved) top.append(h("span", {}, minutesText(it.minutes)));
   // A Blocking card shows what its answer stops. A group member shows none: its group head counts the union once.
   if (T === "holds" && !sunk && !saved && !(it.group && mates(it).length > 1)) { const n = K(it).stops; if (n.length) top.append(" ", stopsMark(n)); }
@@ -3371,8 +3429,14 @@ function buildCard(it) {
     if (ub) { if (foldLocked(it)) ub.setAttribute("aria-disabled", "true"); else ub.removeAttribute("aria-disabled"); }
     renderRail(); renderBar();
   });
-  put(threadEl(it, false, [], [sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
+  put(threadEl(it, false, [], [heldPick(it, d), sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
+  // Read only: an option takes no press, and a control that only starts an answer is gone. His own None of these stays, as it is his pick.
+  if (moved()) {
+    card.classList.add("ro");
+    card.querySelectorAll(".opts input, .nonebtn").forEach((e) => { e.disabled = true; });
+    card.querySelectorAll(".mv, .nonebtn[aria-pressed='false'], .multihint").forEach((e) => { e.hidden = true; });
+  }
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
   return card;
 }
@@ -3387,7 +3451,7 @@ async function withdrawAll(list) {
       const ref = state.db.collection("answers").doc(it.id), cur = await ref.get();
       if (cur.exists && (cur.data() || {}).at !== prior.at) { state.notice[it.id] = "This answer changed since this page read it. Reload before you withdraw it."; continue; }
       await overAnswer(it.id, () => ref.delete());
-    } catch (e) { state.notice[it.id] = "Not withdrawn (" + (e && e.code || "error") + "). Paste it in chat instead: " + it.n + " withdraw"; continue; }
+    } catch (e) { if (!stopped(e)) state.notice[it.id] = "Not withdrawn (" + (e && e.code || "error") + "). Paste it in chat instead: " + it.n + " withdraw"; continue; }
     delete state.answers[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
     done.push({ it, prior, draft: null, changing: false, withdrawn: true, act: prior.act });
   }
@@ -3591,7 +3655,7 @@ function rulingsEl() {
   const list = state.rulings.slice().sort((a, b) => ruledAt(b) - ruledAt(a) || b.n - a.n), on = state.rulingsOpen;
   return sectionEl("ruled", { cls: "ruled", glyph: "ruled", name: "Arbiter rulings", count: list.length, open: on, listId: "rb", body: list.map(cardFor),
     toggle: () => { state.rulingsOpen = !state.rulingsOpen; render(); },
-    sub: "Each stands unless you overturn it." + (on || !ruledAt(list[0]) ? "" : " Newest " + fmt(list[0].ruled) + ".") });
+    sub: [moved() ? "" : "Each stands unless you overturn it.", on || !ruledAt(list[0]) ? "" : "Newest " + fmt(list[0].ruled) + "."].filter(Boolean).join(" ") });
 }
 /* ---------- Lines: a routed answer shows as one line, and the owner's read mark takes it off the list ---------- */
 // The first sentence of a reply, cut at 120 characters. "No." before a number does not end it.
@@ -3843,7 +3907,7 @@ function renderList() {
   if (filterOn() && !anyTier && (openItems().length || searching())) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
   // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
   else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
-    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
+    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you." + (moved() ? "" : " Sessions add an item here when they need your word.")));
   }
   const live = new Set();
   let wordsShown = false;
@@ -3886,7 +3950,7 @@ function renderList() {
   if (by.wait.length) {
     const te = tierEl(WAIT), body = [], plan = by.repos.wait, heads = headsOn(WAIT.k, plan);
     te.count.textContent = String(by.wait.length);
-    te.line.textContent = repoFirst(plan) + "Questions wait here for triage. A reply brings each one back.";
+    te.line.textContent = repoFirst(plan) + (moved() ? "" : "Questions wait here for triage. A reply brings each one back.");
     plan.forEach((g) => {
       const part = g.items.map(entryFor);
       if (!heads) { body.push(...part); return; }
@@ -3943,9 +4007,10 @@ function pkLine(p, it, routed, index) {
   else if (sv) acts = [h("span", { class: "ans", title: "Sent " + fmt(sv.at) + ". Goes to " + it.owner + "." }, ACT_SENT[sv.act] || "Sent", " ", h("span", { class: "t" }, fmt(sv.at, false))),
     h("button", { class: "btn quiet changebtn", type: "button", id: "pk-change-" + key, "aria-label": "Change " + p.ref, onclick: () => changePark(it, sv) }, "Change")];
   else { why = it ? "" : WHY_NOID; acts = ACTS.map((a) => pkToggle(p, it, a, why, key)); }
-  return h("li", { class: "pk" + (act === "drop" ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
+  return h("li", { class: "pk" + (act === "drop" && (!moved() || sv || routed) ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
     h("div", { class: "pk-body" }, h("p", { class: "pk-txt" }, h("span", { class: "ref" }, p.ref + ":"), " ", h("span", { class: "nt" }, p.note)), pkMeta(p)),
     h("div", { class: "pk-acts", id: "pk-acts-" + key }, acts),
+    moved() && it && !sv && !routed && act ? heldWords(ACT_NAME[act]) : null,
     // The reason an act is off is text on the line, so a phone sees it with no hover and nothing clips it.
     why ? h("p", { class: "pk-why", id: "pk-why-" + key }, why) : null,
     it && state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null);
@@ -4051,10 +4116,10 @@ function replyRows() {
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
-function stripMark(r, to) {
+function stripMark(r, to, opened) {
   const head = () => "rsb-" + r.key;
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
-    () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
+    () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); }, opened);
 }
 /* The row's reply box. An item's reply takes one of three routes. "add": a message on its saved answer. "draft": the card's own comment. "about": an ask about
    the item, for one that waits on a run or a PR, or that he parked, since no reply brings those back. A reply sends his words alone: a press staged on the card stays there, unsent. */
@@ -4152,7 +4217,7 @@ function replyRow(r, named) {
     if (open) delete strip.open[key]; else strip.open[key] = strip.kept[key] = true;
     if (strip.nudge && strip.nudge.key === key) strip.nudge = null;
     render();
-    if (!open && r.unread) stripMark(r, new Date().toISOString());
+    if (!open && r.unread) stripMark(r, new Date().toISOString(), true);
   };
   const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); focusRow("rsb-" + key); };
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
@@ -4178,11 +4243,11 @@ function replyRow(r, named) {
       it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
-      ...pending.map((m) => wroteEl(m.text, m.at, !it || m.about != null ? "read it" : words.waiting ? "reply" : "")),
+      ...pending.map((m) => wroteEl(m.text, m.at, moved() ? "" : !it || m.about != null ? "read it" : words.waiting ? "reply" : "")),
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? (moved() ? null : h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.")) : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
@@ -4247,16 +4312,16 @@ function renderRail() {
   // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
   // A kept pick is sent though its question is open, unless a change of it is ready to go.
   const keptSent = (i) => !!keptOf(i) && !(state.changing[i.id] && draftReady(i));
-  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = moved() ? 0 : staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
     h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
   // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
-  const turnOf = (it) => (withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
+  const turnOf = (it) => (moved() ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) && !noSends() ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) && !noSends() ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) && !moved() ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) && !moved() ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) && !noSends() ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) && !noSends() ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
     h("span", { class: "no" }, looking && findWords().some((w) => byNumber(it, w)) ? h("mark", { class: "fm" }, String(it.n)) : String(it.n)),
     h("span", { class: "nt" }, looking ? marked(it.title) : shortOf(it), looking && findOf(it).ok && findOf(it).why ? h("span", { class: "nw" }, marked(findOf(it).why)) : null), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
@@ -4330,7 +4395,8 @@ function renderBar() {
   const st = staged(), adds = pendingAdds(), ready = st.length + adds.length, open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
   const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
   const parts = [];
-  if (state.barNote) parts.push(...[state.barNote].flat());
+  if (state.markHeld && markUnread()) parts.push(MARK_UNREAD);
+  else if (state.barNote) parts.push(...[state.barNote].flat());
   else if (strip.nudge) parts.push(h("span", { class: "nudge" }, h("span", { class: "newmark dot", "aria-hidden": "true" }), "A reply came from " + strip.nudge.by,
     h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
@@ -4353,7 +4419,14 @@ function renderBar() {
   } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
   // A refused key keeps the button, which is then Paste new key, the one way back.
   sa.hidden = noSends() && !keyState.refused;
-  if (sa.hidden) { $("barStatus").replaceChildren("This repo takes no answers here yet."); $("copy").hidden = true; }
+  if (sa.hidden) { $("barStatus").replaceChildren(...(moved() ? [h("b", {}, "This page has moved."), " You can only read it."] : ["This repo takes no answers here yet."])); $("copy").hidden = true; }
+  $("movedGo").hidden = !moved();
+  if (moved()) {
+    // The page mark names this repo as owner/name, and the hosted page knows its mailbox as repo/<owner>-<name>.
+    const repo = String(state.meta.repo || "");
+    $("movedGo").href = HOSTED_ORIGIN + (/^[\w.-]+\/[\w.-]+$/.test(repo) ? "/?addr=" + encodeURIComponent("repo/" + repo.replace("/", "-")) : "");
+    $("movedAt").textContent = HOSTED_ORIGIN.replace("https://", "");
+  }
   // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
   const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
   if ($("keySays").textContent !== says) $("keySays").textContent = says;
@@ -4453,6 +4526,7 @@ async function sendAll(list, solo, words) {
   const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
   const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
+  if (heldForMark()) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
   const meant = [...st, ...adds, ...off];
@@ -4483,6 +4557,7 @@ async function sendAll(list, solo, words) {
         body = answerBody(it, d, at);
         await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body));
       } catch (e) {
+        if (stopped(e)) { refused = true; break; }
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
@@ -4506,7 +4581,7 @@ async function sendAll(list, solo, words) {
       const text = typed.get(it.id);
       let done = null;
       try { done = await writeAdd(it, text); }
-      catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
+      catch (e) { if (stopped(e)) break; state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
       wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
@@ -5104,6 +5179,7 @@ function renderAskForm() {
   const n = rows.length + (typed ? 1 : 0), over = typed.length > ASK_MAX;
   const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   if (keyState.refused) kids = ["Paste a new key to send. Your words stay here."];
+  else if (state.markHeld && markUnread()) kids = [MARK_UNREAD];
   else if (s.note) kids = [s.note];
   else if (state.db === false) { cls += " bad"; kids = ["This view cannot reach the page's store, so an ask cannot be saved here. Copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your ask is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
@@ -5151,12 +5227,13 @@ function sentWords(a) {
 }
 // Paints the line in its holder: the bar's #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
 function paintLine(box, sp, reply, uid = "askUndo") {
-  const sig = sp ? sp.g + "|" + sp.cls + "|" + sp.undo + "|" + sp.words.map((k) => (k && k.nodeType ? k.textContent : k)).join("") : "";
+  const undo = !!sp && sp.undo && !moved();
+  const sig = sp ? sp.g + "|" + sp.cls + "|" + undo + "|" + sp.words.map((k) => (k && k.nodeType ? k.textContent : k)).join("") : "";
   if (box.dataset.sig === sig) return;
   const fa = document.activeElement, hadUndo = fa && fa.id === uid;
   box.dataset.sig = sig;
   const old = box.querySelector(":scope > .sline:not(.dline)"); if (old) old.remove();
-  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt undo", type: "button", id: uid, onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
+  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), undo ? h("button", { class: "btn alt undo", type: "button", id: uid, onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
   if (hadUndo && $(uid)) $(uid).focus({ preventScroll: true });
 }
 function renderLine() {
@@ -5361,13 +5438,13 @@ function paintAskLines() {
     const nu = rows.length ? h("div", { class: "asklines", "data-sig": sig }, rows.map((t) => h("p", { class: "askline" },
       askWaitsIn(t) ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }),
       h("span", { class: "what" }, "Your ask: ", h("q", {}, t.text)),
-      askWaitsIn(t) ? h("span", {}, "Waiting for " + askWriter()) : h("button", { class: "morebtn", type: "button", onclick: () => openAsk(t.id) }, "Read it")))) : null;
+      askWaitsIn(t) ? (moved() ? null : h("span", {}, "Waiting for " + askWriter())) : h("button", { class: "morebtn", type: "button", onclick: () => openAsk(t.id) }, "Read it")))) : null;
     if (old) old.remove();
     if (nu) card.append(nu);
   });
 }
 // Opening an answered ask reads it: the same `dismissed` write on the root. A thread with a reply waiting is not read.
-function markAskRead(k) { const t = threadOf(k); if (t && askLatest(t) && !askDismissed(t)) writeDismissed(k, new Date().toISOString()); }
+function markAskRead(k) { const t = threadOf(k); if (t && askLatest(t) && !askDismissed(t)) writeDismissed(k, new Date().toISOString(), true); }
 function openAsk(k) {
   askState.open[k] = true; delete askState.gone[k]; renderAskList();
   const li = $("row-" + k); if (li) li.scrollIntoView({ block: "center" });
@@ -5376,7 +5453,9 @@ function openAsk(k) {
 }
 // What a record that waits says: not read yet, or read by the session that holds it.
 const askNotReadWords = (a) => notReadWords(a.id, ts(a.at), Date.parse(a.read) >= ts(a.at));
+// A moved page keeps only who read it: nothing is waited for there.
 const askWaitWords = (a) => {
+  if (moved()) return typeof a.owner === "string" && a.owner.trim() && validT(a.read) ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), "."] : [];
   if (askNotReadWords(a)) return ["Waiting for " + askWriter() + ": ", ageSpan(() => askNotReadWords(a)), "."];
   return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
     ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
@@ -5425,13 +5504,15 @@ function markView(g, isReadNow, dl) {
 }
 // One write for the read mark of an ask or an item: `dismissed` on its record, with update, never set or delete. gone: the visit's marks by id.
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
-async function writeRead(coll, k, to, gone, ids, patch, redraw) {
+async function writeRead(coll, k, to, gone, ids, patch, redraw, opened) {
   const g = gone[k], kind = to ? "dismiss" : "restore";
   if (!state.db || noSends() || (g && g.state === "busy")) return; // opening a reply marks it read with no press
   const back = !!g && (g.back || (g.kind === "restore" && g.state === "done"));
   gone[k] = { kind, state: "busy", back }; redraw();
   let code = "";
-  try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
+  // With the mark unread nothing is written. Opening a reply still shows it read; a press says it was not saved.
+  if (markUnread()) code = opened ? "" : "unavailable";
+  else try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
   if (code) gone[k] = { kind, state: "fail", code, back };
   else { gone[k] = { kind, state: "done", back }; patch(); }
   redraw();
@@ -5439,11 +5520,11 @@ async function writeRead(coll, k, to, gone, ids, patch, redraw) {
   const f = $(code ? (to ? ids.read : ids.undo)(k) : to ? ids.row(k) : ids.read(k));
   if (f) f.focus({ preventScroll: true });
 }
-function writeDismissed(k, to) {
+function writeDismissed(k, to, opened) {
   const s = askState;
   if (to) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
   return writeRead("asks", k, to, s.gone, { read: (x) => "reply-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
-    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); });
+    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); }, opened);
 }
 const restoreAsk = (k) => writeDismissed(k, null);
 // The thread's end: Reply, and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
@@ -5576,7 +5657,7 @@ function addAsk() {
 // `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
 async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
-  if (!state.db || keyState.refused || noSends() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
+  if (!state.db || keyState.refused || noSends() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy)) || heldForMark()) return;
   let batch;
   if (rp && row && row.about != null) {
     const text = rp.text.trim();
@@ -5607,7 +5688,7 @@ async function sendAsk(rk, row) {
     if (r.re) body.re = r.re;
     if (r.about) body.about = r.about;
     try { await state.db.collection("asks").doc(id).set(body); }
-    catch (e) { delete r.state; r.err = (e && e.code) || "error"; renderStack(); continue; }
+    catch (e) { delete r.state; if (!stopped(e)) r.err = (e && e.code) || "error"; renderStack(); continue; }
     (s.map = s.map || {})[id] = body;
     r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
   }
@@ -5622,8 +5703,8 @@ async function sendAsk(rk, row) {
     s.sent = sent;
     // A strip row he answered stays only for its Undo, so the strip is drawn again when the count ends.
     askTimer = setInterval(() => { const over = !s.sent || undoLeft(s.sent) <= 0; if (over) clearInterval(askTimer); renderAskForm(); if (over) renderStrip(); syncUndo(); }, 1000);
-  } else if (rp) rp.err = batch[0].err;
-  else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
+  } else if (rp) rp.err = batch[0].err || "";
+  else if (batch.some((r) => r.err)) s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
   if (rp && sent) { const was = batch[0].text; if (row) stripBox(row.key).open = false; else rp.open = false; rp.text = typedSince(rp.text, was); rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
   carryWords(); // a route that changed during the write moves its words now
@@ -6081,7 +6162,7 @@ document.addEventListener("keydown", (e) => {
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
   // A card the mouse crossed takes a letter only while it is drawn: a filter, a search or another tab can hide it.
   const c = fc || $("item-" + hoverItem), it = c && c.getClientRects().length ? byId(c.id.replace("item-", "")) : null;
-  if (!it || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
+  if (!it || moved() || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
   const k = e.key.toLowerCase();
   if ((it.options || []).some((o) => o.key === k)) { e.preventDefault(); if (isMulti(it)) toggle(it, k); else choose(it, k); const r = $("o-" + it.id + "-" + k); if (r) r.focus({ preventScroll: true }); }
 });
@@ -6190,7 +6271,9 @@ async function checkKey(key) {
   if (/[^\x21-\x7e]/.test(key)) return "refused"; // a header cannot carry it, so it is no key
   try {
     const res = await keyFetch("/state?addr=" + encodeURIComponent(hostConfig().addr), { cache: "no-store" }, key);
-    await res.text();
+    const text = await res.text();
+    // The server checks the key before the address, so this key is good and is kept over the reload.
+    if (forgetRefused(res.status, text, () => localStorage.setItem(KEY_NAME, key))) return "ok";
     return res.status === 200 ? "ok" : res.status === 401 ? "refused" : "unreached";
   } catch (e) { return "unreached"; }
 }
@@ -6397,6 +6480,7 @@ function hostDb(addr) {
       const text = await res.text(); // read on every status: an unread body leaves the request open
       if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
+      if (forgetRefused(res.status, text)) return;
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
@@ -6670,7 +6754,7 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   const host = hostConfig();
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
-  state.db = db; renderAskForm();
+  state.db = host ? db : gated(db); renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
   // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when
