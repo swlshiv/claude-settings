@@ -263,23 +263,42 @@ def save_judge_flags(host, n, report):
         _m.say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
 
 def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
-    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
+    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls with the four pace lines and the safe sweep beside them, then the judges' report. -> the exit code.
     confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None, the pull request's merged_at or None)."""
     if _m.is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = _m.close_members_landed(host, n, info, commit) or code
-    report = []  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
-    if judge:
-        with _m.timed_phase("prose-judge"):
-            report += _m.prose_judge_run(judge, n)
-    if where_else:
-        with _m.timed_phase("where-else"):
-            report += _m.where_else_run(where_else, n)
+    checks = (("prose-judge", _m.prose_judge_run, judge), ("where-else", _m.where_else_run, where_else))
+    lines, raised, threads = [[], []], [], []
+
+    def check(slot, name, run, plan):
+        try:
+            with _m.timed_phase(name):
+                lines[slot] = run(plan, n)
+        except Exception as e:  # report-only: the other check, the pace lines, the sweep and the exit code stand
+            lines[slot] = [f"merge: #{n} {name} UNKNOWN: it could not run ({type(e).__name__}: {' '.join(str(e).split())[:200]})."]
+        except BaseException as e:  # an interrupt: raised again on the main thread after the join, so it ends the run
+            raised.append(e)
+
+    # Each check is a model call of up to minutes, with the lock released, on a thread of its own: the pace lines and the sweep run while they wait.
+    # A check reads only its plan, built under the lock, so the sweep can remove nothing it reads.
+    try:
+        for slot, (name, run, plan) in enumerate(checks):
+            if plan:
+                thread = _m.threading.Thread(target=check, args=(slot, name, run, plan), name=name)
+                thread.start()
+                threads.append(thread)
+        if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
+            with _m.timed_phase("pace"):
+                _m.say(*_m.pace_lines(root, *pace))
+        with _m.timed_phase("safe-sweep"):
+            _m.run_safe_sweep(root)  # the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
+    finally:
+        for thread in threads:
+            thread.join()
+    if raised:
+        raise raised[0]
+    report = lines[0] + lines[1]
     if report:
         _m.say(*report)
         save_judge_flags(host, n, report)
-    if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        with _m.timed_phase("pace"):
-            _m.say(*_m.pace_lines(root, *pace))
-    with _m.timed_phase("safe-sweep"):
-        _m.run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code

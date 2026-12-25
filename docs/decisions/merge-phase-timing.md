@@ -15,15 +15,29 @@ The phases, in the order a run reaches them:
 - `enqueue-lock` on a queue base (the lock take, the queue read, the clash check and all of `enqueue_step` in `merge/merge_queue.py`: the enqueue call, the cancel of replaced runs and the lift note) or `merge-call` (the merge request). So `enqueue-lock` is longer than the lock hold; the `enqueue-lock-*` rows of `hooks/limits.json` cite the phase as it was on 2026-12-12, the lock take alone.
 - `after-merge-lock` (the wait only), `local-base` (the local base's fast-forward), `install` (afterMerge), `branch-delete`, `prose-judge`, `where-else`, `pace`, `safe-sweep`.
 
+Each judge's check (`prose-judge`, `where-else`) runs on a thread of its own, and `pace` and `safe-sweep` run while they wait, so these four phases' lines may interleave. Their times overlap, so the phase times no longer add up to the whole. Their report prints once, after both checks end: prose judge, then where-else (`after_lock` in `merge/merge_after_land.py`). A check reads only its plan, built under the merge lock, so the sweep removes nothing it reads.
+
 A run's owner calls are filed under the phase running (decision `gh-api-budget`, Attribution). In a queue run `queue_hint` makes the first `queue_rule` read, so it is filed under `queue-hint`; under the stamp value `none` the hint reads nothing, and that read, at the top of `confirm` (`queued = ...`), runs before any phase and stays `none`. So do two reads of the pull request: the one in `run_main` before `confirm` starts, and the re-read at the top of `confirm`. By the code, a live queue run therefore reads `none 2`; no live run has been read since.
 
 Why: run `merge 3377 --confirm` ran 28 min 35 s with no progress line after a 2 s scan, and the last 11 min of the wait are unmeasured. The merge call on #3399 took 21 s. Two merges are not enough to redesign anything.
 
-Measure over 5 merges before any redesign. This record changes no wait, no order and no verdict. A redesign of a slow phase is a new record, with its numbers.
+Measure over 5 merges before a redesign. A redesign of a slow phase is written here, with its numbers.
 
-Cost: two printed lines a phase that runs, at most 38, for a direct merge that runs every phase (`ConfirmPhases` pins the 38). An enqueue and a queue-merged pull request run fewer phases. It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
+Owner, 15:50 CST Dec 24 2026: "I thought we aimed to make after merge way faster, any idea why it's still so slow". Five runs, Dec 24 and 25, in seconds:
 
-Measured so far: two merges, in the reason above, and the three after-merge totals in the owner's line. Unmeasured: how long each phase takes.
+| Run | prose-judge | where-else | safe-sweep | install | local-base | whole |
+|---|---|---|---|---|---|---|
+| #5778 | 41 | 23 | 15 | 10 | 9 | 102 |
+| #5804 | 16 | 16 | 11 | 8 | 5 | 59 |
+| #5822 | 13 | 13 | 4 | 7 | 5 | 44 |
+| #5851 | 16 | none | 12 | 18 | 11 | 69 |
+| #5857 | 9 | none | 5 | 7 | 3 | 27 |
+
+The redesign: the two checks, the pace lines and the sweep overlap, as above. No verdict or exit code changes. The saving is unmeasured on a live run.
+
+Cost: two printed lines a phase that runs, at most 38, for a direct merge that runs every phase (`ConfirmPhases` pins the 38). An enqueue and a queue-merged pull request run fewer phases. `timed_phase` starts no thread or process and writes no file. `after_lock` starts at most one thread for each judge's check that has a plan, none without one, and joins it before the return. `merge/test_merge_phase_timing.py` pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
+
+Measured: two merges, in the reason above, the three after-merge totals in the owner's 16:05 line, and the five runs in the table. Unmeasured: the phases the table does not name.
 
 Kind: process
 Home: merge/merge.py

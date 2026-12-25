@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_CLAIM_PUSHED_LINE, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -860,8 +860,11 @@ def debt_check(wt, base_ref, host, info, n=None):
             raise Unread(text)
         raise Dropped(text)
 
+_SHARED_LOCK = threading.Lock()  # the judges' checks run on threads of their own (after_lock): one holder at a time prints (say) or counts a call (Host.count_call)
+
 def say(*lines):
-    print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
+    with _SHARED_LOCK:  # one write, so no other thread's line lands between a text and its newline
+        print("\n".join(lines) + "\n", end="", flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
     """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
@@ -872,11 +875,12 @@ def say_title_line(code):
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise,
+                                      keep=True))  # an enqueue or a merge changes no words
     except Exception:  # the merge never fails on a title
         pass
 
-_PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
+_PHASE = threading.local()  # .name: the timed_phase this thread is running, unset or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager
 def timed_phase(name):
@@ -891,16 +895,16 @@ def timed_phase(name):
         except (OSError, ValueError):
             pass
 
-    global _PHASE
-    before, _PHASE = _PHASE, name
+    before = getattr(_PHASE, "name", None)
+    _PHASE.name = name
     timing(f"merge: phase {name}: start")
     try:
         yield
     except BaseException:
-        _PHASE = before
+        _PHASE.name = before
         timing(f"merge: phase {name}: stopped after {round(time.time() - t0)} s")
         raise
-    _PHASE = before  # a phase's end line and what follows count under the phase that held this one, or none
+    _PHASE.name = before  # a phase's end line and what follows count under the phase that held this one, or none
     timing(f"merge: phase {name}: done in {round(time.time() - t0)} s")
 
 # ------------------------------------------------------------------ the stall-watch beat
