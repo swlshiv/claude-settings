@@ -324,7 +324,8 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
-22. **Run the test-pick check.** Every run of this skill on a repo runs
+22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
+    and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
@@ -352,6 +353,9 @@ lint is owed.
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
 
+    A test of a profile's `pick_only` part, such as a Swift suite, covers a path and is not counted in the
+    totals of `shared` and `skip-any`. A `.gitignore`, a lock file and a mockup need no test
+    (`NEEDS_NO_TEST` in `pick_check.py`; the profile's own lockfile is not excused).
     `no-rule` clears by a printed test, or as `checked-by` or `gone`. `CHECKED_BY` in `pick_check.py` lists the
     configs of `checked-by`. A `zizmor` or `code-check` config needs a workflow step that runs the check on a
     change. For claude-settings itself, the score lines use a narrower pick than the merge queue does,

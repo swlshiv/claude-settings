@@ -5,7 +5,9 @@
                                             [--replay-only]
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
-changed file that is not `.md`, several runs at once. The profile is a replay profile of hooks/mutate_guard.py.
+changed file that is not `.md`, one run per core at most. The stored runs share those answers. The profile is a replay
+profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a path, and do not count in the totals of
+`shared` and `skip-any`. A path of `NEEDS_NO_TEST`, a profile's own lockfile aside, is no `no-rule`.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
@@ -39,6 +41,7 @@ import _nowindow  # noqa: E402
 from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
 from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
+import layout  # noqa: E402  the home of the design folder's path
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
 from shared_names import SETTINGS_REPO  # noqa: E402
@@ -84,6 +87,8 @@ CHECKED_BY = (
     (r"\.github/stamp\.json", "ci probe and merge tool"),
     (r"\.claude/shoot\.json", "design probe and bin/shoot"),
 )
+# The paths that need no test: a .gitignore and a package manager's lock file. A mockup is one too (`needs_no_test`).
+NEEDS_NO_TEST = r"(?:.*/)?(?:\.gitignore|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|uv\.lock|poetry\.lock|Cargo\.lock|Package\.resolved)"
 # The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
 # repository. In claude-settings itself, `$/actions/<check>` does too.
 STEP_CHECKS = {check: r"^%s/actions/%s@[^@\s]+$" % (re.escape(SETTINGS_REPO), check) for check in ("zizmor", "code-check")}
@@ -144,8 +149,9 @@ def select(root, command, path):
     """(the lines `command` prints for `path`, None), or (None, why it failed)."""
     argv = [part.replace("{path}", path) for part in command]
     try:
-        code, output, hung = _nowindow.run_until_hang(argv, cwd=root, stdin=subprocess.DEVNULL)
-    except OSError as error:
+        # Its own process group, which `request_stop` can kill from another thread, under the hang stop alone.
+        code, output, hung = mutate_shared.run_in_group(argv, root, stderr=sys.stderr)
+    except (OSError, RuntimeError) as error:  # RuntimeError: the run was stopped
         return None, "did not run (%s): %s" % (error, " ".join(argv))
     if hung or code != 0:
         return None, "%s: %s" % ("hung" if hung else "exited %d" % code, " ".join(argv))
@@ -278,6 +284,48 @@ def test_reader(root, parts):
     return is_test, every
 
 
+def needs_no_test(root, path):
+    """True for a path of NEEDS_NO_TEST, or a file of a `mockups` folder under the layout's design folder. A layout that
+    cannot be read excuses no mockup."""
+    if re.fullmatch(NEEDS_NO_TEST, path):
+        return True
+    if "mockups/" not in path:
+        return False
+    try:
+        designs = layout.candidates(root, "design")
+    except layout.LayoutError:
+        return False
+    return any(re.fullmatch(re.escape(design) + r"/(?:.*/)?mockups/.*", path) for design in designs)
+
+
+class Selects:
+    """The `select` asks of one run: each (command, path) runs once, at most one per core at a time. Leaving the block
+    on an error stops the asks still running: a failed read or a signal leaves no process behind."""
+
+    def __init__(self, root):
+        self.root, self.asked = root, {}
+
+    def __enter__(self):
+        self.pool = ThreadPoolExecutor(min(mutate_shared.job_count(), os.cpu_count() or 1, MOST_SELECTS))
+        return self
+
+    def __exit__(self, error, *_rest):
+        if error is not None:
+            mutate_shared.request_stop()  # kills each running group, and no other starts
+        self.pool.shutdown(cancel_futures=True)
+        if error is not None:
+            mutate_shared.clear_stop()
+
+    def ask(self, command, path):
+        """Start the run if none has, and return it."""
+        if (command, path) not in self.asked:
+            self.asked[command, path] = self.pool.submit(select, self.root, command, path)
+        return self.asked[command, path]
+
+    def answer(self, command, path):
+        return self.ask(command, path).result()
+
+
 def path_tests(root, parts, path, is_test, answer):
     """(tests, select-failed lines, missing-test lines) for one changed path, `answer(command, path)` being `select`'s
     result. tests is None when the path runs every test: no part names a test for it, or a select failed."""
@@ -380,7 +428,7 @@ def judged_changes(name, case):
     return [change for change in case["changes"] if not change[1].endswith(".md")] or case["changes"]
 
 
-def replay(root, name, parts, is_test, every):
+def replay(root, name, parts, is_test, every, selects):
     """(report lines, exit code, how many runs) of the stored red runs: 1 for a miss or a failed select, else 2 for a
     stale case or an unread run or picker, else 0. A run with a gone changed path is not judged, since its pick is no
     longer the run's. `name` is None for a profile file, which no stored run names, so none is read."""
@@ -411,11 +459,14 @@ def replay(root, name, parts, is_test, every):
             judged = [(case["run"], failed, None if pick is None else pick | (always - free if records_only(changed) else always))
                       for (_, case, changed, failed), pick in zip(live, picks)]
     else:
+        for _, _, changed, _ in live:  # all asks start before the first answer is read, so they run side by side
+            for _, item in changed:
+                for part in parts:
+                    selects.ask(tuple(part["select"]), item)
         for _, case, changed, failed in live:
             chosen = set()
             for _, item in changed:
-                tests, broke, _ = path_tests(root, parts, item, is_test,
-                                             lambda command, target: select(root, command, target))
+                tests, broke, _ = path_tests(root, parts, item, is_test, selects.answer)
                 broken += broke
                 chosen = None if tests is None or chosen is None else chosen | (tests & every)
             judged.append((case["run"], failed, chosen))
@@ -430,7 +481,9 @@ def replay_only(args):
     """(report lines, exit code) of the stored runs alone."""
     args.root = mutate_shared._git(args.root, "rev-parse", "--show-toplevel").rstrip("\r\n")
     name, parts = profile_of(args)
-    lines, code, count = replay(args.root, name, parts, *test_reader(args.root, parts))
+    is_test, every = test_reader(args.root, parts)
+    with Selects(args.root) as selects:
+        lines, code, count = replay(args.root, name, parts, is_test, every, selects)
     return lines + ["replayed: %d" % count], code
 
 
@@ -447,36 +500,42 @@ def checkout_root(root):
 def report(args):
     """(report lines, exit code)."""
     args.root = checkout_root(args.root)
+    with Selects(args.root) as selects:
+        return judge(args, selects)
+
+
+def judge(args, selects):
+    """`report` with its `select` runs."""
     name, parts = profile_of(args)
     history = changes(args.root, args.count)
     is_test, every = test_reader(args.root, parts)
     picks, failed, failed_paths, missing = {}, [], set(), set()  # picks: path -> its tests, or None when the path runs every test
     missed = set()  # the paths that list a missing test
-    runs = dict.fromkeys((tuple(part["select"]), path) for change in history for path in change for part in parts)
-    pool = ThreadPoolExecutor(min(mutate_shared.job_count(), MOST_SELECTS))
-    try:
-        selected = {run: pool.submit(select, args.root, *run) for run in runs}
-        for number, change in enumerate(history, 1):
-            print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
-            for path in change:
-                if path in picks:
-                    continue
-                tests, broke, lost = path_tests(args.root, parts, path, is_test,
-                                                lambda command, item: selected[command, item].result())
-                failed += broke
-                if broke:
-                    failed_paths.add(path)
-                missing |= lost
-                if lost:
-                    missed.add(path)
-                picks[path] = None if tests is None else tests & every
-    finally:
-        pool.shutdown(cancel_futures=True)  # a failed read or Ctrl-C starts no queued select
+    # The tests of the parts that the replay runs: the totals of `shared` and `skip-any`. A pick_only suite would grow
+    # the total and hide a finding.
+    counted = {path for path in every if any(is_test(part, path) for part in parts if not part.get("pick_only"))} or every
+    for change in history:
+        for path in change:
+            for part in parts:
+                selects.ask(tuple(part["select"]), path)
+    for number, change in enumerate(history, 1):
+        print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
+        for path in change:
+            if path in picks:
+                continue
+            tests, broke, lost = path_tests(args.root, parts, path, is_test, selects.answer)
+            failed += broke
+            if broke:
+                failed_paths.add(path)
+            missing |= lost
+            if lost:
+                missed.add(path)
+            picks[path] = None if tests is None else tests & every
     out = ["changes: %d" % len(history)]
     if not failed:  # a failed select leaves the score unknown
         skips = sum(1 for change in history
                     if all(picks[path] is not None for path in change)
-                    and len(set().union(*(picks[path] for path in change))) < len(every))
+                    and len(counted & set().union(*(picks[path] for path in change))) < len(counted))
         out.append("skip-any: %d of %d" % (skips, len(history)))
     picks = dict(sorted(picks.items()))
     held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
@@ -490,11 +549,13 @@ def report(args):
     locks = {part["lockfile"] for part in parts if part.get("lockfile")}
     locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
               if lock.rsplit("/", 1)[-1] == "package-lock.json"}
-    whole = [path for path, chosen in picks.items() if path in locks and path in held and chosen == every]
+    whole = [path for path, chosen in picks.items()
+             if path in locks and path in held and chosen is not None and chosen >= counted]
     out += ["no-rule: %s" % path for path, chosen in picks.items()
-            if chosen is None and path in held and path not in failed_paths and path not in checked]
-    out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen) > len(every) and path in held and path not in whole]
+            if chosen is None and path in held and path not in failed_paths and path not in checked
+            and (path in locks or not needs_no_test(args.root, path))]
+    out += ["shared: %s %d/%d" % (path, len(chosen & counted), len(counted)) for path, chosen in picks.items()
+            if chosen is not None and 2 * len(chosen & counted) > len(counted) and path in held and path not in whole]
     out += ["checked-by: %s %s" % item for item in checked.items()]
     gone = sum(1 for path in picks if path not in held)
     if gone:
@@ -507,7 +568,7 @@ def report(args):
     out += failed + sorted(missing)
     if failed:
         out.append("ERROR %d select run(s) failed, so there is no skip-any score" % len(failed))
-    replayed, code, _ = replay(args.root, name, parts, is_test, every)
+    replayed, code, _ = replay(args.root, name, parts, is_test, every, selects)
     return out + replayed, 1 if failed or missing else code
 
 
@@ -524,7 +585,8 @@ def main(argv=None):
         parser.error("--count must be 1 or more")
     args.root = os.path.abspath(args.root)
     try:
-        lines, code = replay_only(args) if args.replay_only else report(args)
+        with mutate_guard.stop_on_signals():
+            lines, code = replay_only(args) if args.replay_only else report(args)
     except (Unread, OSError, ValueError, re.error) as error:  # a failed git read is a ValueError
         print("ERROR %s" % error)
         return 2

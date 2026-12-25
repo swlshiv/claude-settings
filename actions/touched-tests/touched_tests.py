@@ -100,6 +100,7 @@ def main(argv=None, profiles=None) -> int:
 
     profile = profiles[name]
     parts = list(profile["parts"].values()) if "parts" in profile else [profile]
+    parts = [part for part in parts if not part.get("pick_only")]  # their suites cannot run here
     picked = [(index, suite) for index, part in enumerate(parts)
               for suite in mutate_shared.edited_suites(root, "HEAD", part, files)]
     unrun = sorted(set(files) - {suite for _index, suite in picked})
