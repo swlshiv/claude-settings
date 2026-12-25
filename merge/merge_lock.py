@@ -432,7 +432,10 @@ class GhLock(Lock):
         another run took since the first read stays. ponytail: a take between such a read and its DELETE is still removed; the API has no leased delete."""
         taken = "another run took the merge lock since it was read, so it is left as is " + _m.LOCK_CITE + ". Run merge --unlock again only if no run holds it."
         judged = self.ref_sha(b)
-        if self.ref_sha(b) != judged:
+        again = self.ref_sha(b)
+        if again is None:
+            return False  # no ref: released since the first read, or never there
+        if again != judged:
             raise _m.Stop(taken)
         c, out, kept, held = self.delete_ref(b, lambda sha: sha == judged)
         if c and not kept:

@@ -59,7 +59,8 @@ One lock holds each base branch while a merge run works on it. Without a merge q
 - **Release.** The run's `finally` releases its lock. The release removes the ref only while the ref holds
   one of this run's commits. Both backends retry a release that meets a network error. After each wait, a
   rate limit's included, `GhLock` reads the ref again and resends its delete only while the ref holds one of
-  this run's commits. A release that fails prints one line. It stops nothing.
+  this run's commits. An HTTP 403 answer to a git push (`error: RPC failed; HTTP 403`, the cloud proxy's refusal of a ref delete) is no network
+  error: it is not retried. Code: `is_net`. A release that fails prints one line. It stops nothing.
 - **Unlock.** `merge --unlock [branch]` removes the lock for the branch, or for the default branch when no
   branch is named. It removes the lock whether its holder is live or not. It leaves a lock that another run
   took after its read: `GitLock` leases the delete to the commit it read, and `GhLock` reads the ref again
