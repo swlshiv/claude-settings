@@ -887,8 +887,8 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   than just append". And: "does this make sense? in general something like notes/debts probably should be
   visible from the artifact itself too"; 17:03 CST: "why it's so hard for AI to track the time"; 17:11
   CST: "approved".
-  1. Owner item 358 lands first (sightings and expiry, one debt-fix lane per batch; step
-     notes-sightings-expiry, PR #1619, not on main). It gives the 190 `Until:` lines a reader.
+  1. Owner item 358 lands first (sightings and expiry, one debt-fix lane per batch; a second
+     sighting no longer makes a debt, ruling `own-note-twice-stays-note`; step notes-sightings-expiry, PR #1619, not on main). It gives the 190 `Until:` lines a reader.
   2. Triage owns debts and notes as it owns the roadmap: its whole review at each batch merge merges
      families into one line, closes what is stale or past `Until:`, and rewrites the rest to what is
      true now.

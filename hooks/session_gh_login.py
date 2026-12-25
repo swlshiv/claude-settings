@@ -18,7 +18,7 @@ It does nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or GITHUB_
 owner's own token), or when gh is not on PATH. A CLAUDE_GH_LOGIN that names neither login writes nothing and prints
 one line on stderr. A token that is empty, holds a character outside letters, digits, `_`, `.` and `-`, or comes from a
 failed or hung gh writes nothing. It never switches gh's active login and never reads gh's config file. It sets no
-CLAUDE_GH_OWNER, which would step the gh shim aside.
+CLAUDE_GH_OWNER, which would step the gh shim aside: the shim reads a covered repo through an App whatever token is set.
 """
 import json
 import os

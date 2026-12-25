@@ -15515,14 +15515,24 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
                 self.expect_kept(path, repo, "lane-%s-%s" % (prefix, label),
                                  "untracked secret-named file %s" % filename)
 
-    def stage_then_disk(self, path, name, staged_text, disk_text):
+    def stage_then_disk(self, path, name, staged_text, disk_text, force=False):
         """Stage STAGED_TEXT for NAME, then write DISK_TEXT over it: the index and the disk now differ.
         Returns the staged blob's sha, read from the index."""
         write(os.path.join(path, name), staged_text)
-        added = run_vcs(path, "add", "--", name)
+        added = run_vcs(path, "add", *(["-f"] if force else []), "--", name)
         require(added.returncode == 0, "git add %r failed: %s" % (name, added.stderr.strip()))
         write(os.path.join(path, name), disk_text)
         return run_vcs(path, "rev-parse", ":" + name).stdout.strip()
+
+    def blob_of(self, path, rel):
+        """The blob sha git would store for the file REL in PATH, without writing it."""
+        got = run_vcs(path, "hash-object", "--", rel)
+        require(got.returncode == 0, "hash-object %r failed: %s" % (rel, got.stderr.strip()))
+        return got.stdout.strip()
+
+    def origin_holds(self, repo, sha):
+        """True when origin's object store holds SHA, reachable from a ref or not."""
+        return run_vcs(self.bare(repo), "cat-file", "-e", sha).returncode == 0
 
     def reachable_in_archives(self, repo, sha):
         """True when origin's objects of every archive/ ref hold the blob SHA."""
@@ -15730,11 +15740,97 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             path = self.tree(repo, "c8-" + label)
             write(os.path.join(path, "f.txt"), body)
             kept.append((label, path))
-        self.sweep([repo])
+        staged = self.tree(repo, "c8-staged")
+        self.stage_then_disk(staged, "f.txt", shapes[0][1], "base\n")
+        # an edit git's own diff does not show, beside a new file that makes the tree dirty
+        hidden = []
+        for bit, flag in (("assume-unchanged", "h"), ("skip-worktree", "S")):
+            path = self.tree(repo, "c8-" + bit)
+            require(run_vcs(path, "update-index", "--" + bit, "f.txt").returncode == 0, "update-index failed")
+            write(os.path.join(path, "f.txt"), "%s = ghp_%s\n" % (bit, "Ab3" * 12))
+            write(os.path.join(path, "new.txt"), "uncommitted\n")
+            listed = run_vcs(path, "ls-files", "-v", "f.txt").stdout
+            require(listed.startswith(flag + " "), "f.txt carries no %s bit: %r" % (bit, listed))
+            seen = run_vcs(path, "status", "--porcelain").stdout.split()
+            require(seen == ["??", "new.txt"], "git shows the %s edit: %r" % (bit, seen))
+            hidden.append((bit, path, self.blob_of(path, "f.txt")))
+        # a token that lands after the judge's scan and before the push
+        late = self.tree(repo, "c8-late")
+        self.dirty(late)
+        late_blob = []
+        # the same, staged and then taken back off disk: only the index tree holds it
+        late_staged = self.tree(repo, "c8-late-staged")
+        self.dirty(late_staged)
+        late_staged_blob = []
+        # a tree whose pushed trees cannot be read back
+        noread = self.tree(repo, "c8-noread")
+        self.dirty(noread)
+        failed_reads = []
+        real_state_tree, real_git_ok = sweep._state_tree, sweep._git_ok
+
+        def fail_diff_tree(path, args, *rest, **kwargs):
+            if "diff-tree" in args and os.path.basename(path) == os.path.basename(noread):
+                failed_reads.append(args)
+                return None
+            return real_git_ok(path, args, *rest, **kwargs)
+
+        def write_then_build(path, excludes):
+            if not late_staged_blob and os.path.basename(path) == os.path.basename(late_staged):
+                late_staged_blob.append(self.stage_then_disk(path, "f.txt", "late = ghp_" + "Ab3" * 12 + "\n",
+                                                             "base\n"))
+            if not late_blob and os.path.basename(path) == os.path.basename(late):
+                write(os.path.join(path, "f.txt"), "late = ghp_" + "Ab3" * 12 + "\n")
+                late_blob.append(self.blob_of(path, "f.txt"))
+            return real_state_tree(path, excludes)
+
+        # a tracked file taken out of the index and ignored: the changed row reads D, the disk holds a token
+        gone = (("env", ".env", ".env"), ("plain", "node_modules/notes.txt", "node_modules/"))
+        other = self.repo("c8u", extra={name: "base\n" for _, name, _ in gone})
+        other_twin = self.twin(other, "c8u")
+        untracked = []
+        for label, name, rule in gone:
+            path = self.tree(other, "c8u-" + label)
+            require(run_vcs(path, "rm", "-q", "--cached", "--", name).returncode == 0, "git rm --cached failed")
+            write(os.path.join(path, ".gitignore"), "__pycache__/\nignored.log\n%s\n" % rule)
+            write(os.path.join(path, name), "%s = ghp_%s\n" % (label, "Ab3" * 12))
+            require(self.git_ignored(path, name), "%s is not git-ignored in %r" % (name, path))
+            status = run_vcs(path, "diff", "HEAD", "--name-status", "--", name).stdout.split()
+            require(status == ["D", name], "the changed row of %s does not read D: %r" % (name, status))
+            untracked.append((label, path, self.blob_of(path, name)))
+        require(self.origin_holds(other, run_vcs(other, "rev-parse", "HEAD:f.txt").stdout.strip()),
+                "origin_holds does not find a pushed blob")
+        with mock.patch.object(sweep, "_state_tree", write_then_build), \
+                mock.patch.object(sweep, "_git_ok", fail_diff_tree):
+            out = self.sweep([repo, other])
         self.assertTwinRemoved(twin)
+        self.assertTwinRemoved(other_twin)
+        self.assertTrue(late_blob, "the late write never ran: the sweep built no state tree for %r" % late)
+        for bit, path, blob in hidden:
+            with self.subTest(hidden=bit):
+                self.assertFalse(self.origin_holds(repo, blob), "%s: the token reached origin" % bit)
+                self.expect_kept(path, repo, "lane-c8-" + bit, "token under the %s bit" % bit)
+        with self.subTest(late="token written after the judge's scan"):
+            self.assertFalse(self.origin_holds(repo, late_blob[0]), "the late token reached origin")
+            self.expect_kept(late, repo, "lane-c8-late", "token written after the scan")
+        self.assertTrue(late_staged_blob, "the late stage never ran: no state tree for %r" % late_staged)
+        with self.subTest(late="token staged after the judge's scan"):
+            self.assertFalse(self.origin_holds(repo, late_staged_blob[0]), "the late staged token reached origin")
+            self.expect_kept(late_staged, repo, "lane-c8-late-staged", "token staged after the scan")
+        self.assertTrue(failed_reads, "no diff-tree read was made for %r" % noread)
+        with self.subTest(unread="diff-tree fails"):
+            self.expect_kept(noread, repo, "lane-c8-noread", "the pushed trees could not be read")
+        for label, path, blob in untracked:
+            with self.subTest(index_only_delete=label):
+                self.assertFalse(self.origin_holds(other, blob),
+                                 "%s: the token of an ignored, un-tracked file reached origin" % label)
         for label, path in kept:
             with self.subTest(shape=label):
                 self.expect_kept(path, repo, "lane-c8-" + label, "tracked diff holds a %s shape" % label)
+        with self.subTest(shape="token only in the staged blob"):
+            self.expect_kept(staged, repo, "lane-c8-staged", "staged blob holds a token shape")
+            line = self.row(out, staged) or ""
+            self.assertIn("a github-token shape in file f.txt", line,
+                          "the kept row does not name the staged blob's token shape: %r" % line)
         self.expect_archived(control, repo, "lane-c8-ctl", "control: dirty private tree, no token shape")
 
     def test_9_no_archive_file_in_the_tree_root_keeps_its_tree(self):
@@ -15972,22 +16068,46 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         blob_reverted = self.stage_then_disk(reverted, "f.txt", "staged-reverted\n", "base\n")
         edited = self.tree(repo, "c21a-edited")
         blob_edited = self.stage_then_disk(edited, "f.txt", "staged-edited\n", "disk-edited\n")
-        for path, head_dirty in ((reverted, False), (edited, True)):  # scope: the index is staged, the disk is as named
+        forced = self.tree(repo, "c21a-forced")
+        blob_forced = self.stage_then_disk(forced, "ignored.log", "staged-forced\n", "disk-forced\n", force=True)
+        intent = self.tree(repo, "c21a-intent")
+        write(os.path.join(intent, "ignored.log"), "disk-intent\n")
+        require(run_vcs(intent, "add", "-f", "-N", "--", "ignored.log").returncode == 0, "git add -N failed")
+        for path in (forced, intent):
+            require(run_vcs(path, "ls-files", "ignored.log").stdout.split() == ["ignored.log"]
+                    and run_vcs(path, "check-ignore", "-q", "--no-index", "ignored.log").returncode == 0,
+                    "ignored.log is not an ignored file in the index of %r" % path)
+        added = self.tree(repo, "c21a-added")
+        blob_added = self.stage_then_disk(added, "added.txt", "staged-added\n", "staged-added\n")
+        # scope: the index is staged, the disk is as named
+        for path, name, head_dirty in ((reverted, "f.txt", False), (edited, "f.txt", True),
+                                       (added, "added.txt", True)):
             cached = run_vcs(path, "diff", "--cached", "--name-only").stdout.split()
-            require(cached == ["f.txt"], "the index does not hold the staged f.txt in %r: %r" % (path, cached))
+            require(cached == [name], "the index does not hold the staged %s in %r: %r" % (name, path, cached))
             against_head = run_vcs(path, "diff", "HEAD", "--name-only").stdout.split()
-            require(against_head == (["f.txt"] if head_dirty else []),
+            require(against_head == ([name] if head_dirty else []),
                     "the disk does not match its case in %r: %r" % (path, against_head))
         self.sweep([repo])
         self.assertTwinRemoved(twin)
         self.expect_archived(control, repo, "lane-c21a-ctl", "control: dirty private tree, no staged change")
-        for label, path, blob in (("worktree back at HEAD", reverted, blob_reverted),
-                                  ("worktree edited on disk", edited, blob_edited)):
+        for label, path, branch, blob in (
+                ("staged edit, worktree back at HEAD", reverted, "lane-c21a-reverted", blob_reverted),
+                ("staged edit, worktree edited on disk", edited, "lane-c21a-edited", blob_edited),
+                ("staged new file", added, "lane-c21a-added", blob_added)):
             with self.subTest(case=label):
-                if os.path.isdir(path):
-                    continue  # kept: the index, with the staged blob, stays on disk
+                self.expect_archived(path, repo, branch, label)
                 self.assertTrue(self.reachable_in_archives(repo, blob),
                                 "the tree was removed and no archive/ ref holds its staged blob")
+        with self.subTest(case="force-added ignored file edited again"):
+            self.expect_archived(forced, repo, "lane-c21a-forced", "force-added ignored file")
+            self.assertEqual(self.archived(repo, "lane-c21a-forced", "ignored.log"), "disk-forced\n",
+                             "the archive's state tree does not hold the newer text on disk")
+            staged_side = run_vcs(self.bare(repo), "rev-parse", "refs/heads/archive/lane-c21a-forced^2:ignored.log")
+            self.assertEqual(staged_side.stdout.strip(), blob_forced, "the staged parent lost the staged text")
+        with self.subTest(case="intent-to-add ignored file"):
+            if not os.path.isdir(intent):
+                self.assertEqual(self.archived(repo, "lane-c21a-intent", "ignored.log"), "disk-intent\n",
+                                 "the tree was removed and no archive holds its intent-to-add file")
 
     def test_21b_token_after_a_plus_plus_prefix_keeps_its_tree(self):
         repo = self.repo("c21b")
@@ -16148,6 +16268,9 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         keep = self.tree(pub, "c29-pub")
         self.dirty(keep)
         write(os.path.join(keep, "big.bin"), "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1))
+        staged = self.tree(pub, "c29-staged")
+        # only the staged blob is over the limit: the file on disk is small
+        self.stage_then_disk(staged, "big-staged.bin", "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1), "small\n")
         twin = self.twin(pub, "c29-pub")
         out = self.sweep([pub])
         self.assertTwinRemoved(twin)
@@ -16155,6 +16278,11 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
         line = self.row(out, keep) or ""
         self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
+        with self.subTest(arm="staged blob over the scan limit"):
+            self.expect_kept(staged, pub, "lane-c29-staged", "staged blob over the scan limit")
+            line = self.row(out, staged) or ""
+            self.assertIn("file big-staged.bin was not scanned", line,
+                          "the kept row does not name the unscanned staged file: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):

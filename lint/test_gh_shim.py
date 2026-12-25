@@ -381,19 +381,21 @@ class GhAppRoutes(GhCase):
                 self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
 
     def test_a_token_with_the_session_login_set_is_judged_as_if_no_token_were_set(self):
-        """CLAUDE_GH_SESSION_LOGIN set means the session hook set the token, so the shim judges the call. An App read takes the
-        App token. An owner call keeps the token the hook set: the real gh gets GH_TOKEN and GITHUB_TOKEN as the environment
-        holds them, and a refused App read runs again with them the same way."""
-        for name, value in (("GH_TOKEN", "owner_token_abc"), ("GITHUB_TOKEN", "owner_token_def")):
-            with self.subTest("%s, an App read" % name):
-                self.assertSent(READ, want=True, CLAUDE_GH_SESSION_LOGIN="1", **{name: value})
-            for arm, args, call_extra in (
-                ("a write on a listed repo", ["pr", "comment", "12", "--body", "x"], {}),
-                ("an unlisted repo", ["api", "-X", "GET", "repos/%s/pulls" % OTHER], {}),
-                ("a refused App read", READ, {"FAKE_GH_APP_FAIL": "403"}),
-            ):
-                with self.subTest("%s, %s" % (name, arm)):
-                    self.assertSent(args, want=value, CLAUDE_GH_SESSION_LOGIN="1", **{name: value}, **call_extra)
+        """A set GH_TOKEN or GITHUB_TOKEN does not stop an App read, with or without CLAUDE_GH_SESSION_LOGIN.
+        Every other call keeps the caller's token, and a refused App read runs again with it."""
+        for login in (None, "1"):
+            for name, value in (("GH_TOKEN", "owner_token_abc"), ("GITHUB_TOKEN", "owner_token_def")):
+                env = {name: value, "CLAUDE_GH_SESSION_LOGIN": login}
+                with self.subTest("%s, login %s, an App read" % (name, login)):
+                    self.assertSent(READ, want=True, **env)
+                for arm, args, call_extra in (
+                    ("a write on a listed repo", ["pr", "comment", "12", "--body", "x"], {}),
+                    ("an api write on a listed repo", ["api", "repos/%s/issues" % REPO, "-f", "title=x"], {}),
+                    ("an unlisted repo", ["api", "-X", "GET", "repos/%s/pulls" % OTHER], {}),
+                    ("a refused App read", READ, {"FAKE_GH_APP_FAIL": "403"}),
+                ):
+                    with self.subTest("%s, login %s, %s" % (name, login, arm)):
+                        self.assertSent(args, want=value, **env, **call_extra)
 
 
 class GhAppPicks(GhCase):
@@ -473,7 +475,7 @@ class GhOwnerCalls(GhCase):
 
 
 class GhPassThrough(GhCase):
-    """The calls the shim hands on at once, with no App judgement: CLAUDECODE unset, a token already set, no app.json."""
+    """The calls the shim hands on at once, with no App judgement: CLAUDECODE unset, CLAUDE_GH_OWNER set, no app.json."""
 
     def test_a_pass_through_starts_no_python_and_the_owner_runs_the_call(self):
         # CLAUDE_GH_OWNER exits at once even with the session login set: the owner's call, with no judge.
@@ -493,14 +495,14 @@ class GhPassThrough(GhCase):
                 self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run (%s) was %r (exit %d: %s)" % (label, got, r.returncode, r.stderr))
 
     def test_a_token_already_set_passes_the_call_untouched(self):
-        cases = (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}, "owner_token_abc"),
-                 ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"}, "owner_token_def"),
-                 ("CLAUDE_GH_OWNER", {"CLAUDE_GH_OWNER": "1"}, False))
+        # CLAUDE_GH_OWNER is the one way to force the caller's login: a set token alone no longer does.
+        cases = (("no token", {}, False), ("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}, "owner_token_abc"),
+                 ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"}, "owner_token_def"))
         for label, extra, want in cases:
             with self.subTest(label):
                 self.mint.posts.clear()
-                self.assertSent(READ, want=want, **extra)
-                self.assertEqual(self.mint.posts, [], "%s set, yet the App minted a token" % label)
+                self.assertSent(READ, want=want, CLAUDE_GH_OWNER="1", **extra)
+                self.assertEqual(self.mint.posts, [], "CLAUDE_GH_OWNER set (%s), yet the App minted a token" % label)
 
     def test_an_app_folder_with_no_app_json_passes_every_read_to_the_owner(self):
         self.write_app(app_json=False)

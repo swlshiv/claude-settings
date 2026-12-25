@@ -6,12 +6,17 @@ Run it from the repository root:
     python3 hooks/test_title_status.py
 
 Contract:
-- hooks/title_status.py: CODES, SEP, code_of(title) -> (code or "", rest).
+- hooks/title_status.py: CODES, code_of(title) -> (code or "", rest), short_name(repo name) -> the short name.
+- A title is `<code> [<repo>] <role>: <words>`, and `[<repo>-c]` in a cloud session.
+- A PreToolUse hook of settings.json runs title_status.py on the two rename tools and refuses a wrong title.
 - hooks/local_time.py on UserPromptSubmit: a typed message that ends a `!!` or `??` code prints the rename line, and
-  any other typed message of a titled session prints a title check. No hook sets `sessionTitle`: the desktop list does
-  not show it, and the transcript would then hide the stale code.
+  any other typed message of a titled session prints a title check. Each line asks for `bz` with the first tool call.
+  A message no person typed gets no title line. No hook sets `sessionTitle`: the desktop list does not show it, and the
+  transcript would then hide the stale code.
+- A typed message's line and the next-step box's line are short when the title in hand has the `[<repo>]` form, and carry
+  the full form rules when it is old-form, missing or unknown.
 - `title_status.py --wrap-up` (PostToolUse on mcp__ccd_turn__wrap_up) and the printed reminder lines: the title to set
-  is written as `<code> - <new words>`. The old title is named only as the old one. Every code is named. A reminder
+  is written as `<code> [<repo>]...: <words>`. The old title is named only as the old one. Every code is named. A reminder
   line shows only in a desktop or cloud session. The merge tool's lines (`mq`, `fin`) have their cases in merge/test_merge.py.
 """
 import importlib.util
@@ -23,16 +28,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "testing"))
 import cost_probe  # noqa: E402  the shared cost counters and the hook run (testing/cost_probe.py)
-from title_codes import CODES, set_codes  # noqa: E402  the codes the tests expect
+from title_codes import CODES, SHORT_NAMES, set_codes  # noqa: E402  the codes the tests expect
 from app_notice_fixture import app_prompt  # noqa: E402  the one app block
 from shared_names import TASK_NOTIFICATION_TAG, SYSTEM_REMINDER_TAG, HAND_BACK_NAME, PEER_FRAME_NAME  # noqa: E402
 sys.path.append(os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
+import children  # noqa: E402  the one reader of docs/children.txt
 
 ROOT = _test_temp.run_folder()
 MODULE = os.path.join(HERE, "title_status.py")
@@ -42,7 +49,8 @@ CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-2
            "CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_REMOTE_SESSION_ID": ""}
 
 
-KEPT = "Keep an ending such as ` - C1`, and a standing role name such as `claude-settings Triage`."
+DESKTOP_TOOL = "mcp__ccd_session_mgmt__set_session_title"
+CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
 
 
 def asked(text):
@@ -50,8 +58,59 @@ def asked(text):
     return re.findall(r"title to `([^`]*)`", text)
 
 
-def new_title(code):
-    return code + " - <new words>" if code else "<new words>"
+def title_form(code, in_cloud=False):
+    """A pattern for the title a line asks for: the code, the repo to fill in, maybe a role, and new words."""
+    return r"^%s\[<repo>%s\][^`]*: <[^<>`]+>$" % (re.escape(code + " ") if code else "", "-c" if in_cloud else "")
+
+
+def new_form(title):
+    """Whether `title` has the `[<repo>]` or `[<repo>-c]` form, with a known code or none."""
+    codes = "|".join(re.escape(c) for c in CODES)
+    return bool(title and re.match(r"(?:(?:%s) )?\[[a-z0-9]+(?:-c)?\](?: (?:coo|triage|consultant))?: \S" % codes, title))
+
+
+class Lines(unittest.TestCase):
+    """The assertions every printed line shares. It holds no case."""
+
+    def assert_asked(self, text, code, in_cloud=False, bz_too=False):
+        """The one title `text` asks for has the form of `code`. `bz_too`: the `bz` sentence may name its own title."""
+        titles = [t for t in asked(text) if not (bz_too and code != "bz" and t.startswith("bz "))]
+        self.assertEqual(len(titles), 1, "the line does not ask for one title: %r" % titles)
+        self.assertRegex(titles[0], title_form(code, in_cloud), "the line asks for another title form")
+
+    def assert_rules(self, text, in_cloud=False):
+        self.assertIn(", ".join(CODES), text, "the codes are not listed, highest first")
+        self.assertIn("-c]" if in_cloud else "<repo>]", text, "the line states no title form")
+        if not in_cloud:
+            self.assertNotIn("-c]", text, "a local session is shown the cloud bracket")
+        for repo, short in SHORT_NAMES.items():
+            self.assertRegex(text, r"%s\W{1,5}%s\b" % (repo, short), "the short-name row of %s is missing" % repo)
+        self.assertIn("first letter", text, "no rule for an unlisted repo")
+        self.assertIn("40 characters", text, "the cap is not stated")
+        self.assertIn("Title Case", text, "the case of the words is not stated")
+        for role in ("coo", "triage", "consultant"):
+            self.assertRegex(text, r"\b%s\b" % role, "a role word is missing")
+        self.assertIn(" - C1", text, "the line does not keep an ending")
+
+    def assert_form(self, text, old, in_cloud=False):
+        """The short line when `old`, the title in hand, has the new form; else the full rules."""
+        if not new_form(old):
+            self.assert_rules(text, in_cloud)
+            return
+        self.assertIn("Title ", text, "scope: no title line")
+        line = text[text.index("Title "):].strip()
+        self.assertLess(len(line), 700, "the line under a new-form title is long")
+        self.assertIn("[<repo>-c]" if in_cloud else "[<repo>]", line, "the line names no title form")
+        if not in_cloud:
+            self.assertNotIn("-c]", line, "a local session is shown the cloud bracket")
+        self.assertIn(", ".join(CODES), line, "the codes are not listed, highest first")
+        for repo, short in SHORT_NAMES.items():
+            self.assertNotRegex(line, r"\b%s\W{1,5}%s\b" % (repo, short), "the short line holds the short-name table")
+        self.assertNotIn("first letter", line, "the short line holds the unlisted-repo rule")
+        self.assertNotIn("claude-settings Triage", line, "the short line holds the role conversion")
+
+    def assert_bz(self, text):
+        self.assertRegex(text, r"\bbz\b[^\n]*first tool call|first tool call[^\n]*\bbz\b", "no `bz` with the first tool call")
 
 
 def folder():
@@ -98,88 +157,149 @@ def output_of(run):
         return {}
 
 
+def output_text(run):
+    """The context a run adds to the session."""
+    return output_of(run).get("additionalContext") or run["out"]
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("title_status_under_test", MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class Code(unittest.TestCase):
     def test_only_a_known_code_before_the_separator_is_a_code(self):
         self.assertTrue(os.path.isfile(MODULE), "hooks/title_status.py does not exist")
-        spec = importlib.util.spec_from_file_location("title_status_under_test", MODULE)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        self.assertEqual((tuple(module.CODES), module.SEP), (CODES, " - "))
-        rows = [("%s - Ship it - C3" % c, (c, "Ship it - C3")) for c in CODES]
-        rows += [(t, ("", t)) for t in ("Held back - C3", "final report", "wait for CI", "rev-2 of the page",
-                                        "Ship the fin - C3", "!!urgent", "held", "Ship it - C3", "")]
+        module = load_module()
+        self.assertEqual(tuple(module.CODES), CODES)
+        rows = [("%s [cs]: Wake Fixes - C3" % c, (c, "[cs]: Wake Fixes - C3")) for c in CODES]
+        rows += [("mq [dg-c] triage: Wake Fixes", ("mq", "[dg-c] triage: Wake Fixes")),
+                 ("held - Ship it", ("park", "Ship it")), ("wait - Ship it", ("W8", "Ship it")),
+                 ("rev - Ship it - C3", ("rev", "Ship it - C3"))]
+        rows += [(t, ("", t)) for t in ("[cs]: Wake Fixes", "Held back - C3", "final report", "wait for CI",
+                                        "rev-2 of the page", "Ship the fin - C3", "!!urgent", "held", "bz",
+                                        "Ship it - C3", "")]
         for title, want in rows:
             with self.subTest(title=title):
                 self.assertEqual(tuple(module.code_of(title)), want)
 
 
-class OwnerMessage(unittest.TestCase):
+class ShortNames(unittest.TestCase):
+    """The short repo names (hooks/title_status.py short_name)."""
+
+    def short_name(self):
+        short = getattr(load_module(), "short_name", None)
+        self.assertIsNotNone(short, "hooks/title_status.py has no short_name")
+        return short
+
+    def test_a_listed_repo_takes_its_row_and_another_its_first_letters(self):
+        short = self.short_name()
+        rows = list(SHORT_NAMES.items())
+        rows += [("frag-head-beta", "fh"), ("ios-adblock", "ia"), ("q_max", "qm"), ("a.tool", "at"), ("joyous", "jo")]
+        rows += [("maps", "ma2")]  # its two letters are mailaudit's
+        for repo, want in rows:
+            with self.subTest(repo=repo):
+                self.assertEqual(short(repo), want)
+
+    def test_no_two_registered_repos_without_a_row_share_a_short_name(self):
+        short = self.short_name()
+        path = children.DEFAULT_FILE
+        names = [n.partition("/")[2] for n, _ in children.parse(path, children.read_lines(path))]
+        self.assertTrue(names, "scope: docs/children.txt lists no repo")
+        seen = {}
+        for name in names:
+            if name not in SHORT_NAMES:
+                seen.setdefault(short(name), []).append(name)
+        clashes = {k: v for k, v in seen.items() if len(v) > 1}
+        self.assertEqual(clashes, {}, "two registered repos share a short name: add rows such as de1 and de2")
+
+
+class OwnerMessage(Lines):
     def assert_rename(self, run, code, old):
         """The rename to `code` and new words. `old` is the shown title, named only as the old one."""
         self.assertEqual(run["code"], 0, run["err"])
-        self.assertIn("Title code: set this session's title to `%s`%s (mcp__ccd_session_mgmt__set_session_title)"
-                      % (new_title(code), "" if code else ", with no code"), run["out"],
-                      "the hook printed no such rename line")
-        self.assertEqual(asked(run["out"]), [new_title(code)], "the line hands another title to set")
-        self.assert_old_only(run["out"], "The old title was `%s`: do not copy its words." % old, old)
-        self.assertIn(KEPT, run["out"])
+        self.assertIn("Title code: set this session's title to `", run["out"], "the hook printed no rename line")
+        out = output_text(run)
+        self.assert_asked(out, code, bz_too=True)
+        self.assertIn("(%s)" % DESKTOP_TOOL, out)
+        self.assert_old_only(out, "The old title was `%s`: do not copy its words." % old, old)
+        self.assert_form(out, old)
+        self.assert_bz(out)
         self.assertNotIn("sessionTitle", run["out"], "the hook set the title itself")
         self.assertIn("Local time:", run["out"], "the time line left the output")
 
     def assert_old_only(self, out, named, old):
         self.assertIn(named, out, "the old title is not named as the old one")
-        self.assertEqual(out.count(old.partition(" - ")[2] or old), 1, "the old words appear a second time")
+        self.assertEqual(out.count("Ship It" if "Ship It" in old else old), 1, "the old words appear a second time")
 
     def assert_check(self, run, old):
         self.assertEqual(run["code"], 0, run["err"])
-        self.assertIn("Title check: the old title reads `%s`. Write the words fresh" % old, run["out"],
-                      "the typed message printed no title check")
-        self.assertIn("Do this at the end of the turn. " + KEPT, run["out"])
-        self.assertEqual(asked(run["out"]), [], "the check hands a title to set")
-        self.assertNotIn("Title code:", run["out"], "a rename line beside the check")
+        self.assertIn("Title check: the old title reads `%s`" % old, run["out"], "the typed message printed no title check")
+        out = output_text(run)
+        self.assertIn("end of the turn", out)
+        self.assert_form(out, old, in_cloud="-c]" in old)
+        self.assert_bz(out)
+        self.assertIn("Write the words fresh", out, "the check does not ask for fresh words")
+        self.assertEqual([t for t in asked(out) if not t.startswith("bz ")], [], "the check hands a title to set")
+        self.assertNotIn("Title code:", out, "a rename line beside the check")
         self.assertNotIn("sessionTitle", run["out"])
         self.assertIn("Local time:", run["out"], "the time line left the output")
 
-    def assert_no_title(self, run):
+    def assert_no_rename(self, run):
         self.assertEqual(run["code"], 0, run["err"])
         self.assertNotIn("sessionTitle", run["out"])
-        self.assertNotIn("Title code:", run["out"])
-        self.assertNotIn("Title check:", run["out"])
+        self.assertNotIn("Title code:", run["out"], "a rename line")
         self.assertNotIn("Traceback", run["err"])
         self.assertIn("Local time:", run["out"], "the time line was lost")
 
+    def assert_no_title(self, run):
+        self.assert_no_rename(run)
+        self.assertNotIn("Title", run["out"], "a title line")
+        self.assertNotRegex(run["out"], r"\bbz\b")
+
     def test_a_typed_message_leaves_the_code_underneath(self):
-        x = "Ship it - C3"
-        rows = [("%s was under" % c, ["%s - %s" % (c, x), "?? - " + x, "!! - " + x], c)
-                for c in ("held", "rev", "mq", "wait")]
-        rows += [("no earlier title", [], ""),
-                 ("fin was under", ["fin - " + x], ""),
-                 ("the bare title was under an older code", ["rev - " + x, x], ""),
-                 ("fin was under an older code", ["rev - " + x, "fin - " + x], ""),
-                 ("the newest code under other words", ["mq - " + x, "rev - Other - C3"], "rev"),
-                 ("only other words", ["rev - Other - C3"], "rev")]
+        x = "[cs]: Ship It - C3"
+        rows = [("%s was under" % c, ["%s %s" % (c, x), "?? " + x, "!! " + x], c) for c in ("park", "rev", "mq", "W8")]
+        rows += [("an old `held` title was under", ["held - Ship It - C3"], "park"),
+                 ("an old `wait` title was under", ["wait - Ship It - C3"], "W8"),
+                 ("no earlier title", [], ""),
+                 ("fin was under", ["fin " + x], ""),
+                 ("the bare title was under an older code", ["rev " + x, x], ""),
+                 ("fin was under an older code", ["rev " + x, "fin " + x], ""),
+                 ("the newest code under other words", ["mq " + x, "rev [cs]: Other - C3"], "rev"),
+                 ("only other words", ["rev [cs]: Other - C3"], "rev")]
         for name, earlier, want in rows:
             for code in ("!!", "??"):
                 with self.subTest(name, code=code):
-                    now = "%s - %s" % (code, x)
+                    now = "%s %s" % (code, x)
                     self.assert_rename(message(title=now, earlier=earlier + [now]), want, now)
+        for code in ("!!", "??"):
+            with self.subTest("an old-form title gets the full rules", code=code):
+                now = "%s - Ship It - C3" % code
+                self.assert_rename(message(title=now, earlier=[now]), "", now)
 
     def test_the_title_comes_from_the_input_and_else_from_the_transcript(self):
         with self.subTest("no session_title: the last custom title"):
-            self.assert_rename(message(earlier=["rev - X", "!! - X"]), "rev", "!! - X")
+            self.assert_rename(message(earlier=["rev [cs]: X", "!! [cs]: X"]), "rev", "!! [cs]: X")
         with self.subTest("an app block ahead of typed words is a typed message"):
-            self.assert_rename(message(app_prompt("yes do that"), title="?? - X"), "", "?? - X")
+            self.assert_rename(message(app_prompt("yes do that"), title="?? [cs]: X"), "", "?? [cs]: X")
         with self.subTest("the input wins over the transcript"):
-            self.assert_check(message(title="rev - X", earlier=["!! - X"]), "rev - X")
+            self.assert_check(message(title="rev [cs]: X", earlier=["!! [cs]: X"]), "rev [cs]: X")
         with self.subTest("unreadable transcript, no session_title"):
-            self.assert_no_title(message(readable=False))
+            self.assert_no_rename(message(readable=False))
         with self.subTest("unreadable transcript, so the code underneath is unknown"):
-            self.assert_no_title(message(title="!! - X", readable=False))
+            self.assert_no_rename(message(title="!! [cs]: X", readable=False))
+        with self.subTest("no title yet: the start line"):
+            out = output_text(message())
+            self.assert_bz(out)
+            self.assert_rules(out)
 
-    def test_other_codes_get_a_check_and_messages_no_person_typed_get_nothing(self):
-        self.assert_rename(message(title="!! - X"), "", "!! - X")  # the allowed case beside the silent ones
-        for title in ["%s - X" % c for c in CODES[2:]] + ["X - C3", "Held back", "!!urgent", "??? - X",
-                                                          "claude-settings Triage"]:
+    def test_other_codes_get_a_check_and_messages_no_person_typed_keep_the_code(self):
+        self.assert_rename(message(title="!! - X"), "", "!! - X")  # the typed case beside the machine ones
+        for title in ["%s [cs]: X" % c for c in CODES[2:]] + ["[cs] triage: X - C1", "rev - X", "held - X", "X - C3", "Held back", "!!urgent",
+                                                              "??? [cs]: X", "claude-settings Triage"]:
             with self.subTest(title=title):
                 self.assert_check(message(title=title), title)
         with self.subTest("no session_title: the check quotes the last custom title"):
@@ -191,24 +311,25 @@ class OwnerMessage(unittest.TestCase):
                 ("system reminder", SYSTEM_REMINDER_TAG + "a timer fired</system-reminder>"),
                 ("CI monitor event", "<ci-monitor-event>\nCI red on abc1234\n</ci-monitor-event>")]
         for name, prompt in rows:
-            for title in ("!! - X", "rev - X"):
+            for title in ("!! [cs]: X", "rev [cs]: X", None):
                 with self.subTest(name, title=title):
                     self.assert_no_title(message(prompt, title=title))
         with self.subTest("a timed check-in, known by its transcript record"):
             prompt = "Check the CI run now"
             record = user_record(prompt, isMeta=True, promptSource="system")
-            self.assert_no_title(message(prompt, title="!! - X", record=record))
+            self.assert_no_title(message(prompt, title="!! [cs]: X", record=record))
         prompt = "Check the CI run on the pull request now"
         for tool in ("CronCreate", "ScheduleWakeup"):
             sent = {"type": "assistant", "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": "t1", "name": tool, "input": {"prompt": prompt}}]}}
             with self.subTest("a check-in whose own record is not on disk yet", tool=tool):
-                self.assert_no_title(message(prompt, title="!! - X", record=sent))
+                self.assert_no_title(message(prompt, title="!! [cs]: X", record=sent))
             with self.subTest("a typed message of other words still removes the code", tool=tool):
-                self.assert_rename(message("yes, merge that pull request now", title="!! - X", record=sent), "", "!! - X")
+                self.assert_rename(message("yes, merge that pull request now", title="!! [cs]: X", record=sent), "",
+                                   "!! [cs]: X")
         with self.subTest("a fired scheduled task"):
             fired = prompt + "\n" + SYSTEM_REMINDER_TAG + "\nThis task fired at 10:00.</system-reminder>"
-            for title in ("!! - X", "rev - X"):
+            for title in ("!! [cs]: X", "rev [cs]: X"):
                 self.assert_no_title(message(fired, title=title, record=custom_title(title)))
 
         # A cloud session: the event frames it is sent, and its own send_later check-in, whose record is not on disk yet.
@@ -222,7 +343,7 @@ class OwnerMessage(unittest.TestCase):
                     None),
                    ("send_later check-in", wait, sent)]
         for name, prompt, record in machine:
-            for title in ("?? - X", "rev - X", None):
+            for title in ("?? [cs-c]: X", "rev [cs-c]: X", None):
                 with self.subTest("cloud: " + name, title=title):
                     self.assert_no_title(message(prompt, title=title, record=record, cloud=True))
         typed = [("plain words", "yes, merge that pull request now"),
@@ -230,33 +351,33 @@ class OwnerMessage(unittest.TestCase):
                  ("a pasted block", '<pasted_content>\n<event source="github">x</event>\n</pasted_content>\nfix this')]
         for name, prompt in typed:
             with self.subTest("cloud, typed: " + name):
-                run = message(prompt, title="rev - X", record=sent, cloud=True)
-                self.assertIn("Title check: the old title reads `rev - X`", run["out"],
-                              "the owner's typed message printed no title check: " + run["err"])
-                run = message(prompt, title="?? - X", record=sent, cloud=True)
-                self.assertIn("set this session's title to `<new words>`, with no code", run["out"],
+                self.assert_check(message(prompt, title="rev [cs-c]: X", record=sent, cloud=True), "rev [cs-c]: X")
+                run = message(prompt, title="?? [cs-c]: X", record=sent, cloud=True)
+                self.assertIn("Title code: set this session's title to `", run["out"],
                               "the owner's typed message kept the code: " + run["err"])
+                self.assert_asked(output_text(run), "", in_cloud=True, bz_too=True)
+                self.assert_form(output_text(run), "?? [cs-c]: X", in_cloud=True)
 
     def test_a_session_outside_the_desktop_app_gets_no_line(self):
         self.assert_rename(message(title="!! - X"), "", "!! - X")  # the desktop case beside the silent ones
         for entrypoint in ("cli", "sdk-cli", ""):
-            for title in ("!! - X", "X"):
+            for title in ("!! [cs]: X", "[cs]: X", None):
                 with self.subTest(entrypoint=entrypoint, title=title):
                     self.assert_no_title(message(title=title, entrypoint=entrypoint))
 
     def test_a_title_change_starts_no_process_and_writes_no_extra_file(self):
-        coded = message(title="!! - X")
-        plain = message(title="X")
-        self.assert_rename(coded, "", "!! - X")  # scope: the coded and plain runs took the paths that this case measures
-        self.assert_check(plain, "X")
+        coded = message(title="!! [cs]: X")
+        plain = message(title="[cs]: X")
+        self.assert_rename(coded, "", "!! [cs]: X")  # scope: the coded and plain runs took the paths that this case measures
+        self.assert_check(plain, "[cs]: X")
         self.assertEqual(coded["children"], plain["children"])
         self.assertEqual(coded["files"], plain["files"])
 
 
-def wrap_up(tool_input, title=None, readable=True, raw=None, **extra):
+def wrap_up(tool_input, title=None, readable=True, raw=None, under="rev [cs]: Older Title", **extra):
     """One `title_status.py --wrap-up` run. -> (the run, its additionalContext or "", files changed in the folder)."""
     where = folder()
-    records = [custom_title("rev - Older title")] + ([custom_title(title)] if title else [])
+    records = [custom_title(under)] + ([custom_title(title)] if title else [])
     path = transcript(where, records) if readable else os.path.join(where, "missing.jsonl")
     if raw is None:
         raw = json.dumps(dict({"session_id": SESSION, "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": tool_input,
@@ -270,8 +391,8 @@ def wrap_up(tool_input, title=None, readable=True, raw=None, **extra):
     return run, out.get("additionalContext", ""), changed
 
 
-class WrapUp(unittest.TestCase):
-    REST = "Ship it - C3"
+class WrapUp(Lines):
+    REST = "[cs]: Ship It - C3"
 
     def test_it_asks_for_a_rename_only_when_the_code_must_change(self):
         x = self.REST
@@ -279,40 +400,52 @@ class WrapUp(unittest.TestCase):
         stuck = dict(ask, blocked=True)
         done = {"recap": "r"}
         rows = [("blocked ask", stuck, x, "!!"), ("open question", ask, x, "??"),
-                ("blocked over a question", stuck, "?? - " + x, "!!"), ("question over a block", ask, "!! - " + x, "??"),
-                ("question over review", ask, "rev - " + x, "??")]
+                ("blocked over a question", stuck, "?? " + x, "!!"), ("question over a block", ask, "!! " + x, "??"),
+                ("question over review", ask, "rev " + x, "??"), ("question over busy", ask, "bz " + x, "??"),
+                ("blocked over an old-form question", stuck, "?? - Ship It - C3", "!!")]
         for name, tool_input, title, want in rows:
             with self.subTest(name):
                 run, text, changed = wrap_up(tool_input, title)
                 self.assertEqual(run["code"], 0, run["err"])
-                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
-                self.assertEqual(asked(text), [new_title(want)], "the line hands another title to set")
-                old = title
-                self.assertIn("The old title was `%s`: do not copy its words." % old, text)
-                self.assertEqual(text.count(x), 1, "the old words appear a second time")
-                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
-                self.assertIn("Write the words fresh from what this session is doing now", text)
-                self.assertIn(KEPT, text)
+                self.assertIn(DESKTOP_TOOL, text, run["out"] + run["err"])
+                self.assert_asked(text, want)
+                self.assertIn("The old title was `%s`: do not copy its words." % title, text)
+                self.assertEqual(text.count("Ship It"), 1, "the old words appear a second time")
+                self.assertIn("Write the words fresh from what this session is working on now", text)
+                self.assert_form(text, title)
                 self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
-        for code in ("!!", "??"):
-            with self.subTest("the ask is gone", code=code):
-                run, text, changed = wrap_up(done, "%s - %s" % (code, x))
-                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
-                self.assertEqual(asked(text), [new_title("rev")], "the code underneath, under other words, did not come back")
-                self.assertIn("The old title was `%s - %s`" % (code, x), text)
-                self.assertEqual(text.count(x), 1, "the old words appear a second time")
-        check =[("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
-                 ("no code", done, x), ("review", done, "rev - " + x), ("fin", done, "fin - " + x)]
+        gone = [("!!", "rev [cs]: Older Title", "rev"), ("??", "rev [cs]: Older Title", "rev"),
+                ("??", "held - Older Title", "park"), ("!!", "wait - Older Title", "W8")]
+        for code, under, want in gone:
+            with self.subTest("the ask is gone", code=code, under=under):
+                run, text, changed = wrap_up(done, "%s %s" % (code, x), under=under)
+                self.assertIn(DESKTOP_TOOL, text, run["out"] + run["err"])
+                self.assert_asked(text, want)
+                self.assertIn("The old title was `%s %s`" % (code, x), text)
+                self.assertEqual(text.count("Ship It"), 1, "the old words appear a second time")
+                self.assert_form(text, "%s %s" % (code, x))
+        with self.subTest("the ask is gone from an old-form title"):
+            run, text, changed = wrap_up(done, "?? - Ship It - C3")
+            self.assertIn("The old title was `?? - Ship It - C3`", text, run["out"] + run["err"])
+            self.assert_form(text, "?? - Ship It - C3")
+        check = [("already blocked", stuck, "!! " + x), ("already asking", ask, "?? " + x),
+                 ("no code", done, x), ("review", done, "rev " + x), ("fin", done, "fin " + x),
+                 ("an old title", done, "held - Ship It - C3")]
         for name, tool_input, title in check:
             with self.subTest("the code is right, so the whole title is checked", name=name):
                 run, text, changed = wrap_up(tool_input, title)
                 self.assertIn("Title check: the old title reads `%s`" % title, text, run["out"] + run["err"])
-                self.assertEqual((asked(text), text.count(x)), ([], 1), "the old words are handed as the title to set")
-                self.assertIn("Write the words fresh from what this session is doing now", text)
-                self.assertIn(KEPT, text)
-                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text)
-                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
+                self.assertEqual((asked(text), text.count("Ship It")), ([], 1), "the old words are handed as the title to set")
+                self.assertIn(DESKTOP_TOOL, text)
+                self.assertIn("Write the words fresh from what this session is working on now", text)
+                self.assert_form(text, title)
                 self.assertEqual((run["code"], run["children"], changed), (0, [], []), run["err"])
+        with self.subTest("the Stop backstop quotes the old `bz` title"):
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}):
+                text = load_module().busy_line("bz " + x)
+            self.assertIn("`bz %s`" % x, text, "scope: the reason quotes the old title")
+            self.assertIn("Write the words fresh", text, "the Stop reason does not ask for fresh words")
+            self.assertRegex(text, r"(?i)do not copy", "the Stop reason does not say not to copy the old words")
         with self.subTest("an agent cannot rename the session it runs in"):
             run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
             self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
@@ -342,10 +475,7 @@ class WrapUp(unittest.TestCase):
         run = subprocess.run([shutil.which("bash"), "-c", commands[0]], input=payload, env=env, cwd=where,
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("title to `?? - <new words>`", run.stdout, "the wired command printed no rename line: " + run.stderr)
-
-
-CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
+        self.assertIn("title to `?? [<repo>]", run.stdout, "the wired command printed no rename line: " + run.stderr)
 
 
 def renamed(title, session="session_abc"):
@@ -358,7 +488,7 @@ def cloud_env(where):
     return dict(env_for(where, "remote_desktop"), CLAUDE_CODE_REMOTE="true", CLAUDE_CODE_REMOTE_SESSION_ID="cse_abc")
 
 
-class Cloud(unittest.TestCase):
+class Cloud(Lines):
     """A cloud session writes no custom-title record. Its title is the one its own rename call gave."""
 
     def box(self, tool_input, records):
@@ -369,32 +499,46 @@ class Cloud(unittest.TestCase):
         return output_of(run).get("additionalContext", "")
 
     def test_the_box_names_the_cloud_tool_and_this_session(self):
-        rows = [("never renamed, a question", {"ask": "q"}, [], "title to `?? - <new words>`"),
+        old = "park [cs-c]: X"
+        older = "held - X"
+        rows = [("never renamed, a question", {"ask": "q"}, [], "title to `?? [<repo>-c]"),
                 ("never renamed, no question", {"recap": "r"}, [], "Title check: read this session's old title"),
-                ("renamed, a question", {"ask": "q"}, [renamed("held - X")], "old title was `held - X`"),
-                ("renamed, no question", {"recap": "r"}, [renamed("held - X")], "old title reads `held - X`"),
+                ("renamed, a question", {"ask": "q"}, [renamed(old)], "old title was `%s`" % old),
+                ("renamed, no question", {"recap": "r"}, [renamed(old)], "old title reads `%s`" % old),
                 ("another session's rename is not this title", {"recap": "r"},
-                 [renamed("fin - Y", "session_other")], "Title check: read this session's old title")]
+                 [renamed("fin [cs-c]: Y", "session_other")], "Title check: read this session's old title")]
+        rows.append(("renamed in the old form", {"recap": "r"}, [renamed(older)], "old title reads `%s`" % older))
         for name, tool_input, records, want in rows:
             with self.subTest(name):
                 text = self.box(tool_input, records)
                 self.assertIn(want, text)
                 self.assertIn("%s, session_id `session_abc`" % CLOUD_TOOL, text)
-                self.assertEqual(asked(text), [new_title("??")] if tool_input.get("ask") else [])
+                held = re.search(r"old title (?:was|reads) `([^`]*)`", text)
+                self.assert_form(text, held.group(1) if held else None, in_cloud=True)
+                if tool_input.get("ask"):
+                    self.assert_asked(text, "??", in_cloud=True)
+                else:
+                    self.assertEqual(asked(text), [])
 
     def test_a_typed_message_ends_a_cloud_code(self):
         where = folder()
-        path = transcript(where, [renamed("?? - X"), user_record("yes")])
+        path = transcript(where, [renamed("?? [cs-c]: X"), user_record("yes")])
         payload = {"session_id": SESSION, "prompt": "yes", "transcript_path": path, "cwd": where}
         run = cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=cloud_env(where))
-        self.assertIn("set this session's title to `<new words>`, with no code (%s" % CLOUD_TOOL, run["out"], run["err"])
-        self.assertEqual(asked(run["out"]), ["<new words>"])
+        out = output_text(run)
+        self.assertIn(CLOUD_TOOL, out, run["err"])
+        self.assert_asked(out, "", in_cloud=True, bz_too=True)
+        self.assert_form(out, "?? [cs-c]: X", in_cloud=True)
+        self.assert_bz(out)
         with self.subTest("never renamed: the check asks it to read its title"):
             path = transcript(where, [user_record("yes")])
             run = cost_probe.run_hook(LOCAL_TIME, json.dumps(dict(payload, transcript_path=path)), where, env=cloud_env(where))
-            self.assertIn("Title check: read this session's old title (get_session)", run["out"], run["err"])
-            self.assertIn("%s, session_id `session_abc`" % CLOUD_TOOL, run["out"])
-            self.assertEqual(asked(run["out"]), [])
+            out = output_text(run)
+            self.assertIn("Title check: read this session's old title (get_session)", out, run["err"])
+            self.assertIn("%s, session_id `session_abc`" % CLOUD_TOOL, out)
+            self.assertEqual([t for t in asked(out) if not t.startswith("bz ")], [])
+            self.assert_rules(out, in_cloud=True)
+            self.assert_bz(out)
 
     def test_settings_runs_it_after_the_cloud_box(self):
         with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
@@ -418,14 +562,15 @@ def created(command="gh pr create --title t --body b", stdout=URL + "\n", entryp
     return cost_probe.run_hook(MODULE, payload, where, env=env, args=["--pr-opened"])
 
 
-class PullRequestOpened(unittest.TestCase):
+class PullRequestOpened(Lines):
     def test_a_desktop_session_is_told_to_show_rev(self):
         for command in ("gh pr create --title t --body b", "gh pr create --draft --title t --body b"):
             with self.subTest(command=command):
                 run = created(command)
                 text = output_of(run).get("additionalContext", "")
-                self.assertEqual((run["code"], set_codes(text)), (0, ["rev"]), "no `rev - ` line reached the session: " + run["out"] + run["err"])
-                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
+                self.assertEqual((run["code"], set_codes(text)), (0, ["rev"]), "no `rev [` line reached the session: " + run["out"] + run["err"])
+                self.assert_asked(text, "rev")
+                self.assert_rules(text)
                 self.assertEqual(run["children"], [], "the line cost a process")
                 self.assertIn("at the end of this turn", text)
         self.assertEqual(set_codes(output_of(created(entrypoint="claude-desktop-3p")).get("additionalContext", "")), ["rev"])
@@ -444,6 +589,101 @@ class PullRequestOpened(unittest.TestCase):
             groups = json.load(f)["hooks"]["PostToolUse"]
         rows = [(g.get("matcher"), h.get("if")) for g in groups for h in g["hooks"] if "--pr-opened" in h.get("command", "")]
         self.assertEqual(sorted(rows), [("Bash", "Bash(*create*)"), ("PowerShell", "PowerShell(*create*)")])
+
+
+def rename_check_commands():
+    """The settings.json PreToolUse commands of title_status.py that both rename tools run."""
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+        groups = json.load(f)["hooks"]["PreToolUse"]
+    return [h["command"] for g in groups
+            if all(re.fullmatch(g.get("matcher") or "(?!)", t) for t in (DESKTOP_TOOL, CLOUD_TOOL))
+            for h in g["hooks"] if "title_status.py" in h.get("command", "")]
+
+
+class RenameCheck(unittest.TestCase):
+    """The refusal of a wrong title, on the two rename tools."""
+
+    def flag(self):
+        commands = rename_check_commands()
+        self.assertEqual(len(commands), 1, "settings.json has no single PreToolUse hook of title_status.py on both rename tools")
+        found = re.search(r'exec "\$c" "\$g" (--[\w-]+)', commands[0])
+        self.assertIsNotNone(found, "the hook command names no mode")
+        return found.group(1)
+
+    def rename(self, title, in_cloud=False, raw=None):
+        """-> (the refusal reason or None, the run, the files changed)."""
+        flag = self.flag()
+        where = folder()
+        tool, session = (CLOUD_TOOL, "session_abc") if in_cloud else (DESKTOP_TOOL, "self")
+        if raw is None:
+            raw = json.dumps({"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": tool,
+                              "tool_input": {"session_id": session, "title": title}, "cwd": where})
+        before = cost_probe.snapshot(where)
+        run = cost_probe.run_hook(MODULE, raw, where, env=cloud_env(where) if in_cloud else env_for(where), args=(flag,))
+        changed = [f for f in cost_probe.written(before, cost_probe.snapshot(where)) if f != "events.log"]
+        out = output_of(run)
+        if out.get("permissionDecision") == "deny":
+            return out.get("permissionDecisionReason", ""), run, changed
+        if run["code"] == 2:
+            return run["err"], run, changed
+        self.assertEqual((run["code"], run["out"]), (0, ""), "an allowed rename is not silent: " + run["err"])
+        return None, run, changed
+
+    def test_a_right_title_passes_in_silence(self):
+        full = "bz [cs] triage: Wake Fixes And Grants On"
+        self.assertEqual(len(full), 40, "scope: the full-size title")
+        local = [full, "bz [cs] coo: Wake Fixes", "mq [dg]: Grants and Fences Review", "[cs]: Wake Fixes",
+                 "!! [ma2] triage: Wake Fixes - C1", "W8 [cs] consultant: Wake Fixes", "[cs]: Card Layout 2",
+                 "[cs]: Lanes Wake Fixes", "[cs]: PR Review Wake", "[cs]: Fix C# 8 Build", "[cs]: Gift Card 3D View",
+                 "[cs]: PR2 Layout", "bz [cs] triage: Wake Fixes And Gran - C1"]
+        local += ["%s [cs]: Wake Fixes" % c for c in CODES]
+        rows = [(t, False) for t in local] + [("mq [dg-c] triage: Wake Fixes", True), ("[cs-c]: Wake Fixes", True)]
+        cloud_title = load_module().cloud_title  # the titles bin/lane-start gives a cloud start
+        for slug, word in (("lane-start-fix", "Fix"), ("pr-5747-follow-up", "Follow Up")):
+            title = cloud_title("swlshiv/claude-settings", slug)
+            with self.subTest("scope: the start title names the lane", slug=slug):
+                self.assertIn(word, title)
+            rows.append((title, True))
+        for title, in_cloud in rows:
+            with self.subTest(title=title, cloud=in_cloud):
+                reason, run, changed = self.rename(title, in_cloud)
+                self.assertIsNone(reason, "a right title was refused")
+                self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
+
+    def test_a_wrong_title_is_refused_and_the_rule_stated(self):
+        over = "bz [cs] triage: Wake Fixes And Grants Ons"
+        self.assertEqual(len(over), 41, "scope: one over the cap")
+        ended = "bz [cs] triage: Wake Fixes And Grant - C1"
+        self.assertEqual(len(ended), 41, "scope: one over the cap with its ending")
+        rows = [("over the cap", over, False, "40"),
+                ("over the cap with its ending", ended, False, "40"),
+                ("an old code", "held [cs]: Wake Fixes", False, "park"),
+                ("an old wait code", "wait [cs]: Wake Fixes", False, "W8"),
+                ("an unknown code", "xx [cs]: Wake Fixes", False, "bz"),
+                ("the old form", "rev - Wake Fixes", False, "["),
+                ("no repo", "Wake Fixes", False, "["),
+                ("no brackets", "rev cs: Wake Fixes", False, "["),
+                ("the cloud bracket on a computer", "rev [cs-c]: Wake Fixes", False, "["),
+                ("no cloud bracket in the cloud", "rev [cs]: Wake Fixes", True, "-c"),
+                ("a hash number", "[cs]: Fix #12 Wake", False, "number"),
+                ("a PR number", "[cs]: Fix PR 12", False, "number"),
+                ("a card number", "[cs]: Fix card 12", False, "number"),
+                ("a Lane lead", "[cs]: Lane title-format", False, "Lane")]
+        for name, title, in_cloud, says in rows:
+            with self.subTest(name):
+                reason, run, changed = self.rename(title, in_cloud)
+                self.assertIsNotNone(reason, "the title passed: %r" % title)
+                self.assertIn(says, reason, "the refusal does not state the rule")
+                self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
+
+    def test_bad_input_is_silent(self):
+        self.assertIsNotNone(self.rename("rev - X")[0], "scope: the check refuses a wrong title")
+        rows = ["", "not json", "[]", "{}", json.dumps({"tool_input": 7}), json.dumps({"tool_input": {}}),
+                json.dumps({"tool_input": {"title": 7}})]
+        for raw in rows:
+            with self.subTest(raw=raw):
+                reason, run, changed = self.rename("", raw=raw)
+                self.assertEqual((reason, run["code"], run["out"], changed), (None, 0, "", []), run["err"])
 
 
 if __name__ == "__main__":
