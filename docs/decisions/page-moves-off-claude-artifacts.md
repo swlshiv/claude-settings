@@ -222,7 +222,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 ### Unknowns and probes
 
 - U1, the bot's name, measured: mail commit 55eaa08 of `swlshiv/session-mailbox` has author `swlshiv-waiting-page[bot]` and committer `GitHub`.
-- U2, CPU: `wrangler tail` CPU time for one `/send` (RS256 sign), one `/state` and one `GET /`, against the 10 ms limit. Unmeasured on the live Worker. A run in local Node read 13 ms for the first call and about 1 ms after it; no command was recorded, so it proves nothing about the limit.
+- U2, CPU: still unread on the live page. Measure `wrangler tail` CPU time for one `/send` (RS256 sign), one `/state` and one `GET /`, against the 10 ms limit.
 - U3, Mac wake: in an idle local session whose doorbell runs, send one probe mail and time the turn. Repeat after the Mac sleeps. It uses the existing doorbell only: no new process or timer (rule `outcomes-mechanize-rules`).
 - U4, idle cloud wake, only if cheap: one cloud session left idle 30 minutes with its doorbell, then one probe mail. It takes about 35 cloud-session minutes.
 - U5, iOS key storage: whether the home-screen app keeps the key past 7 days. His own use measures it.
