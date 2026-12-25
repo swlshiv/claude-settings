@@ -20257,6 +20257,13 @@ for (const viewport of SIZES_REPO) {
     assert.ok((await textOf(none)).includes(line), "a repo that takes no sends does not say the pick was not sent");
     const moved = await onClaude(t, MOVED, { storage: { "waiting.draft": picked } }); if (!moved) return;
     assert.ok((await textOf(moved)).includes(line), "the moved page does not say the pick was not sent");
+    // The progress bar's ready segment and its words, as the rail holds them.
+    const ready = (page) => page.evaluate(() => ({
+      segment: [...document.querySelectorAll("#rail .ov-prog .track i.r")].some((e) => parseFloat(e.style.width) > 0),
+      words: /[1-9]\d* ready to send/.test(document.getElementById("rail").textContent),
+    }));
+    assert.deepEqual(await ready(on), { segment: true, words: true }, "setup: a repo that takes sends shows no pick as ready to send");
+    assert.deepEqual(await ready(moved), { segment: false, words: false }, "the moved page's progress bar draws an unsent pick as ready to send");
   });
 
   test("moved: a mark that arrives while the claude.ai page is open freezes it with no reload" + at, async (t) => {
@@ -20325,8 +20332,17 @@ for (const viewport of SIZES_REPO) {
       await sendIt(page);
       const undos = async () => (await seenWriters(page)).filter((w) => /askUndo|rsundo/.test(w));
       assert.ok((await undos()).length, "setup: before the mark arrives " + what + " offers no Undo");
+      const receipt = /repl(y|ies) shows? at the top of the page/;
+      if (what === "an ask from the box") assert.match(await page.locator("#bar").innerText(), receipt, "setup: the bar holds no receipt of the ask");
       await markArrives(page);
       assert.deepEqual(await undos(), [], "after the mark arrived the page still offers the Undo of " + what);
+      // Each text the bar draws that is neither the moved line nor its link.
+      const others = await page.locator("#bar").evaluate((bar) => {
+        const w = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT), out = [];
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent.trim() && n.parentElement.checkVisibility() && !n.parentElement.closest("#barStatus, #movedGo")) out.push(n.textContent.trim());
+        return out;
+      });
+      assert.deepEqual(others, [], "after the mark arrived the bar holds more than the moved line and its link, after " + what);
     }
   });
 
@@ -20398,6 +20414,10 @@ for (const viewport of SIZES_REPO) {
       assert.ok(!(await line(on)).includes("Not sent:"), "setup: with no mark the parked line calls a press not sent");
       const page = await onClaude(t, MOVED, opts); if (!page) return;
       assert.ok((await line(page)).includes("Not sent: " + name), "the moved page's parked line does not say " + name + " was not sent");
+      if (act !== "drop") continue;
+      const struck = (p) => p.locator("#pk-line-" + PARK_A.id + " .pk-txt").evaluate((e) => getComputedStyle(e).textDecorationLine.includes("line-through"));
+      assert.equal(await struck(on), true, "setup: with no mark a staged Drop does not strike the line");
+      assert.equal(await struck(page), false, "the moved page strikes through a parked line whose Drop was never sent");
     }
   });
 
@@ -20421,6 +20441,23 @@ for (const viewport of SIZES_REPO) {
       const shown = await openReply(page);
       assert.deepEqual(await writes(page), [], "with the mark unread, opening a reply wrote to the old store");
       assert.equal(shown, "Read", "the opened reply does not show as read");
+      // A press on Mark read writes nothing here, so the line must not say it was marked.
+      const press = async (opts) => {
+        const p = await onClaude(t, {}, { items: [DECISION, AP_FILED], answers: answerOf(AP_FILED), receipts: { [AP_FILED.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } }, ...opts }); if (!p) return null;
+        if (opts.timers) await p.clock.runFor(11000);
+        const line = p.locator("#line-" + AP_FILED.n), button = p.locator("#idis-" + AP_FILED.id);
+        await line.waitFor({ state: "attached" });
+        const waits = !(await button.count()) || (await button.isDisabled()) || (await button.getAttribute("aria-disabled")) === "true";
+        if (!waits) await button.evaluate((b) => b.click());
+        if (opts.timers) await p.clock.runFor(200); else await waitFrames(p, 4);
+        return { waits, said: (await line.textContent()).replace(/\s+/g, " "), wrote: await p.evaluate(() => window.__log.filter((l) => l[1] === "items").length) };
+      };
+      const marked = await press({}); if (!marked) return;
+      assert.ok(marked.said.includes("Marked read.") && marked.wrote === 1, "setup: with the mark read, Mark read does not write and say so");
+      const unread = await press(down); if (!unread) return;
+      assert.equal(unread.wrote, 0, "with the mark unread, Mark read wrote to the old store");
+      assert.doesNotMatch(unread.said, /Marked read\./, "with the mark unread, the line says Marked read though nothing was written");
+      assert.ok(unread.waits || /not marked read|not saved/i.test(unread.said), "with the mark unread, the press does not say it was not saved: " + unread.said);
     });
   }
 
@@ -20469,6 +20506,37 @@ for (const viewport of SIZES_REPO) {
       assert.equal(on, true, "setup: with no mark an option does not light up on " + how);
       assert.equal(await lit(MOVED, how), false, "an option on the moved page lights up on " + how);
     }
+  });
+
+  // A page that takes no send prints no stray value, for each kind of card and row, at rest and with each row opened.
+  test("moved: no text on a moved page or on a repo that takes no sends reads null or undefined" + at, async (t) => {
+    const pair = [mk("null-g1", 641, { group: "nullpair" }), mk("null-g2", 642, { group: "nullpair" })];
+    const groups = { nullpair: { title: "Answer these two together", why: "They go together." } };
+    const store = full(NO_SEND), view = store.views[HERE_ADDR];
+    for (const it of [RULING, ...pair]) view.items[it.id] = it;
+    view.groups = groups;
+    const pages = {
+      "the moved page": await onClaude(t, MOVED, { items: [...withRuling(), ...pair], groups }),
+      "a repo that takes no sends": await openRepo(t, store, { viewport }),
+    };
+    const KINDS = { question: "#item-" + DECISION.id, ruling: "#item-" + RULING.id + ".rcard", "parked line": "#pk-line-" + PARK_A.id, ask: "#asks .askc", "sent card": "#item-" + answered.id, group: ".bundle #item-null-g1" };
+    const found = [];
+    for (const [where, page] of Object.entries(pages)) {
+      if (!page) return;
+      await page.locator("#rstrip .rs-btn").first().waitFor();
+      for (const [kind, sel] of Object.entries(KINDS)) assert.ok(await page.locator(sel).count(), "setup: " + where + " draws no " + kind);
+      const look = async () => found.push(...await page.evaluate((where) => {
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), bad = [];
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          const s = n.textContent.trim();
+          if ((s === "null" || s === "undefined") && !n.parentElement.closest("script, style, template")) bad.push(where + ": " + s + " in ." + n.parentElement.className);
+        }
+        return bad;
+      }, where));
+      await look();
+      await openEvery(page, look);
+    }
+    assert.deepEqual([...new Set(found)], [], "these texts read as a stray value");
   });
 
   // Words he typed before the repo stopped taking sends, seeded where the page keeps them.
