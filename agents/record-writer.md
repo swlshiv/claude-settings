@@ -17,7 +17,7 @@ orchestrator assigns it to a builder.
 
 When your task writes notes under `docs/notes/`, write one file per note, named `<slug>.md`,
 directly in `docs/notes/` and never in a subfolder. The file holds one line, `- <slug>: <text>`. Read the form from `NOTE_LINE` in
-`lint/check_record_slugs.py`, never from memory. If your brief gives another form, follow the
+`lint/check_record_slugs.py`, never from memory. In any other repo that is `<parent>/lint/check_record_slugs.py` (`<parent>` is defined below). If your brief gives another form, follow the
 check and say so under Deviations. The slug is lowercase letters, digits and hyphens, 32
 characters or fewer, and not digits only. Use no name from the Not cell of `GLOSSARY.md` in a
 file name. Never add or edit a note in the old file `docs/debts/notes.md`. Commit your files, then
