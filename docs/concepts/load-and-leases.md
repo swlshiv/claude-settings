@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
+Built from commit 2a3a005e7e6f79e13d0f821c39803a09f4cb2df7
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 60db8ac61e0662baee7fad9bca9b83a3348f3fb9
+Built from store commit 9e5e216010e1f481f9b39da2dc14d969af078e6b
 
-Built from records commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
+Built from records commit 2a3a005e7e6f79e13d0f821c39803a09f4cb2df7
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -53,12 +53,12 @@ Built from records commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
 - record, no date: "Running agents." — machine-load-brake, no step
 - record, no date: "The last commit." — machine-load-brake, no step
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
-- record, no date: "Not covered for lane sessions." — machine-load-brake, no step
+- record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
-- record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
+- record, no date: "A main session is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step

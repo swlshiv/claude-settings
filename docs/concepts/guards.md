@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
+Built from commit 2a3a005e7e6f79e13d0f821c39803a09f4cb2df7
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -148,9 +148,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 60db8ac61e0662baee7fad9bca9b83a3348f3fb9
+Built from store commit 9e5e216010e1f481f9b39da2dc14d969af078e6b
 
-Built from records commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
+Built from records commit 2a3a005e7e6f79e13d0f821c39803a09f4cb2df7
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -254,12 +254,12 @@ Built from records commit 9fe5db48f12d789b835fee8e256583b06fb82fbe
 - record, no date: "Running agents." — machine-load-brake, no step
 - record, no date: "The last commit." — machine-load-brake, no step
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
-- record, no date: "Not covered for lane sessions." — machine-load-brake, no step
+- record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
-- record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
+- record, no date: "A main session is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
