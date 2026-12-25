@@ -6836,6 +6836,8 @@ async function readStatus() {
   } catch (e) {}
   reading = false;
   const failed = () => { root.innerHTML = notRead(refused ? "Status not read: the key was refused." : "Status not read. Open this tab again to retry."); };
+  // The repo has no status file. `drawn` stays unset, so the next opening reads again.
+  if (got && got.none === true) { root.innerHTML = notRead("No status yet for this repo."); return; }
   if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
   try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
 }
