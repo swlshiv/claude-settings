@@ -28,6 +28,9 @@ env:
   GIT_CONFIG_VALUE_0: "0"
   GIT_CONFIG_KEY_1: maintenance.auto
   GIT_CONFIG_VALUE_1: "false"
+  # git ends a transfer that gets no byte: a `uses:` step, such as checkout, has no hang shell (decision hang-stop).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 
 # Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
 # shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).

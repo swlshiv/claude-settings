@@ -426,7 +426,7 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
                        claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
-                       brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
+                       brief (a cloud or desktop `send_message`, or a `SendMessage`, whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
                        when the session transcript shows a `bin/item-search --prior-work` run of those words that read every
@@ -2111,7 +2111,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # file outside its own session's scratchpad, here or in an ssh remote command.
     if readonly_agent(payload):
         # `$(( ))` arithmetic runs no command, so its text is left out; its `>` is a comparison.
-        for text in [raw, *substitution_commands(raw, stripped, arithmetic=False)]:
+        data = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
+        for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
                 refuse(tool, "deny", "readonly-shell-write", READONLY_SHELL_WRITE_REASON, matched)

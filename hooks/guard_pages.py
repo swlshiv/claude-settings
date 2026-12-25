@@ -18,7 +18,7 @@ import sys
 
 import guard_core
 from guard_core import HOOKS_HOME as _HERE, cap_safe, record, refuse
-from shared_names import DATA_TOOL, is_page_call
+from shared_names import DATA_TOOL, PAGE_PUBLISH_VERBS, is_page_call
 
 PAGE_CALL_UNREAD = (
     "This page database call has a method or an input that the checks cannot read (%s), so it is refused. Send the "
@@ -154,7 +154,7 @@ def page_writer_hit(payload, cwd=""):
 # publish_files takes the page as the file it publishes as index.html; publish_version as `file_path` or `content`.
 PAGE_TOOL = "Artifact"
 PAGE_PUBLISH_VERSION = "mcp__claude-artifacts__publish_version"
-PAGE_TOOLS = (PAGE_TOOL, "mcp__claude-artifacts__publish_files", PAGE_PUBLISH_VERSION)
+PAGE_TOOLS = (PAGE_TOOL,) + tuple("mcp__claude-artifacts__" + verb for verb in PAGE_PUBLISH_VERBS)
 PAGE_FILE = "index.html"
 # Rule `page-thread-reply` (decision questions-go-to-owner, "Answer on the page, not in a comment thread"). A reply into a
 # comment thread on this repo's waiting page is refused; reads, watches, resolves and other artifacts pass.

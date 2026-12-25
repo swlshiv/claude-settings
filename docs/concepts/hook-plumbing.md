@@ -5,6 +5,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Members
 
 - record: hooks-share-the-transcript-reader
+- record: tool-names-one-table
 - record: hook-inputs-carry-token-counts
 - record: hook-catalog-page
 - record: catalog-cells-never-cut
