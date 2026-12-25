@@ -54,6 +54,7 @@ sweeping it a second time as its own "repository" would apply the keep rule agai
 tree entirely.
 """
 import argparse
+import bisect
 import calendar
 import concurrent.futures
 import contextlib
@@ -748,6 +749,7 @@ NO_TRACKING = "the remote-tracking refs could not be read"
 NO_DIRTY = "the dirty files could not be read"
 NO_UNPUSHED = "the unpushed commits could not be read"
 UNMERGED_PATH = "the index holds an unmerged path"
+NO_HIDDEN = "the files under assume-unchanged or skip-worktree could not be read"
 
 
 def _blind(path: str, what: str):
@@ -758,6 +760,55 @@ def _blind(path: str, what: str):
 def _is_blind(reason: str) -> bool:
     """True for the reason of a keep that a failed read made, named or not."""
     return reason.startswith("unreadable-subject")
+
+
+def _hidden_edit_keep(path: str):
+    """The keep decision for tree PATH when a file under assume-unchanged or skip-worktree is on disk and
+    differs from its index entry, so git status does not show the edit, or when a read failed. Else None."""
+    # Without the setting, git shows no skip-worktree bit on a present file outside a sparse cone.
+    listed = git_reads._git(path, "-c", "sparse.expectFilesOutsideOfPatterns=true",
+                            "ls-files", "-v", "-s", "-z", binary=True)
+    if listed is None or listed.returncode != 0:
+        return _blind(path, NO_HIDDEN)
+    differs, files = [], {}  # FILES: {name: blob} of the flagged regular files on disk
+    for record in listed.stdout.split(b"\0"):
+        head, _, raw = record.partition(b"\t")
+        parts = head.decode("ascii", "replace").split()
+        if len(parts) != 4 or not (parts[0].islower() or parts[0] == "S"):  # lowercase: assume-unchanged
+            continue
+        mode, blob, name = parts[1], parts[2], os.fsdecode(raw)
+        full = os.path.join(path, name)
+        try:
+            kind = os.lstat(full).st_mode
+            if mode == "120000" and stat.S_ISLNK(kind):
+                target = os.fsencode(os.readlink(full))
+                made = hashlib.new("sha256" if len(blob) == 64 else "sha1", b"blob %d\0" % len(target) + target)
+                if made.hexdigest() != blob:
+                    differs.append(name)
+            elif mode.startswith("100") and stat.S_ISREG(kind):
+                files[name] = blob
+            elif not (mode == "160000" and stat.S_ISDIR(kind) and not os.listdir(full)):
+                differs.append(name)  # another type than the index holds
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return _blind(path, NO_HIDDEN)
+    if files:
+        # One run, with the filters and line endings of each path applied. A name that could end or open a
+        # line of the input is C-quoted.
+        asked = b"".join(
+            (b'"%s"' % raw.replace(b"\\", b"\\\\").replace(b'"', b'\\"').replace(b"\n", b"\\n").replace(b"\r", b"\\r")
+             if raw.startswith(b'"') or b"\n" in raw or b"\r" in raw else raw) + b"\n"
+            for raw in map(os.fsencode, files))
+        hashed = git_reads._git(path, "hash-object", "--stdin-paths", stdin=asked, binary=True)
+        made = [] if hashed is None or hashed.returncode != 0 else hashed.stdout.decode("ascii", "replace").split()
+        if len(made) != len(files):
+            return _blind(path, NO_HIDDEN)
+        differs += [name for (name, blob), got in zip(files.items(), made) if got != blob]
+    if not differs:
+        return None
+    return {"path": path, "action": "keep", "reason":
+            "hidden-edit: %s differs from the index under assume-unchanged or skip-worktree" % min(differs)}
 
 
 def _merged_read(where: str, path: str, batch=None):
@@ -1006,8 +1057,12 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     if dirty_tree:
         dirty = []
 
+    def going(decision):
+        # Asked only of a tree that would otherwise go, so a kept tree costs nothing.
+        return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision
+
     def settle(decision):
-        return _dirty_verdict(where, entry, path, decision) if dirty_tree else decision
+        return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
     if dirty is None:
         return _blind(path, NO_STATUS)
@@ -1103,7 +1158,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                        "reason": "removable: " + ("stale agent lock" if stale_agent_lock else "own agent lock"),
                        "unlock": True, "lock_reason": holder})
     if to_archive:
-        return _unpushed_verdict(where, entry, path, {"path": path, "action": "reap"})
+        return going(_unpushed_verdict(where, entry, path, {"path": path, "action": "reap"}))
     return settle({"path": path, "action": "reap", "reason": "removable"})
 
 
@@ -3228,6 +3283,14 @@ def remove_worktree(root: str, path: str, decision: dict):
     if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
         return
+    hidden = _hidden_edit_keep(path)
+    if hidden:
+        if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
+            decision["relocked"] = relock_worktree(root, path, decision)
+        decision.update(action="keep", reason=hidden["reason"])
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
+        return
     if not unlock_for_removal(root, path, decision):
         return
     admin = _admin_dir(path)
@@ -3278,6 +3341,11 @@ ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix ho
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
+ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
+ARCHIVE_HELD_LINES_AFTER = 5  # time-pinned-ok: a count of lines under a match, set by no outside system: `password: |` puts its value below the name
+# A line that ends, before trailing space or a comment, in a mark that puts the value below it. The `:` of a URL's
+# `://` is not one.
+ARCHIVE_VALUE_BELOW_RE = re.compile(r"(?:[|>][-+]?|[(\[{=\\]|:(?!//|#))(?=\s*(?:$|#|//|/\*|--\s))")
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
@@ -3318,17 +3386,52 @@ def _secret_shapes():
     return _SECRET_SHAPES["loaded"]
 
 
-def _token_kind(added_text: str):
-    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load."""
+def _held_matcher(text: str, held: str):
+    """A test of a match in TEXT: True when HELD holds, as one run of whole lines, the lines the match touches
+    and the ARCHIVE_HELD_LINES_AFTER lines after them (fewer at the end of TEXT). False when the last line it
+    touches opens a value that continues below (ARCHIVE_VALUE_BELOW_RE), at any distance. Each pair of first
+    and last line is judged once."""
+    breaks = [found.start() for found in re.finditer("\n", text)]
+    ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
+    padded, judged = "\n" + ended(held), {}
+
+    def holds(match):
+        pair = (bisect.bisect_left(breaks, match.start()),
+                bisect.bisect_left(breaks, max(match.start(), match.end() - 1)))
+        if pair not in judged:
+            first, last = pair
+            start_of = lambda line: breaks[line - 1] + 1 if line else 0
+            after = last + ARCHIVE_HELD_LINES_AFTER
+            run = text[start_of(first):breaks[after] + 1] if after < len(breaks) else text[start_of(first):]
+            line = text[start_of(last):breaks[last] if last < len(breaks) else len(text)]
+            judged[pair] = (not any(line.count(quote) % 2 for quote in ('"""', "'''"))
+                            and not ARCHIVE_VALUE_BELOW_RE.search(line)
+                            and "\n" + ended(run) in padded)
+        return judged[pair]
+
+    return holds
+
+
+def _token_kind(added_text: str, held=None):
+    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load. HELD is
+    HEAD's text of the same file: a match it already holds (`_held_matcher`) does not count, save for a shape of
+    ARCHIVE_ALWAYS_NEW_SHAPES. With HELD, CRLF reads as LF in both texts: a checkout may write CRLF where the blob
+    holds LF."""
     loaded = _secret_shapes()
     if loaded is None:
         return None
     shapes, no_secret = loaded
+    if held is not None:
+        added_text, held = (text.replace("\r\n", "\n") for text in (added_text, held))
+    holds = None if held is None else _held_matcher(added_text, held)
     for name, shape in shapes:
         if name in ARCHIVE_PERSONAL_SHAPES:
             continue
         skip = no_secret.get(name, lambda match: False)
-        if any(not skip(match) for match in shape.finditer(added_text)):
+        old = None if name in ARCHIVE_ALWAYS_NEW_SHAPES else holds
+        # the held test first: a skip can read the rest of the match's line, and the held test is judged once a line
+        if any(not (old and old(match)) and not skip(match)
+               for match in shape.finditer(added_text)):
             return name
     return ""
 
@@ -3342,7 +3445,7 @@ def _blob_reads(path: str, blobs):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 
     def run(mode, wanted):
-        done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
+        done = _nowindow.run(["git", "--no-replace-objects", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
                              capture_output=True, env=env)
         return done.stdout if done.returncode == 0 else None
 
@@ -3371,16 +3474,53 @@ def _blob_reads(path: str, blobs):
         return None
 
 
-def _content_scan(path: str, names, blobs=()):
+def _head_blobs(path: str, head: str):
+    """`{name: sha}` for the regular files commit HEAD holds; empty when the read failed."""
+    listed = _git_ok(path, ["--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", head])
+    found = {}
+    for entry in (listed or "").split("\0"):
+        meta, _, name = entry.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[0] in ("100644", "100755"):
+            found[name] = parts[2]
+    return found
+
+
+def _content_scan(path: str, head: str, names, blobs=(), fresh=()):
     """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
     one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
     `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
     tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
     are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
-    caps. A link is not followed: its target text is scanned, as git stores it."""
+    caps. A link is not followed: its target text is scanned, as git stores it. A match that commit HEAD's
+    version of the same path already holds does not count (`_token_kind`), unless the path is in FRESH, the
+    untracked files. A HEAD version counts toward the total cap, and one that is not read excuses nothing."""
     if _secret_shapes() is None:
         return None, None
     total = 0
+    in_head, held = None, {}  # both read only once a file holds a shape
+
+    def held_text(name):
+        nonlocal total, in_head
+        if name not in held:
+            if in_head is None:
+                in_head = _head_blobs(path, head)
+            sha = in_head.get(name)
+            read = None if sha is None else _blob_reads(path, [(name, sha)])
+            content = None if read is None else read.get(sha)
+            if content is not None and total + len(content) <= ARCHIVE_SCAN_TOTAL_BYTES:
+                total += len(content)
+                held[name] = content.decode("latin-1")
+            else:
+                held[name] = None
+        return held[name]
+
+    def new_kind(name, text):
+        kind = _token_kind(text)
+        if not kind or not head or name in fresh:
+            return kind
+        return _token_kind(text, held_text(name))
+
     for name in sorted(names):
         full = os.path.join(path, name)
         try:
@@ -3397,7 +3537,7 @@ def _content_scan(path: str, names, blobs=()):
                     text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
         except OSError:
             return "unscanned", name
-        kind = _token_kind(text)
+        kind = new_kind(name, text)
         if kind:
             return kind, name
     read = _blob_reads(path, blobs)
@@ -3406,7 +3546,7 @@ def _content_scan(path: str, names, blobs=()):
         total += 0 if content is None else len(content)
         if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
             return "unscanned", name
-        kind = _token_kind(content.decode("latin-1"))
+        kind = new_kind(name, content.decode("latin-1"))
         if kind:
             return kind, name
     return "", None
@@ -3479,7 +3619,7 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
     names = untracked + [name for status, name in changed if status != "D"]
     blobs = [(name, sha) for status, name, sha in staged if status != "D"]
-    code, why = _file_leaks(path, new_names, names, blobs)
+    code, why = _file_leaks(path, head, new_names, names, blobs, set(untracked))
     if code:
         return code, why
     if not head:
@@ -3490,16 +3630,16 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     return _unpushed_leaks(path, head, heads)
 
 
-def _file_leaks(path: str, new_names, names, blobs):
+def _file_leaks(path: str, head: str, new_names, names, blobs, fresh=()):
     """`(code, why)`, as `_leaks`, for files: the secret names and token shapes in NEW_NAMES, and the content of
-    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps."""
+    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps, against commit HEAD."""
     for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", NO_DIRTY
         if secret:
             return "keep", "secret-named file %s" % name
-    kind, found = _content_scan(path, names, blobs)
+    kind, found = _content_scan(path, head, names, blobs, fresh)
     if kind is None:
         return "unreadable", NO_DIRTY
     if kind == "unscanned":
@@ -3531,7 +3671,7 @@ def _tree_leaks(path: str, head: str, trees):
                 new_names.add(name)
             if parts[4] != "D":
                 blobs.add((name, parts[3]))
-    return _file_leaks(path, sorted(new_names), [], blobs)
+    return _file_leaks(path, head, sorted(new_names), [], blobs)
 
 
 def _archive_name(entry: dict):
