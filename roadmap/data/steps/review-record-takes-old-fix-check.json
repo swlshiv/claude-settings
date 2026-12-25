@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-24T23:15:47-06:00",
+ "id": "review-record-takes-old-fix-check",
+ "title": "The record tool accepts an earlier failed fix check beside a later passing round, and the pull request then cannot merge",
+ "why": "One wrong flag costs a new pull request, a new review and a new CI run.",
+ "source": "Triage on PR 5805, 23:14 CST Dec 24.",
+ "note": "merge --review-record took --round 2 PASS with --fix-check of the round 1 head FAIL. failed_after_pass (merge/merge_review_log.py) then reads review failed for good. Fix: refuse at post time a fix check whose reviewed head predates the passing round, and say why. Replaced by PR 5830."
+}
