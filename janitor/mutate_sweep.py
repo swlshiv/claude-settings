@@ -658,45 +658,11 @@ MUTATIONS = [
      "test_mismatched_start_time_reads_as_unreadable_not_dead"),
 
     # ---- the tombstone (plan, "Phase 2") ----
-    ("tombstone: write the ref AFTER the delete instead of before",
-     "sweep",
-     'def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):\n'
-     '    """Write the tombstone, log it, THEN delete. In that order: a delete that ran before its\n'
-     '    tombstone landed could lose the branch\'s only pointer to work the log has not recorded yet."""\n'
-     '    tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)\n'
-     '    if tip is None or tip.returncode != 0:\n'
-     '        decision["error"] = "could not resolve the branch tip; branch left alone"\n'
-     '        return\n'
-     '    commit = tip.stdout.strip()\n'
-     '    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n'
-     '    if tomb is None or tomb.returncode != 0:\n'
-     '        decision["error"] = "tombstone write failed; branch NOT deleted"\n'
-     '        return\n'
-     '    append_restore_log(restore_log_path, root, branch, commit)\n'
-     '    delete = git_reads._git(root, "branch", "-D", branch)\n'
-     '    if delete is None or delete.returncode != 0:\n'
-     '        decision["error"] = "delete failed after the tombstone landed: %s" % (\n'
-     '            delete.stderr.strip() if delete is not None else "git gave no answer"\n'
-     '        )',
-     'def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):\n'
-     '    """MUTATED: delete first, tombstone after -- the ordering this mutant breaks."""\n'
-     '    tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)\n'
-     '    if tip is None or tip.returncode != 0:\n'
-     '        decision["error"] = "could not resolve the branch tip; branch left alone"\n'
-     '        return\n'
-     '    commit = tip.stdout.strip()\n'
-     '    delete = git_reads._git(root, "branch", "-D", branch)\n'
-     '    if delete is None or delete.returncode != 0:\n'
-     '        decision["error"] = "delete failed after the tombstone landed: %s" % (\n'
-     '            delete.stderr.strip() if delete is not None else "git gave no answer"\n'
-     '        )\n'
-     '        return\n'
-     '    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n'
-     '    if tomb is None or tomb.returncode != 0:\n'
-     '        decision["error"] = "tombstone write failed; branch NOT deleted"\n'
-     '        return\n'
-     '    append_restore_log(restore_log_path, root, branch, commit)',
-     "test_a_failed_delete_still_leaves_the_tombstone_and_the_branch"),
+    ('tombstone: write the ref AFTER the delete instead of before',
+     'sweep',
+     '    commit = tip.stdout.strip()\n    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n    if tomb is None or tomb.returncode != 0:\n        decision["error"] = "tombstone write failed; branch NOT deleted"\n        return\n    append_restore_log(restore_log_path, root, branch, commit)\n    if expected is not None and moved(git_reads._git(root, "rev-parse", "refs/heads/" + branch)):\n        return\n    delete = git_reads._git(root, "branch", "-D", branch)\n    if delete is None or delete.returncode != 0:\n        decision["error"] = "delete failed after the tombstone landed: %s" % (\n            delete.stderr.strip() if delete is not None else "git gave no answer"\n        )\n',
+     '    commit = tip.stdout.strip()\n    delete = git_reads._git(root, "branch", "-D", branch)\n    if delete is None or delete.returncode != 0:\n        decision["error"] = "delete failed after the tombstone landed: %s" % (\n            delete.stderr.strip() if delete is not None else "git gave no answer"\n        )\n        return\n    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n    if tomb is None or tomb.returncode != 0:\n        decision["error"] = "tombstone write failed; branch NOT deleted"\n        return\n    append_restore_log(restore_log_path, root, branch, commit)\n',
+     'test_a_failed_delete_still_leaves_the_tombstone_and_the_branch'),
     ("tombstone: read the purge age from the ref's own mtime, not the restore log",
      "sweep",
      '        age_ms = now_ms - when',
@@ -2437,8 +2403,8 @@ MUTATIONS = [
      'test_a_tip_that_moves_after_the_push_keeps'),
     ('free branch: cut_at compares nothing',
      'sweep',
-     ' or tip.stdout.strip() != commit:\n',
-     ':\n',
+     'if expected is None or (read is not None',
+     'if True or (read is not None',
      'test_a_tip_that_moves_after_the_push_keeps'),
     ('free branch: delete before the push',
      'sweep',
@@ -2472,8 +2438,8 @@ MUTATIONS = [
      'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
     ('free branch: noArchive is ignored',
      'sweep',
-     'if optout.get("noArchive") is True:\n        return keep("noArchive is set for this repository")\n    common',
-     'if False:\n        return keep("noArchive is set for this repository")\n    common',
+     '    if opted_out:\n        return keep(opted_out',
+     '    if False:\n        return keep(opted_out',
      'test_noarchive_keeps'),
     ('free branch: pushes go on after no answer',
      'sweep',
@@ -2500,6 +2466,41 @@ MUTATIONS = [
      'decision = _free_branch_verdict(root, base, b, origin_heads)\n',
      'return _free_branch_verdict(root, base, b, origin_heads)\n',
      'test_the_branch_of_a_tree_removed_in_this_run_stays_while_its_holder_session_is_live'),
+    ('free branch: no compare just before the delete',
+     'sweep',
+     'if expected is not None and moved(git_reads._git(root, "rev-parse", "refs/heads/" + branch)):',
+     'if False:',
+     'test_a_commit_made_just_before_the_delete_keeps_the_branch'),
+    ('free branch: the tips .no-archive is ignored',
+     'sweep',
+     '        if marked.stdout.strip():\n',
+     '        if False:\n',
+     'test_a_no_archive_file_at_the_root_of_the_tip_commit_keeps'),
+    ('free branch: a token-shaped name is pushed',
+     'sweep',
+     'return ("keep", "a %s shape in the branch name" % kind) if kind else ("", "")',
+     'return "", ""',
+     'test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole'),
+    ('free branch: a token-shaped name is printed',
+     'sweep',
+     'print(_masked(line), file=out)\n        capped',
+     'print(line, file=out)\n        capped',
+     'test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole'),
+    ('free branch: a stopped rebase holds no branch',
+     'sweep',
+     '("rebase-merge/head-name", "a stopped rebase"),',
+     '("no-such-marker", "a stopped rebase"),',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
+    ('free branch: a stopped bisect holds no branch',
+     'sweep',
+     '("BISECT_START", "a stopped bisect")',
+     '("no-such-marker", "a stopped bisect")',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
+    ('free branch: a held redundant branch is deleted',
+     'sweep',
+     'if not (decision["action"] == "reap" or (archiving and only_copy)):',
+     'if not (archiving and only_copy):',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
 ]
 
 

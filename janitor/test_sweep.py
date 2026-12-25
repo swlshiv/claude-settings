@@ -13678,7 +13678,7 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
                 name = "%s-%s" % (operation.split("-")[0], state)
                 self.stopped(name, operation, local=state == "local")
                 held["wt-" + name] = (self.local("wt-" + name), name.split("-")[0])
-        spare = self.free("spare")
+        self.free("spare")
         self.git("push", "-q", "origin", "spare:refs/heads/spare-copy")
 
         out = self.run_sweep(25)
@@ -13715,24 +13715,21 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
         self.assertKeptUntil(".no-archive", lambda: write(marker, ""), lambda: os.remove(marker))
 
     def test_a_commit_made_just_before_the_delete_keeps_the_branch(self):
-        """The seam is the deleting git call itself, `branch -D` or `update-ref -d`, so it is later than
-        every read the sweep makes of the tip."""
+        """The seam is the restore log line, written after the first tip compare and before the delete. The
+        one git start between the last compare and `branch -D` stays open, as the plan's ruling accepts."""
         tip, control = self.free("lone"), self.free("control")
         later = self.commit_on(tip, "late")
-        git_reads, fired = sys.modules["git_reads"], []
-        real = git_reads._git
+        real, fired = sweep.append_restore_log, []
 
-        def late_commit(where, *args, **kwargs):
-            deletes = args[:2] in (("branch", "-D"), ("update-ref", "-d")) or "--stdin" in args[:3] and args[0] == "update-ref"
-            if deletes and not fired and ("lone" in args or "refs/heads/lone" in " ".join(args)
-                                          or "refs/heads/lone" in (kwargs.get("stdin") or "")):
-                fired.append(args)
+        def late_commit(path, repo, branch, commit):
+            real(path, repo, branch, commit)
+            if branch == "lone":
+                fired.append(branch)
                 self.git("update-ref", "refs/heads/lone", later)
-            return real(where, *args, **kwargs)
 
-        with mock.patch.object(git_reads, "_git", late_commit):
+        with mock.patch.object(sweep, "append_restore_log", late_commit):
             out = self.archiving()
-        self.assertTrue(fired, "scope: no call that deletes the branch ran through the seam")
+        self.assertEqual(fired, ["lone"], "scope: the restore log line of lone was not written once")
         self.assertArchivedThenCut("control", control, out)
         tag, said = self.line(out, "lone")
         self.assertEqual(self.local("lone"), later, "the branch was deleted with a commit origin lacks: %s" % said)
