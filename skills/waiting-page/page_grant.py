@@ -119,7 +119,6 @@ STAMP, USED = ".stamp", ".stamp.used"
 # The App's bot name, as the author of the commit that adds a page mail. The author is read, as the Worker does
 # (host/core.mjs); the committer is GitHub.
 PAGE_BOT = "swlshiv-waiting-page[bot]"
-SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes git's answer the fetched one
 NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
                 "Relayed Grant entry in settings.json.")
 WROTE_MORE = "He wrote more on the new page: read it there before you act."
@@ -356,10 +355,6 @@ def load_store():
     return store_write
 
 
-def same_answer(held, answer):
-    return isinstance(held, dict) and all((held.get(k) or "") == (answer.get(k) or "") for k in SAME_ANSWER)
-
-
 def messages_of(answer):
     """His messages on an answer, as page.html `messagesOf` reads them: `messages`, else the note."""
     found = answer.get("messages")
@@ -385,33 +380,6 @@ def is_later(answer, held):
         return False
 
 
-def history_cut(store_write, root, tip, shallow, shallow_file):
-    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary."""
-    if shallow != "true":
-        return False
-    with open(os.path.join(root, shallow_file), encoding="utf-8") as handle:
-        boundary = set(handle.read().split())
-    return bool(boundary.intersection(store_write.must(root, "unknown", ["rev-list", "--max-parents=0", tip]).split()))
-
-
-def past_answers(store_write, root, tip, path):
-    """Every version of `path` in the history of `tip`, parsed, in two git starts however long the history is."""
-    raw = store_write.must(root, "unknown", ["log", "-m", "--full-history", "--no-renames", "--no-abbrev", "--raw",
-                                             "--format=", tip, "--", path])
-    shas = {row.split()[3] for row in raw.splitlines() if row.startswith(":")}
-    shas = sorted(sha for sha in shas if sha.strip("0"))  # all zeros is a removal
-    if not shas:
-        return []
-    out = store_write.must(root, "unknown", ["cat-file", "--batch"], "".join(sha + "\n" for sha in shas))
-    data, at, found = out.encode("utf-8"), 0, []  # cat-file's sizes are byte counts
-    for _ in shas:
-        end = data.index(b"\n", at)
-        size = int(data[at:end].split()[2])
-        found.append(json.loads(data[end + 1:end + 1 + size]))
-        at = end + 1 + size + 1
-    return found
-
-
 def switched_item(layout, args, answer):
     """git's item, for a repo that switched to the hosted page; a Verdict raised when the record branch holds another
     answer, took this one back, or cannot be read."""
@@ -424,16 +392,17 @@ def switched_item(layout, args, answer):
         docs = store_write.read_docs(args.root, tip, paths)
         if args.item in docs["answers"]:
             there = docs["answers"][args.item]
-            if not same_answer(there, answer):
+            if not store_write.same_answer(there, answer):
                 if is_later(answer, there):
                     raise not_counted("the old page holds the later answer, and the new page holds a different one: "
                                       "ask him in words which one stands")
                 raise not_counted("a different or newer answer sits on the new page: answer there")
             if wrote_more(there, answer):
                 args.after.append(WROTE_MORE)
-        elif any(same_answer(old, answer) for old in past_answers(store_write, args.root, tip, paths[0])):
+        elif any(store_write.same_answer(old, answer)
+                 for found in store_write.past_docs(args.root, tip, [paths[0]]).values() for old in found):
             raise not_counted("git held this answer and removed it, taken back or filed: read the item")
-        elif history_cut(store_write, args.root, tip, shallow, shallow_file):
+        elif store_write.history_cut(args.root, tip, (shallow, shallow_file)):
             raise unknown("the record branch's history is cut off (a shallow clone), so a taken-back answer cannot be seen")
     except store_write.Refused as refused:
         raise unknown("the record branch cannot be read: %s" % refused.detail)
