@@ -186,7 +186,7 @@ def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     if not ok:
         fail("the enqueue was refused " + _m.REFUSED_CITE + ":\n" + why + ("\nLeave the enqueue to a session on the owner's computer." if cloud else ""))
     note_lifts()
-    _m.say(f"merge: #{n} enqueued at {sha[:9]}.", QUEUED_LINE)
+    _m.say(_m.MERGE_ENQUEUED_AT_LINE.format(n=n, sha=sha[:9]), QUEUED_LINE)
     _m.say_title_line("mq")
     unlock()  # the sweep reads and cancels runs, so no other enqueue waits on it
     _m.cancel_replaced_runs(host)

@@ -1,1 +1,0 @@
-- full-lint-guard-reads-plan: guard rule `agent-full-lint` refuses `ci-job <job> --lint --plan`, which runs nothing (2026-12-24 02:28 and 04:44 CST). It matches on `--lint` alone (hooks/guard_stream.py), and record lanes-run-no-full-ci-job names no `--plan` exemption. The harm that record names, a run of minutes, does not apply to a plan. Seen: 2026-12-24 x1

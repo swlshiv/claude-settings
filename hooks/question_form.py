@@ -117,7 +117,7 @@ def names_path_line(text) -> bool:
     """Whether `text` holds a path:line token: a path with a "/" or a file extension, then ":" and digits."""
     return any(_PATH_SHAPE.search(m.group(0)) for m in PATH_LINE.finditer(text))
 GAIN_TEXT = re.compile(r"\bGain:[ \t]*(?!Lose:)\S", re.I)
-LOSE_TEXT = re.compile(r"\bLose:[ \t]*\S", re.I)
+LOSE_TEXT = re.compile(r"\bLose:[ \t]*(?!Source:)\S", re.I)
 BASED_MAX = 3
 # A side or a line's text that is only an angle-bracket placeholder is the template copied verbatim. The one
 # home of that check: the Goal, Problem and Based on lines and both sides of a Departs from line call it.
@@ -145,7 +145,11 @@ FORM_REASON = ("A question to the owner states the form, in this order: a line \
                "his word>\" where stake is one of %s, and one to three lines \"Based on (<kind>): <one "
                "premise>\" where kind is one of %s. A \"Based on (read)\" line names the file and line it read as "
                "path:line, such as docs/plan.md:12; a summary you did not read is kind notes (decision "
-               "premise-format). Each option states its gain and its loss. Each line above, and each option's "
+               "premise-format). Each option states its gain and its loss. Each loss names its source, after \"Lose:\" "
+               "as \"Source: <source>\" in the box and in the option's `source` on the page: a file (path or path:line), a "
+               "test (file::test_name), \"(measured <date>, <check and result>)\", or \"unmeasured: checked <what>; "
+               "<why that gave no answer>\", such as \"unmeasured: checked the open records for a count; none holds "
+               "one\". A gain needs none. Each line above, and each option's "
                "how, gain and lose, is one plain sentence; evidence goes on its own plain lines after the form "
                "lines, which the page shows behind Details."
                % (", ".join(OWNER_STAKES), ", ".join(PREMISE_KINDS)))
@@ -215,6 +219,82 @@ def _effects_hit(pairs):
         if not has_lose:
             return FORM_RULE, "option %s has no lose" % name
     return PASS
+
+
+# ------------------------------------------------------------------ each loss names its source
+#
+# Decision question-form: each option's loss names its source, or says unmeasured plus what was checked and why that
+# gave no answer, so the owner can tell a measured cost from a guess. Gains stay unchecked. A page option holds it in
+# `source`; a chat description holds `Source: <source>` after its `Lose:`, to the end of that line. The source is a
+# citation, so the pointer, sentence and press checks and the word-overlap readers do not read it. The box's
+# search-claim check does: a `none` written there is still a claim to the owner.
+SOURCE_FROM = "2026-12-24T19:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
+LOSE_LABEL = re.compile(r"\bLose:", re.I)
+SOURCE_TEXT = re.compile(r"\bSource:[ \t]*([^\n]*)", re.I)
+_UNMEASURED = re.compile(r"unmeasured\b", re.I)
+_UNMEASURED_CHECKED = re.compile(r"unmeasured:[ \t]*checked[ \t]+([^;]*);(.*)", re.I | re.S)
+_FILE_END = re.compile(r"\.[A-Za-z]\w{0,4}$")
+
+
+def names_loss_source(source) -> bool:
+    """Whether `source` says where a loss comes from: a file, with or without a line, a test name, a dated
+    `(measured ...)` cite, or `unmeasured: checked <what>; <why>` with both parts filled."""
+    text = source.strip() if isinstance(source, str) else ""
+    if not text or is_placeholder(text):
+        return False
+    if _UNMEASURED.match(text):
+        found = _UNMEASURED_CHECKED.match(text)
+        if not found:
+            return False
+        what, why = (part.strip(" .") for part in found.groups())
+        return (all(part and not is_placeholder(part) for part in (what, why))
+                and not re.match(r"nothing\b", what, re.I))
+    if "(measured" in text.casefold():
+        return _report_guard()._measured(text) == "ok"
+    if names_path_line(text):
+        return True
+    import swlshiv_precompaction
+    return any(_FILE_END.search(token) and not token.lower().startswith(("http:", "https:"))
+               for token in swlshiv_precompaction.source_tokens(text))
+
+
+def _split_source(desc):
+    """(a chat description without its loss source, the source, "" when it has none). Only a Source after `Lose:` counts."""
+    lose = LOSE_LABEL.search(desc)
+    found = SOURCE_TEXT.search(desc, lose.end()) if lose else None
+    if not found:
+        return desc, ""
+    return desc[:found.start()] + desc[found.end():], found.group(1)
+
+
+def _unsourced_options(options):
+    """A page item's `options` with no `source`; any other value as it is."""
+    if not isinstance(options, list):
+        return options
+    return [{k: v for k, v in o.items() if k != "source"} if isinstance(o, dict) else o for o in options]
+
+
+def _unsourced_question(question):
+    """A chat question with the loss source cut from each option's description."""
+    options = question.get("options")
+    if not isinstance(options, list):
+        return question
+    return dict(question, options=[
+        dict(o, description=_split_source(o["description"])[0])
+        if isinstance(o, dict) and isinstance(o.get("description"), str) else o for o in options])
+
+
+def _page_source_miss(op, data) -> str:
+    """The miss for the first option of a page decision write whose loss names no source. A `set` added before
+    SOURCE_FROM is not judged. An update that carries `options` is judged."""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], SOURCE_FROM):
+        return ""
+    options = data.get("options")
+    if (op == "set" or "options" in data) and isinstance(options, list):
+        for i, o in enumerate(options, 1):
+            if isinstance(o, dict) and not names_loss_source(o.get("source")):
+                return "option %d names no source for its loss in `source`" % i
+    return ""
 
 
 # ------------------------------------------------------------------ a question departs from main
@@ -1458,7 +1538,7 @@ def _chat_sentence_miss(text, options) -> str:
     parts = []
     for i, o in enumerate(options, 1):
         # a url in the description is a link label (see _chat_question_hit), not prose
-        desc = CHAT_URL.sub("", _option_text(o, "description"))
+        desc = CHAT_URL.sub("", _split_source(_option_text(o, "description"))[0])
         effects = list(EFFECT_TEXT.finditer(desc))
         parts.append(("option %d's how" % i, desc[:effects[0].start()] if effects else desc))
         parts.extend(("option %d's %s" % (i, e.group(0)[:4].lower()), e.group(0).split(":", 1)[1]) for e in effects)
@@ -1491,7 +1571,8 @@ def decision_form_hit(op: str, data):
         context = str(data.get("context") or "")
         if WHY_YOURS_LINE.search(context) or not GOAL_LINE.search(context):
             # The one-sentence rule reads `why` and the options on every update that carries them, the form or not
-            miss = _page_sentence_miss(op, {k: v for k, v in data.items() if k != "context"})
+            unframed = {k: v for k, v in data.items() if k != "context"}
+            miss = _page_source_miss(op, unframed) or _page_sentence_miss(op, unframed)
             return (FORM_RULE, miss) if miss else PASS
     elif data.get("kind") != "decision":
         return PASS
@@ -1506,6 +1587,9 @@ def decision_form_hit(op: str, data):
                             for i, o in enumerate(options, 1) if isinstance(o, dict)])
         if hit[0]:
             return hit
+    miss = _page_source_miss(op, data)
+    if miss:
+        return FORM_RULE, miss
     if judged_context:
         miss = departs_hit(str(data.get("context") or ""))
         if miss:
@@ -2569,7 +2653,7 @@ def _chat_question_hit(question, options):
         if RECOMMENDED.search(label) and WIDENS_MARK.search(label + " " + desc):
             return "uniform-pick", "recommended option goes against the uniform ruling"
     for o in options:
-        label, desc = _option_text(o, "label"), _option_text(o, "description")
+        label, desc = _option_text(o, "label"), _split_source(_option_text(o, "description"))[0]
         # a url in the description shows as its own text, so it is its own label
         links = [{"label": u, "url": u} for u in CHAT_URL.findall(desc)]
         # the page scans label and how; Gain and Lose text says what the pick does to the owner, not what he presses
@@ -2588,10 +2672,14 @@ def _chat_question_hit(question, options):
     miss = departs_hit(text)
     if miss:
         return DEPARTS_RULE, miss
+    for i, o in enumerate(options, 1):
+        if not names_loss_source(_split_source(_option_text(o, "description"))[1]):
+            return FORM_RULE, "option '%s' names no source for its loss: add `Source:` after `Lose:`" % (
+                _option_text(o, "label") or i)
     miss = _chat_sentence_miss(text, options)
     if miss:
         return FORM_RULE, miss
-    miss = pointer_miss(_all_strings(question)) or chat_recommendation_miss(question, options)
+    miss = pointer_miss(_all_strings(_unsourced_question(question))) or chat_recommendation_miss(question, options)
     return (FORM_RULE, miss) if miss else PASS
 
 
@@ -2668,7 +2756,8 @@ def page_pointer_hit(op: str, data) -> str:
         return ""
     if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], POINTER_FROM):
         return ""
-    return pointer_miss(_all_strings([data.get(field) for field in ("context", "why", "steps", "options")]))
+    fields = [data.get(field) for field in ("context", "why", "steps")] + [_unsourced_options(data.get("options"))]
+    return pointer_miss(_all_strings(fields))
 
 
 def chat_recommendation_miss(question, options) -> str:
@@ -2986,7 +3075,7 @@ UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
 INDEX_CAP, STEP_TOP, RULED_TOP = 800, 30, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
-# the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
+# the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less one full hang stop): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
 # out (CUT_NOTE). Measured Nov 25, 2026 on the live docs tree, 9 questions of 27 to 552 characters: 190 to 552
 # candidates, 79 to 102 shown, and the cap cut lines on all 9, so the cap binds on every question. The block ran
@@ -3920,16 +4009,18 @@ def _all_strings(value):
             yield from _all_strings(v)
 
 
-def chat_units(tool_input) -> list:
+def chat_units(tool_input, sources=False) -> list:
     """(marker text, words text) for each question of a box with 2+ options: the question text that may carry the
     Unvetted line, and every string of the question, one per line (a `Based on` line starts its own line), for the
-    word overlap and the named-ruling read."""
+    word overlap and the named-ruling read. A loss source is cut, since a cited path's words are no part of the
+    question; `sources` keeps it, for the search-claim check."""
     questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     units = []
     for q in questions if isinstance(questions, list) else []:
         options = q.get("options") if isinstance(q, dict) else None
         if isinstance(options, list) and len([o for o in options if isinstance(o, dict)]) >= 2:
-            units.append((str(q.get("question") or ""), "\n".join(_all_strings(q))))
+            shown = q if sources else _unsourced_question(q)
+            units.append((str(q.get("question") or ""), "\n".join(_all_strings(shown))))
     return units
 
 
@@ -3942,7 +4033,8 @@ def page_units(judged) -> list:
         if "new_str" in write:
             units.append((write["new_str"], write["new_str"]))
         elif isinstance(data, dict):
-            units.append((str(data.get("context") or ""), "\n".join(_all_strings(data))))
+            shown = dict(data, options=_unsourced_options(data["options"])) if "options" in data else data
+            units.append((str(data.get("context") or ""), "\n".join(_all_strings(shown))))
     return units
 
 

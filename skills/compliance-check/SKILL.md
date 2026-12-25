@@ -83,8 +83,10 @@ not repeat its steps.
 Run it last, after step 4, with the scorecard committed and a clean tree. Its output is the verdict. It is not input for
 `scorecard`: pipe each probe's own output there.
 
-`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
-probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard` and `lag`, and the copy
+probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). It does not
+count the `lag` group yet: read all of its items in the start line of the child, or with `lag`. It sets the base from
+the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
 `strict: fail` exits 1: a gap, a `known gap`, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
@@ -126,7 +128,7 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `<path>:<line>` | a tracked file of the child, not the scorecard. The quote, 12 characters or more, is on the first cited line. Each other cited line exists |
 | `ran <command>` | the command and the quote are not empty. Strict never runs the command |
 | `commit <sha>` | each commit resolves in the child. Strict does not compare the subject |
-| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` or `GH_TOKEN` |
+| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` or `GH_TOKEN`. On the `ci-longest-job` row, the quote also names the job that ends last in each cited run |
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
