@@ -151,24 +151,17 @@ def must(top, code_name, args, stdin=None):
 
 def switched(top, branch):
     """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds a boolean
-    `hosted`. A fetch or read that fails is refused as unknown: it says nothing about the mark. Not layout.page_mark,
-    which reads a failed read as no mark."""
+    `hosted`. A fetch or read that fails is refused as unknown: it says nothing about the mark."""
     if branch != layout.DEFAULT_RECORD_BRANCH:  # the hosted page reads no other
         return False
     try:
-        tracking = fetch_branch(top, branch)
+        fetch_branch(top, branch)
     except Refused as refused:
         raise Refused("live-branch", "unknown: the page mark could not be fetched: %s" % refused.detail)
-    code, out, said = run_git(top, ["show", "%s:%s" % (tracking, layout.PAGE_MARK)])
-    if code != 0:
-        if "does not exist in" in said or "exists on disk, but not in" in said:  # git's words for no such file (LC_ALL=C)
-            return False
-        raise Refused("live-branch", "unknown: the page mark could not be read: %s" % mail.reason(said))
     try:
-        found = json.loads(out)
-    except ValueError:
-        raise Refused("live-branch", "unknown: the page mark %s is not JSON" % layout.PAGE_MARK)
-    return isinstance(found, dict) and isinstance(found.get("hosted"), bool)
+        return layout.read_mark(top) is not None
+    except layout.UnreadMark as err:
+        raise Refused("live-branch", "unknown: the page mark %s" % err)
 
 
 def check_branch(top, branch):

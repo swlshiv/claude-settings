@@ -172,7 +172,8 @@ a live collection with no marker, a folder that is no collection in either, a do
 
 A moved repo: once the page mark (waiting/meta/page.json) on origin's record branch holds `hosted: true`, git is the
 waiting page's store, and an export of that page into a checkout is `refused`, with nothing written. --rebuild, --merge,
---check and every other artifact still run. No `hosted` key exports as above.
+--check and every other artifact still run. No `hosted` key, or no mark file, exports as above. A mark that git cannot
+read, or that is not JSON, is `unknown`, with nothing written.
 
 The way back, `hosted: false`: the old claude.ai page still lists its answers from before the move. An export into a
 checkout keeps the copy's answer unless the listed one has a later `at`, or the same `at` and a later message. It writes
@@ -1309,13 +1310,17 @@ def check_record_branch(copy, first=False, fetches=None):
 def refuse_switched(copy):
     """Stop (refused) when the waiting copy `copy` sits in a checkout of a repo whose page is hosted: origin's page mark,
     which the record branch check just fetched, holds `hosted: true`. Only the default record branch can hold it.
-    -> True when the mark holds `hosted: false`, the way back."""
+    A mark that cannot be read is unknown: the repo may have switched. -> True when the mark holds `hosted: false`, the
+    way back."""
     top = checkout_root(copy)
     if top is None:
         return False
     branch = record_branch_of(top)
     import layout  # record_branch_of loaded it
-    mark = layout.page_mark(top) if branch == layout.DEFAULT_RECORD_BRANCH else None
+    try:
+        mark = layout.read_mark(top) if branch == layout.DEFAULT_RECORD_BRANCH else None
+    except layout.UnreadMark as err:
+        raise Stop("unknown - the page mark on origin's %s %s" % (branch, err), UNKNOWN)
     if mark is True:
         raise Stop("refused - the page mark on origin's %s says hosted: git is this page's store now, so no export of the "
                    "old claude.ai page may write over it. Write the store with store_write.py" % branch, REFUSED)

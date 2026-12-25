@@ -53,6 +53,10 @@ class BranchNameError(LayoutError):
     """The extras file reads, and its "record-branch" key is not a branch name."""
 
 
+class UnreadMark(LayoutError):
+    """read_mark could not read the page mark; the text says how."""
+
+
 _LAYOUT_TEXT = None  # ((path, st_mtime_ns, st_size), text) of the last read of the layout file, or None
 
 
@@ -442,20 +446,32 @@ def hosted_page(root):
 
 
 def page_mark(root):
+    """read_mark, with a read that failed as None. Not cached, so a caller that just fetched reads what it fetched."""
+    try:
+        return read_mark(root)
+    except UnreadMark:
+        return None
+
+
+def read_mark(root):
     """The `hosted` value of PAGE_MARK on origin's default record branch, as last fetched: True, False, or None for no
-    such boolean, no such file, or a read that failed. Not cached, so a caller that just fetched reads what it fetched."""
-    return _marked(root)
-
-
-def _marked(root):
-    """page_mark's read. Cost: one `git show`, stopped only on a hang (which writes its own temp files); no fetch, no
-    other file written."""
+    such boolean or no such file. A git read that fails and a file that is not JSON raise UnreadMark. Cost: one
+    `git show`, stopped only on a hang (which writes its own temp files); no fetch, no other file written."""
     try:
         done = _nowindow_run(["git", "-C", root, "show", "refs/remotes/origin/%s:%s" % (DEFAULT_RECORD_BRANCH, PAGE_MARK)],
-                             capture_output=True, stdin=subprocess.DEVNULL)
-        found = json.loads(done.stdout.decode("utf-8")) if done.returncode == 0 else None
-    except (OSError, ValueError, subprocess.SubprocessError, ImportError):
-        return None
+                             capture_output=True, stdin=subprocess.DEVNULL,
+                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", LC_ALL="C"))
+        said = done.stderr.decode("utf-8", errors="replace")
+        if done.returncode != 0:
+            if "does not exist in" in said or "exists on disk, but not in" in said:  # git's words for no such file (LC_ALL=C)
+                return None
+            raise UnreadMark("could not be read: %s" % _hooks_module("mail").reason(said))
+    except (OSError, subprocess.SubprocessError, ImportError) as err:
+        raise UnreadMark("could not be read: %s" % type(err).__name__)
+    try:
+        found = json.loads(done.stdout.decode("utf-8"))
+    except ValueError:
+        raise UnreadMark("%s is not JSON" % PAGE_MARK)
     value = found.get("hosted") if isinstance(found, dict) else None
     return value if isinstance(value, bool) else None
 
