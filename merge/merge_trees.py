@@ -161,7 +161,7 @@ def sweep_dead_trees(root):
     the pid in the tree's lock is dead, or, with no lock, nothing in the folder was written for one day. A tree git still knows must be clean, at a
     commit a remote has, and goes through drop_worktree. A tree git no longer knows has no such proof and goes with its files: the tool makes each tree as
     a detached checkout of a commit the repo holds, and writes no work there. A lock of another kind, a live process inside, a link, and a folder that
-    cannot be read or removed stay. A Stop or a timeout from a read in that second pass ends the pass, keeps the folder and returns."""
+    cannot be read or removed stay. A git timeout in that second pass ends the pass, keeps the folder and returns."""
     # Clock: the folder listing, each hold read and each rmtree here run on a ready hook's budget (guard_merge.ready_hook_budget) when add_worktree
     # is reached from a ready page read, but none is bounded by _READ_DEADLINE, which only bounds the reads that go through sh().
     temp = _m.os.path.realpath(_m.tempfile.gettempdir())
@@ -263,8 +263,8 @@ def sweep_dead_trees(root):
                     sweep_folder(_m.os.path.join(temp, name), cutoff)
                 except (OSError, ValueError):
                     pass  # unreadable: it stays, and the merge goes on
-                except (_m.Stop, _m.subprocess.SubprocessError):
-                    break  # a spent ready-page deadline or a stopped git: cleanup never ends the caller's work
+                except _m.subprocess.TimeoutExpired:  # git() past a ready-page deadline (NotStarted too) or stopped on a hang
+                    break  # the folder stays and the caller's work goes on
 
 
 def add_worktree(root, head):
