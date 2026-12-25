@@ -814,14 +814,14 @@ def dotted(ident, path, suite):
 class KnownDefects(unittest.TestCase):
     """The pick for the file of each planted defect of `.github/known-defects.json` holds the suite that catches it."""
 
-    def judged(self, name, picks, defects, parts=False):
-        """The finished check of a fixture whose one change is src/a.py. `defects` is the list, raw text, or None for no
+    def judged(self, name, picks, defects, parts=False, changed="src/a.py"):
+        """The finished check of a fixture whose one change is `changed`. `defects` is the list, raw text, or None for no
         file. With `parts`, the profile is a `parts` one."""
         fixture = Fixture(name, picks)
         if defects is not None:
             fixture.put(".github/known-defects.json", defects if isinstance(defects, str) else json.dumps(defects))
         fixture.commit(["src/b.py"], "the source and the defects")
-        fixture.squash("src/a.py")
+        fixture.squash(changed)
         fixture.publish()
         profile = None
         if parts:
@@ -849,13 +849,15 @@ class KnownDefects(unittest.TestCase):
         del no_file["file"], no_argv["argv"]
         for name, defects in (("no-file", [no_file]), ("no-argv", [no_argv]),
                               ("no-suite", [defect("no-suite", "src/a.py", "", ["make", "check"])]),
+                              ("gone-suite", [defect("gone-suite", "src/a.py", "",
+                                                     ["node", "t/test_gone.py", "src/a.py"])]),
                               ("known-defects", "[{")):
             with self.subTest(defect=name):
                 _, done = self.judged("defects-" + name, {"src/a.py": [TESTS[0]]}, defects)
                 said = done.stdout + done.stderr
                 self.assertEqual((done.returncode, lines(done, "pick-miss")), (2, []),
                                  "unknown is no pass and no miss:\n" + said)
-                self.assertRegex(done.stdout, r"(?im)^(?=.*(unknown|error|cannot be read)).*%s" % name, said)
+                self.assertRegex(done.stdout, r"(?m)^(stale-case|ERROR)\b.*%s" % name, said)
 
     def test_no_defect_file_is_said_in_one_line(self):
         _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
@@ -867,13 +869,18 @@ class KnownDefects(unittest.TestCase):
         for name, answer, code, misses in (
                 ("alone", ["all: the map is stale"], 0, 0),
                 ("beside-a-suite", ["all: the map is stale", TESTS[0]], 1, 1),
-                ("family-of-all", ["all::family"], 1, 1)):
+                ("family-of-all", ["all::family"], 1, 1),
+                ("beside-a-line-outside-the-tests", ["all: the map is stale", "src/b.py"], 1, 1)):
             with self.subTest(answer=name):
                 _, done = self.judged("defects-all-" + name, {"src/a.py": answer}, [defect("d", "src/a.py", TESTS[1])])
                 said = done.stdout + done.stderr
                 self.assertEqual((done.returncode, len(lines(done, "pick-miss"))), (code, misses), said)
                 if name == "alone":
                     self.assertIn("the map is stale", done.stdout, "the reason of `all:` is printed:\n" + said)
+        with self.subTest(answer="for-a-changed-test-file"):
+            _, done = self.judged("defects-all-test", {TESTS[0]: ["all: the map is stale"]}, None, changed=TESTS[0])
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, []),
+                             "a test file picks itself:\n" + done.stdout + done.stderr)
 
 
 # A fixture's hooks/mutate_guard.py for stored runs: `queue_pick` answers from `picks`, and as the profile's select it
