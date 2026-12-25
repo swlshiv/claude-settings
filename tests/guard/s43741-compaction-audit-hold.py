@@ -28,7 +28,7 @@ AH_BASE = datetime(2026, 11, 30, 18, 0, 0)  # the same instant, naive, as the tr
 AH_RUNNING = 1                              # minutes before AH_NOW: a spawn well inside the hold cap
 AH_OLD = 240                                # minutes before AH_NOW: a spawn past any hold cap
 AH_AGENT = "a7f3c9e10b2d4e58"               # a background agent's id, as the launch result names it
-AH_HELD = "end your turn"                   # the held refusal's words (guard_handoff.COMPACTION_AUDIT_HELD_REASON)
+AH_HELD = "is still running"                # words only the held refusal has (guard_handoff.COMPACTION_AUDIT_HELD_REASON)
 AH_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
 AH_HANDOFF = "\n".join(["# Handoff", "", "## Goal", "Fix the handoff after the audit.", "", "## Open",
                         "- `#40002` line", "- `#40003` line", ""])
@@ -162,8 +162,33 @@ def ah_held_refusal(folder, cfg, where):
     if why:
         return "a Bash call while the audit agent runs: %s" % why
     if AH_HELD not in got[1].lower():
-        return "the refusal of a Bash call while the audit agent runs does not say to %s: %s" % (AH_HELD, got[1][:120])
+        return "the refusal of a Bash call while the audit agent runs does not say it %s: %s" % (AH_HELD, got[1][:120])
     return ""
+
+
+# The owed text: a background agent and a foreground one each get the act that is true for it (step 3 of the handoff
+# prompt). The spawn does not free the session, so the text never says it does.
+AH_OWED_BACKGROUND = ("in the background, end your turn", "wakes you")
+AH_OWED_FOREGROUND = ("already in the result", "rewrite the handoff from it now")
+AH_OWED_FALSE = ("clears this check", "repeat the call")
+
+
+def ah_owed_words(reason, want, what):
+    """"" when the owed text `reason` holds each part of `want` and neither false sentence. -> why."""
+    low = reason.lower()
+    for part in AH_OWED_FALSE:
+        if part in low:
+            return "%s still says %r" % (what, part)
+    for part in want:
+        if part not in low:
+            return "%s does not say %r: %s" % (what, part, reason[-300:])
+    return ""
+
+
+def ah_owed_refusal(folder, cfg, where, want):
+    """A Bash call while the audit is owed: refused, and its text holds `want`. -> why."""
+    got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+    return ov_want(got[0], got[1], "deny", AH_RULE) or ah_owed_words(got[1], want, "the owed refusal")
 
 
 def ah_mtime(path, minutes_before):
@@ -338,11 +363,19 @@ def ah_crash_copy():
 
 @ah_timed
 def _ah_held_refuses_bash():
-    """RED: after an Audit: spawn whose agent runs, the flag holds and Bash is refused: end your turn."""
-    folder, cfg, where, flag, why = ah_setup("held-bash", [ah_spawn("t1", AH_RUNNING)])
+    """Owed, then spawned in the background, then held: the owed refusal and the Stop block tell the session to end its
+    turn after such a spawn, and the held refusal says the agent is still running."""
+    folder, cfg, where, flag, why = ah_setup("held-bash", [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)])
     if why:
         return False, why
-    why = ah_spawn_held(folder, cfg, where, flag) or ah_held_refusal(folder, cfg, where)
+    why = ah_owed_refusal(folder, cfg, where, AH_OWED_BACKGROUND)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
+    if not blocked:
+        return False, "setup: the Stop with an owed audit does not block: %s" % reason[:120]
+    why = ah_owed_words(reason, AH_OWED_BACKGROUND, "the owed Stop block")
+    why = why or ah_spawn_held(folder, cfg, where, flag) or ah_held_refusal(folder, cfg, where)
     return (False, why) if why else (True, "a running Audit: spawn holds the flag, and Bash is refused until its agent ends")
 
 
@@ -391,7 +424,8 @@ def _ah_report_clears_and_sets_rewrite():
     folder, cfg, where, flag, why = ah_setup("report", lines)
     if why:
         return False, why
-    why = ah_spawn_held(folder, cfg, where, flag)
+    # A foreground spawn carries its report in its own result: the owed text says to rewrite from it now.
+    why = ah_owed_refusal(folder, cfg, where, AH_OWED_FOREGROUND) or ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
     ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING)])

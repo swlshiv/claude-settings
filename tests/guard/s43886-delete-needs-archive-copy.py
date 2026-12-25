@@ -174,3 +174,28 @@ delarc_allowed("archive push of open-work, then --delete of open-work joined by 
 sh("delete-archive: archive push of open-work, then --delete joined by ; keeps the archive-push-gates-delete deny",
    VCS + " push origin open-work:refs/heads/archive/open-work; " + VCS + " push --delete origin open-work",
    "deny", DELARC_RULE, cwd=DELARC_REPO, carries=(DELARC_REMEDY,))
+
+
+# The refusal prints the whole line to run, with <name> as its placeholder. The case fills that line, as an agent would,
+# and the guard allows it.
+DELARC_LINE = ("git push origin origin/<name>:refs/heads/archive/<name> "
+               "&& git push origin --delete <name>")
+
+
+def delarc_printed_line():
+    materialize(DELARC_REPO)
+    got, reason = _decide_full("Bash", DELARC_REPO, command=VCS + " push --delete origin open-work")
+    if got != "deny" or DELARC_RULE not in reason:
+        return False, "setup: the delete of open-work is %s, want a deny by the rule (%s)" % (got, reason[:100])
+    if "`%s`" % DELARC_LINE not in reason:
+        return False, "the refusal does not print the line to run, %r (%s)" % (DELARC_LINE, reason[:300])
+    got, reason = _decide_full("Bash", DELARC_REPO, command=DELARC_LINE.replace("<name>", "open-work"))
+    if got != "allow":
+        return False, "the printed line, filled in, is %s, want allow (%s)" % (got, reason[:200])
+    return True, "the refusal prints the line to run, and that line passes"
+
+
+DELARC_PRINTED = "delete-archive: the line the refusal prints, filled in, passes the guard"
+# Joined like section 43741's log checks: LOG_CHECKS directly, the label's family set on LOG_FAMILY.
+LOG_CHECKS = LOG_CHECKS + ((DELARC_PRINTED, delarc_printed_line),)
+LOG_FAMILY[DELARC_PRINTED] = FAMILY

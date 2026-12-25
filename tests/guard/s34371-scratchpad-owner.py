@@ -1780,7 +1780,8 @@ spo_register("scratchpad-owner: record 1 a refused overwrite leaves the record w
 # (a call with no agent_id), and spo_refusal runs the agent's own rewrite before each refused call.
 SPO_WRITTEN_BY_OTHER = "written by another agent of this session"
 SPO_DESTROYS_WORK = "destroys work that agent may still need"
-SPO_IN_SCRATCHPAD = re.compile(r"\bscratchpad\b", re.IGNORECASE)
+# Both refusals send the agent to the folder its start rules name (hooks/agent_brief.py). Constant text: no path, no id.
+SPO_OWN_FOLDER = "in your own folder in the scratchpad (your start rules name it)"
 
 
 def spo_message_written_check(name, reason):
@@ -1792,16 +1793,13 @@ def spo_message_written_check(name, reason):
 
 
 def spo_message_remedy_check(name, reason):
-    """(b): the remedy tells the agent to write its own file under a fresh name, in the scratchpad."""
+    """(b): the remedy tells the agent to write its own file under a fresh name, in its own folder in the scratchpad."""
     text = spo_remedy(reason)
     if not text:
         return "%s: the refusal holds no Remedy: clause (%s)" % (name, reason[:100])
-    fresh = spo_fresh_name_check(name, text)
-    if fresh:
-        return fresh
-    if SPO_IN_SCRATCHPAD.search(text):
+    if "fresh file name" in text and SPO_OWN_FOLDER in text:
         return ""
-    return "%s: the remedy does not say the fresh file goes in the scratchpad (%s)" % (name, text[:100])
+    return "%s: the remedy does not say %r under a fresh file name (%s)" % (name, SPO_OWN_FOLDER, text[:200])
 
 
 def spo_message_forbidden_check(name, reason):
@@ -1873,8 +1871,6 @@ spo_register("scratchpad-owner: message 5 the overwrite reason ends with the sen
 # sentence on what to do when the refusal looks wrong; (e) the reason ends with that sentence, before the decision cite.
 # spo_refusal makes the agent's own run first, so the record names A on both calls. The verdict is judged first.
 SPO_RUN_WHY = "running it runs code this agent did not write"
-SPO_READ_FIRST = re.compile(r"\bread\b", re.IGNORECASE)
-SPO_RUN_CORRECT = re.compile(r"\brun\b", re.IGNORECASE)
 
 
 def spo_message_run_why_check(name, reason):
@@ -1887,16 +1883,15 @@ def spo_message_run_why_check(name, reason):
 
 
 def spo_message_run_remedy_check(name, reason):
-    """(b): the remedy says to read the file, then write the agent's own copy under a fresh name and run that copy."""
+    """(b): the remedy says to read the file, then write the agent's own copy under a fresh name in its own folder in
+    the scratchpad, and run that copy."""
     text = spo_remedy(reason)
     if not text:
         return "%s: the refusal holds no Remedy: clause (%s)" % (name, reason[:100])
-    fresh = spo_fresh_name_check(name, text)
-    if fresh:
-        return fresh
-    if SPO_READ_FIRST.search(text) and SPO_RUN_CORRECT.search(text):
+    missing = [part for part in ("read the file", "fresh file name", SPO_OWN_FOLDER, "run that copy") if part not in text]
+    if not missing:
         return ""
-    return "%s: the remedy does not say to read the file and run the agent's own copy (%s)" % (name, text[:100])
+    return "%s: the remedy lacks %r (%s)" % (name, missing[0], text[:200])
 
 
 def spo_run_message_case(tag, check, passed):
