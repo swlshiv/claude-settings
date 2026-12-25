@@ -1,0 +1,9 @@
+{
+ "id": "workflow-writers-need-worktree",
+ "title": "A workflow agent that writes files gets its own worktree",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "why": "Agents do nothing, or edit the shared record checkout.",
+ "note": "Mistake 2026-12-24 18:07 CST: triage started test-author and builder workflow agents with no isolation: worktree. All four started in the record checkout, built nothing, and a builder ran after an empty test head. Guard: the spawn hook refuses a Workflow agent() whose role writes files and that names no worktree isolation.",
+ "updatedAt": "2026-12-24T18:09:39-06:00"
+}
