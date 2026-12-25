@@ -567,28 +567,6 @@
       "note": "Owner ruling 65a (\"ya\", 11:17 CST Dec 3 2026). The value is the max over all 40 samples (set 1 and set 2 together), because the reserve must cover a loaded machine too; that is the re-measure lane's pick, owner to confirm. It equals set 1's max, so the value did not change. The agent scan stops once the call's budget left is at or below this value plus what the start rule asks for before a read (`ready_head_reserve` in hooks/guard_merge.py), so the head read that follows can start. Measured on Windows only: Mac and cloud are unmeasured. A shell selector that is a branch or empty adds a pull request list read, which this block did not time."
     },
     {
-      "id": "ref-lock-clear-max",
-      "value": 8,
-      "unit": "locks",
-      "imposer": "owner",
-      "owner_picked": true,
-      "source": "owner, 16:24 CST Dec 24 2026, \"it can probs be more effective than that?\", answered by the plan of lane sweep-clears-stale-ref-locks: 5 minutes, at most 8 locks a call (decision when-a-worktree-may-be-removed)",
-      "date": "2026-12-24",
-      "source_kind": "owner-ruling",
-      "note": "Dead ref locks one fetch may try to clear (hooks/git_reads.py _clear_dead_ref_locks). The owner asked for a faster clear than a day; the number is the lane plan's."
-    },
-    {
-      "id": "ref-lock-dead-seconds",
-      "value": 300,
-      "unit": "s",
-      "imposer": "owner",
-      "owner_picked": true,
-      "source": "owner, 16:24 CST Dec 24 2026, \"it can probs be more effective than that?\", answered by the plan of lane sweep-clears-stale-ref-locks: 5 minutes, at most 8 locks a call (decision when-a-worktree-may-be-removed)",
-      "date": "2026-12-24",
-      "source_kind": "owner-ruling",
-      "note": "An empty ref lock no older than this is never dead (hooks/git_reads.py _dead_lock_stat). The owner asked for a faster clear than a day; the number is the lane plan's."
-    },
-    {
       "id": "review-rounds",
       "value": 3,
       "unit": "rounds",
