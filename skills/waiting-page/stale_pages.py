@@ -117,9 +117,10 @@ Store mode, for a repo whose page moved to the hosted page: its store is the fol
 
 The folder holds bare docs at <collection>/<doc id>.json, with no .complete marker. One run prints the lines of --items
 with --answers, of --unread and of --parked (the same judges, the same words, the env ROADMAP_STEPS_FOLDER included), with
-no page verdict, then `next item number: <n>`, one above the highest `n` of items/. A `woke` in meta/page is ignored, so
+no page verdict, then `next item number: <n>`, one above the highest `n` of items/. An item whose `n` is not a whole number
+prints one `unknown:` line naming it, and no next number is printed. A `woke` in meta/page is ignored, so
 it hides no answer: an answer is unread until a receipt reads it. A missing collection folder is empty. A missing store
-folder or a doc that is not one JSON object prints one `unknown:` line and exits 2, with no other line. Else exit 2 with any
+folder, a folder with no meta/page.json, or a doc that is not one JSON object prints one `unknown:` line and exits 2, with no other line. Else exit 2 with any
 `unknown:` line, 1 with any other line to act on, 0 with none. No git start and no network beyond the gh calls of `waits`,
 except the origin read of a set step folder, as --items.
 
@@ -1322,7 +1323,8 @@ def store_mode(argv):
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--store", required=True, metavar="FOLDER",
                     help="the `waiting` folder of the record branch (<collection>/<id>.json): print its wait, kept-answer, "
-                         "found-false, home-not-step, unread, delivery and parked lines and the next free item number")
+                         "found-false, home-not-step, unread, delivery and parked lines and the next free item number. A folder "
+                         "with no meta/page.json, or an item whose `n` is not a whole number, is unknown (exit 2)")
     args = ap.parse_args(argv)
     from export_page import Stop, store_docs  # lazy, as load_docs: only a folder read needs it
     try:
@@ -1345,9 +1347,12 @@ def store_mode(argv):
         print(line)
     if note:
         print(note)
-    numbers = [v["n"] for v in docs["items"].values() if type(v.get("n")) is int]
-    print("next item number: %d" % (max(numbers, default=0) + 1))
-    if unknown or any(line.startswith(("found-false: unknown", "kept-answer: unknown")) for line in lines):
+    unnumbered = ["unknown: the n of item %s is not a whole number" % k for k, v in docs["items"].items() if type(v.get("n")) is not int]
+    for line in unnumbered:
+        print(line)
+    if not unnumbered:  # a number skipped over could be handed out again, so none is named
+        print("next item number: %d" % (max((v["n"] for v in docs["items"].values()), default=0) + 1))
+    if unknown or unnumbered or any(line.startswith(("found-false: unknown", "kept-answer: unknown")) for line in lines):
         return 2
     return 1 if lines else 0
 

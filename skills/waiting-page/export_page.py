@@ -615,10 +615,13 @@ def docs_in(folder, label):
 def store_docs(folder, collection):
     """{doc_id: data} of one collection of a `waiting` folder on the record branch: bare docs at
     <collection>/<doc id>.json, with no marker. The one loader of stale_pages --store and roadmap build --items-from. git
-    keeps no empty folder, so a missing collection is empty; a missing store folder, or a doc that is not one JSON object,
-    is unknown."""
+    keeps no empty folder, so a missing collection is empty. A store folder always holds meta/page.json, so a folder
+    without it is not a store: that, a missing folder, or a doc that is not one JSON object is unknown."""
     if not os.path.isdir(folder):
         raise Stop("unknown - %s is not a folder" % folder, UNKNOWN)
+    mark = os.path.join(folder, "meta", "page.json")
+    if not os.path.isfile(mark):
+        raise Stop("unknown - %s is missing, so %s is not a `waiting` folder" % (mark, folder), UNKNOWN)
     path = os.path.join(folder, collection)
     if not os.path.lexists(path):
         return {}
