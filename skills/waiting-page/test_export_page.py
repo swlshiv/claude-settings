@@ -1442,10 +1442,10 @@ class ClosedItems(Base):
     an arbiter ruling. An item the fetch does not hold stays. A doc tied to
     no item (a park answer or receipt) and the groups, asks and meta docs stay as the copy held them."""
 
-    def seeded(self):
+    def seeded(self, name="waiting"):
         """A copy holding open items 1 and 2, item 1's answer keyed by item id, item 2's answer keyed `ans-2` with an
         `item` field, their receipts, a park answer and receipt, a group, an ask and the meta doc."""
-        out = self.out()
+        out = self.out(name)
         first = self.fetch(items={"item-001": item(1), "item-002": item(2)},
                            answers={"item-001": {"item": "item-001", "pick": "a"}, "ans-2": {"item": "item-002", "pick": "b"},
                                     "park.colour-pick": {"parked": True, "id": "colour-pick"}},
@@ -1534,6 +1534,21 @@ class ClosedItems(Base):
         self.assertIn("x", self.open_labels(out, "item-002") or [], "sightings/item-002.json lost X's open label")
         self.run_later(out, self.closed_two(), account="x")
         self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_answer_the_listing_lacks_leaves_the_copy_when_its_item_is_open(self):
+        """The old page withdrew an answer: git, the store after the switch, must not show it as saved. Item 1's answer
+        is keyed by its item, item 2's names it in `item`."""
+        for gone, listed in (("ans-2", "item-001"), ("item-001", "ans-2")):
+            with self.subTest(withdrawn=gone):
+                out = self.seeded("withdrawn-" + gone)
+                self.run_later(out, {"item-001": item(1), "item-002": item(2)}, answers={listed: self.HELD[listed]})
+                self.assertGone(out, "answers/%s.json" % gone)
+                self.assertKept(out, "answers/%s.json" % listed, "items/item-001.json", "items/item-002.json")
+
+    def test_an_answer_the_listing_lacks_stays_when_its_item_is_closed(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two(), answers={"item-001": self.HELD["item-001"]})
+        self.assertKept(out, "answers/ans-2.json", "answers/item-001.json")
 
     def test_an_export_with_no_account_deletes_nothing(self):
         out = self.seeded()
@@ -1649,7 +1664,7 @@ class ClosedItems(Base):
     def test_an_item_open_on_the_page_and_closed_in_the_copy_is_kept_and_rewritten_open(self):
         out = self.seeded()
         self.run_later(out, self.closed_two())
-        self.run_later(out, {"item-001": item(1), "item-002": item(2)})
+        self.run_later(out, {"item-001": item(1), "item-002": item(2)}, answers=self.HELD)
         self.assertEqual(read_text(os.path.join(out, "items", "item-002.json")), canonical(item(2)))
         self.assertKept(out, "answers/ans-2.json", "receipts/ans-2.json")
 
@@ -1744,7 +1759,7 @@ class ClosedItems(Base):
     def test_a_cut_short_fetch_still_deletes_nothing(self):
         out = self.seeded()
         self.run_later(out, self.closed_two())
-        later = self.later(self.closed_two())
+        later = self.later({"item-001": item(1), "item-002": item(2)})  # it lists no answer of open item 2
         os.remove(os.path.join(later, "answers", MARKER))
         before = snapshot(out)
         r = self.export(later, out, allow_empty=("groups", "asks"))
@@ -2039,16 +2054,22 @@ class RecordBranch(Base):
         """The paths one commit changed; `flags` narrow them, such as --diff-filter=D for the deleted ones."""
         return set(self.git(clone, "show", "--name-only", "--format=", *flags, rev).splitlines())
 
-    def fetch_120(self, revised=(), closed=()):
+    def fetch_120(self, revised=(), closed=(), meta=None):
         """A fetch of the copy's 120 open items. Item n is `revised_item(n)` when n is in `revised`, and closed when n is in
-        `closed`. Every other item is byte-identical to the copy's, so it is not a change."""
+        `closed`. Every other item is byte-identical to the copy's, so it is not a change. `meta` is the page's meta doc."""
         items = {}
         for n in range(1, 121):
             data = revised_item(n) if n in revised else item(n)
             if n in closed:
                 data = dict(data, status="closed")
             items["item-%03d" % n] = data
-        return self.fetch(items=items)
+        return self.fetch(items=items, meta={"page": meta} if meta else None)
+
+    def mark_copy(self, clone, hosted):
+        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it."""
+        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(dict(META, hosted=hosted)))
+        self.commit_copy(clone, "page mark", DAY_ONE)
+        self.push_record(clone)
 
     def export_in(self, clone, fetched, *extra, account=None):
         """The export of `fetched` into the clone's copy folder, under the fixture's git identity and dates, so a commit the
@@ -3284,6 +3305,37 @@ class ExportCommit(RecordBranch):
         self.assertEqual(snapshot(folder), copy_before, "the refused export wrote the copy")
         self.assertEqual(self.head(clone), before, "the refused export made a commit")
 
+    def test_a_switched_repo_refuses_the_export_of_the_old_page(self):
+        """Origin's mark is `hosted: true`: git is the page's store, and the old page's fetch would overwrite it."""
+        _origin, clone = self.record_branch("switched")
+        self.mark_copy(clone, True)
+        folder = os.path.join(clone, COPY_FOLDER)
+        before, copy_before = self.head(clone), snapshot(folder)
+        r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+        self.assertEqual(snapshot(folder), copy_before, "the export wrote over a switched repo's copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "the export committed in a switched repo. Output:\n" + shown(r))
+        self.assertNotEqual(r.returncode, 0, "a refused export exited 0. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith(("refused - ", "unknown - ")) and "hosted" in line for line in verdict_lines(r)),
+                        "no refusal line that names the hosted mark. Output:\n" + shown(r))
+
+    def test_an_export_whose_mark_is_not_yet_on_origin_runs(self):
+        """The switch: the old page's own meta says `hosted: true` while origin's mark does not."""
+        _origin, clone = self.record_branch("switching")
+        self.mark_copy(clone, False)
+        r = self.export_in(clone, self.fetch_120(revised=(50,), meta=dict(META, hosted=True)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(json.loads(read_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json")))["hosted"], True)
+
+    def test_rebuild_and_merge_run_on_a_switched_repo(self):
+        _origin, clone = self.record_branch("switched-recovery")
+        self.mark_copy(clone, True)
+        copy = os.path.join(clone, COPY_FOLDER)
+        r = self.run_cmd("--rebuild", copy, "--batches", os.path.join(self.tmp.name, "switched-batches"), env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, "--rebuild was refused. Output:\n" + shown(r))
+        r = self.run_cmd("--merge", copy, "--live", self.fetch(items={"item-500": item(500)}), "--batches",
+                         os.path.join(self.tmp.name, "switched-merge"), env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, "--merge was refused. Output:\n" + shown(r))
+
     def test_an_export_at_the_record_branch_tip_writes_its_change(self):
         """Control, green on the old code: the clone is at the tip, so the check passes and the export writes the change. The
         refusal case beside it fails only because the record branch moved past the copy."""
@@ -3799,6 +3851,18 @@ class All(RecordBranch):
         files = self.files_of(clone, new[0])
         self.assertTrue(any(path.startswith(COPY_FOLDER + "/") for path in files), "the commit holds no waiting-page file")
         self.assertIn("artifacts/%s/items/q1.json" % self.QUEUE, files, "the commit holds no queue file")
+
+    def test_all_refuses_the_page_of_a_switched_repo_and_exports_the_rest(self):
+        _origin, clone = self.record_branch("all-switched")
+        self.mark_copy(clone, True)
+        waiting = os.path.join(clone, COPY_FOLDER)
+        before = snapshot(waiting)
+        r = self.run_cmd("--all", self.repo(), "--fetched", self.fetched_all(self.docs()), "--worktree", clone,
+                         env=git_env(DAY_ONE))
+        self.assertEqual(snapshot(waiting), before, "--all wrote over a switched repo's waiting copy. Output:\n" + shown(r))
+        self.assertVerdictOf(r, self.WAIT, "refused|unknown")
+        self.assertVerdictOf(r, self.QUEUE, "changed")
+        self.assertNotEqual(r.returncode, 0, shown(r))
 
     def test_no_commit_under_all_writes_each_copy_and_makes_no_commit(self):
         """--no-commit with --all writes the changed copies and makes no commit, as a single export's --no-commit does."""
@@ -5115,6 +5179,13 @@ class FromSession(RecordBranch):
                 build(session, clone)
                 before = self.state(clone)
                 self.assertRefusal(self.from_session(clone, session), clone, before, *words)
+
+    def test_a_switched_repo_refuses_the_session_export(self):
+        clone, session = self.clone(), self.session()
+        self.seed_copy(clone, "meta/page.json", {"title": "old", "version": 1, "hosted": True})
+        session.whole(page_docs())
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, "hosted")
 
     def test_a_whole_set_exports_and_commits(self):
         clone, session = self.clone(), self.session()

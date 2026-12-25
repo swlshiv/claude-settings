@@ -115,6 +115,15 @@ def seed_docs():
     }
 
 
+def status_text(data):
+    """The status file's bytes, in the form skills/roadmap/build.py status_json writes."""
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def status_data(built, state="open"):
+    return {"steps": [{"id": "s-one", "status": state}], "build": {"builtAt": built, "landed": []}}
+
+
 def write(op, path, data=None, **more):
     collection, doc_id = path.split("/")
     found = dict({"op": op, "collection": collection, "doc_id": doc_id}, **more)
@@ -227,14 +236,35 @@ class StoreCase(unittest.TestCase):
         self.put(self.seeder, "waiting/%s.json" % path, export_page.canonical(data))
         return self.commit(self.seeder, message)
 
-    def store(self, writes, branch=STORE, tip=None, env=None, cwd=None, **more):
-        payload = os.path.join(self.base, "writes.json")
-        with open(payload, "w", encoding="utf-8") as handle:
-            json.dump(dict({"writes": writes}, **more), handle)
+    def store(self, writes, branch=STORE, tip=None, env=None, cwd=None, status=None, **more):
+        """Run the writer on `writes`, or with no --writes when it is None. `status` is the value of a --status file."""
+        flags = []
+        if writes is not None:
+            payload = os.path.join(self.base, "writes.json")
+            with open(payload, "w", encoding="utf-8") as handle:
+                json.dump(dict({"writes": writes}, **more), handle)
+            flags += ["--writes", payload]
+        if status is not None:
+            given = os.path.join(self.base, "status-given.json")  # outside the checkout, as triage builds it
+            with open(given, "w", encoding="utf-8") as handle:
+                handle.write(status_text(status))
+            flags += ["--status", given]
         if not os.path.isfile(SCRIPT):
             return subprocess.CompletedProcess([], 0, "", "")  # the stub: no writer yet
-        return subprocess.run([sys.executable, SCRIPT, "--branch", branch, "--tip", tip or self.start, "--writes", payload],
+        return subprocess.run([sys.executable, SCRIPT, "--branch", branch, "--tip", tip or self.start, *flags],
                               cwd=cwd or self.clone, env=env or self.env, capture_output=True, text=True, timeout=120)
+
+    def mark(self, hosted):
+        """Origin's record branch gets the page mark `hosted`, pushed after the clone was made, so only a fetch shows it.
+        -> the record branch tip."""
+        self.git(self.seeder, "fetch", "-q", "origin", LIVE)
+        self.git(self.seeder, "checkout", "-q", "--detach", "FETCH_HEAD")
+        self.put(self.seeder, "waiting/meta/page.json",
+                 export_page.canonical(dict(self.doc("meta/page", ref=LIVE), hosted=hosted)))
+        self.commit(self.seeder, "page mark")
+        self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + LIVE)
+        self.git(self.seeder, "checkout", "-q", STORE)
+        return self.tip(LIVE)
 
     def grant(self, rule):
         """The owner's one-act override of `rule`, as his prompt writes it."""
@@ -510,6 +540,20 @@ class Refusals(StoreCase):
                 at = self.tip(branch)
                 done = self.store([write("set", "items/item-0003", item(3))], branch=branch, tip=at)
                 self.assertRefused(done, "live-branch", at=at, branch=branch)
+        with self.subTest("the default branch of a switched repo"):
+            self.mark(True)
+            at = self.tip("main")
+            done = self.store([write("set", "items/item-0003", item(3))], branch="main", tip=at)
+            self.assertRefused(done, "live-branch", at=at, branch="main")
+
+    def test_a_switched_record_branch_takes_a_write(self):
+        for number, hosted in ((3, True), (4, False)):  # false is the way back
+            with self.subTest(hosted=hosted):
+                at = self.mark(hosted)
+                done = self.store([write("set", "items/item-%04d" % number, item(number))], branch=LIVE, tip=at)
+                self.assertEqual(done.returncode, 0, "a marked record branch was refused: " + done.stdout + done.stderr)
+                self.assertEqual(self.doc("items/item-%04d" % number, ref=LIVE), item(number),
+                                 "the write did not reach the record branch")
 
     def test_a_record_branch_the_repo_renamed_is_refused(self):
         extras = os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/")
@@ -558,6 +602,45 @@ class LeaseElsewhere(StoreCase):
 
     def test_another_holders_lease_no_write(self):
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))]), "lease")
+
+
+OLD_BUILT, NEW_BUILT = "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00"
+STATUS_PATH = "waiting/status.json"
+
+
+class StatusFile(StoreCase):
+    """--status <file> commits waiting/status.json, the hosted page's Status data."""
+
+    def beside(self):
+        return {STATUS_PATH: status_text(status_data(OLD_BUILT))}
+
+    def held_status(self, ref=STORE):
+        return json.loads(self.git(self.bare, "show", "%s:%s" % (ref, STATUS_PATH)))
+
+    def paths_of(self, new):
+        return set(self.git(self.bare, "diff", "--name-only", self.start, new).splitlines()) - {"waiting/view.json"}
+
+    def test_status_alone_is_one_commit_of_the_file(self):
+        given = status_data(NEW_BUILT, state="done")
+        new = self.assertWrote(self.store(None, status=given))
+        self.assertEqual(self.paths_of(new), {STATUS_PATH}, "the commit does not change the status file alone")
+        self.assertEqual(self.held_status(), given)
+
+    def test_status_lands_in_the_same_commit_as_a_write(self):
+        given = status_data(NEW_BUILT, state="done")
+        new = self.assertWrote(self.store([write("set", "items/item-0003", item(3))], status=given))
+        self.assertEqual(self.paths_of(new), {STATUS_PATH, "waiting/items/item-0003.json"},
+                         "the status file and the write are not in one commit")
+        self.assertEqual(self.held_status(), given)
+
+    def test_status_that_differs_only_in_built_at_makes_no_commit(self):
+        done = self.store(None, status=status_data(NEW_BUILT))
+        self.assertEqual(done.returncode, 0, "a status that did not change is not a failure: " + done.stdout + done.stderr)
+        self.assertEqual(self.tip(), self.start, "a commit was made for a new builtAt alone")
+
+    def test_a_write_with_no_status_leaves_the_status_file(self):
+        self.assertWrote(self.store([write("set", "items/item-0003", item(3))]))
+        self.assertEqual(self.held_status(), status_data(OLD_BUILT))
 
 
 def answer(n, at=WHEN, **more):
@@ -644,28 +727,29 @@ class MailSide(StoreCase):
                             self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
         os.chmod(hook, 0o755)
 
-    def take_undone(self, mid, rerun=False, between=None):
+    def take_undone(self, mid, rerun=False, between=None, branch=STORE):
         """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
         push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
         if rerun:
             hook = self.refuse_pushes(self.mailbox.path)
-            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
+            first = self.take(mid, branch=branch)
+            self.assertNotEqual(first.returncode, 0, "setup: a take the mail ref refused exited 0")
             os.remove(hook)
             self.mailbox.drop(PAGE_ADDR, mid)
         else:
             self.page_undo_lands_before_the_move(mid)
-            done = self.take(mid)
+            done = first = self.take(mid, branch=branch)
             self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
-        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
-        self.assertTrue(captured, "setup: the capture did not land before the undo")
+        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, branch).split()
+        self.assertTrue(captured, "the capture did not land before the undo: " + first.stdout + first.stderr)
         self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
                          "setup: the undone mail is still in the mailbox")
         if not rerun:
             return captured[-1]
-        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
+        self.assertEqual(self.tip(branch), captured[-1], "setup: the store moved past the capture")
         if between:
             between()
-        done = self.undone = self.take(mid)  # the uncapturing take, for what it printed
+        done = self.undone = self.take(mid, branch=branch)  # the uncapturing take, for what it printed
         self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
         return captured[-1]
 
@@ -960,6 +1044,16 @@ class Capture(MailSide):
         live = self.tip(LIVE)
         self.assertKept(mid, "live-branch", branch=LIVE)
         self.assertEqual(self.tip(LIVE), live, "capture wrote the live record branch")
+
+    def test_capture_takes_mail_into_a_switched_record_branch(self):
+        given = answer(3, done=True)
+        for hosted, doc_id in ((True, "item-0003"), (False, "item-0002")):  # false is the way back
+            with self.subTest(hosted=hosted):
+                self.mark(hosted)
+                body = dict(given, item=doc_id, n=int(doc_id[-1]))
+                mid = self.mail("ans-switched-" + doc_id, "answer", body, re=doc_id)
+                self.assertTaken(self.take(mid, branch=LIVE), mid)
+                self.assertEqual(self.doc("answers/" + doc_id, ref=LIVE), body, "the answer is not on the record branch")
 
     def test_capture_keeps_the_mail_open_when_the_store_push_fails(self):
         mid = self.mail("ans-push", "answer", answer(3, done=True), re="item-0003")
@@ -1267,6 +1361,14 @@ class UndoCapture(MailSide):
             self.take_undone(self.mail("und-withdraw", "undo", undo("item-0002", T1, act="withdraw")))
             self.assertEqual(self.doc("answers/item-0002"), given, "the undone Withdraw left the answer deleted")
         self.assertViewMatches(self.tip())
+
+    def test_take_undone_takes_the_record_back_from_a_switched_record_branch(self):
+        self.mark(True)
+        mid = self.mail("ans-switched-undone", "answer", answer(3, done=True), re="item-0003")
+        captured = self.take_undone(mid, rerun=True, branch=LIVE)
+        self.assertEqual(self.doc("answers/item-0003", ref=captured), answer(3, done=True),
+                         "setup: the capture wrote no answer")
+        self.assertIsNone(self.doc("answers/item-0003", ref=LIVE), "the undone answer is still on the record branch")
 
     def test_take_rerun_after_a_crash_and_an_undo_takes_the_record_back(self):
         with self.subTest("untouched"):
