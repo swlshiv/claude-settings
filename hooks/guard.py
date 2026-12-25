@@ -1196,7 +1196,7 @@ while True:
         from guard_pages import (
             PAGE_EMPTY_REASON,  # noqa: F401  re-export: guard.PAGE_EMPTY_REASON and the notes that cite hooks/guard.py keep binding
             PAGE_THREAD_REPLY_REASON,
-            PAGE_TOOL,
+            PAGE_TOOLS,
             page_stale_hit,
         )
         guard_pages.use_guard_home(_HERE)
@@ -2447,7 +2447,7 @@ def judge(payload) -> None:
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
-        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input, payload.get("agent_id"))
     brake_lifted = False
     if load_reason:
         try:
@@ -2586,8 +2586,8 @@ def judge(payload) -> None:
             refuse(tool, "deny", "page-thread-reply", PAGE_THREAD_REPLY_REASON, str(tool_input.get("thread_id") or "?")[:120])
         return
 
-    if tool == PAGE_TOOL:
-        behind = page_stale_hit(tool_input, cwd)
+    if tool in PAGE_TOOLS:
+        behind = page_stale_hit(tool_input, cwd, tool)
         if behind:
             refuse(tool, "deny", "page-stale", behind[0], behind[1])
         return

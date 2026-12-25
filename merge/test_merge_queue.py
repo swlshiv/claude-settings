@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 import merge  # noqa: E402  merge/merge.py: the tool under test, the same module object test_merge.py patches
 import combine_train  # noqa: E402  the build's verdict and measures (one home: merge/combine_train.py)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
+from test_merge_phase_timing import PHASE_LINE  # noqa: E402  the form of a timing line, one home
 from batch_history import expected_reason, folding_history, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 from test_merge import (  # noqa: E402
     LOCAL_SID, OTHER_PR_BODY, OWN_SESSION_LINK, QUEUE_RULE, ROLE_SESSION, SECTION_HEAD_FREE, SECTION_ON_MAIN, complete_config, cpu_wait,
@@ -990,8 +991,9 @@ class ReadyList:
         return [], pulls, {}
 
 def batch_hint_lines(text):
-    """The lines a queue hint prints: each one names the queue (the word in any case), so no other message counts as the hint."""
-    return [line for line in text.splitlines() if "queue" in line.lower()]
+    """The lines a queue hint prints: each one names the queue (the word in any case), so no other message counts as the hint. A phase timing
+    line can name the queue (queue-hint, enqueue-lock) and is no hint."""
+    return [line for line in text.splitlines() if "queue" in line.lower() and not PHASE_LINE.fullmatch(line)]
 
 
 class ConfirmBatchHint(tm.CloudSession):

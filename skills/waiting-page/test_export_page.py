@@ -1938,6 +1938,7 @@ def answer_for(item_id, n):
 RECORD_BRANCH = "roadmap"  # the record branch: layout.py record_branch()'s default
 COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path <repo> waiting-data
 VIEW_FILE = COPY_FOLDER + "/view.json"  # the view the export's commit writes beside the copy (view.py builds it)
+STATUS_FILE = COPY_FOLDER + "/status.json"  # the Status data `roadmap build --status-json` writes into the copy
 DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
 DAY_TWO = "2026-11-23T10:00:00+0000"
 FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
@@ -2861,9 +2862,12 @@ class Rebuild(RecordBranch):
 
     def test_a_rebuild_and_a_merge_skip_the_sightings_folder(self):
         """sightings/ is the export's record of which accounts hold an item open, not a page collection. view.json is the view
-        the export's commit writes beside the copy: it is no doc, so a rebuild and a merge skip it as they skip sightings/."""
+        the export's commit writes beside the copy: it is no doc, so a rebuild and a merge skip it as they skip sightings/.
+        status.json, the hosted page's Status data, is no doc either. A --collections copy is another store, where a
+        status.json is still refused as no collection folder."""
         copy = self.copy_of({"items": {"item-001": item(1)}, "sightings": {"item-001": {"open": ["x"]}}}, name="sighted")
         write_text(os.path.join(copy, "view.json"), canonical({"v": 1, "items": {}}))
+        write_text(os.path.join(copy, "status.json"), canonical({"v": 1}))
         batches = os.path.join(self.tmp.name, "sighted-batches")
         r = self.rebuild(copy, batches)
         self.assertNotIn("view.json", shown(r), "the rebuild refuses the copy's view.json, as a folder that is no collection")
@@ -2871,6 +2875,11 @@ class Rebuild(RecordBranch):
         live = self.fetch(items={"item-050": item(50)})
         r = self.merge_run(copy, live, os.path.join(self.tmp.name, "sighted-merge"))
         self.assertEqual(r.returncode, 0, shown(r))
+        other = self.copy_of({"steps": {"s1": item(1)}}, name="other-status")
+        write_text(os.path.join(other, "status.json"), canonical({"v": 1}))
+        r = self.rebuild(other, os.path.join(self.tmp.name, "other-status-batches"), collections=("steps",))
+        self.assertEqual(r.returncode, 2, "a --collections rebuild skipped status.json, which is the waiting page's own "
+                         "file:\n" + shown(r))
 
     def test_a_rebuild_and_a_merge_restore_an_arbiter_ruling(self):
         """The export never deletes a ruling, so a rebuild or merge from the copy puts it back on the page."""
@@ -3216,6 +3225,36 @@ class ExportCommit(RecordBranch):
         self.assertVerdict(r, "same")
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(self.head(clone), before, "the clean same run made a commit. Output:\n" + shown(r))
+
+    def test_a_status_json_is_committed_and_adds_no_count(self):
+        """status.json is the Status data `roadmap build --status-json` writes into the copy folder. It is no doc: the
+        export commits it, and `changed N` does not count it, whether it is all that differs or sits beside a doc."""
+        clone, fetched = self.copy_with_its_view_committed("status-file")
+        status = os.path.join(clone, STATUS_FILE)
+        for state, text in (("untracked", '{"v": 1}\n'), ("changed", '{"v": 2}\n')):
+            with self.subTest("status.json alone", state=state):
+                write_text(status, text)
+                before = self.head(clone)
+                r = self.export_in(clone, fetched)
+                self.assertEqual(r.returncode, 0, shown(r))
+                new = self.new_commits(clone, before)
+                self.assertEqual(len(new), 1, "a run where only status.json differs made %d commit(s), not one. Output:\n%s"
+                                 % (len(new), shown(r)))
+                self.assertEqual(self.files_of(clone, new[0]), {STATUS_FILE}, "the commit does not hold status.json alone")
+                self.push_record(clone)  # before the count assert, so the next state starts on the record branch
+                self.assertFalse(says(r, "changed"), "status.json is counted as a changed doc. Output:\n" + shown(r))
+        with self.subTest("status.json left beside a doc by an earlier run"):
+            fetched = self.fetch_120(revised=(50, 51))
+            self.assertChanged(self.export_in(clone, fetched, "--no-commit"), 1)
+            write_text(status, '{"v": 3}\n')
+            before = self.head(clone)
+            r = self.export_in(clone, fetched)
+            self.assertChanged(r, 1)
+            new = self.new_commits(clone, before)
+            self.assertEqual(len(new), 1, "the run made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+            self.assertEqual(self.files_of(clone, new[0]),
+                             {COPY_FOLDER + "/items/item-051.json", VIEW_FILE, STATUS_FILE},
+                             "the doc, the view and status.json are not in the one commit")
 
     def test_no_commit_writes_the_copy_and_makes_no_commit(self):
         origin, clone = self.record_branch("no-commit")

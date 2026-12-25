@@ -634,7 +634,7 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
 def git(cwd, *a, input=None):
     """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input), cwd)
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -1619,7 +1619,8 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     lines: the FAIL or unknown lines ci-job printed, or one line saying what was read instead; on a pass, the names of the CI steps ci-job skipped (from its
     `skipped <step>: <why>` lines), so no pass hides a CI step that did not run. log: ci-job's log line, as a list of
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
-    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin); the draft step passes none and ignores them.
+    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin), each `not run: ` line (a step CI
+    runs that the lint did not) and each `::warning` line of a shared action; the draft step passes none and ignores them.
     raw: a list the caller passes to receive every stdout line, for the pre-ready run's one verdict line per step (step_verdicts).
     head_sha: the head the branch holds, given to ci-job as CI_JOB_HEAD_SHA when the HEAD of `wt` is not that head (lane_lint's merge commit). With none, ci-job
     reads HEAD, and an inherited CI_JOB_HEAD_SHA is dropped, so it never names another tree's head.
@@ -1638,7 +1639,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     log = [l for l in lines if l.startswith("log=")][-1:]
     if c == 0:
         if notes is not None:
-            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l)
+            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l or l.startswith((UNRUN_PREFIX, "::warning")))
         return "pass", [l.split(None, 1)[1].split(": ", 1)[0] for l in lines if l.startswith("skipped") and len(l.split(None, 1)) > 1], log, False
     if c == 1:
         return "fail", [l.rstrip() for l in lines if l.startswith("FAIL")] or [f"(no FAIL line read; ci-job exit {c})"], log, False
@@ -1650,6 +1651,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
 
 CARRIED_STATE = "PASS (carried)"  # the state word of a suite step whose saved pass of an earlier head carried to this one (bin/ci-job CARRY_STATE)
 
+UNRUN_PREFIX = "not run: "  # the start of bin/ci-job's line for a step CI runs that --lint did not
 LINT_JOB = "checks"  # the one job `merge --lane-lint` runs through ci_job_run
 
 MUTATE_HEARTBEAT_SECONDS = 60  # gap between the running lines of one shard run; read at call time. A shard runs many minutes and its stdout is captured, so without them the lint is silent
@@ -2726,8 +2728,11 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 held = pr_owner_refusal(root, a.pr, info)
                 if held:
                     raise Stop(held + " (decision lease, a pull request has one holder)")
-        if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
-            raise Stop(HEAD_MOVED.format(n=a.pr))
+        if a.confirm and a.head and not merged_by_queue:  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
+            with timed_phase("relayed-head"):
+                holds = relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config))
+            if not holds:
+                raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
             cfg = load_config(root, h.base if a.reviewed else info["base"], a.config, head=None if a.reviewed or merged_by_queue else info["head"], branch=None if a.reviewed or merged_by_queue else info["branch"])
         if a.reviewed:
@@ -2761,7 +2766,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
         if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
-            why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
+            with timed_phase("standing-refusal"):
+                why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
@@ -2773,10 +2779,12 @@ def run_main(argv, host=None, lock=None, hosts=None):
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
         if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
-            lint_check(h, a.pr, info, root, a.config)
+            with timed_phase("lint-check"):
+                lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
         if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the draft step
-            queue_hint(root, h, a.pr, info)
+            with timed_phase("queue-hint"):
+                queue_hint(root, h, a.pr, info)
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
@@ -2843,6 +2851,16 @@ TOUCHED_SELECTOR = _ll.TOUCHED_SELECTOR
 TOUCHED_RUNNERS = _ll.TOUCHED_RUNNERS
 TOUCHED_TAIL_LINES = _ll.TOUCHED_TAIL_LINES
 run_touched_tests = _ll.run_touched_tests
+SHARED_TOUCHED = _ll.SHARED_TOUCHED
+PROFILE_ACTION = _ll.PROFILE_ACTION
+UNRUN_SHOWN = _ll.UNRUN_SHOWN
+FIX_TAIL = _ll.FIX_TAIL
+NOT_PICKED = _ll.NOT_PICKED
+capped = _ll.capped
+pass_notes = _ll.pass_notes
+touched_profile = _ll.touched_profile
+installed_by_lint = _ll.installed_by_lint
+run_shared_touched = _ll.run_shared_touched
 LINT_TREE_FILES = _ll.LINT_TREE_FILES
 refuse_incomplete_tree = _ll.refuse_incomplete_tree
 mergeable_into_branch = _ll.mergeable_into_branch
