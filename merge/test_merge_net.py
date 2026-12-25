@@ -628,18 +628,29 @@ class GhApiBudget(tm.Env):
         return got.exception
 
     def test_a_claimed_head_wait_that_ends_on_a_failed_read_says_run_again(self):
-        for kind in ("unknown", "network"):
+        for kind in ("unknown", "network", "pull request"):
             with self.subTest(kind):
                 h = self.gh_host()
                 h.cwd = self.co
                 if kind == "unknown":
                     h.cwd = tempfile.mkdtemp(dir=self.co)  # its own repo with no origin, so the read of origin fails
                     subprocess.run(["git", "init", "-q", h.cwd], check=True)
+                elif kind == "pull request":
+                    real, reads = h.api, []
+                    def api(rel, *a, **kw):  # the first read of the pull request answers, the wait's read is refused: a failed read that is no network error
+                        if rel != "pulls/7":
+                            return real(rel, *a, **kw)
+                        reads.append(rel)
+                        return real(rel, *a, **kw) if len(reads) == 1 else (1, "gh: Resource not accessible by integration (HTTP 403)")
+                    h.api = api
                 else:
                     info = h.pr(7)
                     h.pr = unittest.mock.Mock(side_effect=[info, merge.NetStop("the pull request read failed")])
                 stop = self.claimed_head_stop(h, "0" * 40)
-                self.assertIsInstance(stop, merge.UnknownStop if kind == "unknown" else merge.NetStop, "scope: the wait did not end on a failed read: " + str(stop))
+                if kind == "pull request":
+                    self.assertIn("reading the pull request failed", str(stop), "scope: the wait did not end on the failed pull request read")
+                else:
+                    self.assertIsInstance(stop, merge.UnknownStop if kind == "unknown" else merge.NetStop, "scope: the wait did not end on a failed read: " + str(stop))
                 self.assertIn("Run again: it merges the pushed head", str(stop), "a failed read left the pushed head mergeable, but the stop does not say to run again")
 
     def test_a_claimed_head_wait_that_ends_on_a_refusal_does_not_say_run_again(self):
@@ -649,6 +660,10 @@ class GhApiBudget(tm.Env):
         self.assertIn("moved on origin", str(stop), "scope: the wait did not end on the moved branch")
         self.assertIn("The claim stays on feat", str(stop), "scope: the refusal does not say where the claim is")
         self.assertNotIn("Run again", str(stop), "a refusal told the reader to run again, which would merge a head the refusal ruled out")
+        h.pr = unittest.mock.Mock(return_value={**h.pr(7), "head_repo": "someone/fork"})  # a fork's head: no run again ever gets it
+        stop = self.claimed_head_stop(h, "0" * 40)
+        self.assertIn("someone/fork", str(stop), "scope: the wait did not end on the fork's head")
+        self.assertNotIn("Run again", str(stop), "a fork-head refusal told the reader to run again, which never clears it")
 
     def test_a_reply_with_a_header_block_and_no_budget_header_makes_the_next_bulk_read_go_out(self):  # pins the head: an unknown budget never refuses
         self.budget(100, 15000)

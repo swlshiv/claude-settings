@@ -637,6 +637,7 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(self.pauses, [])
 
     def test_a_rate_limited_unlock_is_retried_and_a_404_after_it_counts_as_done(self):
+        self.reply("lock-read", (0, self.OLD))  # the lock to remove is there, and stays this one through the wait
         self.reply("delete", (1, RATE_API_403), (1, "gh: Not Found (HTTP 404)"))
         try:
             self.lock().unlock("main")
@@ -682,6 +683,32 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertEqual(self.calls["delete"], 1, "the delete was resent although another run held the ref, so it could remove that run's lock: " + out)
         self.assertNotIn("the lock release failed", out, "this run's lock is off the ref, yet the release reported a failure")
 
+    def lock_taken_during_the_wait(self):
+        """A GhLock whose ref another run takes while the lock call waits out a rate limit: from the first pause on, the ref reads NEW."""
+        def pause(wait):
+            self.pauses.append(wait)
+            self.reply("lock-read", (0, self.NEW))
+        return merge.GhLock(now=lambda: self.NOW, pause=pause)
+
+    def test_a_rate_limited_release_delete_is_never_resent_once_another_run_holds_the_ref(self):
+        self.reply("lock-read", (0, "tok"))
+        self.reply("lock-commit-read", self.LIVE)
+        self.reply("delete", (1, RATE_API_403), (0, ""))
+        out = release_out(self, self.lock_taken_during_the_wait(), "tok")
+        self.assertEqual(self.pauses, RATE_LADDER[:1], "scope: the delete did not wait out the rate limit, so no run took the lock during it: " + out)
+        self.assertEqual(self.calls["delete"], 1, "the release delete was resent after the rate wait although another run held the ref, so it removed that run's lock: " + out)
+
+    def test_a_rate_limited_unlock_delete_is_never_resent_once_another_run_holds_the_ref(self):
+        self.reply("lock-read", (0, self.OLD))
+        self.reply("delete", (1, RATE_API_403), (0, ""))
+        said = "unlock returned"
+        try:
+            self.lock_taken_during_the_wait().unlock("main")
+        except merge.Stop as e:
+            said = f"unlock stopped: {e}"
+        self.assertEqual(self.pauses, RATE_LADDER[:1], "scope: the delete did not wait out the rate limit, so no run took the lock during it: " + said)
+        self.assertEqual(self.calls["delete"], 1, "the unlock delete was resent after the rate wait although another run held the ref, so it removed that run's lock: " + said)
+
     # a 404 inside a rate-limit text is no "ref gone"; a lock read that cannot finish is a NetStop; a wait prints a line.
     RATE_404_ID = RATE_API_403.replace("309471439", "4040404")  # the user id holds "404": a rate limit a bare "404" check reads as gone
     LOCK_5XX = '{"message":"Server Error"}gh: Server Error (HTTP 502)'  # gh's own 5xx line after the body, as GH_API_TAIL reads it
@@ -692,6 +719,7 @@ class GhLockRateRetry(unittest.TestCase):
         self.assertIn("404", self.RATE_404_ID)
 
     def test_a_rate_limit_whose_text_holds_404_is_never_a_removed_lock(self):
+        self.reply("lock-read", (0, self.OLD))
         self.reply("delete", (1, self.RATE_404_ID))
         try:
             self.lock().unlock("main")
@@ -713,6 +741,7 @@ class GhLockRateRetry(unittest.TestCase):
         return rc, buf.getvalue()
 
     def test_unlock_main_on_a_rate_limit_whose_text_holds_404_stops_and_never_says_removed(self):  # the CLI line
+        self.reply("lock-read", (0, self.OLD))
         self.reply("delete", (1, self.RATE_404_ID))
         rc, out = self.run_unlock(self.lock())
         self.assertEqual(rc, 1, out)
