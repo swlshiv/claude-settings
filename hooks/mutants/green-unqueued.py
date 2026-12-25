@@ -1,5 +1,5 @@
 # Mutant rows for the green-unqueued rule (hooks/stall_watch.py; decision lanes-run-no-full-ci-job). Each row names the
-# case of hooks/test_stall_watch_stop.py that kills it. The ci-wait row is the claim line of a confirm, in the same scan.
+# case of hooks/test_stall_watch_stop.py that kills it. The ci-wait rows are the claim line of a confirm, in the same scan.
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 
 ROWS = [
@@ -222,5 +222,9 @@ ROWS = [
     ("ci-wait-checkin: the claim line of a confirm reads as a merge, so its live check-in is listed for deletion",
      'and (claim or (MERGE_ENQUEUED_LINE and',
      'and ((MERGE_ENQUEUED_LINE and',
+     "stall", "CI125."),
+    ("ci-wait-checkin: a cloud session's claim line opens no wait for the new head, so no check-in is asked for",
+     'if claim and cloud:',
+     'if not cloud:',
      "stall", "CI125."),
 ]
