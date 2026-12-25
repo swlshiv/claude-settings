@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-24T19:50:04-06:00",
+  "id": "ask-reply-check-misses-cloud-read",
+  "title": "The ask reply check does not see a cloud session's read of the ask",
+  "why": "At 19:47 CST Dec 24 the page writer read asks/ask-my2bxs3hk4 twice with db_get and both reply writes were refused as not read, so the owner's ask got no reply on the page.",
+  "source": "guard page-reply-in-proportion, false alarm recorded with guard-outcome.",
+  "note": "Likely the check knows the desktop read tool's input shape, not the cloud db_get path form. Unchecked. step:page-checks-by-operation-not-name may cover it."
+}
