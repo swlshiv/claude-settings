@@ -1053,18 +1053,32 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
     def grant_lines(self, **run):
         return [line for line in self.run_hook(**run) if self.GRANTS in line]
 
+    def test_the_details_command_quotes_a_checkout_path_with_a_space(self):
+        repo = os.path.join(self.root, "a child")
+        os.makedirs(repo)
+        vcs(repo, "init", "-q", ".")
+        vcs(repo, "remote", "add", "origin", "https://github.com/%s.git" % self.CHILD)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "child_start.py"), "", repo], capture_output=True,
+                              text=True, timeout=120)
+        lines = [line for line in done.stdout.splitlines() if line.startswith(self.LAG)]
+        self.assertEqual(len(lines), 1, "no single child repo line: %r %r" % (done.stdout, done.stderr[-300:]))
+        named = shlex.split(lines[0].split(" lag ", 1)[1])
+        self.assertEqual([os.path.realpath(native_path(p)) for p in named], [os.path.realpath(repo)], lines[0])
+
     def test_a_lagging_child_gets_one_line_and_an_in_shape_or_foreign_repo_none(self):
         self.listed_clone()
         self.repo_at(self.CHILD)
         lines = self.lag_lines()
         self.assertEqual(len(lines), 1, "no single child repo line in a child with no stamp and no layout mark: %r" % lines)
-        found = re.match(r"child repo: (\d+) setup item\(s\) missing: (.+); details: python3 (\S+)/lint/compliance_probes\.py lag \.$",
+        found = re.match(r"child repo: (\d+) setup item\(s\) missing: (.+); details: python3 (\S+)/lint/compliance_probes\.py lag (.+)$",
                          lines[0])
         self.assertTrue(found, "the line is not the stated form: %r" % lines[0])
         self.assertEqual(found.group(1), "2", "want the two items, layout mark and stamp: %r" % lines[0])
         self.assertIn("stamp", found.group(2), lines[0])
         self.assertTrue(os.path.isfile(os.path.join(native_path(found.group(3)), "lint", "compliance_probes.py")),
                         "the details command names no script: %r" % lines[0])
+        self.assertEqual([os.path.realpath(native_path(p)) for p in shlex.split(found.group(4))],
+                         [os.path.realpath(self.primary)], "the command does not name the checkout: %r" % lines[0])
         with self.subTest("another owner's repo"):
             self.repo_at(self.STRANGER)
             self.assertEqual(self.lag_lines(), [])
@@ -1088,11 +1102,14 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
             self.repo_at(self.CHILD)
             lines = self.lag_lines()
             self.assertEqual(len(lines), 1, "no single child repo line from an installed copy: %r" % lines)
-            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (.+) lag \.$", lines[0])
+            found = re.match(r"child repo: 2 setup item\(s\) missing: .+; details: python3 (.+) lag (.+)$", lines[0])
             self.assertTrue(found, "an installed copy does not name the two items: %r" % lines[0])
             env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config)
-            details = subprocess.run([sys.executable, native_path(shlex.split(found.group(1))[0]), "lag", "."], capture_output=True, text=True,
-                                     cwd=self.primary, env=env, timeout=120)
+            below = os.path.join(self.primary, "sub folder")
+            os.makedirs(below, exist_ok=True)
+            script, folder = (native_path(shlex.split(part)[0]) for part in found.groups())
+            details = subprocess.run([sys.executable, script, "lag", folder], capture_output=True, text=True,
+                                     cwd=below, env=env, timeout=120)
             self.assertTrue(details.stdout.startswith("lag: out - 2 item(s)"),
                             "the named details command cannot run the check: %r %r" % (details.stdout, details.stderr[-300:]))
             with self.subTest("an installed copy of a child in shape"):
