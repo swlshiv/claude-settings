@@ -144,13 +144,17 @@ class PickCases(ActionCase):
 
     def test_each_changed_file_that_did_not_run_is_named(self):
         repo = merge_checkout({}, {"tests/test_a.py": PASSES, "src/app.py": "x = 1\n",
-                                   "scripts/price-selftest.py": PASSES})
-        code, output, _ = self.run_action(repo)
+                                   "scripts/price-selftest.py": PASSES, "ios/tests/test_mac.py": FAILS})
+        # A real `pick_only` part holds no argv: its suites cannot run here.
+        parts = {"mac": {"tests": r"^ios/tests/test_[^/]*\.py$", "pick_only": True}, "linux": profile()}
+        code, output, _ = self.run_action(repo, {"parts": parts})
         self.assertEqual(code, 0, output)
+        self.assertEqual(self.ran(output), {"tests/test_a.py": "PASS"}, output)
         lines = [line for line in output.splitlines() if line.startswith("not run here:")]
         self.assertEqual(len(lines), 1, "want one 'not run here:' list\n" + output)
         self.assertIn("src/app.py", lines[0])
         self.assertIn("scripts/price-selftest.py", lines[0])
+        self.assertIn("ios/tests/test_mac.py", lines[0])
         self.assertNotIn("tests/test_a.py", lines[0])
 
     def test_no_edited_test_is_green_and_says_this_run_proves_no_test(self):

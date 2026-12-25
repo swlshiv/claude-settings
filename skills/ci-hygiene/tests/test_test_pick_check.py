@@ -258,7 +258,7 @@ class CheckedElsewhere(ReportCase):
     def test_a_config_a_shared_check_reads_is_checked_by_it(self):
         read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
         unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
-                  ".github/zizmor.yml", ".gitignore", "src/bare.py", "sub/.code-check.json",
+                  ".github/zizmor.yml", ".editorconfig", "src/bare.py", "sub/.code-check.json",
                   "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json"]
         fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
         fixture.squash(TESTS[0])
