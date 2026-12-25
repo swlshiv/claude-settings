@@ -764,18 +764,27 @@ def _is_blind(reason: str) -> bool:
     return reason.startswith("unreadable-subject")
 
 
+# {tree path: the tracked files not on disk at its last `_hidden_edit_keep` listing}. `remove_worktree` takes
+# the entry: the listing it asks for just before a remove then tells what that remove deleted, at no git start.
+_MISSING_AT_LISTING = {}
+
+
 def _hidden_edit_keep(path: str):
     """The keep decision for tree PATH when a file under assume-unchanged or skip-worktree is on disk and
-    differs from its index entry, so git status does not show the edit, or when a read failed. Else None."""
+    differs from its index entry, so git status does not show the edit, or when a read failed. Else None.
+    The same listing fills _MISSING_AT_LISTING."""
     # Without the setting, git shows no skip-worktree bit on a present file outside a sparse cone.
     listed = git_reads._git(path, "-c", "sparse.expectFilesOutsideOfPatterns=true",
-                            "ls-files", "-v", "-s", "-z", binary=True)
+                            "ls-files", "-v", "-s", "--deleted", "-z", binary=True)
     if listed is None or listed.returncode != 0:
         return _blind(path, NO_HIDDEN)
     differs, files = [], {}  # FILES: {name: blob} of the flagged regular files on disk
+    gone = _MISSING_AT_LISTING[path] = set()
     for record in listed.stdout.split(b"\0"):
         head, _, raw = record.partition(b"\t")
         parts = head.decode("ascii", "replace").split()
+        if len(parts) == 4 and parts[0] in ("R", "r"):
+            gone.add(raw)
         if len(parts) != 4 or not (parts[0].islower() or parts[0] == "S"):  # lowercase: assume-unchanged
             continue
         mode, blob, name = parts[1], parts[2], os.fsdecode(raw)
@@ -1036,7 +1045,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     ENTRY["archive_unpushed"] (absent by default; set with `archive_dirty`) lets an unlocked tree directly
     under `.claude/worktrees/` with unpushed commits pass, clean or (under `archive_dirty`) dirty, once idle 4 hours (agent tree) or 24 (any other),
     ATTENDED or not: after the live-session and process checks, `_unpushed_verdict` makes it a keep, or a `reap`
-    with `unpushed_head` for the caller to archive before it judges the tree again."""
+    with `unpushed_head` for the caller to archive before it judges the tree again.
+    ENTRY["restore_cut_short"] (absent by default; a confirmed sweep sets it): a dirty tree that passes every other check gets
+    the files a cut-short remove deleted back first (`_restore_cut_short`), and is judged again."""
     lock_idle = None  # an agent lock's idle is read even when attended, and before any status
     if AGENT_LOCK_RE.match(entry.get("locked_reason") or ""):
         lock_idle = entry["idle"] if "idle" in entry else worktree_idle_seconds(entry["path"])
@@ -1064,6 +1075,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision
 
     def settle(decision):
+        if dirty_tree and entry.get("restore_cut_short") and _restore_cut_short(where, entry, True):
+            return decide_worktree(where, dict(entry, restore_cut_short=False), attended, agent_rule, batch,
+                                   fast, own_lock_rule)
         return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
     if dirty is None:
@@ -3244,18 +3258,20 @@ def _admin_dir(path: str):
     return answer.stdout.strip()
 
 
-def _restore_cut_short(where: str, entry: dict):
+def _restore_cut_short(where: str, entry: dict, full_sweep: bool = False):
     """`git_reads._git` stops `git worktree remove` (at 10 s in the SessionEnd run, else on a hang), which
     can leave a tree half deleted. `remove_worktree` writes REMOVAL_MARKER before each remove. When
     the marker is there and the dirty lines are only deleted tracked files and untracked paths, with
     one deletion or more, this writes the missing files back from the index (`checkout-index` without
-    -f never overwrites a file that exists). The tree is then judged on what is left. Untracked paths
-    are expected: with `.gitignore` deleted, the folders it ignored show. No --force anywhere.
+    -f never overwrites a file that exists) and returns True. The tree is then judged on what is left.
+    Untracked paths are expected: with `.gitignore` deleted, the folders it ignored show. No --force
+    anywhere.
     LIMIT: when the cut-short remove already deleted the tree's `.git` file, git cannot read the
     tree, so it is kept as unreadable and needs a person.
-    A failed remove can leave the marker on an intact tree, where a deletion may be
-    a person's own. So the write-back runs only when the lock, session and process checks that
-    `decide_worktree` runs after its clean check would pass. Any failed read writes nothing."""
+    A marker can stay on a tree a person then changes, so the write-back runs only when the lock,
+    session and process checks that `decide_worktree` runs after its clean check would pass. With
+    FULL_SWEEP, an archive opt-out and a hidden edit stop it too: the sweep would keep that tree.
+    Any failed read writes nothing."""
     path = entry["path"]
     admin = _admin_dir(path)
     if not admin or not os.path.isfile(os.path.join(admin, REMOVAL_MARKER)):
@@ -3273,7 +3289,24 @@ def _restore_cut_short(where: str, entry: dict):
     inside, _unreadable = processes_in_before_removal(path)
     if inside != []:
         return
-    git_reads._git(path, "checkout-index", "--all", "--quiet")  # the decide below reads the result
+    if full_sweep and (_archive_opt_out(where, path)[0] or _hidden_edit_keep(path)):
+        return
+    git_reads._git(path, "checkout-index", "--all", "--quiet")  # the decide that follows reads the result
+    return True
+
+
+def _drop_marker_of_intact_tree(path: str, marker: str, before):
+    """After a remove that failed: delete MARKER when the remove deleted no tracked file, BEFORE being
+    the tracked files already missing then. A failed read, or a tree with no `.git`, keeps it."""
+    if not os.path.lexists(os.path.join(path, ".git")):
+        return  # git would answer for the repository above this folder
+    listed = git_reads._git(path, "ls-files", "-z", "--deleted", binary=True)
+    if listed is None or listed.returncode != 0 or set(listed.stdout.split(b"\0")) - before - {b""}:
+        return
+    try:
+        os.remove(marker)
+    except OSError:
+        pass
 
 
 _LOCK_UNREADABLE = object()
@@ -3387,6 +3420,7 @@ def remove_worktree(root: str, path: str, decision: dict):
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
         return
     hidden = _hidden_edit_keep(path)
+    gone = _MISSING_AT_LISTING.pop(path, set())  # missing before the remove
     if hidden:
         if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
             decision["relocked"] = relock_worktree(root, path, decision)
@@ -3413,6 +3447,8 @@ def remove_worktree(root: str, path: str, decision: dict):
             "git gave no answer (cut short at its time limit, or git did not start); a later "
             "agent end or full sweep finishes a cut-short remove"
         )
+        if admin:
+            _drop_marker_of_intact_tree(path, os.path.join(admin, REMOVAL_MARKER), gone)
         if decision.get("unlock"):
             # The lock came off for this removal only. Put it back, so the worktree is no
             # less guarded than before, and say which way it went.
@@ -3782,6 +3818,22 @@ def _archive_name(entry: dict):
     return entry.get("branch") or os.path.basename(os.path.normpath(entry["path"]))
 
 
+def _archive_opt_out(where: str, path: str):
+    """`(keep, optout)`. KEEP is the decision when PATH's dirty state may not be archived (an opt-out, or
+    one that could not be read), else None. OPTOUT is the repository's, for the caller's excludes."""
+    def keep(why):
+        return {"path": path, "action": "keep", "reason": "dirty: " + why}
+
+    if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
+        return keep("%s file in the tree root" % NO_ARCHIVE_MARKER), None
+    optout = read_optout(where)
+    if optout is None:
+        return {"path": path, "action": "keep", "reason": "unreadable-subject"}, None
+    if optout.get("noArchive") is True:
+        return keep("noArchive is set for this repository"), None
+    return None, optout
+
+
 def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     """DECISION, a reap that held for a dirty tree, becomes a keep (`dirty: <why>`) or carries its plan:
     `dirty_plan` "archive" (with `archive_branch`) or "none" (only build output is dirty), and `force_dirty`,
@@ -3790,15 +3842,10 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     def keep(why):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
-    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     branch = _archive_name(entry)
-    if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
-        return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
-    optout = read_optout(where)
-    if optout is None:
-        return unreadable
-    if optout.get("noArchive") is True:
-        return keep("noArchive is set for this repository")
+    opted_out, optout = _archive_opt_out(where, path)
+    if opted_out:
+        return opted_out
     excludes = _build_excludes(path, optout)
     reads = None if excludes is None else _dirty_reads(path, excludes)
     if reads is None:
@@ -4908,8 +4955,6 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             # Could not tell whether this IS the primary checkout. Rule 7's direction: an
             # unreadable subject means keep, never a guess that it is safe to evaluate.
             return {"path": entry["path"], "action": "keep", "reason": "unreadable-subject"}
-        if confirm and mode == "full":
-            _restore_cut_short(root, entry)  # before the tree is judged dirty or archived
         if archive_dirty:
             entry = dict(entry, archive_dirty=True, archive_unpushed=True)
         return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
@@ -4945,6 +4990,8 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         kept_early = {e["path"] for e in early}
         to_judge = [dict(e, pushed_head=proven[e["path"]]) if e["path"] in proven else e
                     for e in entries if e["path"] not in kept_early]
+    if confirm:  # `decide_worktree` uses it only on a dirty tree a full sweep may archive
+        to_judge = [dict(e, restore_cut_short=True) for e in to_judge]
     judged = _oldest_idle_first(to_judge) if mode in ("full", "fast") else []
     if judged and mode == "full" and not _past_deadline():
         prime_pushed(root, judged)
