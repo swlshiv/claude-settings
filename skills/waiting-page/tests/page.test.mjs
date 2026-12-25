@@ -1132,6 +1132,42 @@ test("hosted page: a send made while reads fail shows no age", async (t) => {
   assert.doesNotMatch(await row.textContent(), /just sent|as\s+of/, "an ask sent after the last good read shows an age");
 });
 
+// The other order: the Send lands while reads work, and they fail before one has seen it. Each slot shows no words before its Send.
+const FAILS_AFTER_SEND = [
+  {
+    slot: "a sent card", kind: "answer", store: () => waitStore({ items: [AGE_B] }),
+    async send(page) { await choose(page, AGE_B, "b"); await send(page); },
+    words: (page) => slotOf(page, AGE_B),
+  },
+  {
+    slot: "a new ask", kind: "ask", store: () => waitStore({ items: [AGE_C] }),
+    async send(page) { await openAskSheet(page); await page.fill(ASK.box, ASK_TEXT); await page.click(ASK.send); },
+    words: (page) => page.evaluate((w) => [...document.querySelectorAll("#askList li.askc")].filter((e) => e.textContent.includes(w)).map((e) => e.textContent).join(), ASK_TEXT),
+  },
+  {
+    slot: "an open follow-up line", kind: "answer", store: () => waitStore({ items: [AGE_A], taken: { [AGE_A.id]: followAt(AGE_A, WAIT_SENT) }, receipts: { [AGE_A.id]: { read: WAIT_READ } } }),
+    async send(page) { await page.fill(`#add-${AGE_A.id}`, "And in the dark?"); await page.click(`#add-send-${AGE_A.id}`); },
+    async before(page) { await need(page.locator(`#wl-${AGE_A.id}`), "setup: the follow-up has no line"); await page.locator(`#wl-${AGE_A.id}`).click(); await need(page.locator(`#add-${AGE_A.id}`), "setup: the open line has no add box"); },
+    words: (page) => page.locator(`#wlb-${AGE_A.id} .msgrow.await`).textContent(),
+  },
+];
+for (const c of FAILS_AFTER_SEND) test("hosted page: reads that fail after a Send leave no age on " + c.slot + " until one succeeds", async (t) => {
+  const store = c.store();
+  const page = await openWait(t, store, { timers: true }); if (!page) return;
+  if (c.before) await c.before(page);
+  assert.doesNotMatch(await c.words(page), AGE_WORDS, "setup: the slot shows age words before the Send");
+  await c.send(page);
+  await mailed(store, c.kind, 1, "the Send wrote no mail");
+  assert.ok(await holds(page, () => /not received yet, just sent/.test(document.getElementById("list").textContent + document.getElementById("askList").textContent)), "setup: the Send did not show just sent");
+  store.fail = "502";
+  await page.clock.setSystemTime(new Date("2027-02-01T21:00:00Z"));
+  assert.ok(await poll(page), "no poll after 30 s");
+  assert.doesNotMatch(await c.words(page), AGE_WORDS, "a Send no read has seen keeps its age words while reads fail");
+  store.fail = null;
+  assert.ok(await poll(page), "no poll after the store came back");
+  assert.match(await c.words(page), /not received yet, 3\u00a0h/, "a good read did not bring the age back");
+});
+
 // ---- a failed read on a phone
 
 // Today's "as of" grows nothing. One that names an earlier day may take one more line.
