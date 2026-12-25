@@ -347,7 +347,9 @@ lint is owed.
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
     | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
+    | `pick-miss: <defect id>: <file>: <suite>` | the pick of a planted defect's file leaves out the suite its `argv` catches | Fix `select`, or repair the defect's entry in `.github/known-defects.json` |
     | `stale-case: <run>: <path or test>` | a stored test or changed path is gone, so the run is not proven | Re-point the name in `skills/ci-hygiene/red_runs/<run>.json` in the checked repo's own checkout, never under `~/.claude`, or delete the file |
+    | `stale-case: <defect id>: its file or catcher cannot be read` | a planted defect's `file` is not in the checkout, or its `argv` names no suite | Repair the entry in `.github/known-defects.json`. A defect has no `red_runs/<run>.json` |
     | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a regex of test paths) and `select` (an argument list that holds `{path}`; it prints one test path per line, from the repo root, and exits 0), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
     | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
