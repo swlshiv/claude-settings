@@ -16,11 +16,6 @@ def holder(root, branch):
             return path
     return None
 
-def standing_root(root, main):
-    """The folder to run git from after a cut: `root` while it stands, else the clone's main worktree `main` (read before the cut) when that
-    stands, else `root` again, so each later step reports what it cannot do."""
-    return main if main and not _m.os.path.isdir(root) and _m.os.path.isdir(main) else root
-
 def ff_main(root, base, commit):
     """Move the local base branch onto `commit`, a commit that origin holds."""
     c, out = _m.git(root, "fetch", "-q", "origin")
@@ -101,7 +96,7 @@ def cut_branch(root, branch, merged, holders=()):
     """Delete the head branch on origin, and here unless it has local-only commits (its tip must be an
     ancestor of `merged`, the head that merged). A worktree that holds the branch goes first when the
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
-    line why. Never fails the merge. -> the folder to run from afterwards (`standing_root`): the cut may remove `root`, the worktree this run
+    line why. Never fails the merge. -> the folder to run from afterwards (`cut_local`): the cut may remove `root`, the worktree this run
     acts in. Each of `holders` (the host and the lock) that runs its commands in `root` is moved there too."""
     c, out = _m.git(root, "push", "-q", "origin", "--delete", branch)
     # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
@@ -123,7 +118,8 @@ def cut_local(root, branch, merged):
     """The local half of a branch's cleanup, for the PR's branch: a worktree that holds it goes
     first when the janitor sweep's fast path judges it removable (`remove_held_tree`), else the branch stays (that
     function prints why). The branch is deleted only when its tip is an ancestor of `merged`; a tip outside it holds
-    local-only commits. No --force. A branch that is not here is a no-op. -> the folder to run from afterwards (`standing_root`)."""
+    local-only commits. No --force. A branch that is not here is a no-op. -> the folder to run from afterwards: `root` while it stands, else the clone's
+    main worktree (read before the cut) when that stands, else `root` again, so each later step reports what it cannot do."""
     if _m.git(root, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")[0]:
         return root
     held = holder(root, branch)
@@ -131,7 +127,9 @@ def cut_local(root, branch, merged):
         first = _m.git(root, "worktree", "list", "--porcelain")[1].partition("\n")[0]  # the main worktree is listed first
         if not remove_held_tree(root, branch, held, merged):
             return root
-        root = standing_root(root, first.removeprefix("worktree ").strip())
+        main = first.removeprefix("worktree ").strip()
+        if main and not _m.os.path.isdir(root) and _m.os.path.isdir(main):
+            root = main
     inside = _m.ancestor(root, f"refs/heads/{branch}", merged)
     if inside is None:
         _m.say(f"merge: {branch} kept here: git could not tell whether its tip is in the merged head {merged[:9]} "
