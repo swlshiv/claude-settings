@@ -1,1 +1,0 @@
-- audit-reply-offset-no-case: No case pins the byte offset audit_reply starts from: the test transcript has one audit reply after the last PreCompact, so a start of 0 passes. By reading, no mutant run (#4805 fix check). Seen: 2026-12-19 x1

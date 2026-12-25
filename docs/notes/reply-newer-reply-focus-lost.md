@@ -1,1 +1,0 @@
-- reply-newer-reply-focus-lost: A newer reply on the same item moves the focused box off screen (design review of PR #5316, head cde72cf0a4d, `skills/waiting-page/page.html`). Seen: 2026-12-22 x1

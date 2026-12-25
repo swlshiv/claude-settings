@@ -1,1 +1,0 @@
-- disk-words-stop-floor-alias: `DISK_WORDS` (hooks/_nowindow.py) says "under the stop floor". The record and the brake call that point the full disk point, so the DISK line names it a second way. The glossary has no entry for either. Decision: machine-load-brake. Seen: 2026-12-13 x1

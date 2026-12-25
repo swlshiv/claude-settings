@@ -1,1 +1,0 @@
-- ci-scope-comment-omits-lease: From PR 4256. The comment at line 177 of .github/scripts/ci-scope.sh lists what guard_merge.py imports, and says lazy imports are included. It omits lease.py, which `_lease_proves` imports lazily. Seen: 2026-12-04 x1

@@ -1,1 +1,0 @@
-- pipe-blamed-for-tool-error: A tool error on a piped `--prior-work` run is blamed on the pipe, in the refusal that `_naming_cut` writes (`lint/search_claims.py`). Decision `spawn-searches-existing-builds`. Seen: 2026-12-13 x1

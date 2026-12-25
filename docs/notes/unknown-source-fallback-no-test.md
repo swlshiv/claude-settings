@@ -1,1 +1,0 @@
-- unknown-source-fallback-no-test: PR 4053 (hook catalog), finding F5 (pre-existing): the "unknown source" fallback has no test. Seen: 2026-11-29 x1

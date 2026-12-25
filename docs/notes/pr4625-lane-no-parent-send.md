@@ -1,1 +1,0 @@
-- pr4625-lane-no-parent-send: a lane with no parent id skips `_queued_to` for its send to @parent, so a queued send to @parent passes (lint/report_guard.py:2528-2531; `parent_queued` is set only `if parent`). Seen: 2026-12-13 x1

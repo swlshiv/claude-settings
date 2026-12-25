@@ -1,1 +1,0 @@
-- pin-refresh-timeout-under-load: A session-start pin refresh timed out under load (60 s, and 300 s seen at 13:47 CST Dec 18). The bound is now 300 s: limits row stale-install-run-seconds, read by install_timeout in hooks/stale_install.py. Decision stale-install-cost says the bound was a literal 60 s before. No debt covers the timeout under load. Seen: 2026-12-18 x1

@@ -1,1 +1,0 @@
-- report-guard-answered-error: an API error record written after a refused report counts as the answer to the refusal, so the correction is never asked for; `_answered_refusal` in lint/report_guard.py, and its stops for a queued owner message and a harness note have no test case. Seen: 2026-12-22 x1

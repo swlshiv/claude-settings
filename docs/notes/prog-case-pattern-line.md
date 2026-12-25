@@ -1,1 +1,0 @@
-- prog-case-pattern-line: A `case` pattern alone on a line can be logged as a program name. Seen: 2026-12-13 x1

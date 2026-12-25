@@ -1,1 +1,0 @@
-- clear-rule-list-page-tie: PR 4830 (ci alarm clear rule, unmerged): `LIST_PAGE = 100` in `actions/ci-alarm/clear_rule.py` copies `--limit 100` in `actions/ci-alarm/alarm.sh`. Nothing ties the two numbers, so changing one leaves the other stale. Seen: 2026-12-14 x1
