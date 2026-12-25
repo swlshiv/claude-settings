@@ -35,6 +35,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
+import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -1529,9 +1531,7 @@ QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
-COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
-                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM", "COMPILE_QUEUE_MEMORY_CRITICAL")
+COMPILE_VARS = cpu_wait.QUEUE_VARS + ("CLAUDE_CODE_SESSION_ID", "COMPILE_QUEUE_HOME")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05

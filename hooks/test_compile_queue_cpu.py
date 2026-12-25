@@ -48,9 +48,7 @@ GONE_CAP = 30  # a tree that a disk stop ends is gone at once; 30 s sits well ab
 BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
-CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
-               "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
-               "COMPILE_QUEUE_PLATFORM", "COMPILE_QUEUE_MEMORY_CRITICAL", "COMPILE_QUEUE_SIM_BOOTED")
+CALLER_VARS = cpu_wait.QUEUE_VARS
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
 QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
