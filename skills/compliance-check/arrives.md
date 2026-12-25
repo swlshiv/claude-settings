@@ -32,7 +32,7 @@ setup script gets nothing, and only the owner can add the script.
 | Waiting page | skill `waiting-page` | questions stay in the chat |
 | Plain-English map | skill `plain-english-map` | `docs/map/` is absent |
 | iPhone app wiring | the starter of skill `ios-apps` | by hand |
-| Merge queue on `main`, with `all-jobs-passed` required | `protect.py --queue` of skill `project-ops`, from the owner's computer | a pull request merges on the merge tool's own proof |
+| Merge queue on `main`, with `all-jobs-passed` required | `protect.py --repo <owner>/<name> --check all-jobs-passed --queue` of skill `project-ops`, from the owner's computer | a pull request merges on the merge tool's own proof |
 
 ## By hand, in each repo
 
@@ -42,9 +42,10 @@ No tool of ours does these, so the compliance check looks for them:
 - the workflow files: which jobs it needs, on which runner, and which tests run before a merge. In a private repo with
   CI off, `merge.readyChecks` and `merge.lintSuites` name those tests. With neither, a merge runs no test;
 - a line in `docs/children.txt` and a replay profile in `hooks/mutate_guard.py`, both in claude-settings;
-- a ruleset that blocks deletion and force-push of `main`, from the owner's computer. No tool writes this form for a repo
-  with no queue: `protect.py` also requires a check (decision `main-branch-protection`). With no ruleset, only Claude's
-  own guard protects `main`;
+- a block on deletion and force-push of `main`, from the owner's computer. In a repo with a queue, `protect.py` without
+  `--queue` writes it, with `all-jobs-passed` required. In a repo with no queue no tool writes it, because that check must
+  not be required there (decision `main-branch-protection`): a session on the owner's computer sets the two rules by
+  REST. With neither a ruleset nor classic protection, only Claude's own guard protects `main`;
 - Actions secrets and repo settings on GitHub.
 
 ## A new repo, in order
@@ -56,7 +57,7 @@ No tool of ours does these, so the compliance check looks for them:
    and `kind`. Name each own folder there, a `tests/` folder too.
 4. Add the workflows of skill `ci-hygiene` and `.github/stamp.json`. An iPhone app starts from skill `ios-apps`. In a
    private repo the workflows start by hand only, and `merge.requiredChecks` is `"none"`, until the repo passes step 6
-   and the owner is told (decision `private-repos-no-ci`).
+   and the owner says yes (decision `private-repos-no-ci`).
 5. From the owner's computer: block deletion and force-push of `main`. A public repo also gets its merge queue, once a
    workflow has a `merge_group` trigger. A private repo gets no queue yet (debt `private-repo-queue-clash`).
 6. Run this skill. Read the hand rows last, on the commit that the strict command will judge.
