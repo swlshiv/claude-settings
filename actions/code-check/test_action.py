@@ -391,9 +391,11 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn(layer, row, name)
                 self.assertTrue(row["gold"][layer], name)
                 cell = row[layer]
-                self.assertEqual(len(cell), 1, name)
+                self.assertEqual(len({"run", "skip"} & set(cell)), 1, name)
+                self.assertLessEqual(set(cell), {"run", "skip"} | ({"select"} if "run" in cell else set()), name)
                 if "skip" in cell:
                     self.assertTrue(cell["skip"].strip() and "\n" not in cell["skip"], name)
+        self.assertEqual(std["languages"]["python"]["lint"].get("select"), ["F", "E9"])
         self.assertEqual(std["languages"]["astro"]["typecheck"], {"run": "astro-check"})
         for tool in ("ruff", "mypy", "shellcheck-py", "typescript", "@astrojs/check"):
             self.assertRegex(std["tools"][tool], r"^\d+\.\d+\.\d+(\.\d+)?$")
@@ -850,6 +852,87 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy==", asked(calls), out)
         self.assertEqual(rc, 1, out)
         self.assertIn("mypy found problems", out, out)
+
+
+# A bare except (E722) is in ruff's default set and in neither F nor E9, so it shows which set ran.
+STYLE_PY = "def f():\n    try:\n        pass\n    except:\n        pass\n"
+UNDEFINED_PY = "print(nope)\n"
+
+
+class RuffRuleSet(unittest.TestCase):
+    """The shared set F, E9 runs only where no tracked ruff config names select, extend-select, ignore or extend-ignore."""
+
+    def ran(self, files, rc_want):
+        rc, out = check({".code-check.json": config([]), **files})
+        self.assertEqual(rc, rc_want, out)
+        return out
+
+    def said(self, out):
+        """The runner's own lines, without ruff's output or the ::error copies of it."""
+        return "\n".join(row for row in out.splitlines() if row.startswith("code-check:"))
+
+    def shared_line(self, out):
+        self.assertTrue(one_line_with(self.said(out), "ruff", "F", "E9"), "no line says the shared set ran:\n" + out)
+
+    def own_line(self, out, name):
+        self.assertTrue(one_line_with(self.said(out), "ruff", name), "no line says %s chose the set:\n%s" % (name, out))
+        self.assertFalse(one_line_with(self.said(out), "E9"), "a line says the shared set ran:\n" + out)
+
+    def test_no_config_runs_the_shared_set_and_passes_a_style_matter(self):
+        self.shared_line(self.ran({"a.py": STYLE_PY}, 0))
+
+    def test_no_config_still_fails_an_undefined_name(self):
+        out = self.ran({"a.py": UNDEFINED_PY}, 1)
+        self.assertIn("F821", out)
+        self.shared_line(out)
+
+    def test_configs_that_name_no_set_run_the_shared_set(self):
+        unused = "import os\n" + STYLE_PY  # F401 is in the shared set, so only the per-file line lets this pass.
+        for name, text, source in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n', STYLE_PY),
+                                   ("ruff.toml", "line-length = 120\n", STYLE_PY),
+                                   ("ruff.toml", '[lint.per-file-ignores]\n"a.py" = ["F401"]\n', unused),
+                                   ("docs/pyproject.toml", "[project\n", STYLE_PY)):  # does not parse, names no ruff
+            with self.subTest(config=name, text=text):
+                self.shared_line(self.ran({name: text, "a.py": source}, 0))
+
+    def test_own_ignore_is_kept(self):
+        for name, text, key in (("ruff.toml", '[lint]\nignore = ["F401"]\n', "lint.ignore"),
+                                ("pyproject.toml", '[tool.ruff]\nextend-ignore = ["F401"]\n', "extend-ignore")):
+            with self.subTest(key=key):
+                out = self.ran({name: text, "a.py": "import os\n"}, 0)
+                self.own_line(out, name)
+                self.assertTrue(one_line_with(self.said(out), name, key), "no line names %s:\n%s" % (key, out))
+
+    def test_own_wider_select_is_kept(self):
+        out = self.ran({"ruff.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "ruff.toml")
+
+    def test_own_narrower_select_is_kept(self):
+        out = self.ran({"pyproject.toml": '[tool.ruff.lint]\nselect = ["E9"]\n', "a.py": UNDEFINED_PY}, 0)
+        self.own_line(out, "pyproject.toml")
+
+    def test_own_extend_select_alone_is_left_untouched(self):
+        out = self.ran({".ruff.toml": '[lint]\nextend-select = ["B"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, ".ruff.toml")
+
+    def test_nested_config_with_a_select_is_left_untouched(self):
+        out = self.ran({"sub/pyproject.toml": '[tool.ruff]\nselect = ["E", "F"]\n', "sub/b.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "sub/pyproject.toml")
+
+    def test_select_in_an_extended_file_is_kept(self):
+        out = self.ran({"ruff.toml": 'extend = "base.toml"\n', "base.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "base.toml")
+
+    def test_config_that_does_not_parse_fails_and_is_named(self):
+        # No Python sits under docs/, so ruff itself never reads these files.
+        for name, text in (("docs/ruff.toml", "select = [\n"), ("docs/pyproject.toml", "[tool.ruff\n")):
+            with self.subTest(config=name):
+                out = self.ran({name: text, "a.py": GOOD_PY}, 1)
+                self.assertTrue(one_line_with(out, name), out)
 
 
 class CodeCheckCommandLineLength(unittest.TestCase):
