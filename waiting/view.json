@@ -911,6 +911,55 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
+    "build-new-title-shape-now": {
+      "added": "2026-12-25T09:55:30Z",
+      "alone": true,
+      "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): should the lane build now, although you have not yet said yes to its six kind words or to when a title changes?\nBased on (ruling): you set a 35 character cap at 03:40, and the colon and full role names at 03:46 CST Dec 25\nBased on (assumed): UX, Feat, Fix, Plumb, Rule and Docs cover the kinds of work you want to see\nDeparts from: main titles read repo and words, up to 40 characters \u2014 they read repo, kind and words, up to 35, and change only when you send a message or a pull request opens or merges\nWaiting on: the title build; the title lane acts next",
+      "home": "session-title-shape",
+      "kind": "decision",
+      "n": 1400,
+      "options": [
+        {
+          "gain": "You get the new shape, fewer word changes and no pull request numbers.",
+          "how": "The lane builds the new shape with those six words.",
+          "id": "build",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Long role names leave little room for words."
+        },
+        {
+          "gain": "You can change the words or the shape before any code is written.",
+          "how": "The lane writes no code until you settle the words and timing.",
+          "id": "hold",
+          "key": "b",
+          "label": "No",
+          "lose": "Titles stay as they are today."
+        }
+      ],
+      "port": false,
+      "rank": 33,
+      "rankAt": "2026-12-25T09:55:30Z",
+      "rankWhy": "The title lane waits on this before it writes code.",
+      "recommended": "a",
+      "ref": "step:session-title-shape, the new session title shape",
+      "repo": "swlshiv/claude-settings",
+      "short": "Build title shape",
+      "shown": [
+        {
+          "id": "build",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "hold",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Build the new session title shape now?",
+      "why": "Everything you have ruled on the shape is in it."
+    },
     "ci-checkout-fetch-60s": {
       "added": "2026-12-25T08:44:20Z",
       "alone": true,
@@ -1244,6 +1293,55 @@
       "title": "May q_max stop carrying its own copy of the hook that protects main?",
       "why": "The stated reason for the copy no longer holds for cloud sessions, if Codex is no longer used."
     },
+    "standing-title-name-alone": {
+      "added": "2026-12-25T09:55:30Z",
+      "alone": true,
+      "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): your \"just be their name in full\" can mean two different titles, and only you know which\nBased on (ruling): you said theirs should just be their name in full, 03:46 CST Dec 25\nDeparts from: main titles read repo, short role and words \u2014 a standing session shows its full role name, alone or with words\nWaiting on: the title build; the title lane acts next",
+      "home": "session-title-shape",
+      "kind": "decision",
+      "n": 1399,
+      "options": [
+        {
+          "gain": "It fits easily and almost never changes.",
+          "how": "The title reads like [cs-c] Coordinator.",
+          "id": "name-alone",
+          "key": "a",
+          "label": "Name alone",
+          "lose": "You cannot see what that session is working on."
+        },
+        {
+          "gain": "It shows the current work.",
+          "how": "The title reads like [cs-c] Triage: Debt Filing.",
+          "id": "name-then-words",
+          "key": "b",
+          "label": "Name, then words",
+          "lose": "As few as 12 characters are left for words, and the title changes more often."
+        }
+      ],
+      "port": false,
+      "rank": 32,
+      "rankAt": "2026-12-25T09:55:30Z",
+      "rankWhy": "You asked about these titles tonight and the lane waits to build.",
+      "recommended": "a",
+      "ref": "step:session-title-shape, the new session title shape",
+      "repo": "swlshiv/claude-settings",
+      "short": "Standing titles",
+      "shown": [
+        {
+          "id": "name-alone",
+          "key": "a",
+          "label": "Name alone"
+        },
+        {
+          "id": "name-then-words",
+          "key": "b",
+          "label": "Name, then words"
+        }
+      ],
+      "status": "open",
+      "title": "Triage, coordinator and consultant titles: the name alone?",
+      "why": "The title lane recommends it, and it stays readable."
+    },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
@@ -1355,6 +1453,16 @@
         "at": "2026-12-25T06:38:35.476Z",
         "choice": "c",
         "followup": true,
+        "messages": [
+          {
+            "at": "2026-12-25T06:38:35.476Z",
+            "text": "ensure as part of this it's cloud/local/mac/windows/softwares/platforms as much as it can be is kidna the goal "
+          },
+          {
+            "at": "2026-12-25T09:52:59.412Z",
+            "text": "yup, and ensure (idk if this is like a dual mandatE) but it's 'like it should be so robust despite the operating system / platform like i imagine there'll be very clear ways to show the windows parts vs linux parts vs mac parts vs cloud vs local etc and their quirks are all one level below the concepts itself (which ig is the translator self explanaotrily, but the translator as mentioned is also about like send_session being listed in multiple differnt ways/names and same with the db write etc, all the same concept, but theres clearly levels to this to improve!)"
+          }
+        ],
         "note": "ensure as part of this it's cloud/local/mac/windows/softwares/platforms as much as it can be is kidna the goal "
       },
       "n": 1393,
@@ -1389,8 +1497,8 @@
       "rankWhy": "A lane waits on it.",
       "recommended": "a",
       "ref": "phase 2 of your derived-translator helpers (step tool-name-translator)",
-      "replied": "2026-12-25T06:39:25Z",
-      "reply": "Every family goes to the translator session, built to work across cloud, local, Mac and Windows.",
+      "replied": "2026-12-25T09:56:50Z",
+      "reply": "Added: platform quirks and tool names both sit one level below the shared concepts. The translator session has your words.",
       "repo": "swlshiv/claude-settings",
       "short": "Translator phase 2",
       "shown": [
@@ -1420,6 +1528,12 @@
       "context": "Goal: a request you type is worked on without a wait, and no session acts on a handoff that lost one of your rulings\nProblem (rule): may a message you type lift the check's stop for that turn, when you ruled on 2026-12-16 to keep the stop as it is?\nBased on (notes): the CI speed lane reports the stop lasts a median of 3.7 minutes over 54 checks\nBased on (notes): the lane reports the local banchi session saw it hold up a request you had just typed at 03:15 CST Dec 25, unmeasured\nBased on (read): you can already lift the stop once by typing override compaction-audit\nDeparts from: main the stop lifts only on the check's report or your typed override \u2014 a message you type also lifts it for that turn\nWaiting on: nothing stopped; the lane corrects the stop's misleading text either way",
       "home": "typed-message-lifts-handoff-stop",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-25T09:53:02.908Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
+      },
       "n": 1398,
       "options": [
         {
@@ -1445,6 +1559,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
+      "replied": "2026-12-25T09:56:50Z",
+      "reply": "Your three picks: holding less is being built now; the prepared list is planned and refuted first; reading less gets a strict plan before any build.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1465,7 +1581,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-25T06:38:35.476Z",
+    "lastSend": "2026-12-25T09:53:02.908Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -1496,6 +1612,9 @@
     "translator-phase-two-families": {
       "filed": "2026-12-25T06:39:25Z",
       "read": "2026-12-25T06:39:25Z"
+    },
+    "typed-message-lifts-handoff-stop": {
+      "read": "2026-12-25T09:56:50Z"
     }
   },
   "v": 1
