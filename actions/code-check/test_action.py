@@ -391,7 +391,8 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn(layer, row, name)
                 self.assertTrue(row["gold"][layer], name)
                 cell = row[layer]
-                self.assertEqual(len(set(cell) - ({"select"} if cell.get("run") == "ruff" else set())), 1, name)
+                self.assertEqual(len({"run", "skip"} & set(cell)), 1, name)
+                self.assertLessEqual(set(cell), {"run", "skip"} | ({"select"} if "run" in cell else set()), name)
                 if "skip" in cell:
                     self.assertTrue(cell["skip"].strip() and "\n" not in cell["skip"], name)
         self.assertEqual(std["languages"]["python"]["lint"].get("select"), ["F", "E9"])
