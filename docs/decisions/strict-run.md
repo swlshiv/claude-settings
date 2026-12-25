@@ -44,7 +44,7 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 - Judges printed scores and item grades, never exit codes.
 - Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a probe's own hang stop, or no verdict.
 - `ci: n/a` for a repo with no workflow is a miss.
-- A child's own exemption is a miss: `known exemption` text, or `tools/ios-ci-exemption.json`. No list grants it yet.
+- A child's own exemption is a miss: `known exemption` text, or `tools/ios-ci-exemption.json`. No row of the exception list reaches it.
 - Prints one line per miss, unknown and exception used. Last line: `strict: <pass|fail|unknown> - <counts or reason>; child <sha>, parent <sha>`. Exit 0 pass, 1 fail, 2 unknown.
 - Prints `pass` when no row is a miss and no row is unknown.
 - Reads no stdin. Writes no file.
@@ -69,13 +69,33 @@ The reviewer of the child's pull request reads these.
 
 ## The exception list (lane 2)
 
-`lint/compliance_exceptions.json` in claude-settings only, never in a child. It lands with its first granted row.
+Owner, 2026-12-24 19:32 CST, typed to the Mac compliance session 7268413f, relayed by mail bce6f10dcfad and dea1edf22dd8: "as long as we've been able to split the test as much as we can / particleize it as much as we can and map tests as best as we can ie after two refuters have looked at how the server's setup and th etests that run and at the frequency they run and those all are of consensus that this needs to occur then ok ill allow a named execption".
 
-Fields: `row` (exact group and item), `grade` (the one grade it excuses), `repo` (a name in `docs/children.txt`, or `all`), `reason` (the file is public, so no private detail), `grant` (his words, date and time).
+His words set four conditions for a named exception:
 
-Strict fails on: a row name it does not know; a repo not in `docs/children.txt`; an empty grant; a repo row whose item now passes. An `all` row unused in one child is not stale.
+- The tests are split as far as it goes.
+- The tests are mapped.
+- Two refuters have looked at the server's setup, the tests that run and how often they run.
+- Both agree that the exception is needed.
 
-Open for lane 2: the key must fit both exemption forms. The iOS waiver grades `pass`, and a `known exemption, passes` line has no grade.
+A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. No degen row exists until both refuters agree.
+
+The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
+
+| Field | Holds |
+| --- | --- |
+| `row` | the exact group and item, such as `ci: queue-ready` or `hand: waiter-loops` |
+| `grade` | the one miss grade it excuses |
+| `repo` | a name in `docs/children.txt` |
+| `reason` | why (the file is public, so no private detail) |
+| `grant` | his words, with the date and time |
+| `paths` | for `test-pick: shared` only: the exact files it excuses |
+
+- An excused line prints as `excepted: <line> (grant <date>)` and is no miss.
+- A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
+- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a missing or undated grant; a missing `paths`; a file that is not valid JSON; and a row of this child whose item passes, with the remedy "delete the row". An item the run could not read is neither excused nor stale.
+- A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
+- A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
 
 ## Private repos and CI (lane 6)
 
@@ -115,7 +135,7 @@ Green controls: one repo that passes on exactly one listed row, and the same wai
 Each lands alone.
 
 1. The command. Prints fail or unknown only.
-2. The exception list, with its first granted row.
+2. The exception list. It holds no row until one is granted.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
 5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
@@ -123,7 +143,7 @@ Each lands alone.
 
 ## Open
 
-- Who may add an `all` row. His 00:43 CST words do not say.
+- Who may add an `all` row. His 00:43 CST words do not say. Strict refuses `all` until he rules.
 - Debt `private-no-ci-passes-compliance` closes only on his ruling of the third pick.
 
 ## Risks
