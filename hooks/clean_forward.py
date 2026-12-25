@@ -94,7 +94,7 @@ def _remote_hold(top):
         return "the branch's upstream did not read"
     refs = ["refs/remotes/origin/" + head[len("refs/heads/"):]] + ([upstream] if upstream else [])
     # A ref that does not exist counts no commit.
-    count = _git(top, "rev-list", "--count", "--ignore-missing", "^" + REF, *refs)
+    count = _git(top, "rev-list", "--count", "--ignore-missing", "^" + REF, *refs)  # bounded: at most two refs
     if count is None:
         return "the branch's remote commits did not read"
     return None if count == "0" else "its remote branch has commits origin/main lacks"
