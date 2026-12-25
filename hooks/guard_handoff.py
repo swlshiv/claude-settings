@@ -204,7 +204,7 @@ def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
     (reread_check.audit_helper_allows). Nothing chained,
     piped, substituted or added."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
+    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)   # bash-only: the remedy is a bash line; fails closed
 
 
 # The input fields of an ArtifactData read. Any other field is unknown, and `out_dir` writes files.
@@ -221,7 +221,7 @@ def audit_read_hit(tool: str, tool_input) -> bool:
         if tool == shared_names.DATA_TOOL:
             return tool_input.get("action") in shared_names.READ_VERBS and set(tool_input) <= AUDIT_READ_DATA_FIELDS
         command = tool_input.get("command")
-        if tool != "Bash" or not isinstance(command, str) or tool_input.get("run_in_background"):
+        if tool != "Bash" or not isinstance(command, str) or tool_input.get("run_in_background"):   # bash-only: shell_reads_only reads bash; fails closed
             return False
         from guard_checkout import shell_reads_only
         return shell_reads_only(command)

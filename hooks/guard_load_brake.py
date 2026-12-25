@@ -777,7 +777,7 @@ def load_hit(tool: str, tool_input) -> tuple:
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
 # stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. The orchestrator's own calls read nothing,
 # so the session that frees the disk is never braked by the full disk.
-RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
+RUNNING_AGENT_TOOLS = SHELL_TOOLS + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
                            "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
@@ -808,7 +808,7 @@ def last_commit_call(tool: str, tool_input) -> bool:
     """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
     redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):
+    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):   # bash-only: read with bash's shlex; fails closed
         return False
     ends = []
     segments = [s for s in split_segments(command, ends) if s.strip()]
@@ -998,7 +998,7 @@ def audit_cleanup_form(tool: str, tool_input) -> bool:
     """True when this call is a disk cleanup: the janitor sweep (its preview, or --confirm), or an rm -rf of absolute
     paths that all sit under /tmp. Anything chained, redirected, expanded or globbed is not one."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str):
+    if tool != "Bash" or not isinstance(command, str):   # bash-only: judges bash's rm and its expansions; fails closed
         return False
     sweep_script = LOAD_SWEEP.split()[1]
     if sweep_script in command:

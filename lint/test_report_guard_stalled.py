@@ -128,12 +128,13 @@ def tool_pair(name, input_, result, is_error=False):
                 {"type": "tool_result", "tool_use_id": use_id, "content": result, "is_error": is_error}]}}]
 
 
-def build_run(lines, exit_code=0):
-    """A Bash call of build.py and its result. A run that prints an entry line exits 1, so its result is an error."""
+def build_run(lines, exit_code=0, tool="Bash"):
+    """A shell call of build.py, of the Bash tool unless `tool` names another, and its result. A run that prints an entry
+    line exits 1, so its result is an error."""
     body = "\n".join([SUMMARY] + list(lines))
     if exit_code:
         body = "Exit code %d\n%s" % (exit_code, body)
-    return tool_pair("Bash", {"command": BUILD}, body, is_error=bool(exit_code))
+    return tool_pair(tool, {"command": BUILD}, body, is_error=bool(exit_code))
 
 
 def verdict_build_run(log_path):
@@ -296,10 +297,13 @@ class TriageHoldTests(StalledFixture, unittest.TestCase):
 
     def test_st_red_entry_line_holds_the_triage_stop(self):
         # Catches: a triage wake ends while `stalled step: <id> (...)` prints, so the stalled step stays unread.
-        out = self.run_stop([human("wake"), *own_record(TRIAGE_ID, ["cs-build:triage"]),
-                             *build_run(stalled_lines(steps=["build-stalled-check"]), exit_code=1),
-                             assistant_text("Build read.")])
-        self.held(out, "build-stalled-check")
+        # A build run in PowerShell prints the same lines, so it holds the wake as a Bash run does.
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                out = self.run_stop([human("wake"), *own_record(TRIAGE_ID, ["cs-build:triage"]),
+                                     *build_run(stalled_lines(steps=["build-stalled-check"]), exit_code=1, tool=tool),
+                                     assistant_text("Build read.")])
+                self.held(out, "build-stalled-check")
 
     def test_st_red_item_line_holds_the_triage_stop(self):
         # Catches: a stalled waiting-page item (an answer routed to a gone lane) does not hold the wake.

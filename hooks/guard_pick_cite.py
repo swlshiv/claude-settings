@@ -37,9 +37,9 @@ import sys
 
 from guard_core import refuse
 from send_text import body_unreadable, send_texts
+from shared_names import SHELL_TOOLS
 
 ROLE = "coordinator"
-SHELL_TOOLS = ("Bash", "PowerShell")
 CITE = "(decision pick-cites-ruling-before-send, a coordinator's pick cites a ruling before it is sent)"
 REASON = ("A coordinator's pick names a past ruling to weigh, or says what it searched. Add the ruling it follows "
           "(a plan R-number such as `per R51`, `ruling own-<slug>`, `decision <slug>`, `step <slug>`, `debt <slug>`, a "
