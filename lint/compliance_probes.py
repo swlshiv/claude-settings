@@ -210,7 +210,8 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
   Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
   with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
   graded. A `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
-  lines and their total. pick_check.py prints them all.
+  lines and their total. pick_check.py prints them all. Under `strict` alone, the files of the child's
+  `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row (class Exceptions).
 lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, offline (roadmap step c-lag).
   hooks/child_start.py prints it at session start. Items: the repo is not in docs/children.txt; no layout extras file, or
   none with "rolled-out": true; an iOS or screen repo with no `kind` (a screen file under docs/, artifacts/, the
@@ -4038,10 +4039,15 @@ def pick_line_kinds():
     return LINE_KINDS
 
 
+# What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
+# mapped to pick_check's answer (`213/319 wide`, `gone`), or None while unread. Empty outside strict and with no row.
+PICK_ALSO = {}
+
+
 def probe_test_pick(root):
+    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO]
     try:
-        code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
-                                                      stdin=subprocess.DEVNULL)
+        code, output, hung = _nowindow.run_until_hang(argv, stdin=subprocess.DEVNULL)
     except OSError as err:
         raise CannotRun("pick_check.py: %s" % err)
     if hung:
@@ -4060,6 +4066,10 @@ def probe_test_pick(root):
     unknown = sorted(kind for kind in found.keys() - set(pick_line_kinds()) if not kind.startswith("ERROR "))
     if unknown:
         raise CannotRun("pick_check.py printed an unknown line kind: %s" % cut_list.joined(unknown, 3))
+    for hit in found.get("also", []):
+        words = hit.rsplit(" ", 1 if hit.endswith(" gone") else 2)
+        if words[0] in PICK_ALSO:
+            PICK_ALSO[words[0]] = " ".join(words[1:])
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
@@ -4791,11 +4801,17 @@ class Exceptions:
     """The list's rows for one child, and what the run read of each row's item.
 
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
-    in each run. A row of this child whose item passes is stale."""
+    in each run. A row of this child whose item passes is stale.
+
+    The shared row is judged by its own files (`picked`), since a `shared` line names only files a recent change
+    holds. It is in use when one of them is wide, and stale when none is. A narrow or gone file is a miss. A failed
+    select never makes it stale."""
 
     def __init__(self, repo):
         self.repo, self.rows, self.faults = repo, [], []
         self.missed, self.unread, self.unread_groups = set(), set(), set()
+        self.picked = {}  # a file of the shared row -> pick_check's answer, or None
+        self.printed = [], True  # (the files the `shared` line prints, whether that is all of them)
         try:
             with open(os.path.join(HERE, EXCEPTIONS_FILE), "rb") as handle:
                 listed = json.loads(handle.read().decode("utf-8"))
@@ -4813,6 +4829,8 @@ class Exceptions:
                 self.faults.append(" row %d: %s" % (number, fault))
             elif repo and row["repo"].casefold() == repo.casefold():
                 self.rows.append(row)
+                if row["row"] == SHARED_ROW:
+                    self.picked.update(dict.fromkeys(row["paths"]))
 
     @staticmethod
     def fault(row):
@@ -4857,6 +4875,9 @@ class Exceptions:
                 self.unread.add(key)
             return row
         self.missed.add(key)
+        if key == SHARED_ROW:
+            hits, count = shared_hits(finding)
+            self.printed = hits, count == "total: %d" % len(hits)
         for rule in self.rows:
             if rule["row"] == key and rule["grade"] == grade and (key != SHARED_ROW or shared_within(finding, rule["paths"])):
                 note = "grant %s" % grant_date(rule["grant"])
@@ -4872,9 +4893,29 @@ class Exceptions:
         for rule in self.rows:
             key = rule["row"]
             group = key.partition(": ")[0]
-            if group not in self.unread_groups and key not in self.missed | self.unread:
+            if group in self.unread_groups:
+                continue
+            answers = {path: self.picked[path] for path in rule.get("paths", ()) if self.picked[path]}
+            kept = key == SHARED_ROW and (any(answer.endswith(" wide") for answer in answers.values())
+                                          or "test-pick: select-failed" in self.unread)
+            if not kept and key not in self.missed | self.unread:
                 lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
+                continue
+            for path, answer in answers.items():
+                if answer.endswith(" wide"):
+                    continue
+                now = "is gone" if answer == "gone" else "picks %s of %s now" % tuple(answer.split()[0].split("/"))
+                lines.append("%s: `%s`: `%s` %s, so take it out of the row" % (EXCEPTIONS_FILE, key, path, now))
         return [("miss", "exceptions: miss - " + line) for line in lines]
+
+    def use_lines(self):
+        """The line that names the wide files of the shared row that the `shared` line does not print, or none. A cut
+        `shared` line hides files, so it proves no file untouched."""
+        hits, whole = self.printed
+        quiet = ["%s %s" % (path, answer.split()[0]) for path, answer in self.picked.items()
+                 if answer and answer.endswith(" wide") and path not in hits]
+        return (["exceptions: in use - %s: %s (no recent change)" % (SHARED_ROW, ", ".join(quiet))]
+                if quiet and whole else [])
 
 
 def grant_date(grant):
@@ -4938,16 +4979,21 @@ def main_strict(argv):
         if base:
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
+        PICK_ALSO.clear()
+        PICK_ALSO.update(exceptions.picked)
         for group in GROUPS:
             if group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions)
         rows += strict_copies(root)
         rows += strict_agents(root)
     finally:
+        exceptions.picked.update(PICK_ALSO)
+        PICK_ALSO.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
     rows += exceptions.own_rows()
+    notes += exceptions.use_lines()
     for line in [line for _, line in rows] + notes:
         print(line)
     rows = [row for row in rows if row[0] != "excepted"]  # shown above, and neither a miss nor an unknown
