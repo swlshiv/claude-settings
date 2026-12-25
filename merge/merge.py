@@ -142,9 +142,9 @@
   merge --main-run SHA    one line, `main run <sha9>: <outcome>. <detail>`: the verdict on the push run of commit SHA (7 to 40 hex) on main, judged against the push run before it
                           (main_run_verdict). Outcomes: green; no verdict (a run that ran no suite); superseded (a push run cancelled before any job started, which a newer push run replaced, when that newest run is green: exit 0; any other state of the newest run is the line's outcome); carried (red with nothing new, or a red job skipped, marked `not re-run`);
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
-                          (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
-                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          (the new name red again on the re-run: names this run's commit and pull request, or each merge of a push that held several and none as the breaker); cleared or did not clear (the run is a revert of a red main);
+                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). Every run of the commit's push is judged and the worst outcome is the line's; a commit with no push run of its own, pushed with later merges, reads the oldest push that holds it. A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for each run of the push, one compare read for a commit with no push run of its own and one for a new break, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -1058,8 +1058,9 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
 READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane marks by `merge <pr> --ready`, which sends the mark by REST, route pr-ready-gh-api-cloud; "
                 "where that run cannot send the mark, the lane hands it to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
-DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
-                "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
+DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true, or by "
+                "`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/convert_to_draft`; on a computer by `gh pr ready --undo` "
+                "(route pr-draft-mcp-cloud, route pr-draft-gh-api-cloud, route pr-draft-gh-cli-local)")
 
 def sibling_module(name):
     """-> merge/<name>.py. Loaded when used, not at the top: it imports nothing from this file, which may be the running script."""
@@ -1928,6 +1929,12 @@ def extend_lock(lock, wait):
     extend = getattr(lock, "extend_for", None)
     if extend:
         extend(wait)
+
+def require_lock(lock):
+    """Before the claim push, in the fresh-base proof and before the merge or enqueue call: stop unless the merge lock is still this run's. A lock with no check_held is left alone."""
+    check = getattr(lock, "check_held", None)
+    if check:
+        check()
 
 def wait_claimed_head(host, n, sha, branch):
     """Wait, bounded, for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds. No check is waited on."""
@@ -2855,6 +2862,7 @@ SHARED_TOUCHED = _ll.SHARED_TOUCHED
 PROFILE_ACTION = _ll.PROFILE_ACTION
 UNRUN_SHOWN = _ll.UNRUN_SHOWN
 FIX_TAIL = _ll.FIX_TAIL
+OTHER_WORKFLOW_TAIL = _ll.OTHER_WORKFLOW_TAIL
 NOT_PICKED = _ll.NOT_PICKED
 capped = _ll.capped
 pass_notes = _ll.pass_notes
@@ -2956,7 +2964,13 @@ base_verdict = _mr.base_verdict
 failing_names = _mr.failing_names
 red_line = _mr.red_line
 base_runs = _mr.base_runs
+RUN_WORST = _mr.RUN_WORST
+first_parent = _mr.first_parent
+covering_run = _mr.covering_run
+push_messages = _mr.push_messages
+push_merges = _mr.push_merges
 main_run_verdict = _mr.main_run_verdict
+main_run_covering = _mr.main_run_covering
 main_run_ignored = _mr.main_run_ignored
 main_run_judged = _mr.main_run_judged
 red_beside = _mr.red_beside

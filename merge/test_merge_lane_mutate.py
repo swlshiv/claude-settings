@@ -125,6 +125,21 @@ class MutateLoadCap(unittest.TestCase):
         untree = [i for i, kw in enumerate(self.calls) if kw.get("tree") is not True]
         self.assertEqual(untree, [], "mutate_run_check starts shard run(s) %s with no tree=True, so a timeout leaves their children running on Windows" % untree)
 
+    def test_a_quoted_or_commented_shard_job_key_still_runs_every_shard(self):
+        job = tl.SHARD_JOBS[1]
+        path = os.path.join(self.wt, ".github", "workflows", "checks.yml")
+        plain = tl.sharded_workflow(self.jobs)
+        for case, key in (("a quoted key", '"%s":' % job), ("a commented key", "%s:  # the second shard" % job)):
+            with self.subTest(case=case):
+                self.assertIn("  %s:\n" % job, plain)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(plain.replace("  %s:\n" % job, "  %s\n" % key))
+                try:
+                    failures, timeouts, _ = self.run_check(1.0)
+                except merge.Stop as e:
+                    self.fail("the shard job with %s was not read: %s" % (case, e))
+                self.assertEqual((len(timeouts), failures), (len(tl.SHARD_JOBS), []), "not every shard ran clean")
+
     def test_shard_start_line_names_no_cap(self):
         _, _, printed = self.run_check(2.5)
         self.assertNotRegex(printed, r"\bcap\b|\bload\b", "a shard's start line names a cap or a load, which no shard run is held to: " + printed)

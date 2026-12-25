@@ -10,7 +10,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
+| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | in agent files: a Haiku model, a missing `model:` pin or one that differs from its role's row, a wrong or missing `effort:`, an MCP tool the agent may not reach, and a fixed model name in the text. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files
@@ -32,7 +32,7 @@ session transcripts, not a repo.
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
 | Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored <!-- hand:lane-worktrees --> |
-| Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes <!-- probe:lanecap --> |
+| Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes. A brief or plan that cannot be read is named, and is unknown (exit 2) unless a cap is found <!-- probe:lanecap --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
 | CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
@@ -45,7 +45,7 @@ session transcripts, not a repo.
 | Git | `check_silent_undo.py --history --window 0`, in the background: it can take over 10 minutes on a long history, and a run that does not end is unknown | no unjudged hit. Run it with no range: a range `A..HEAD` hides hits, since `history()` reads only the commits in it. One decision record of the child, with its `Kind: process` and `Home:` lines, holds one verdict line per hit, named by its commit. One line may cover a whole commit only when that commit deleted those lines on purpose and each of its hits was read. The reading quotes it as `path:line`. A hit that lost wanted work is a gap until its verdict names the commit that restored it. A later reading judges every hit that has no verdict line, whatever its date. <!-- hand:silent-undo --> |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
-| Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) <!-- probe:playwright --> |
+| Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup). A file it reads that cannot be read is named, and is unknown (exit 2) unless an apt install is found <!-- probe:playwright --> |
 | Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen <!-- hand:screen-checks n/a --> |
 | Verification | `git grep -n sleep` in the CI files and tool scripts that `WAITER_FILES` names (`lint/compliance_probes.py`), tests aside; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
 | Tokens | read the child `CLAUDE.md` section by section, and the front matter of each `.claude/rules/*.md` | a section that matters only under one folder is a path-scoped rule, unless a session needs it before its first file read (rule `tokens-folder-rules-load-by-path`) <!-- hand:folder-rules n/a --> |
@@ -87,7 +87,7 @@ that the branch has none. `unknown - waiting copy: no record branch` says that t
 | screens named | `.claude/shoot.json` lists its routes, and `bin/shoot` would accept the file |
 | sizes named, themes named | `shoot.json` names them, or takes shoot's default (1440, 820 and 390; light and dark), the house sizes |
 | screenshot command | `shoot.json` exists, so the shared `bin/shoot` runs (decision shoot-is-one-shared-command, one shared screenshot command). The repo's own command is `partial` |
-| token file | one token source (`tokens.*`, `design-tokens.*`). A test file, and a file that says it is generated, do not count |
+| token file | one token source (`tokens.*`, `design-tokens.*`). A test file, and a file that says it is generated, do not count. A file that says another file is generated from this file is a source |
 | ui copy | `ste_lint` reads every app screen file (`screen_files` in `lint/ui_suffixes.py`) with 0 errors. An error is `gap`. A file it cannot read, or a kind with no reader, is `unknown`. The `pass` line names the text no reader covers |
 
 Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each size and theme, and put the result in the
@@ -97,18 +97,19 @@ Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each 
 
 `$PY $P/lint/compliance_probes.py ios .` grades each item on its own line, against the standard in
 the `ios-apps` skill. A child with no iOS app (no `project.yml` for iOS, no `.xcodeproj`) is `n/a`.
-Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
+Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial. Exit 2: unknown, with no gap. A needed
+file that cannot be read is named, and each item that it could change is `unknown` unless its gap is already found.
 
 | Item | Pass when |
 | --- | --- |
 | make targets | the Makefile has `phone`, `testflight` and `native-check` |
-| ship path | `phone` calls `ios-ship install` and `testflight` calls `ios-ship testflight`, with no wrapper script |
+| ship path | `phone` calls `ios-ship install` and `testflight` calls `ios-ship testflight`, with no wrapper script. A Make variable counts by its value; only an unset `SHIP` or `IOS_SHIP` may stand unread. A Makefile that cannot be read, or a tool a variable names that cannot be resolved (`$(shell ...)`, or an unset one beside an `include`), is `unknown` |
 | project file | no tracked `.xcodeproj`; XcodeGen writes it from `project.yml`. A tracked one is `partial` |
 | kit package | a tracked `Package.swift` holds the app logic. None is `partial` |
 | swift 6 | each project file sets `SWIFT_VERSION` 6, no `swift-tools-version` below 6, no language mode 5 |
 | ci runner | each macOS image a workflow names, matrix values too, is the pinned image (`IOS_RUNNER`) or a larger runner of it, never `macos-latest`. A preview label `xcode-<N>` passes too when N is above the pinned Xcode major (`IOS_RUNNER_XCODE`) and one workflow comment block, or one decision record paragraph, holds the label and the word `SDK`. A valid `IOS_CI_EXEMPTION` form waives nothing here; a broken, untracked or unreadable one is a gap |
-| ci checks | a pull-request workflow runs the package tests (when a package exists) and compiles the app. `xcodebuild -showsdks`, `-list`, `-showBuildSettings`, `-help` and `-version` compile nothing. A valid, tracked `IOS_CI_EXEMPTION` form waives the app compile only, and the item passes as `exempt: <sdk> (app compile waived)` only when the app compile is actually missing, else with its normal detail; the package tests and the pull-request workflow stay required. A broken, untracked or unreadable form is a gap |
-| slow tests | no job that runs UI tests (`make ui-test`, `make native-check`, `sim-test`, or an `xcodebuild test` that covers a UI-test bundle by `-only-testing:` or the scheme's test targets) can start on a push, a queue run or a pull request with no label. A run by hand or on a schedule passes, and so does a pull-request job whose `if:` is false when each named-label test is false. A UI command in the workflow's `env:` counts against each job not on a `ubuntu-` or `windows-` runner. A run, an `on:` or an `if:` the probe cannot read is a gap, and so is any other event. `paths:` filters are not read. One gap line per workflow |
+| ci checks | a pull-request workflow runs the package tests (when a package exists) and compiles the app. Only a command of a `run:` script counts, with its `env:` values put in, in a job and step that can run on a ready pull request with no label. A step name, an `echo`, `test-without-building`, and `xcodebuild -showsdks`, `-list`, `-showBuildSettings`, `-help` and `-version` compile nothing. A missing run is `unknown` when a workflow, its jobs or its steps cannot be read, when a command comes from an expression, or when the run sits behind an `if:` that is not read. A compile behind a test of the branch's name is `unknown`, on purpose. A private child with `merge.requiredChecks` "none" and no pull-request workflow is `known gap`. A valid, tracked `IOS_CI_EXEMPTION` form waives the app compile only, and the item passes as `exempt: <sdk> (app compile waived)` only when the app compile is actually missing, else with its normal detail; the package tests and the pull-request workflow stay required. A broken, untracked or unreadable form is a gap |
+| slow tests | no job that runs UI tests (`make ui-test`, `make native-check`, `sim-test`, or an `xcodebuild test` that covers a UI-test bundle by `-only-testing:` or the scheme's test targets, read from `project.yml`, or with none from the tracked `.xcodeproj` and its shared scheme file) can start on a push, a queue run or a pull request with no label. A run by hand or on a schedule passes, and so does a pull-request job whose `if:` is false when each named-label test is false. A UI command in the workflow's `env:` counts against each job not on a `ubuntu-` or `windows-` runner. A run, an `on:` or an `if:` the probe cannot read is a gap, and so is any other event. `paths:` filters are not read. One gap line per workflow |
 | test diagnostics | each `xcodebuild test` or `test-without-building` run in a workflow, the Makefile or a tracked `*.sh` sets `-collect-test-diagnostics never`, so a failed test starts no `simctl diagnose` of up to 10 minutes. `sim-test` adds it; `build-for-testing` is no run. Named incident, landed 2026-10-29: Restyle and Duo each patched it alone |
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
@@ -169,7 +170,7 @@ in shape or n/a. A child whose tracked extras file names a kind other than excel
 | Item | Pass when |
 | --- | --- |
 | kind | `.claude/layout-extras.json` names `"kind": "excel"`. No file or another kind is a gap; a file that cannot be read is unknown |
-| hidden-starts | a workflow uses the shared `actions/hidden-starts`. An action not yet in the parent's `actions/` folder is unknown, never pass |
+| hidden-starts | a workflow uses the shared `actions/hidden-starts` of the claude-settings repo. An action not yet in the parent's `actions/` folder is unknown, never pass |
 | excel-checks | a workflow uses the shared `actions/excel-checks`. Graded as hidden-starts is |
 
 ## Words
@@ -350,7 +351,9 @@ remote action and a local action that no job uses are not read.
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
 that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
 bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
-for after `failure()` or `cancelled()` is excused. A diff base
+for after `failure()` or `cancelled()` is excused. So are a step for a push only whose outputs nothing reads, a step
+that one leg of a literal matrix runs, and a step narrowed by a scope output that an empty or `true` answer runs, where
+the job that computes it expands a base that is set on `merge_group` (the pass line says its script is not read). A diff base
 that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
 the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
 `GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and

@@ -24,5 +24,5 @@ ROWS = [
      '        return LOAD_LINT_REASON % "memory pressure critical", "memory pressure critical"\n'
      '    return _lint_load_hit_unmutated()\n\n\n'
      'def _lint_load_hit_unmutated() -> tuple:',
-     "guard", "bin/ci-job --lint, background, critical pressure only: allowed, it waits inside, one read"),
+     "guard", "bin/ci-job --lint, background, critical pressure only: the brake reads once and lets it through, and agent-full-lint refuses it"),
 ]
