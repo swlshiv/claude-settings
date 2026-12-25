@@ -2340,6 +2340,17 @@ class CutBranchTree(Env):
     def test_clean_merged_tree_is_removed_with_its_branch(self):
         self.assert_clean_tree_removed(self.merged_feat())
 
+    def test_the_cut_moves_only_a_holder_whose_folder_is_gone(self):
+        merged = self.merged_feat()
+        self.worktree()
+        gone, stands = types.SimpleNamespace(cwd=self.wt), types.SimpleNamespace(cwd=self.other)
+        with contextlib.redirect_stdout(io.StringIO()):
+            new = merge.cut_branch(self.wt, "feat", merged, (gone, stands))
+        self.assertFalse(os.path.exists(self.wt), "scope: the cut did not remove the tree it ran from")
+        self.assertTrue(os.path.samefile(new, self.co), "scope: the run did not move to the main worktree: %r" % new)
+        self.assertEqual(gone.cwd, new, "the holder whose folder the cut removed was not moved")
+        self.assertEqual(stands.cwd, self.other, "the holder whose folder still stands was moved")
+
     def record_at(self, cwd):
         """A live session record whose cwd is CWD, in this case's own config folder. -> the patch that points
         CLAUDE_CONFIG_DIR there."""
@@ -2469,13 +2480,14 @@ class AfterCutSteps(Env):
         real.gh = gh
         real.post_comment(n, body)
 
-    def lane_tree(self):
-        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in."""
+    def lane_tree(self, spell=str):
+        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in,
+        each holding the folder as `spell` writes it."""
         tree = os.path.join(self.t, "wt-feat")
         sh(self.co, "git", "fetch", "-q", "origin")
         sh(self.co, "git", "branch", "feat", "origin/feat")
         sh(self.co, "git", "worktree", "add", "-q", tree, "feat")
-        self.host.cwd = self.lock.root = tree
+        self.host.cwd = self.lock.root = spell(tree)
         return tree
 
     def put_merge_ready(self):
@@ -2498,8 +2510,13 @@ class AfterCutSteps(Env):
             left = [l for l in sh(self.co, "git", "worktree", "list").splitlines() if "merge-wt-" in l]
             self.assertEqual(left, [], "a merge-wt- worktree is left behind: %r" % [l for l in said if "could not remove" in l])
 
-    def assert_cut_lane_tree_keeps_after_merge_steps(self):
-        tree = self.lane_tree()
+    @staticmethod
+    def another_spelling(folder):
+        """The same folder, written with a trailing separator, as Windows can hand back one folder under several spellings."""
+        return os.path.join(folder, "")
+
+    def assert_cut_lane_tree_keeps_after_merge_steps(self, spell=str):
+        tree = self.lane_tree(spell)
         rc, out = self.run_merge_once("7", "--confirm", "-C", tree)
         self.assertEqual(rc, 0, out)  # scope first: the merge landed and ran its steps
         self.assertFalse(os.path.exists(tree), "subject: the branch cut did not remove the lane's worktree\n" + out)
@@ -2515,6 +2532,15 @@ class AfterCutSteps(Env):
         self.land_queue_merge(after="exit 0")
         self.host.landed_at = self.MERGED_AT
         self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_own_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_queue_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
 
     def test_merge_from_the_main_worktree_keeps_its_after_merge_steps(self):
         self.put_merge_ready()
