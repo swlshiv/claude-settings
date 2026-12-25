@@ -15758,9 +15758,26 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         late = self.tree(repo, "c8-late")
         self.dirty(late)
         late_blob = []
-        real_state_tree = sweep._state_tree
+        # the same, staged and then taken back off disk: only the index tree holds it
+        late_staged = self.tree(repo, "c8-late-staged")
+        self.dirty(late_staged)
+        late_staged_blob = []
+        # a tree whose pushed trees cannot be read back
+        noread = self.tree(repo, "c8-noread")
+        self.dirty(noread)
+        failed_reads = []
+        real_state_tree, real_git_ok = sweep._state_tree, sweep._git_ok
+
+        def fail_diff_tree(path, args, *rest, **kwargs):
+            if "diff-tree" in args and os.path.basename(path) == os.path.basename(noread):
+                failed_reads.append(args)
+                return None
+            return real_git_ok(path, args, *rest, **kwargs)
 
         def write_then_build(path, excludes):
+            if not late_staged_blob and os.path.basename(path) == os.path.basename(late_staged):
+                late_staged_blob.append(self.stage_then_disk(path, "f.txt", "late = ghp_" + "Ab3" * 12 + "\n",
+                                                             "base\n"))
             if not late_blob and os.path.basename(path) == os.path.basename(late):
                 write(os.path.join(path, "f.txt"), "late = ghp_" + "Ab3" * 12 + "\n")
                 late_blob.append(self.blob_of(path, "f.txt"))
@@ -15782,7 +15799,8 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             untracked.append((label, path, self.blob_of(path, name)))
         require(self.origin_holds(other, run_vcs(other, "rev-parse", "HEAD:f.txt").stdout.strip()),
                 "origin_holds does not find a pushed blob")
-        with mock.patch.object(sweep, "_state_tree", write_then_build):
+        with mock.patch.object(sweep, "_state_tree", write_then_build), \
+                mock.patch.object(sweep, "_git_ok", fail_diff_tree):
             out = self.sweep([repo, other])
         self.assertTwinRemoved(twin)
         self.assertTwinRemoved(other_twin)
@@ -15794,6 +15812,13 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         with self.subTest(late="token written after the judge's scan"):
             self.assertFalse(self.origin_holds(repo, late_blob[0]), "the late token reached origin")
             self.expect_kept(late, repo, "lane-c8-late", "token written after the scan")
+        self.assertTrue(late_staged_blob, "the late stage never ran: no state tree for %r" % late_staged)
+        with self.subTest(late="token staged after the judge's scan"):
+            self.assertFalse(self.origin_holds(repo, late_staged_blob[0]), "the late staged token reached origin")
+            self.expect_kept(late_staged, repo, "lane-c8-late-staged", "token staged after the scan")
+        self.assertTrue(failed_reads, "no diff-tree read was made for %r" % noread)
+        with self.subTest(unread="diff-tree fails"):
+            self.expect_kept(noread, repo, "lane-c8-noread", "the pushed trees could not be read")
         for label, path, blob in untracked:
             with self.subTest(index_only_delete=label):
                 self.assertFalse(self.origin_holds(other, blob),
