@@ -272,7 +272,7 @@ for _label, _command in (("lint/test_ci_job.py narrowed to a class", "python3 li
 
 # The session itself is judged as an agent is (owner, 15:42 CST Dec 24, 2026), in PowerShell and in a cloud session too.
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is refused", "deny", "Bash",
-             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN, agent=False)
+             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN + ("own run where main has no queue",), agent=False)
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is refused", "deny", "Bash",
              "python3 lint/test_ci_job.py", False, carries=("<Class>",) + AL_NO_OWN, agent=False, cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a PowerShell whole-file run of hooks/test_guard.py from the session is refused", "deny", "PowerShell",
