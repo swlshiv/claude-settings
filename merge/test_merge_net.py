@@ -978,20 +978,31 @@ class AppTokenReads(tm.Env):
         self.assertEqual(len(app.minted), 2, f"the token was not minted again with 15 minutes left: {len(app.minted)} mints in all, want 2")
         self.assertEqual(sent[-1].token, app.tokens[1], "the read after the re-mint was not sent with the new token")
 
-    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
-        app = self.app()
-        app.mint_error = RuntimeError("the App key was refused")
+    def three_reads_with_no_token(self, app):
+        """Three App-route reads of a host whose App cannot give a token: each goes as the owner, and one line says so once."""
         sent = self.gh_api_argv(app=app)
         h = self.new_host()
         results, buf = [], io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             for state in ("open", "closed", "all"):
                 results.append(h.api("pulls", fields={"state": state}))
-        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
-        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the mint failed: " + repr([o[:80] for _, o in results]))
-        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed mint was sent with a token: " + repr([a.token for a in sent]))
+        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the token failed: " + repr([o[:80] for _, o in results]))
+        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed token was sent with a token: " + repr([a.token for a in sent]))
         lines = printed_lines(buf)
-        self.assertEqual(len(lines), 1, f"the failed mint printed {len(lines)} lines, want one: {lines}")
+        self.assertEqual(len(lines), 1, f"the failed token printed {len(lines)} lines, want one: {lines}")
+        self.assertIn("the App token could not be made", lines[0])
+
+    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        app.mint_error = RuntimeError("the App key was refused")
+        self.three_reads_with_no_token(app)
+        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
+
+    def test_a_broken_app_json_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        with open(os.path.join(app.dir, "app.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.three_reads_with_no_token(app)
 
     def test_an_app_401_403_or_429_is_sent_again_with_no_token_and_a_401_drops_the_token(self):
         app = self.app()
