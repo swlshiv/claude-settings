@@ -219,7 +219,7 @@ GRANT_STORES = (("state", "override"), ("state", "relay"))
 
 # A spelling the shell still expands or unescapes. The guard cannot tell which path it names, so no override opens it.
 _UNREAD_SPELLING = re.compile(r"[*?\[{$`]" + ("" if os.sep == "\\" else r"|\\"))
-FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link: write the file it points at."
+FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link. Write the file it points at: the owner's override opens that one."
 
 
 def _config_rel(target: str) -> str:
@@ -290,7 +290,9 @@ def _is_opened_folder(path: str, cwd: str) -> bool:
         return False
 
 
-_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|\bcp\b[^\n;|&]*\s-[A-Za-z]*[ls]", re.IGNORECASE)
+_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:\bcp\b[^\n;|&]*\s-[A-Za-z]*[ls])", re.IGNORECASE)
+_JS_HOME = r"(?:require\(\s*['\"](?:node:)?os['\"]\s*\)\.|\bos\.)?\bhomedir\(\s*\)"
+_JS_HOME_PLUS = re.compile(_JS_HOME + r"\s*\+\s*(['\"`])")
 _DD_OUTPUT = re.compile(r"\bdd\b[^\n;|&]*?\bof=(\"[^\"\n]+\"|'[^'\n]+'|[^\s;|&]+)")
 
 
@@ -307,7 +309,8 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
     def shut(path, where):
         # A shell write of the config settings names no result to judge, so the agent model cap could move unseen.
         # A new link could lead a later write of the same command into a grant store.
-        return is_frozen(path, where) and (makes_link or is_never_opened(path, where)
+        mixed = os.sep == "\\" and "\\" in path and "/" in path   # Git Bash drops the backslash that Windows reads as a separator
+        return is_frozen(path, where) and (makes_link or mixed or is_never_opened(path, where)
                                            or basename(path).lower() == "settings.json")
     predicate = shut if never_opened else is_frozen
     hit = shell_write_hit(raw, cwd, predicate, _holds_frozen)
@@ -315,6 +318,8 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
         return hit
 
     def named(path, where):
+        if not _unquoted(path):
+            return False   # the empty word that stands for a `cp` source or a script, never a path
         try:
             if _is_opened_folder(path, where):
                 rel = _config_rel(_literal_resolved(path, where))
@@ -322,15 +327,30 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
             rel = _config_rel(_literal_resolved(path, where))
         except Exception:
             return False
-        return bool(rel) and _override_opens(rel) and predicate(path, where)
+        if rel and _override_opens(rel):
+            return predicate(path, where)
+        return is_frozen(path, where) and _opened_link_target(_resolved(path, where)) and predicate(path, where)
     hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,
                            script_data=True, protected=True)
     if hit:
         return hit
-    found = _DD_OUTPUT.search(shell_text)
-    if found and named(_unquoted(found[1]), cwd):
-        return found[1]
-    return interpreter_write_hit(raw, cwd, named)
+    try:
+        ends = []
+        segments = split_segments(_resolve_vars(shell_text), ends)
+        last = dir_before_segment(segments, len(segments) - 1, cwd, ends) if segments else None
+        for found in _DD_OUTPUT.finditer(shell_text):
+            if any(named(_unquoted(found[1]), where) for where in {cwd, last or cwd}):
+                return found[1]
+        for kind, script, at in interpreter_scripts(raw, cwd):
+            if kind != "py":   # the home folder as the text the path reader knows
+                script = re.sub(_JS_HOME, "'~'", _JS_HOME_PLUS.sub(r"\1~", script))
+            for where in {at, last or at}:
+                hit = _py_hit(script, where, named, protected=True) if kind == "py" else _js_hit(script, where, named)
+                if hit:
+                    return hit
+    except Exception:
+        return ""   # as interpreter_write_hit: a crash of the scan never skips the rules after it
+    return ""
 
 
 def is_project_config(path: str, cwd: str) -> bool:
@@ -365,7 +385,7 @@ _MUTATING_WORDS = (
 MUTATING_COMMAND = r"\b(?i:" + _MUTATING_WORDS + r")\b"
 
 # The protected-path rule reads more write forms than the other rules do. They count only when its caller passes
-# `protected=True`, so no other rule (builder-test-edit, frozen-path, other-checkout) changes its verdict by them.
+# `protected=True`: that rule, and frozen_write_hit for the installed names an override opens.
 # The extra verbs join MUTATING_COMMAND's list in PROTECTED_MUTATING_COMMAND.
 _PROTECTED_WORDS = r"touch|rsync|unlink|shred"
 PROTECTED_MUTATING_COMMAND = r"\b(?i:" + _MUTATING_WORDS + "|" + _PROTECTED_WORDS + r")\b"
@@ -1716,8 +1736,13 @@ def _py_paths(node, env, protected: bool = False):
                 if options:
                     out = [_join_path(a, b) for a in out for b in options]
             return out if out != [""] else []
+        if name == "expanduser" and len(node.args) == 1:   # `os.path.expanduser(p)`; the method form takes no argument
+            return _py_paths(node.args[0], env, protected)
         if isinstance(func, ast.Attribute) and func.attr in _PATH_PASS:
             return _py_paths(func.value, env, protected)
+        if name == "home" and isinstance(func, ast.Attribute) and not node.args and (
+                getattr(func.value, "id", "") in _PATH_CTORS or getattr(func.value, "attr", "") in _PATH_CTORS):
+            return ["~"]   # `Path.home()`; each predicate expands it
         if name in ("dirname", "abspath", "realpath", "normpath") and len(node.args) == 1:
             inner = _py_paths(node.args[0], env, protected)
             return _py_up(inner, 1) if name == "dirname" else inner

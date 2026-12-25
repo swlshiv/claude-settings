@@ -2212,11 +2212,16 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: boo
     role = agent_role(payload)
     for target in write_targets(tool_input) if tool in WRITE_TOOLS else ():
         if own_frozen and is_frozen(target, cwd) and not is_never_opened(target, cwd):
-            shut = is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input))
+            # cap_moves reads the result, so an edit that only names an unchanged cap opens.
+            if is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input)):
+                return True
+            cap_named = False
         else:
-            shut = is_frozen(target, cwd)
-        if (shut or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
-                or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
+            cap_named = is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input))
+            if is_frozen(target, cwd):
+                return True
+        if ((role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
+                or cap_named):
             return True
     return False
 
@@ -2721,7 +2726,8 @@ def judge(payload) -> None:
         # asks, a permission string or a comment line included. That is an over-ask and it stays:
         # the alternative is a value test that a crafted spelling walks past. A write that does not
         # carry the name never fires, and no other file than a settings file reaches this rule.
-        if is_settings_file(target, cwd):
+        # A frozen settings file reaches here only when the owner's override lifted rule 7, which cap_moves had judged.
+        if is_settings_file(target, cwd) and not is_frozen(target, cwd):
             change = cap_change_parts(write_content_parts(tool_input))
             if change:
                 cap_decision = cap_verdict(payload)

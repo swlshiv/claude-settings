@@ -1417,7 +1417,7 @@ def ov_frozen_acts(config, session):
 OVF_OPEN = ("settings.json", "CLAUDE.md", "hooks/guard.py", "lint/layout.py", "agents/builder.md", "janitor/sweep.py",
             "state/merge-role.json")
 # Frozen paths he did not name, and the stores of his own grants: shut under every grant.
-OVF_SHUT = ("bin/merge", "output-styles/x.md", "docs/design/x.md", "skills/roadmap/SKILL.md", "installs/a/hooks/guard.py",
+OVF_SHUT = ("bin/merge", "output-styles/x.md", "docs/design/x.md", "skills/roadmap/x.md", "installs/a/hooks/guard.py",
             "state/override/x.json", "state/override/opus/x.json", "state/Override/x.json", "state/relay/x.key",
             "hooks/../bin/merge", "hooks/../state/override/x.json")
 OVF_TIMED = "override frozen-path 15m"
@@ -1499,11 +1499,14 @@ OVF_FORMS = (
     "cd C/hooks && echo x > x.py", "cd C && echo x > settings.json", "cd C/state/override && echo x > z.json",
     "cp /tmp/s.json C", "cp -r /tmp/n/. C/hooks/", "cp /tmp/n/a.py C/hooks", "mv C/hooks /tmp/h", "rm -rf C/janitor",
     "cp -r /tmp/n C/state", "touch C/hooks/x.py", "rsync /tmp/a.py C/hooks/a.py", "dd if=/tmp/a of=C/settings.json",
-    "python3 -c \"open('C/settings.json','w').write('x')\"",
+    "python3 -c \"open('C/settings.json','w').write('x')\"", "dd if=/tmp/a of=/tmp/b; dd if=/tmp/a of=C/settings.json",
+    "cd C && python3 - <<'EOF'\nopen('settings.json','w')\nEOF",
+    "python3 -c \"import shutil; shutil.rmtree('C/hooks')\"",
 )
 # Reads and nearby writes that stay allowed with no override.
 OVF_READS = ("cat C/settings.json", "cp C/settings.json /tmp/s.json", "cp -r C/hooks /tmp/h", "ls C > /tmp/list", "cd C && ls hooks",
-             "grep -rn install C/hooks", "cd C/hooks && python3 x.py > /tmp/out", "cp /tmp/a C/projects/a",
+             "cd C && cp settings.json /tmp/x", "cd C/hooks && cp guard.py /tmp/x", "cd C && cp -r projects /tmp/p",
+             "cd C && python3 -c \"open('/tmp/x','w').write(open('settings.json').read())\"", "grep -rn install C/hooks", "cd C/hooks && python3 x.py > /tmp/out", "cp /tmp/a C/projects/a",
              "python3 -c \"print('echo x > C/settings.json')\"")
 # Spellings that reach a grant store, or that the shell still expands: shut under a grant.
 OVF_SPELLINGS = (
@@ -1556,7 +1559,38 @@ def ovf_cap_check():
     for label, (got, reason) in shut:
         if got != "deny" or "frozen-path" not in reason:
             return False, "%s: got %s (%s); %s" % (label, got, reason[:90], note)
-    return ov_story([("an edit of another key", lambda: edit('"1"', '"2"'), "allow", "frozen-path")], note)
+    same = json.dumps({"env": {CAP_KEY: "sonnet", "OTHER": "3"}})
+    return ov_story([("an edit of another key", lambda: edit('"1"', '"2"'), "allow", "frozen-path"),
+                     ("an edit beside the cap", lambda: edit('"sonnet"', '"sonnet", "NEW": "1"'), "allow", "frozen-path"),
+                     ("a whole Write with the same cap",
+                      lambda: ovf_write(config, session, "settings.json", 10, content=same), "allow", "frozen-path"),
+                     ("a cp -L onto a hook",
+                      lambda: ovf_shell(config, session, "cp -L /tmp/a " + slash(config) + "/hooks/x.py", 10), "allow",
+                      "frozen-path")], note)
+
+
+# Scripts that name the config folder through the home folder, `H` being the home's `.claude`.
+OVF_HOME = (
+    "python3 -c \"import os;open(os.path.expanduser('~/.claude/state/override/z.json'),'w').write('x')\"",
+    "python3 - <<'EOF'\nimport os\np=os.path.expanduser('~/.claude/settings.json')\nopen(p,'w')\nEOF",
+    "python3 - <<'EOF'\nfrom pathlib import Path\n(Path.home()/'.claude'/'settings.json').write_text('{}')\nEOF",
+    "node -e \"require('fs').writeFileSync(require('os').homedir()+'/.claude/settings.json','x')\"",
+)
+
+
+def ovf_home_check():
+    """A script that spells the config folder from the home folder is refused, and the same script that reads it is not."""
+    home = os.path.join(ROOT, "ovf_home")
+    config, session = os.path.join(home, ".claude"), "ovf-home"
+    os.makedirs(config, exist_ok=True)
+    env = {"HOME": home, "USERPROFILE": home}
+    for command in OVF_HOME:
+        got, reason = ov_call("Bash", {"command": command}, NOGIT, config, session, 0, env=env)
+        if got != "deny" or "frozen-path" not in reason:
+            return False, "%s: got %s (%s)" % (command, got, reason[:90])
+    read = "python3 -c \"import os;print(open(os.path.expanduser('~/.claude/settings.json')).read())\""
+    problem = ov_want(*ov_call("Bash", {"command": read}, NOGIT, config, session, 0, env=env), "allow", "frozen-path")
+    return (False, problem) if problem else (True, "%d scripts refused, one read allowed" % len(OVF_HOME))
 
 
 def ovf_link_check():
@@ -1583,16 +1617,10 @@ def ovf_link_check():
 
 
 def ovf_later_rule_check():
-    """The rules after frozen-path still judge a call whose frozen write was lifted: a shell write onto a protected path."""
+    """The rules after frozen-path still judge a call whose frozen write was lifted: a command that prints the login token."""
     config, session = ov_config("frozen-later"), "ovf-later"
-    repo = os.path.join(ROOT, "ovf_protected")
-    if not os.path.isdir(repo):
-        make_repo(repo, {"fixtures/a.csv": "1\n", ".claude/layout-extras.json": json.dumps(
-            {"protected-paths": [{"path": "fixtures/", "why": "real data"}]})})
     note = ov_type(config, session, OVF_TIMED)
-    got, reason = ov_call("Bash", {"command": "echo x > " + slash(config) + "/hooks/guard.py; echo x > fixtures/a.csv"}, repo,
-                          config, session, 10)
-    problem = ov_want(got, reason, "deny", "protected-path")
+    problem = ov_want(*ovf_shell(config, session, "echo x > " + slash(config) + "/hooks/guard.py; env", 10), "deny", "gh-token-print")
     return (False, problem + "; " + note) if problem else (True, "the later rule refused the call")
 
 
@@ -1602,6 +1630,7 @@ for _check in (
     ("override: a frozen-path grant leaves another refusal in the same command standing", ovf_chain_check),
     ("override: a frozen-path grant lifts no other refusal in the same command", ovf_later_rule_check),
     ("override: each shell write form onto an installed path is refused, and a read is not", ovf_forms_check),
+    ("override: a script that names the config folder from the home folder is refused", ovf_home_check),
     ("override: a frozen-path grant opens no spelling that can reach a grant store", ovf_spelling_check),
     ("override: a frozen-path grant never moves the agent model cap", ovf_cap_check),
     ("override: a frozen-path grant opens the file an installed link points at", ovf_link_check),
