@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Cases for lint/shared_picker.py, the shared test picker. Standard library only.
+
+    python3 lint/test_shared_picker.py
+
+Each case plants a small git repo and drives the command line on it, with the profile `ios_adblock`, so the suite names are
+ones that profile's parts match: chrome/test/*.test.mjs, tests/*.test.mjs, tests/test_strict_sync.mjs and the listed
+tests/test_<name>.sh. The scanner, declared-read and empty-answer cases are those of ios-adblock's tests/test_tests_for.sh.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _test_temp  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "shared_picker.py")
+RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+LEAF = "export const leaf = 1;\n"
+SH_HEAD = '#!/usr/bin/env bash\nroot=$(cd "$(dirname "$0")/.." && pwd)\n'
+IN_CHROME = SH_HEAD + 'cd "$root/chrome" || exit 1\n'
+
+
+def src(name):
+    return f"chrome/src/{name}.js"
+
+
+def suite(name):
+    return f"chrome/test/{name}.test.mjs"
+
+
+def imports(name):
+    return f"import {{ leaf }} from '../src/{name}.js';\n"
+
+
+def plant(files):
+    root = tempfile.mkdtemp(dir=RUN_FOLDER)
+    for path, text in files.items():
+        full = os.path.join(root, *path.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    for argv in (["git", "init", "-q"], ["git", "add", "-A"]):
+        subprocess.run(argv, cwd=root, env=ENV, check=True)
+    return root
+
+
+def pick(root, *paths, env=None, cwd=None):
+    argv = [sys.executable, TOOL, "--profile", "ios_adblock"]
+    if root is not None:
+        argv += ["--root", root]
+    return subprocess.run(argv + list(paths), cwd=cwd or RUN_FOLDER, env=env or ENV, capture_output=True, text=True)
+
+
+def one_js(name, text, direct=True):
+    """A source and one suite that holds `text`."""
+    return ({src(name): LEAF, suite(name): text}, src(name), [suite(name)] if direct else [], [])
+
+
+def one_sh(text, name="leaf", direct=True, suite_path="tests/test_strictmode.sh"):
+    return ({src(name): LEAF, suite_path: text}, src(name), [suite_path] if direct else [], [])
+
+
+DECLARED = "tests/declared.test.mjs"
+DECLARING = {
+    DECLARED: "// reads: data/d1.txt docs/**/*.html\nexport const ok = 1;\n",
+    "data/d1.txt": "x\n", "docs/a/b/page.html": "x\n",
+}
+
+# name -> (files, the path asked, the suites that name the file, the suites that only reach it)
+TABLE = {
+    # JavaScript reading
+    "slashes_in_a_string_are_no_comment": one_js(
+        "j1", "const url = 'https://ads.example.test/list'; " + imports("j1")),
+    "block_opener_in_a_string_is_no_comment": one_js("j2", "const glob = '/* not a comment'; " + imports("j2")),
+    "import_inside_a_template_names_nothing": one_js(
+        "j3", "const sample = `\n" + imports("j3") + "`;\nexport const s = sample;\n", direct=False),
+    "block_opener_in_a_template_is_no_comment": one_js(
+        "j4", "const block = `\n/* this opener is only text\n`;\n" + imports("j4")),
+    "lone_apostrophe_in_a_js_comment": one_js("j5", "// the browser's copy, not a string\n" + imports("j5")),
+    "importer_past_20000_lines": one_js(
+        "l1", "".join(f"// filler line {i}\n" for i in range(20000)) + imports("l1")),
+    "bare_package_import_in_a_source": (
+        {src("n1"): "import pkg from 'webextension-polyfill';\nexport const leaf = pkg;\n", suite("n1"): imports("n1")},
+        src("n1"), [suite("n1")], []),
+    # shell reading
+    "shell_path_after_a_hash_in_a_string": one_sh(SH_HEAD + 'echo "#"; cat "$root/chrome/src/leaf.js"  # note\n'),
+    "shell_path_in_a_comment_names_nothing": one_sh(
+        SH_HEAD + "# Names $root/chrome/src/leaf.js in this comment only.\n", direct=False),
+    "lone_apostrophe_in_a_shell_comment": one_sh(
+        SH_HEAD + "# Don't hide the path below.\ncat \"$root/chrome/src/leaf.js\"\n"),
+    "lone_apostrophe_in_shell_text": one_sh(SH_HEAD + 'echo "don\'t"\ncat "$root/chrome/src/leaf.js"\n'),
+    "here_string_is_no_heredoc": one_sh(SH_HEAD + 'read -r w <<< hello\nnode "$root/chrome/src/leaf.js"\n'),
+    "heredoc_body_names_nothing": one_sh(SH_HEAD + 'cat <<EOF\nnode "$root/chrome/src/leaf.js"\nEOF\n', direct=False),
+    "node_root_path_before_a_semicolon": one_sh(SH_HEAD + 'node "$root/chrome/src/leaf.js";\n'),
+    "node_relative_path_in_a_cd_folder": one_sh(IN_CHROME + "node src/leaf.js\n"),
+    "node_token_ending_in_a_semicolon": one_sh(IN_CHROME + "node src/leaf.js;\n"),
+    "node_token_ending_in_a_paren": one_sh(IN_CHROME + "(node src/leaf.js)\n"),
+    "node_token_ending_in_an_ampersand": one_sh(IN_CHROME + "node src/leaf.js&\n"),
+    "node_token_ending_in_a_pipe": one_sh(IN_CHROME + "node src/leaf.js|| true\n"),
+    "node_glob_in_a_cd_folder": one_sh(IN_CHROME + "node src/*.js\n"),
+    # declared reads, helpers and suite names
+    "declared_read_picks_its_suite": (DECLARING, "data/d1.txt", [DECLARED], []),
+    "declared_glob_picks_its_suite": (DECLARING, "docs/a/b/page.html", [DECLARED], []),
+    "shell_declared_read_picks_its_suite": (
+        {"tests/test_pin_bump.sh": SH_HEAD + "# reads: data/*.txt\n", "data/d1.txt": "x\n"},
+        "data/d1.txt", ["tests/test_pin_bump.sh"], []),
+    "swift_suite_gets_only_what_it_declares": (
+        {"ios/Tests/RulesTests.swift": "// reads: data/d1.txt\nlet other = \"data/d2.txt\"\n",
+         "data/d1.txt": "x\n", "data/d2.txt": "x\n"},
+        "data/d1.txt", ["ios/Tests/RulesTests.swift"], []),
+    "reads_in_a_string_or_after_code_declares_nothing": (
+        {"tests/not-alone.test.mjs": "const s = `\n// reads: data/d2.txt\n`; // reads: data/d2.txt\n", "data/d2.txt": "x\n"},
+        "data/d2.txt", [], []),
+    "helper_picks_the_suites_that_import_it": (
+        {"chrome/test/fakes.mjs": "export const fake = 1;\n", suite("help"): "import { fake } from './fakes.mjs';\n"},
+        "chrome/test/fakes.mjs", [suite("help")], []),
+    "strict_sync_is_a_suite": (
+        {src("ss1"): LEAF, "tests/test_strict_sync.mjs": "import { leaf } from '../chrome/src/ss1.js';\n"},
+        src("ss1"), ["tests/test_strict_sync.mjs"], []),
+    "e2e_script_is_no_suite": ({src("e2"): LEAF, "chrome/test/e2e.mjs": imports("e2")}, src("e2"), [], []),
+    # order and depth
+    "a_suite_that_names_the_file_comes_first": (
+        {src("base"): LEAF, src("mid"): "import './base.js';\n",
+         suite("aaa"): "import '../src/mid.js';\n", suite("zzz"): imports("base")},
+        src("base"), [suite("zzz")], [suite("aaa")]),
+    "a_shell_suite_that_only_reads_follows_no_import": (
+        {src("base"): LEAF, src("mid"): "import './base.js';\n",
+         "tests/test_strictmode.sh": SH_HEAD + 'cat "$root/chrome/src/mid.js"\n'},
+        src("base"), [], []),
+    "a_node_run_follows_the_imports": (
+        {src("base"): LEAF, src("mid"): "import './base.js';\n",
+         "tests/test_strictmode.sh": SH_HEAD + 'node "$root/chrome/src/mid.js"\n'},
+        src("base"), [], ["tests/test_strictmode.sh"]),
+    # data files
+    "data_file_named_by_a_js_string": (
+        {"data/list.json": "[]\n", suite("data"): "const at = new URL('../../data/list.json', import.meta.url);\n"},
+        "data/list.json", [suite("data")], []),
+    "data_file_named_by_a_shell_root_path": (
+        {"data/rules.txt": "x\n", "tests/test_publish_lists.sh": SH_HEAD + 'cat "$root/data/rules.txt"\n'},
+        "data/rules.txt", ["tests/test_publish_lists.sh"], []),
+    # empty answers
+    "unknown_path_prints_nothing": (
+        {src("a"): LEAF, suite("a"): imports("a")}, "chrome/no-such-folder/file.js", [], []),
+    "a_suite_is_not_picked_for_its_own_path": (
+        {src("a"): LEAF, suite("a"): imports("a")}, suite("a"), [], []),
+    "a_file_no_suite_names_prints_nothing": (
+        {"DESIGN.md": "x\n", "README.md": "x\n", src("a"): LEAF, suite("a"): imports("a")}, "README.md", [], []),
+    "a_bare_word_is_no_name": (
+        {"notes": "x\n", suite("a"): "export const kind = 'notes';\n"}, "notes", [], []),
+}
+
+
+class PickCase(unittest.TestCase):
+    def answer(self, run):
+        self.assertEqual(run.returncode, 0, "the picker did not exit 0:\n" + run.stderr[-2000:])
+        return run.stdout.splitlines()
+
+    def check(self, files, path, direct, indirect):
+        root = plant(files)
+        missing = [p for p in direct + indirect if not os.path.isfile(os.path.join(root, p))]
+        self.assertEqual(missing, [], "scope: an expected suite is not planted")
+        got = self.answer(pick(root, path))
+        self.assertEqual(sorted(got), sorted(direct + indirect), "wrong suites for " + path)
+        self.assertEqual(sorted(got[:len(direct)]), sorted(direct), "a suite that does not name the file came first")
+
+    def test_reads_entry_that_matches_nothing(self):
+        root = plant({DECLARED: "// reads: data/gone.txt\n", "data/d1.txt": "x\n"})
+        run = pick(root, "data/d1.txt")
+        self.assertEqual(run.returncode, 1, "a stale reads: entry did not exit 1:\n" + run.stdout + run.stderr[-2000:])
+        self.assertIn("data/gone.txt", run.stderr, "the entry is not named")
+        self.assertIn(DECLARED, run.stderr, "the suite is not named")
+
+    def test_a_test_no_part_matches_is_named(self):
+        stray = "tests/test_stray.sh"
+        root = plant({src("leaf"): LEAF, stray: SH_HEAD + 'node "$root/chrome/src/leaf.js"\n'})
+        run = pick(root, src("leaf"))
+        self.assertEqual(self.answer(run), [], "a file no part matches was picked as a suite")
+        self.assertIn(stray, run.stderr, "the test outside every part is not named on stderr")
+
+    def unparsable(self, broken, text):
+        root = plant({src("a"): LEAF, suite("a"): imports("a"), broken: text, "README.md": "x\n"})
+        got = self.answer(pick(root, src("a"), "README.md"))
+        self.assertIn("== README.md", got, "two paths got no == heading")
+        self.assertEqual(sorted(got[1:got.index("== README.md")]), sorted([suite("a"), broken]),
+                         "the unparsable suite is not beside the suite that names the file")
+        self.assertEqual(got[got.index("== README.md") + 1:], [broken], "the unparsable suite is not picked for every path")
+
+    def test_js_suite_that_does_not_parse_is_always_picked(self):
+        self.unparsable(suite("broken"), "const s = `never closed\n")
+
+    def test_shell_suite_that_does_not_parse_is_always_picked(self):
+        self.unparsable("tests/test_strictmode.sh", SH_HEAD + 'echo "never closed\n')
+
+    def test_no_node_says_all(self):
+        root = plant({src("a"): LEAF, suite("a"): imports("a")})
+        tools = tempfile.mkdtemp(dir=RUN_FOLDER)
+        for name in ("git", "sh"):
+            os.symlink(shutil.which(name), os.path.join(tools, name))
+        env = dict(ENV, PATH=tools)
+        self.assertIsNone(shutil.which("node", path=tools), "scope: node is still on PATH")
+        got = self.answer(pick(root, src("a"), env=env))
+        self.assertEqual(len(got), 1, "want one all: line alone, got %r" % got)
+        self.assertRegex(got[0], r"^all: \S", "want all: with a reason")
+
+    def test_many_paths_answer_as_one_by_one(self):
+        root = plant({src("a"): LEAF, src("b"): LEAF, suite("a"): imports("a"), suite("b"): imports("b"),
+                      "README.md": "x\n"})
+        paths = [src("b"), "README.md", src("a")]
+        want = []
+        for path in paths:
+            want += ["== " + path] + self.answer(pick(root, path))
+        self.assertEqual(want, ["== " + src("b"), suite("b"), "== README.md", "== " + src("a"), suite("a")],
+                         "scope: the single answers are wrong")
+        self.assertEqual(self.answer(pick(root, *paths)), want, "one call answers differently")
+
+    def test_root_is_the_working_folder_when_not_given(self):
+        root = plant({src("a"): LEAF, suite("a"): imports("a")})
+        self.assertEqual(self.answer(pick(None, src("a"), cwd=root)), [suite("a")])
+
+
+def table_case(row):
+    return lambda self: self.check(*row)
+
+
+for _name, _row in TABLE.items():
+    setattr(PickCase, "test_" + _name, table_case(_row))
+
+
+if __name__ == "__main__":
+    unittest.main()
