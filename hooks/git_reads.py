@@ -14,6 +14,7 @@ import functools
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -155,16 +156,119 @@ FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the sa
 FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
 
 
-def retry_lock_loss(args, run):
+def retry_lock_loss(args, run, where=None, time_left=None):
     """-> run(), a tuple (exit code, *output texts) of the git call whose words are `args`. A fetch that fails with "cannot lock ref" (another session
     fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
-    repeat. Any other failure, and a second lock loss, return as they are. The one home of that retry.
-    Cost: none on a run that loses no lock; else one more `git fetch` start and one pause."""
+    repeat. Any other failure returns as it is. The one home of that retry.
+    When the retry also fails on a lock file git names, and `where` (the folder the fetch ran in) is given, a dead lock is cleared
+    (`_clear_dead_ref_locks`: a killed git left it) and the fetch runs again, while a pass cleared one.
+    `time_left` gives the seconds a caller's deadline leaves: with none left, nothing is retried or cleared.
+    Cost: none on a run that loses no lock; one more `git fetch` start and one pause on a lost one. Processes are read
+    (`git_processes`) only after the second loss, and only for a lock that is empty and old enough."""
+    def lost(result):
+        return (args[:1] == ("fetch",) and result[0] and FETCH_LOCK_LOSS in "".join(result[1:])
+                and (time_left is None or time_left() > 0))
+
     result = run()
-    if args[:1] == ("fetch",) and result[0] and FETCH_LOCK_LOSS in "".join(result[1:]):
+    if lost(result):
         time.sleep(FETCH_LOCK_PAUSE)
         result = run()
+        tried = set()
+        # Ends with no count: each pass must remove a lock `tried` does not hold, and a lock made during the call is too young to remove.
+        while where is not None and lost(result) and _clear_dead_ref_locks(where, "".join(result[1:]), tried):
+            result = run()
     return result
+
+
+_REF_LOCK_NAMED = re.compile(r"Unable to create '(.+?\.lock)': File exists")
+_REPARSE_POINT = 0x400  # a Windows junction: lstat does not call it a link
+
+
+def _dead_lock_stat(common: str, path: str):
+    """`path`'s lstat when it may be a dead ref lock: under `common`/refs/remotes with no link on the way, a regular empty
+    file older than _nowindow.HANG_SECONDS_DEFAULT (a git silent and idle that long is stopped as hung, so it has no working
+    owner). None otherwise, and for any failed read."""
+    try:
+        REF_LOCK_DEAD_SECONDS = _nowindow.HANG_SECONDS_DEFAULT
+        parts, folder = [], path
+        while True:
+            folder, name = os.path.split(folder)
+            if not name:
+                return None
+            parts.insert(0, name)
+            if os.path.samefile(folder, common):
+                break
+        if parts[:2] != ["refs", "remotes"] or ".." in parts:
+            return None
+        for part in parts:
+            folder = os.path.join(folder, part)
+            info = os.lstat(folder)
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_POINT:
+                return None
+        if not stat.S_ISREG(info.st_mode) or info.st_size or time.time() - info.st_mtime <= REF_LOCK_DEAD_SECONDS:
+            return None
+        return info
+    except Exception:
+        return None
+
+
+def _may_be_held(processes, roots, mtime: float) -> bool:
+    """True when a git process of `processes` may hold a lock last written at `mtime`: it started no later, or at a time
+    not known, and it works in one of `roots`, or in a folder not known."""
+    for cwd, start in processes:
+        if start is not None and start > mtime:
+            continue
+        if cwd is None:
+            return True
+        folder = os.path.realpath(cwd)
+        for root in roots:
+            identity = _path_identity(root)
+            if identity is None and _folder_is_gone(root):
+                continue  # a worktree whose folder is gone, still registered
+            if _under_by_identity(folder, identity) is not False:
+                return True
+    return False
+
+
+def _clear_dead_ref_locks(where: str, said: str, tried: set) -> int:
+    """Remove each dead ref lock that git's output `said` names in the clone of `where`, and say so on stderr. -> the count
+    removed. `tried` holds the paths this call has tried, a failed remove too, so none is tried twice. Any failed read keeps the lock.
+    Only an ordinary clone is covered (a `.git` whose parent is a listed checkout): a submodule or a separate git folder
+    lists its git folder, not the working folder, so a git at work there would go unseen."""
+    cleared = 0
+    try:
+        common = git_common_dir(where)
+        checkouts = clone_checkouts(where)
+        if not common or checkouts is None or os.path.basename(common) != ".git":
+            return 0
+        parent = _path_identity(os.path.dirname(common))
+        if parent is None or parent not in map(_path_identity, checkouts):
+            return 0
+        processes = None
+        for named in dict.fromkeys(_REF_LOCK_NAMED.findall(said)):
+            path = os.path.abspath(os.path.join(where, named))
+            seen = None if path in tried else _dead_lock_stat(common, path)
+            if seen is None:
+                continue
+            if processes is None:
+                processes = git_processes()
+                if processes is None:
+                    break
+            if _may_be_held(processes, [common, *checkouts], seen.st_mtime):
+                continue
+            now = _dead_lock_stat(common, path)  # read again: another run may have cleared it, and a new git made one
+            if now is None or (now.st_ino, now.st_mtime_ns) != (seen.st_ino, seen.st_mtime_ns):
+                continue
+            tried.add(path)
+            try:
+                os.remove(path)
+            except OSError:
+                continue
+            cleared += 1
+            sys.stderr.write("ref-lock: cleared %s (empty, %d min old)\n" % (path, (time.time() - now.st_mtime) // 60))
+    except Exception:
+        pass  # a failed read keeps the lock: the fetch's own failure is what the caller reads
+    return cleared
 
 
 # Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
@@ -1243,6 +1347,265 @@ def _process_start_ms(pid: int):
         return calendar.timegm(parsed) * 1000
     except Exception:
         return PROCESS_START_UNREADABLE  # output that does not parse is not a death either
+
+
+def _process_cwd_lsof(pid: int):
+    """`lsof -a -p PID -d cwd -Fn`: one `n<path>` line for the cwd file descriptor alone (`-d
+    cwd`), `-a` ANDs that with `-p PID`. Exit code 1 with empty output means lsof found no such
+    fd (pid gone, or this read is not allowed to see it) -- unreadable, not a path."""
+    try:
+        answer = _nowindow.run(
+            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+            capture_output=True, text=True, timeout=10,  # time-pinned-ok: moved as it was, one per-pid cwd read
+        )
+    except Exception:
+        return None
+    if answer.returncode not in (0, 1):
+        return None
+    for line in answer.stdout.splitlines():
+        if line.startswith("n"):
+            return line[1:]
+    return None
+
+
+def _process_cwd_linux(pid: int):
+    """`/proc/PID/cwd` is a symlink to the process's cwd. A cwd whose directory has since been
+    unlinked reads back with a literal ` (deleted)` suffix, stripped here so the path still
+    matches the worktree it names: the process is still THERE, the directory entry is just
+    gone."""
+    try:
+        raw = os.readlink("/proc/%d/cwd" % pid)
+    except Exception:
+        return None
+    suffix = " (deleted)"
+    if raw.endswith(suffix):
+        raw = raw[: -len(suffix)]
+    return raw or None
+
+
+def _process_cwd_windows(pid: int):
+    """ponytail: the PEB offsets below are UNDOCUMENTED and 64-bit-process-only
+    (github.com/giampaolo/psutil/issues/51, github.com/raskrebs/sonar/pull/57). Any failure at
+    any step answers `None`, never a guess. Upgrade path: `psutil.Process(pid).cwd()` the day
+    this repository allows a third-party dependency; this function exists because the sweep is
+    stdlib+ctypes only.
+
+    `OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)` -> `NtQueryInformationProcess`
+    for the PEB address -> `ReadProcessMemory` of `PEB.ProcessParameters` (offset 0x20 on
+    64-bit) -> `ReadProcessMemory` of that struct's `CurrentDirectory.DosPath`, a
+    `UNICODE_STRING` (offset 0x38), whose `Buffer` is read once more for the actual text."""
+    import ctypes
+
+    PROCESS_QUERY_INFORMATION = 0x0400
+    PROCESS_VM_READ = 0x0010
+    kernel32 = ctypes.windll.kernel32
+    ntdll = ctypes.windll.ntdll
+
+    # Type every handle and pointer explicitly: ctypes assumes a 32-bit `c_int` for any argument
+    # or return value it is not told the type of, which truncates (going IN) or raises
+    # `OverflowError` (coming OUT) on a 64-bit PEB address or heap pointer.
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    ntdll.NtQueryInformationProcess.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p,
+    ]
+    kernel32.ReadProcessMemory.restype = ctypes.c_int
+    kernel32.ReadProcessMemory.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+    handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    if not handle:
+        return None
+    try:
+        class ProcessBasicInformation(ctypes.Structure):
+            _fields_ = [("Reserved1", ctypes.c_void_p), ("PebBaseAddress", ctypes.c_void_p),
+                        ("Reserved2", ctypes.c_void_p * 2), ("UniqueProcessId", ctypes.c_void_p),
+                        ("Reserved3", ctypes.c_void_p)]
+
+        pbi = ProcessBasicInformation()
+        status = ntdll.NtQueryInformationProcess(
+            handle, 0, ctypes.byref(pbi), ctypes.sizeof(pbi), None
+        )
+        if status != 0 or not pbi.PebBaseAddress:
+            return None
+
+        params_addr = ctypes.c_void_p()
+        ok = kernel32.ReadProcessMemory(
+            handle, ctypes.c_void_p(pbi.PebBaseAddress + 0x20), ctypes.byref(params_addr),
+            ctypes.sizeof(params_addr), None,
+        )
+        if not ok or not params_addr.value:
+            return None
+
+        class UnicodeString(ctypes.Structure):
+            _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort),
+                        ("Buffer", ctypes.c_void_p)]
+
+        current_directory = UnicodeString()
+        ok = kernel32.ReadProcessMemory(
+            handle, ctypes.c_void_p(params_addr.value + 0x38), ctypes.byref(current_directory),
+            ctypes.sizeof(current_directory), None,
+        )
+        if not ok or not current_directory.Buffer or current_directory.Length <= 0:
+            return None
+
+        text_buf = ctypes.create_unicode_buffer(current_directory.Length // 2)
+        ok = kernel32.ReadProcessMemory(
+            handle, ctypes.c_void_p(current_directory.Buffer), text_buf,
+            current_directory.Length, None,
+        )
+        if not ok:
+            return None
+        return text_buf.value or None
+    except Exception:
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _toolhelp_process_entries(names: bool = False):
+    """Every (pid, ppid) pair, or (pid, ppid, executable name) with `names`, on this machine right now, via one `CreateToolhelp32Snapshot`.
+    Empty (never `None`) when the snapshot itself could not be taken -- callers that need to
+    distinguish "empty" from "unreadable" wrap this, this generator itself just stops."""
+    import ctypes
+
+    class ProcessEntry32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong),
+            ("th32ProcessID", ctypes.c_ulong), ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
+            ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_char * 260),
+        ]
+
+    TH32CS_SNAPPROCESS = 0x00000002
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
+    kernel32.Process32First.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
+    kernel32.Process32Next.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    invalid_handle = (1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1  # INVALID_HANDLE_VALUE
+    if not snapshot or snapshot == invalid_handle:
+        return
+    try:
+        entry = ProcessEntry32()
+        entry.dwSize = ctypes.sizeof(ProcessEntry32)
+        if not kernel32.Process32First(snapshot, ctypes.byref(entry)):
+            return
+        while True:
+            row = (entry.th32ProcessID, entry.th32ParentProcessID)
+            yield row + (entry.szExeFile.decode("utf-8", "replace"),) if names else row
+            if not kernel32.Process32Next(snapshot, ctypes.byref(entry)):
+                return
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _process_cwd(pid: int):
+    """PID's working folder, or None when it could not be read."""
+    if sys.platform.startswith("win"):
+        return _process_cwd_windows(pid)
+    if sys.platform.startswith("linux"):
+        return _process_cwd_linux(pid)
+    return _process_cwd_lsof(pid)
+
+
+def _is_git_name(name: str) -> bool:
+    name = os.path.basename(name.strip()).lower()
+    if name.endswith(".exe"):
+        name = name[:-4]
+    return name == "git" or name.startswith("git-")
+
+
+def _git_pids():
+    """The pid of each live process that runs git or a `git-*` program, or None when the listing failed."""
+    try:
+        if sys.platform.startswith("win"):
+            rows = list(_toolhelp_process_entries(names=True))
+            return [pid for pid, _ppid, name in rows if _is_git_name(name)] if rows else None
+        if sys.platform.startswith("linux"):
+            pids = []
+            for entry in os.listdir("/proc"):
+                if entry.isdigit():
+                    try:
+                        with open("/proc/%s/comm" % entry, encoding="utf-8", errors="replace") as handle:
+                            if _is_git_name(handle.read()):
+                                pids.append(int(entry))
+                    except (FileNotFoundError, ProcessLookupError):
+                        continue  # it ended after the listing
+            return pids
+        answer = _nowindow.run(["ps", "-axo", "pid=,comm="], capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=10)  # time-pinned-ok: one process listing, and a stopped one keeps the lock
+        rows = [line.split(None, 1) for line in answer.stdout.splitlines()]
+        if answer.returncode != 0 or not rows:
+            return None
+        return [int(row[0]) for row in rows if len(row) == 2 and _is_git_name(row[1])]
+    except Exception:
+        return None
+
+
+def _named_git_dirs(pid: int, cwd):
+    """The git dirs on disk that PID names by `--git-dir`, with None for one that cannot be read for certain. Empty when it names
+    none. Windows has no cheap read of the arguments. The arguments are never printed or logged."""
+    git_dirs = []
+    try:
+        if sys.platform.startswith("win"):
+            return git_dirs
+        exact = sys.platform.startswith("linux")
+        if exact:
+            with open("/proc/%d/cmdline" % pid, "rb") as handle:
+                words = handle.read().decode("utf-8", "replace").split("\0")
+        else:  # `ps` joins the arguments with spaces, so a path that holds one reads as several words
+            words = _nowindow.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, encoding="utf-8",
+                                  errors="replace", timeout=5).stdout.rstrip("\n").split(" ")  # time-pinned-ok: one per-pid read
+        for at, word in enumerate(words):
+            if word != "--git-dir" and not word.startswith("--git-dir="):
+                continue
+            joined = word != "--git-dir"
+            value = word[len("--git-dir="):] if joined else words[at + 1]
+            if value[:1] in ('"', "'", "$"):
+                continue  # shell text inside a longer argument, such as a helper script's "$1": it names no folder
+            folder = os.path.join(cwd or "", value) if cwd or os.path.isabs(value) else ""
+            if exact:
+                if os.path.isdir(folder):
+                    git_dirs.append(folder)
+                continue
+            # certain: a git dir, and no join with the words that follow is a folder too
+            certain = os.path.isfile(os.path.join(folder, "HEAD"))
+            longer = folder
+            for more in words[at + (1 if joined else 2):]:
+                longer += " " + more
+                certain = certain and not os.path.isdir(longer)
+            git_dirs.append(folder if certain else None)
+    except Exception:
+        git_dirs.append(None)
+    return git_dirs
+
+
+def git_processes():
+    """[(folder or None, start in epoch seconds or None)] of each live git process, or None when they could not be listed.
+    A process has one more row for each git dir it names by `--git-dir`, with no folder when that one is not certain. Cost: one listing, then per git process
+    a start read, a folder read and, off Windows, an argument read."""
+    pids = _git_pids()
+    if pids is None:
+        return None
+    rows = []
+    for pid in pids:
+        started = _process_start_ms(pid)
+        if started is None:
+            continue  # it ended after the listing
+        start = None if started is PROCESS_START_UNREADABLE else started / 1000.0
+        cwd = _process_cwd(pid)
+        rows.append((cwd, start))
+        for named in _named_git_dirs(pid, cwd):
+            rows.append((named, start))
+    return rows
 
 
 def session_is_live(record):
