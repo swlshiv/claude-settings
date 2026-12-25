@@ -39,7 +39,7 @@ Spoken: button "claude-settings", "Shows your repos", expanded or not; dialog "Y
 
 - Pick the last repo (`waiting.repo`) before the first read, so no `/state` read goes out for the wrong repo.
 - `waiting.key` and `waiting.repo` are shared. Every other stored item gets the address on its key. The mockup does this in its storage stub.
-- Hide each control that needs a send from one list (`SENDS` in `page.html`), not one by one. The mockup hides only Send, Ask and Reply, by a CSS rule (`.nosend`). A sweep case in the page suite goes red on a missed control that its fixture draws; `.overturn`, `.undo` and `.readybox` are not among them.
+- Hide each control that needs a send from one list (`SENDS` in `page.html`), not one by one. The mockup hides only Send, Ask and Reply, by a CSS rule (`.nosend`). A sweep case in the page suite goes red on a missed button or form field that its fixture draws. It does not cover `.overturn`, `.undo`, `[id^='undo-']` or `.readybox`.
 - On the claude.ai page there is no `hostConfig`, so the header stays as it is today.
 
 ## Not checked

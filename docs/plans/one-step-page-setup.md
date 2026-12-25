@@ -1,6 +1,6 @@
 # Plan: one-step page setup for every repo
 
-Status: steps 1 to 5 built. Deployed: only the test page, a program older than steps 2 and 5. Step 8 is a change of its own, not on this branch. Steps 6, 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
+Status: steps 1 to 5 built. Deployed: only the test page, a program older than steps 2 and 5. Step 8 is PR 5852. Steps 6, 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
 
