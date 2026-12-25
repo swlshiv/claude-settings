@@ -109,7 +109,9 @@ Only the guard suite runs on any argument (`hooks/guard_stream.py` `_suite_stage
 Still open, one sentence each:
 
 - A subshell, `(python3 hooks/test_guard.py)`, is not read, so its whole-file run passes.
-- A wrapper, `bash -c '...'`, `sh -c '...'` or `cmd /c ...`, is not read, so its whole-file run passes.
+- A `cmd /c ...` wrapper is not read, so its whole-file run passes. `bash -c '...'` and `sh -c '...'` are read, also behind `red-run` and `compile-queue run`. A second `bash -c` inside that one is not read.
+- `pytest <folder>` and a script name held in a variable (`T=hooks/test_guard.py; python3 $T`) are not read, so their whole-file runs pass.
+- A wrapper script is read only from an interpreter word on. `python3 wrap.py bin/ci-job checks` passes.
 - `python3 -m unittest` with no module, which discovers the tests in a folder, is not read, so its run passes.
 - A shell loop over test files, `for f in lint/test_*.py; do python3 $f; done`, is not read, so its whole-file runs pass.
 - `bin/ci-job <job> --step "<a step that runs a long file>"` is not read: the file sits in `.github/workflows/checks.yml`, behind the step name, and the guard reads no workflow file. The run passes. Pick 3 bars it. `merge <N> --lane-lint` stays allowed on purpose.
