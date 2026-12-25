@@ -85,7 +85,7 @@ work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<secon
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
 saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
-A wrapped run's line holds `gentle=light` or `gentle=normal`, and `waits` counts each on its own line.
+A wrapped run's line holds `gentle=light` or `gentle=normal`, and `waits` counts both in one line.
 Every line ends with `prog=<name>`, what CMD was (`prog_name`): each program's file name, with the script, module, target or action word it
 ran (`make:test,pytest`), at most 3 of a chain and then `,+N`, at most 120 bytes, `-` when none can be named. No other argument is recorded,
 because an argument can hold a secret.
@@ -603,8 +603,8 @@ def cmd_waits():
         print("ran with no slot (no compile): %d" % no_slot)
     if to_ci:
         print("refused to CI (busy CPU): %d" % to_ci)
-    for mode in sorted(gentle):
-        print("ran gently (brake on %s): %d" % (mode, gentle[mode]))
+    if gentle:
+        print("ran gently: %s" % ", ".join("%s %d" % (mode, gentle[mode]) for mode in BUILD_PRIORITY if mode in gentle))
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))
@@ -1423,8 +1423,11 @@ def shows_a_simulator_test(cmd):
     if "xcodebuild" not in text and "sim-test" not in text:
         return False
     import guard_core
+    import guard_stream
     for command, rest in sim_commands(cmd):
         word = guard_core.basename(command)
+        if guard_core.basename(guard_stream._script_run([command, *rest], 0)) == "sim-test":  # `python3 sim-test`
+            return True
         if word in ("bash", "sh", "zsh") and rest:
             word, rest = guard_core.basename(rest[0]), rest[1:]
         elif word == "xcrun" and "xcodebuild" in rest:
