@@ -1,6 +1,6 @@
 # Concept: map
 
-Built from commit 512b412d2b9da3c68b4d4261ca321d3b1833f423
+Built from commit f2eea99415e843249cc7a9d5cb8a2c3ac4928396
 
 Map covers the plain-English code map in docs/map. Each member is a ruling or record that sets what docs/map/ holds, how the map checks keep it true, or where the map skill lives. A record whose rule shares the map check's grammar is listed whole. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -16,9 +16,9 @@ Map covers the plain-English code map in docs/map. Each member is a ruling or re
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 55ac79fd102e8e8029ecec5399f39dd1c858c1d3
+Built from store commit 8df26496ea1d7a9a8b0b219cbdf2684cffeebde2
 
-Built from records commit 512b412d2b9da3c68b4d4261ca321d3b1833f423
+Built from records commit f2eea99415e843249cc7a9d5cb8a2c3ac4928396
 
 - owner, 2026-11-11T11:35:00-06:00: `"i more or less don't understand what i've built and how well built it is as i care about how it acts in the front end but there's a fuckton of backend; yes i think build it -- let me know if that should be part of the standing artifact or no; unknown; it's not very pretty and i cant tell if its exhaustive, but for a temporal table i think it's fine as is for now"` — store r34, step owner-health-tab
 - record, 2026-10-30: Map facts are checked, ruling text: `Owner, 2026-10-30 16:09 CDT.` — map-facts-are-checked, no step
