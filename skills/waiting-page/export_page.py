@@ -35,9 +35,12 @@ in `item`), that answer's receipt and its sightings file only when an export wit
 item is already marked closed by an earlier export, and no account's latest export holds it open. An item waits while
 the page holds an answer tied to it. An arbiter ruling is never deleted, and a new one is copied; a fetched row with
 `arbiter: false` is no ruling. An export with no --account deletes nothing. The match is the doc key, never `n`.
-Another closed item the copy does not hold is copied only while the page holds its answer. A doc the fetch no longer lists stays (decision waiting-data-in-repo), but for one: an answer the copy holds for an item (keyed by its id,
-or naming it in `item`) that the fetch lists as open, and lists no more itself, leaves the copy, with or without
---account, so git never shows a withdrawn answer as saved. An item the fetch does not list keeps its answer. Each delete prints
+Another closed item the copy does not hold is copied only while the page holds its answer. A doc the fetch no longer lists
+stays (decision waiting-data-in-repo), but for one, in an export whose fetched `meta/page` holds `hosted: true` (the
+switch's own export): an answer the copy holds for an item (keyed by its id, or naming it in `item`) that the fetch lists
+as open, and lists no more itself, leaves the copy, with or without --account, so git, the store after the switch, never
+shows a withdrawn answer as saved. In every other export that answer stays: another account's copy of the page may lack
+it. An item the fetch does not list keeps its answer. Each delete prints
 `deleted <path>` before the verdict, the path relative to WAITING_DIR. A sightings file that cannot be read prints
 `sightings unknown: <path> ...`; its item is not deleted and the file is left as it was. These rules are the waiting
 page's: another role's `items` collection, and --rebuild or --merge with --collections, keep a closed doc.
@@ -205,7 +208,8 @@ ITEMS, ANSWERS, RECEIPTS = "items", "answers", "receipts"
 SIGHTINGS = "sightings"  # sightings/<item id>.json: {"open": [account labels whose latest export held the item open]}
 # A doc the fetch no longer lists stays: another account's page may still hold it open. An item whose own data says
 # closed leaves the copy, matched by its key, never its `n`, with its answer and receipt (decision
-# waiting-data-in-repo). An answer alone leaves when the page lists its item open and the answer no more.
+# waiting-data-in-repo). An answer alone leaves only in the
+# switch's own export (withdrawn_labels).
 KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
@@ -812,9 +816,13 @@ def copy_answers(have):
 
 
 def withdrawn_labels(docs, have):
-    """The labels of the answers the copy holds that the fetch lists no more while it lists their item open. An answer
-    names its item by its `item` field, else by its doc id."""
+    """The labels of the answers the copy holds that the fetch lists no more while it lists their item open, and only
+    when the fetched `meta/page` holds `hosted: true`: two accounts each hold a copy of the page, so a missing answer is
+    otherwise no proof that he took it back. An answer names its item by its `item` field, else by its doc id."""
     found = set()
+    page = docs.get("meta", {}).get("page")
+    if not isinstance(page, dict) or page.get("hosted") is not True:
+        return found
     for doc_id, data in copy_answers(have).items():
         named = data.get("item") if isinstance(data, dict) else None
         item = docs[ITEMS].get(named if isinstance(named, str) else doc_id)

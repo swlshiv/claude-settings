@@ -329,6 +329,10 @@ def apply(docs, writes):
         elif op == "set":
             data = dict(write["data"])
             stored = before[key[0]].get(key[1])
+            # switched() reads the key: a record branch without it takes no more writes from here
+            if key == ("meta", "page") and isinstance(stored, dict) and "hosted" in stored and "hosted" not in data:
+                raise Refused("shape", "this set of meta/page drops `hosted`, which would lock this writer out of the "
+                              "record branch: use `update`, or keep `hosted` in the data")
             if isinstance(stored, dict) and "dismissed" in stored:
                 data["dismissed"] = stored["dismissed"]
             found[key[1]] = data
