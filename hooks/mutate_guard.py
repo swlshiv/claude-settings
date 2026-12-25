@@ -5346,7 +5346,7 @@ WHOLE_TREE_SUITES = (
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
     "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
     "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
-    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/ci-hygiene/tests/test_test_pick_check.py", "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
 # The WHOLE_TREE_SUITES that no record under docs/ can turn red. testing/record_free.py keeps the list true, run daily by
