@@ -141,9 +141,14 @@ that names no step (open as lint/ruled_store.py open_entries reads it, no step a
 the ruling's id. An unreadable store, or no named checkout, reads one unknown entry.
 
 The upkeep row "notes expired or undated" (notes_summary) counts the note files of the checkout whose last Seen date is
-over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen date, and prints the split and the oldest
-expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
-unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
+over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen date, plus those that name a path that is
+gone or a line past a file's end (STALE003 and STALE004 as lint/stale_cites.py scan_tree reads them), each note once. It
+prints the expired and undated split with the oldest expired slug, then the gone count, "name a path that is gone: need a fix
+or a re-date", with the GONE_OLDEST oldest slugs. A note is tracked, not solved: the row lists candidates, and deletes and
+re-dates nothing. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout,
+reads unknown; a gone-path read that cannot run adds an unknown clause and keeps the counts. Cost: one folder listing and
+one file read per note, plus one scan_tree read of the note folder (a `git ls-tree` start, and a `git cat-file` start only
+when a cite asks for the ignore file), inside the build; no file written.
 
 The "untouched" row lists each step while there are STALE_LIST_MAX or fewer. Over that it prints a line per phase (the
 STALE_PHASES with most steps, the rest folded into one line), each with its count and its STALE_OLDEST oldest steps and their
@@ -151,8 +156,12 @@ age in days (stale_by_phase). The age is updatedAt, which a bulk triage edit res
 no read beyond the steps the row already reads; no process start, no file written.
 
 The upkeep row "open debts" (debts_summary) counts the debt files of the checkout and prints `next: <slug>`, the slug that
-`lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
-listing and one file read per debt, inside the build; no process start, no file written.
+`lint/check_record_slugs.py --next-debt` names (open_debts and next_debt), then the count of debts that name a path that is
+gone or a line past a file's end, with the GONE_OLDEST oldest slugs. A gone path inside a debt's Retire paragraph
+(check_debt_retire.retire_span) is skipped, since a Retire test may be still to be written. The row deletes and re-dates
+nothing and never changes the exit code. Cost: one folder listing and one file read per debt, plus one scan_tree read of the
+debt folders (a `git ls-tree` start, and a `git cat-file` start only when a cite asks for the ignore file), inside the build;
+no file written.
 
 The upkeep row "done without check" names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
@@ -333,6 +342,8 @@ try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
     import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
+    import check_debt_retire  # noqa: E402  the one home of the Retire paragraph's lines (lint/check_debt_retire.py)
+    import stale_cites  # noqa: E402  the one home of the dead-path and line-anchor read (lint/stale_cites.py)
     import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
@@ -2128,20 +2139,97 @@ def summary_row(count, detail):
     return row
 
 
+GONE_WORDS = "name a path that is gone: need a fix or a re-date"
+GONE_OLDEST = 3  # the oldest slugs a gone clause names; the count leads the clause
+
+
+def gone_references(repo, folders):
+    """{path: [(line, code)]}: for each tracked Markdown file under `folders` whose text in the checkout `repo` names a path
+    that is gone (STALE003) or a line past its file's end (STALE004), the lines and codes, as stale_cites.scan_tree reads
+    them (the one home of the path test). The tracked set is HEAD's; the text is the checkout's files. It reads only; the
+    folder change is undone before it returns. Raises stale_cites.Unknown or OSError when the read cannot run."""
+    here = os.getcwd()
+    os.chdir(repo)  # scan_tree reads git and the exclusion file from the current folder
+    try:
+        found, _ = stale_cites.scan_tree("HEAD", tuple(f.rstrip("/") + "/" for f in folders), root=str(repo))
+    finally:
+        os.chdir(here)
+    out = {}
+    for (path, number, code) in found:
+        out.setdefault(path, []).append((number, code))
+    return out
+
+
+def gone_clause(slugs, dates):
+    """The detail clause for the records in `slugs` (those naming a path that is gone): their count, the words, and the
+    GONE_OLDEST oldest by their Seen date in `dates` (a record with no date after the dated ones, then by slug)."""
+    oldest = sorted(slugs, key=lambda k: (dates.get(k) is None, dates.get(k) or datetime.date.max, k))[:GONE_OLDEST]
+    return "%d %s (oldest: %s)" % (len(slugs), GONE_WORDS, ", ".join(oldest))
+
+
+def retire_lines_of(repo, path):
+    """The 1-based line numbers of the Retire paragraph of the debt file `path` in the checkout: a path named there may be a
+    test still to be written, so it is no dead reference."""
+    with open(os.path.join(repo, *path.split("/")), encoding="utf-8", errors="replace") as handle:
+        lines = handle.read().splitlines()
+    start, stop = check_debt_retire.retire_span(lines)
+    return set(range(start + 1, stop + 1))
+
+
+def gone_notes(repo, folder):
+    """The slugs of the notes in `folder` that name a gone path or line. Raises as gone_references does."""
+    return sorted(p.rsplit("/", 1)[-1][:-3] for p in gone_references(repo, [folder])
+                  if p.rpartition("/")[0] == folder.rstrip("/") and p.endswith(".md") and p.rsplit("/", 1)[-1] != check_record_slugs.NOTE_README)
+
+
+def gone_debts(repo):
+    """The slugs of the debt files that name a gone path or line outside their Retire paragraph (a gone path inside it is
+    skipped; a line past a file's end counts wherever it sits). Raises as gone_references does."""
+    is_debt = check_record_slugs.debt_file(str(repo))
+    found = gone_references(repo, check_record_slugs.debt_dirs(str(repo)))
+    slugs = []
+    for path, hits in found.items():
+        if not is_debt(path):
+            continue
+        skip = retire_lines_of(repo, path) if any(code == "STALE003" for _, code in hits) else set()
+        if any(code != "STALE003" or number not in skip for number, code in hits):
+            slugs.append(path.rsplit("/", 1)[-1][:-3])
+    return sorted(slugs)
+
+
+def unknown_gone(err):
+    return "unknown (names of gone paths could not be read: %s)" % " ".join(str(err).split())[:80]
+
+
 def notes_summary(repo):
     """(count, detail) of the upkeep row NOTES_ROW: the note files of the checkout whose last Seen date is over 30 days
-    old, and those with no valid Seen date (decision notes-sightings-expiry). The count is both added; the detail names the
-    split and the oldest expired note. One listing and one read per note, inside the build; it writes nothing."""
+    old, those with no valid Seen date (decision notes-sightings-expiry), and those that name a path that is gone or a line
+    past a file's end (gone_notes). The count is the notes in any of the three, each once; the detail names the expired
+    and undated split with the oldest expired note, then the gone clause with its oldest slugs. The row lists no note per
+    line, deletes and re-dates nothing, and never changes the exit code. One listing and one read per note, plus one
+    scan_tree read of the note folder (one `git ls-tree` start, one `git cat-file` start only when a path ask needs
+    the ignore file), inside the build; it writes nothing."""
     if repo is None:
         return 1, "unknown (the checkout was not named)"
     try:
-        expired, undated = check_record_slugs.expired_notes(repo, check_record_slugs.today())
+        dated = check_record_slugs.note_dates(repo)
+        expired, undated = check_record_slugs.split_notes(dated, check_record_slugs.today())
+        dates = dict(dated)
     except (check_record_slugs.layout.LayoutError, OSError, ValueError):  # a layout fault is named by the checks that own it
         return 1, "unknown (the note folder could not be read)"
-    if not expired and not undated:
-        return 0, ""
-    oldest = " (%s)" % min(expired)[1] if expired else ""
-    return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
+    parts = []
+    if expired or undated:
+        oldest = " (%s)" % min(expired)[1] if expired else ""
+        parts.append("%d expired%s, %d undated" % (len(expired), oldest, len(undated)))
+    gone = []
+    try:
+        gone = gone_notes(repo, check_record_slugs.note_dir(str(repo)))
+    except (stale_cites.Unknown, check_record_slugs.layout.LayoutError, OSError, ValueError) as err:
+        parts.append(unknown_gone(err))
+    if gone:
+        parts.append(gone_clause(gone, dates))
+    count = len({s for _, s in expired} | set(undated) | set(gone))
+    return count, "; ".join(parts)
 
 
 def stale_by_phase(stale, ages, steps):
@@ -2169,16 +2257,28 @@ DEBTS_ROW = "open debts"
 
 
 def debts_summary(repo):
-    """(count, detail) of the upkeep row DEBTS_ROW: the debt files of the checkout, and `next: <slug>`, the debt that
-    `check_record_slugs.py --next-debt` names (open_debts and next_debt, the one home). One listing and one read per
-    debt, inside the build; it writes nothing."""
+    """(count, detail) of the upkeep row DEBTS_ROW: the debt files of the checkout, `next: <slug>`, the debt that
+    `check_record_slugs.py --next-debt` names (open_debts and next_debt, the one home), and the debts that name a path that
+    is gone (gone_debts: a gone path inside a Retire paragraph is skipped) with their oldest slugs. The count is every debt
+    file. The row deletes and re-dates nothing and never changes the exit code. One listing and one read per debt, plus one
+    scan_tree read of the debt folders, inside the build; it writes nothing."""
     if repo is None:
         return 1, "unknown (the checkout was not named)"
     try:
         found = check_record_slugs.open_debts(repo)
-        return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
     except (check_record_slugs.layout.LayoutError, OSError, ValueError):
         return 1, "unknown (the debt folder could not be read)"
+    if not found:
+        return 0, ""
+    parts = ["next: " + check_record_slugs.next_debt(repo, found)]
+    try:
+        gone = gone_debts(repo)
+    except (stale_cites.Unknown, check_record_slugs.layout.LayoutError, OSError, ValueError) as err:
+        parts.append(unknown_gone(err))
+    else:
+        if gone:
+            parts.append(gone_clause(gone, {slug: date for slug, _, date in found}))
+    return len(found), "; ".join(parts)
 
 
 SPOT_CHECK_ROW = "test spot check"

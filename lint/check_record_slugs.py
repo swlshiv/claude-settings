@@ -274,26 +274,41 @@ def parse_seen(text):
     return (date, count) if count >= 1 else None
 
 
-def expired_notes(root, now):
-    """([(date, slug)] expired, [slug] undated) for the note files in the note folder of the checkout `root`, each in slug
-    order, from one listing and one read of each note. A note expires when `now` is more than SEEN_EXPIRY_DAYS after its
-    last valid Seen date (decision notes-sightings-expiry). A note with no valid Seen field is undated: it is listed
-    apart and never expired, because it holds no sighting date to judge. Both lists are empty when the folder is absent.
-    Raises layout.LayoutError when the layout cannot be read."""
+def note_dates(root):
+    """[(slug, last valid Seen date or None)] for the note files in the note folder of the checkout `root`, in slug order,
+    from one listing and one read of each note. Empty when the folder is absent. Raises layout.LayoutError when the layout
+    cannot be read."""
     base = os.path.join(root, *note_dir(root).strip("/").split("/"))
     if not os.path.isdir(base):
-        return [], []
-    expired, undated = [], []
+        return []
+    out = []
     for name in sorted(os.listdir(base)):
         if not name.endswith(".md") or name == NOTE_README:
             continue
         with open(os.path.join(base, name), encoding="utf-8", errors="replace") as handle:
             seen = parse_seen(note_text(handle.read().splitlines()))
-        if seen is None:
-            undated.append(name[:-3])
-        elif (now - seen[0]).days > SEEN_EXPIRY_DAYS:
-            expired.append((seen[0], name[:-3]))
+        out.append((name[:-3], seen[0] if seen else None))
+    return out
+
+
+def split_notes(dated, now):
+    """([(date, slug)] expired, [slug] undated) of `dated`, a read of note_dates, each in slug order. A note expires when
+    `now` is more than SEEN_EXPIRY_DAYS after its last valid Seen date (decision notes-sightings-expiry). A note with no
+    valid Seen field is undated: it is listed apart and never expired, because it holds no sighting date to judge."""
+    expired, undated = [], []
+    for slug, date in dated:
+        if date is None:
+            undated.append(slug)
+        elif (now - date).days > SEEN_EXPIRY_DAYS:
+            expired.append((date, slug))
     return expired, undated
+
+
+def expired_notes(root, now):
+    """([(date, slug)] expired, [slug] undated) for the note files in the note folder of the checkout `root`, from one
+    listing and one read of each note (note_dates, split_notes). Both lists are empty when the folder is absent. Raises
+    layout.LayoutError when the layout cannot be read."""
+    return split_notes(note_dates(root), now)
 
 
 def seen_problem(text, now, added=True, floor=0, kept=False):

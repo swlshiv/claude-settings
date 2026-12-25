@@ -62,16 +62,23 @@ class Finding:
         return "Finding(%r, %r)" % (self.slug, self.kind)
 
 
+def retire_span(lines):
+    """(start, stop) of the Retire paragraph in `lines`, as indexes with stop past the last line: the marker line and the
+    lines after it, up to a blank line or the next marker. (0, 0) when the debt has none."""
+    retire, any_marker = records.marker("Retire"), records.marker()
+    start = None
+    for i, line in enumerate(lines):
+        if start is not None and (not line.strip() or any_marker.match(line)):
+            return start, i
+        if start is None and retire.match(line):
+            start = i
+    return (0, 0) if start is None else (start, len(lines))
+
+
 def retire_text(lines):
     """The Retire paragraph of a debt: its marker line and the lines after it, up to a blank line or the next marker."""
-    retire, any_marker = records.marker("Retire"), records.marker()
-    out = []
-    for line in lines:
-        if out and (not line.strip() or any_marker.match(line)):
-            break
-        if out or retire.match(line):
-            out.append(line)
-    return " ".join(" ".join(out).split())
+    start, stop = retire_span(lines)
+    return " ".join(" ".join(lines[start:stop]).split())
 
 
 def split_span(span):

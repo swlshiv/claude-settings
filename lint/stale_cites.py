@@ -152,7 +152,9 @@ A range whose merge-base or diff failed adds starts to tell the cause apart, an 
 three; a base with a first-parent suffix adds a `rev-list`, so five and four; the root form `HEAD~1..HEAD` five (its
 three-dot form six); a passing run adds none.
 A --tree run starts one python3, then git rev-parse, ls-tree and one cat-file --batch. It reads each tracked .md
-once, and each file a line anchor names once more, even when that file is a .md. It writes no file and prints no report. The off-tree page test reads the root
+once, and each file a line anchor names once more, even when that file is a .md. `scan_tree(rev, only, root)` (the roadmap
+build's notes and debts rows) reads just the .md files under the `only` prefixes, from the checkout folder `root` when
+given: no cat-file read of them, and a tracked file the checkout lacks is skipped. It writes no file and prints no report. The off-tree page test reads the root
 .gitignore blob once through that same `cat-file`, only when a dead cite or a removed path is a .md, so it starts no process.
 """
 import argparse
@@ -1622,8 +1624,11 @@ def markdown_files(entries, excludes):
     return [p for p in file_paths(entries) if governed(p, excludes)]
 
 
-def read_markdown(batch, rev, md):
+def read_markdown(batch, rev, md, missing=None):
+    """The text of a tracked .md file; `missing` is what a file that cannot be read gives, and None raises Unknown."""
     blob = batch.get("%s:%s" % (rev, md))
+    if blob is None and missing is not None:
+        return missing
     if blob is None:
         raise Unknown("%s is in the tree at %s but cannot be read" % (md, rev))
     return blob.decode("utf-8", "replace").replace("\r\n", "\n")  # a bad byte is U+FFFD, never a skip
@@ -1841,8 +1846,27 @@ def line_count(data):
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
-def scan_tree(rev):
-    """(found, unknowns) for every tracked Markdown line at rev: STALE003 dead path cites, STALE004 bad anchors."""
+class DiskReader:
+    """BlobReader's `get`, for the working tree under `root`: the bytes of a file, or None when the file is not there
+    (a tracked file deleted in the checkout). A spec is `<rev>:<path>`, as BlobReader reads it."""
+
+    def __init__(self, root, rev):
+        self.root, self.rev = root, rev
+
+    def get(self, spec):
+        try:
+            with open(os.path.join(self.root, *spec[len(self.rev) + 1:].split("/")), "rb") as handle:
+                return handle.read()
+        except OSError:
+            return None
+
+
+def scan_tree(rev, only=(), root=None):
+    """(found, unknowns) for every tracked Markdown line at rev: STALE003 dead path cites, STALE004 bad anchors.
+    `only` is a tuple of path prefixes: given, just the Markdown files under one of them are read for cites, while the
+    tracked set that decides whether a path is gone is still the whole tree. `root` is a checkout folder: given, each
+    Markdown file and each anchored file is read from it, not from git, which is much cheaper for many files; a tracked
+    file the checkout no longer holds is then skipped, not unknown."""
     found = {}
     entries = tracked_entries(rev)
     files = {p for _, p in entries}
@@ -1851,16 +1875,17 @@ def scan_tree(rev):
     by_name = {}
     for p in sorted(files):
         by_name.setdefault(p.rsplit("/", 1)[-1], []).append(p)
-    mds = markdown_files(entries, exclude_patterns("."))
+    mds = [m for m in markdown_files(entries, exclude_patterns(".")) if not only or m.startswith(tuple(only))]
     batch = BlobReader()
     off_tree = off_tree_pages(batch, rev)
     regular = set(file_paths(entries))
     counts = {}  # tracked file -> its line count, read once
+    reader = batch if root is None else DiskReader(root, rev)
 
     def lines_of(path):
         if path not in counts:
-            data = batch.get("%s:%s" % (rev, path))
-            if data is None and path in regular:  # listed as a file, so a missing blob is a read that could not run
+            data = reader.get("%s:%s" % (rev, path))
+            if data is None and path in regular and root is None:  # listed as a file, so a missing blob is a read that could not run
                 raise Unknown("%s is in the tree at %s but cannot be read" % (path, rev))
             counts[path] = line_count(data) if data is not None else None
         return counts[path]
@@ -1868,7 +1893,7 @@ def scan_tree(rev):
     try:
         for md in mds:
             folder = posixpath.dirname(md)
-            for number, line in enumerate(read_markdown(batch, rev, md).split("\n"), 1):
+            for number, line in enumerate(read_markdown(reader, rev, md, "" if root else None).split("\n"), 1):
                 if "/" not in line:
                     continue
                 off = disabled(line) if "ste-disable-line" in line else set()
