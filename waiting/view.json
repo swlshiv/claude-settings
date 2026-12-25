@@ -911,55 +911,6 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
-    "build-new-title-shape-now": {
-      "added": "2026-12-25T09:55:30Z",
-      "alone": true,
-      "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): should the lane build now, although you have not yet said yes to its six kind words or to when a title changes?\nBased on (ruling): you set a 35 character cap at 03:40, and the colon and full role names at 03:46 CST Dec 25\nBased on (assumed): UX, Feat, Fix, Plumb, Rule and Docs cover the kinds of work you want to see\nDeparts from: main titles read repo and words, up to 40 characters \u2014 they read repo, kind and words, up to 35, and change only when you send a message or a pull request opens or merges\nWaiting on: the title build; the title lane acts next",
-      "home": "session-title-shape",
-      "kind": "decision",
-      "n": 1400,
-      "options": [
-        {
-          "gain": "You get the new shape, fewer word changes and no pull request numbers.",
-          "how": "The lane builds the new shape with those six words.",
-          "id": "build",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Long role names leave little room for words."
-        },
-        {
-          "gain": "You can change the words or the shape before any code is written.",
-          "how": "The lane writes no code until you settle the words and timing.",
-          "id": "hold",
-          "key": "b",
-          "label": "No",
-          "lose": "Titles stay as they are today."
-        }
-      ],
-      "port": false,
-      "rank": 33,
-      "rankAt": "2026-12-25T09:55:30Z",
-      "rankWhy": "The title lane waits on this before it writes code.",
-      "recommended": "a",
-      "ref": "step:session-title-shape, the new session title shape",
-      "repo": "swlshiv/claude-settings",
-      "short": "Build title shape",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "hold",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Build the new session title shape now?",
-      "why": "Everything you have ruled on the shape is in it."
-    },
     "ci-checkout-fetch-60s": {
       "added": "2026-12-25T08:44:20Z",
       "alone": true,

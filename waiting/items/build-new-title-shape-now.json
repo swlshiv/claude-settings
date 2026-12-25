@@ -1,7 +1,8 @@
 {
   "added": "2026-12-25T09:55:30Z",
   "alone": true,
-  "context": "Goal: titles you can read at a glance in your session list\nProblem (goal): should the lane build now, although you have not yet said yes to its six kind words or to when a title changes?\nBased on (ruling): you set a 35 character cap at 03:40, and the colon and full role names at 03:46 CST Dec 25\nBased on (assumed): UX, Feat, Fix, Plumb, Rule and Docs cover the kinds of work you want to see\nDeparts from: main titles read repo and words, up to 40 characters \u2014 they read repo, kind and words, up to 35, and change only when you send a message or a pull request opens or merges\nWaiting on: the title build; the title lane acts next",
+  "closed": "2026-12-25T10:07:45Z",
+  "context": "Answered in the title lane's chat at 04:06 CST Dec 25, relayed by that lane: \"granted\". The lane title-shape now builds it.",
   "home": "session-title-shape",
   "kind": "decision",
   "n": 1400,
@@ -43,7 +44,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Build the new session title shape now?",
   "why": "Everything you have ruled on the shape is in it."
 }
