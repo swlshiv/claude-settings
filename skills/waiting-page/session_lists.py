@@ -104,11 +104,11 @@ def _events(path, collections):
                 verb = _transcript.tool_verb(name)
                 result = results.get(use.get("id"))
                 failed = bool(result and result.get("is_error"))
-                if verb == LIST_VERB:
+                if verb == LIST_VERB and _transcript.is_page_call(name, tool_input):
                     if tool_input.get("collection") not in collections:
                         continue
                     texts = None if failed or result is None else _result_texts(result)
-                elif (not failed and (verb or name.startswith(_transcript.ARTIFACT_DATA))
+                elif (not failed and _transcript.is_page_call(name, tool_input)
                       and _transcript.exported_write(tool_input, collections, verb)):
                     verb, texts = None, None
                 else:

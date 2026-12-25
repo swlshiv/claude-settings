@@ -15,7 +15,7 @@ import sys
 
 
 def _shared_names():
-    """hooks/shared_names.py beside this file, the one home of CLAUDE_ARTIFACTS_DB and `checkin_tool`; None when it cannot
+    """hooks/shared_names.py beside this file, the one home of the page tool names and `checkin_tool`; None when it cannot
     be read. Loaded by path under a private name, with no sys.path entry: a `shared_names` this import registered would win
     over the stamped guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
@@ -24,13 +24,20 @@ def _shared_names():
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
-    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call and no check-in
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no mcp db call and no check-in
         sys.stderr.write("_transcript: cannot read hooks/shared_names.py: %s\n" % error)
         return None
 
 
 _SHARED_NAMES = _shared_names()
 CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
+DATA_TOOL = getattr(_SHARED_NAMES, "DATA_TOOL", "ArtifactData")
+_PAGE_HOOK_TOOLS = getattr(_SHARED_NAMES, "PAGE_HOOK_TOOLS", ())
+_PAGE_DB_READS = getattr(_SHARED_NAMES, "PAGE_DB_READS", ())
+_PAGE_DB_WRITES = getattr(_SHARED_NAMES, "PAGE_DB_WRITES", ())
+_page_db_method = getattr(_SHARED_NAMES, "page_db_method", lambda name: None)
+# With no readable shared_names, only the desktop tool is still a page call.
+is_page_call = getattr(_SHARED_NAMES, "is_page_call", lambda name, inp: name in (DATA_TOOL, "mcp__" + DATA_TOOL))
 _checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
@@ -45,8 +52,6 @@ def send_remedy():
 DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session
 DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its session holds the message and has not run it
-# The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
-ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "write_files", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
@@ -745,23 +750,23 @@ def _in_items(d):
 
 
 def tool_verb(name):
-    """The verb in a claude-artifacts db tool name (db_get gives get, db_write gives write), else None.
+    """The method in any server's db tool name (db_get gives get, db_write gives write), else None.
     read_artifact and every other tool name give None."""
-    name = name if isinstance(name, str) else ""
-    if not CLAUDE_ARTIFACTS_DB or not name.startswith(CLAUDE_ARTIFACTS_DB):
-        return None
-    return name[len(CLAUDE_ARTIFACTS_DB):] or None
+    return _page_db_method(name)
 
 
 def as_artifact_data(name, inp):
     """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
-    a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
+    a tool call. A db_write of any server (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_write_files (`slug` and `files`, each `{op, path, file_path, ifVersion}`) is the
     same batch with no data: the data sits in the files. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
-    call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
+    call, a db_get included, and a call that already carries a url or an action, comes back as it is, save that
+    mcp__ArtifactData is named ArtifactData. It never raises."""
+    if name == "mcp__" + DATA_TOOL:
+        return DATA_TOOL, inp
     verb = tool_verb(name)
     if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
@@ -783,7 +788,76 @@ def as_artifact_data(name, inp):
     else:
         shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
                       action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
-    return ARTIFACT_DATA[0], shaped
+    return DATA_TOOL, shaped
+
+
+DESKTOP_ACTIONS = _PAGE_DB_READS + ("set", "update", "str_replace", "delete", "batch")
+WRITE_OPS = ("set", "merge", "update", "delete")
+
+
+def page_call_is_read(name, inp):
+    """True for a page database call that is a known read."""
+    method = _page_db_method(name)
+    if method is None:
+        return isinstance(inp, dict) and inp.get("action") in _PAGE_DB_READS
+    return method in _PAGE_DB_READS
+
+
+def written_docs(inp):
+    """The `collection/doc_id` paths that a page write's input names, mapped or as sent."""
+    entries = next((inp[key] for key in ("writes", "ops", "files") if isinstance(inp.get(key), list)), [inp])
+    return {str(e.get("path") or "%s/%s" % (e.get("collection"), e.get("doc_id"))) for e in entries if isinstance(e, dict)}
+
+
+def _path_problem(path):
+    parts = path.split("/") if isinstance(path, str) else []
+    return "" if len(parts) >= 2 and all(parts) else "a `path` that is not `collection/doc_id`"
+
+
+def page_call_problem(name, inp):
+    """"" or the short text of what the checks cannot read in a page database call (rule page-call-unread). A known
+    read, a call that is no page database call and an unknown extra key are never a problem. The Stop readers never
+    call it: they read old transcripts."""
+    if not isinstance(inp, dict) or not is_page_call(name, inp):
+        return ""
+    method = _page_db_method(name)
+    if method is None:
+        action = inp.get("action")
+        if action not in DESKTOP_ACTIONS:
+            return "the action %.40r is unknown" % (action,)
+        writes = inp.get("writes")
+        if action == "batch" and not (isinstance(writes, list) and all(isinstance(w, dict) for w in writes)):
+            return "`writes` is no list of objects"
+        return ""
+    if method in _PAGE_DB_READS:
+        return ""
+    if method not in _PAGE_DB_WRITES:
+        return "the method db_%.40s is unknown" % method
+    if not (isinstance(inp.get("slug"), str) and inp["slug"]):
+        return "no `slug`"
+    for key in ("url", "action"):
+        if key in inp:
+            return "a stray `%s` key" % key
+    if method in ("str_replace", "delete"):
+        if method == "str_replace" and not all(isinstance(inp.get(k), str) for k in ("field", "new_str")):
+            return "`field` or `new_str` is no string"
+        return _path_problem(inp.get("path"))
+    key = "ops" if method == "write" else "files"
+    entries = inp.get(key)
+    if not isinstance(entries, list):
+        return "`%s` is not a list" % key
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return "an entry of `%s` is no object" % key
+        op = entry.get("op")
+        if op not in WRITE_OPS:
+            return "the op %.40r is unknown" % (op,)
+        problem = _path_problem(entry.get("path"))
+        if problem:
+            return problem
+        if method == "write" and op != "delete" and not isinstance(entry.get("data"), dict):
+            return "`data` is no object"
+    return ""
 
 
 def _split_path(path):
@@ -805,7 +879,7 @@ def exported_write(inp, collections, verb=None):
     copy exports: named by `collection`, or by a `doc_id` or `path` of the form `<collection>/...`. A batch names
     its collections in its `writes`, one per op. A write that names no collection is no write, since the schema
     requires one outside a batch. `delete` is counted here and in no shared list.
-    A claude-artifacts tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
+    A db tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
     count, db_get, db_list and db_query do not. The one home of the test, for the export check and session_lists.py."""
     if verb is not None:
         if verb not in SHAPED_TOOL_VERBS:
@@ -1027,7 +1101,7 @@ def _page_reads(records):
             continue
         for use in tool_uses(rec):
             inp = use.get("input")
-            if (str(use.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict)
+            if (is_page_call(use.get("name"), inp) and isinstance(inp, dict)
                     and tool_verb(use.get("name")) is None and inp.get("action") == "get"
                     and (inp.get("path") == "meta/page"
                          or (inp.get("collection") == "meta" and inp.get("doc_id") == "page"))):

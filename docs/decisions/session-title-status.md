@@ -66,7 +66,7 @@ Roles. The role words are `coo` (coordinator), `triage` and `consultant`. A sess
 
 Repo names. The short names have one home, in `hooks/title_status.py`: claude-settings `cs`, degen `dg`, banchi `bc`, home `ha`, mailaudit `ma`. An unnamed repo takes the first letter of each of its first two words, split on `-`, `_`, `.` or `,`. A one-word name takes its first two letters. (Pick.) A derived name that equals a table value takes a number, such as `ma2`. (Pick.) A test over `docs/children.txt` (`lint/children.py`) goes red when two registered repos with no short name clash. It asks for rows such as `de1` and `de2`.
 
-The hook does not work out the repo from folders. In a cloud session whose start folder is a parent of two clones, that fails. The printed line carries the short-name rows and the rule. The session fills in `<repo>` for the repo its work is in. It keeps the repo the title has, unless the work moved.
+The hook does not work out the repo from folders. In a cloud session whose start folder is a parent of two clones, that fails. The full printed line carries the short-name rows and the rule. The short line does not. The full line tells the session to fill in `<repo>` for the repo its work is in, and to keep the repo the title has unless the work moved.
 
 ## When a title changes
 
@@ -74,7 +74,7 @@ The hook does not work out the repo from folders. In a cloud session whose start
 - The other codes are set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
 - The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `W8` and `fin` change when the work changes. `park` changes when he lifts the hold.
 - A session renames itself when its code, or what its words say, is no longer true.
-- A message that no person typed, such as a CI event, a check-in or another session's message, ends no code and lowers none, and prints no title line.
+- A message that no person typed, such as a CI event, a check-in or another session's message, ends no code and lowers none. It prints no title line, except in two cases (see Limits).
 - `fin` only when no work is left. A merge does not show that by itself.
 - A turn that needs no other tool skips `bz`. A desktop session with no title yet still gets the start line.
 
@@ -87,7 +87,7 @@ No rules file carries the codes. A printed line does:
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
 
-Under a title that already has the form, a line gives the form and the codes only. Otherwise it gives the full rules (`rules` in `hooks/title_status.py`).
+Under a title that already has the form, the typed-message, next-step box and Stop lines give the form and the codes only. The `rev`, `mq` and `fin` lines pass no old title, so they always give the full rules (`rules` in `hooks/title_status.py`).
 
 `park` and `W8` have no signal. The session sets them from the list that each printed line carries.
 
@@ -137,8 +137,9 @@ These are the lane's picks. The owner did not rule them.
 - A check-in the session set, with a text under 20 characters, can still end `!!` or `??`, or print a title check: it is too short to match.
 - When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 - A stale `bz` can stay after an interrupted or limit-ended turn.
-- A message no person typed, such as a CI event, a check-in or another session's message, prints no title line. So the turn it starts gets no line that asks for `bz`, and it may not set `bz`. The Stop backstop (Backstop section) still catches a `bz` that is set at the stop.
+- A message no person typed prints no title line, except in two cases. (1) A peer message that starts "Another Claude session sent a message:" and is followed by a cross-session-message tag prints one. Under `??` or `!!`, that line is the rename that drops the code. Whether the harness sends that form is unmeasured (the open debt on other notices saved to the mailbox). (2) A send_later check-in whose call is older than the transcript tail prints a title check (see the check-in bullet above). A turn that such a message starts gets no `bz` line, except in those two cases. The Stop backstop (Backstop section) still catches a `bz` that is set at the stop.
 - Two unlisted, unregistered repos can show the same short name. The children test checks only registered repos.
+- The short line (new-form title) lists the codes without their meanings, so a session that has seen only short lines has no meaning for `park` or `W8` in context.
 
 ## Cost
 

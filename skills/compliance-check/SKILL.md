@@ -51,7 +51,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Copies`: copies of shared things the child holds, from the probe in `copies.md`.
 - `iOS`: drift from the iOS standard of the `ios-apps` skill. A child with no iOS app is `n/a`.
 - `Excel`: tracked workbook or VBA files graded on the declared kind `excel` and the shared hidden-starts and
-  excel-checks actions. A child with no Excel file is `n/a`; an action that does not exist yet is `unknown`.
+  excel-checks actions. A child with no Excel file, or of another kind with no
+  macro-capable file, is `n/a` (`probes.md`, Excel); an action that does not exist yet is `unknown`.
 - `Words`: each retired word that the child's change adds, read live from the glossary check (`probes.md`, Words). Name the
   parent commit whose glossary the run read.
 - `Supersede`: child text that departs from a shared rule with no known exemption named (`probes.md`,
@@ -83,12 +84,15 @@ Run it last, after step 4, with the scorecard committed and a clean tree. Its ou
 `scorecard`: pipe each probe's own output there.
 
 `python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
-probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
 `strict: fail` exits 1: a gap, a `known gap`, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
 wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
 `strict: pass` exits 0. The command writes no file.
+
+A miss that a row of the parent's `lint/compliance_exceptions.json` names prints as `excepted:` and does not fail
+the run; decision `strict-run` says what a row needs.
 
 A private repo with `requiredChecks` "none" cannot pass as it stands. In a separate local
 clone, make the commit that turns CI on: the pull request and `merge_group` triggers, and `requiredChecks` `"first-proof"`.
