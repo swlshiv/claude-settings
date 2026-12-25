@@ -525,8 +525,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    `all-jobs-passed` nor a job that `all-jobs-passed` or a required check waits for. Step 4 covers its
    group and the test of the label's name. <!-- hand:ci-pr-types -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
-   One heavy job on a draft is no finding: a job that runs only while the pull request carries a label that
-   a person adds, tested by the label's name. That person asked for the run. <!-- hand:ci-heavy-on-draft -->
+   A heavy job is no finding when it runs on a draft only while the pull request carries a label that a
+   person adds, tested by the label's name: that person asked for the run. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a running
    default-branch run? Read the block. Compare it with `snippets.md`, section 4. Does a close or a return to draft
    cancel the PR's runs (step 4)? <!-- hand:ci-run-groups -->
@@ -557,11 +557,9 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `draft_proven` and `push-skip`. Step 19 and the `ci-done-comment` template give the rest. A guard that holds
     `!cancelled()` under a `push-skip` job also holds `needs.scope.result != 'skipped'`, or it runs on a skipped push.
     Run `grep -n "^    if:" .github/workflows/*.y*ml`.
-    One result test is no finding: the gate of step 12 (cheap checks first), on a job in this job's own
-    `needs:`. Its form is `needs.<job>.result == 'success'` where that job runs whenever this job has
-    work. Where that job can be skipped while this job has work, its form is
-    `needs.<job>.result != 'failure'` beside `!cancelled()`. Any other result test is a finding, and so
-    is `== 'success'` on a job that can be skipped: this job would skip with it.
+    A result test of a job in this job's own `needs:` is no finding when it skips this job only on a run
+    where the tested job failed or where this job has no work. So `== 'success'` on a job that can be
+    skipped while this job has work is a finding.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
     no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->
 13. If sessions wait on this repo's CI, is the last job `ci-done`, with `needs:` every other job and a
