@@ -3497,6 +3497,10 @@ ARCHIVE_SCAN_HELD_FILE_BYTES = 4 << 20
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's files; the file past it is not read
 ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
 ARCHIVE_HELD_LINES_AFTER = 5  # time-pinned-ok: a count of lines under a match, set by no outside system: `password: |` puts its value below the name
+# A run of at most this many lines is looked up in a set of HEAD's runs of the same length; a longer one is searched
+# for in HEAD's whole text. A set holds HEAD's text once for each line of its run length, so a long length costs more
+# memory than the few matches that long can save in time.
+ARCHIVE_HELD_SET_LINES = 12  # time-pinned-ok: a count of lines, set by no outside system
 # A line that ends, before trailing space or a comment, in a mark that puts the value below it. The `:` of a URL's
 # `://` is not one.
 ARCHIVE_VALUE_BELOW_RE = re.compile(r"(?:[|>][-+]?|[(\[{=\\]|:(?!//|#))(?=\s*(?:$|#|//|/\*|--\s))")
@@ -3547,7 +3551,18 @@ def _held_matcher(text: str, held: str):
     and last line is judged once."""
     breaks = [found.start() for found in re.finditer("\n", text)]
     ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
-    padded, judged = "\n" + ended(held), {}
+    held = ended(held)
+    starts = [0] + [found.end() for found in re.finditer("\n", held)]  # of each line of HELD, then its end
+    judged, windows = {}, {}
+
+    def in_held(run):
+        count = run.count("\n")
+        if count > ARCHIVE_HELD_SET_LINES:
+            return "\n" + run in "\n" + held
+        if count not in windows:
+            # the set keeps each run's own text, so a hash collision excuses nothing
+            windows[count] = {held[begin:end] for begin, end in zip(starts, starts[count:])}
+        return run in windows[count]
 
     def holds(match):
         pair = (bisect.bisect_left(breaks, match.start()),
@@ -3560,7 +3575,7 @@ def _held_matcher(text: str, held: str):
             line = text[start_of(last):breaks[last] if last < len(breaks) else len(text)]
             judged[pair] = (not any(line.count(quote) % 2 for quote in ('"""', "'''"))
                             and not ARCHIVE_VALUE_BELOW_RE.search(line)
-                            and "\n" + ended(run) in padded)
+                            and in_held(ended(run)))
         return judged[pair]
 
     return holds
