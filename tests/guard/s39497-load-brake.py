@@ -2315,14 +2315,16 @@ LB_CRITICAL = lb_reading(memory_critical=True)   # pressure critical, memory 40%
 LB_STOP = (re.compile(r"Stop this agent"),)
 
 
-def lb_agent_heavy_check(command, names=(), main_allowed=True):
+def lb_agent_heavy_check(command, names=(), main_allowed=True, main_command=None):
     """An agent's `command` at critical pressure alone is refused by load-brake, names the pressure and each of `names`, and gives no
-    order to stop. With `main_allowed`, the orchestrator's same call passes, as before. The read count is not judged: the agent's
+    order to stop. With `main_allowed`, the orchestrator's same call passes, as before; `main_command` is that call where another
+    rule refuses `command` itself. The read count is not judged: the agent's
     Full check and the heavy-command check may each read."""
     tool_input = {"command": command}
     agent = lb_decision_check("Bash", LB_CRITICAL, "deny", (LB_LOAD_RULE, LB_PRESSURE[0]) + names, tool_input=tool_input,
                               agent=LB_AGENT, lacks=LB_STOP, reads=None)
-    main = lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=tool_input, reads=None)
+    main = lb_decision_check("Bash", LB_CRITICAL, "allow",
+                             tool_input={"command": main_command} if main_command else tool_input, reads=None)
 
     def check():
         ok, note = agent()
@@ -2336,10 +2338,10 @@ def lb_agent_heavy_check(command, names=(), main_allowed=True):
 lb_add("an agent's shell at 97.2% and critical pressure: stopped for the percent, and the text names no pressure",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2, memory_critical=True), "deny", lb_names("memory", "97.2"),
                          tool_input={"command": "ls"}, agent=LB_AGENT, lacks=LB_PRESSURE))
-lb_add("bin/ci-job --lint, background, critical pressure only: allowed, it waits inside, one read",
-       lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=LB_CI_LINT_BG, reads=1))
+lb_add("bin/ci-job --lint, background, critical pressure only: the brake reads once and lets it through, and agent-full-lint refuses it",
+       lb_decision_check("Bash", LB_CRITICAL, "deny", LB_FULL_LINT, tool_input=LB_CI_LINT_BG, reads=1, lacks=LB_NOT_BRAKE))
 lb_add("an agent's 'bin/ci-job checks' at critical pressure, CPU idle: refused, names the pressure; the orchestrator's passes",
-       lb_agent_heavy_check("bin/ci-job checks"))
+       lb_agent_heavy_check("bin/ci-job checks", main_command="bin/ci-job checks --step x"))
 lb_add("an agent's 'npm ci' at critical pressure: refused, names compile-queue run, no order to stop",
        lb_agent_heavy_check("npm ci", names=(LB_COMPILE_QUEUE,), main_allowed=False))
 

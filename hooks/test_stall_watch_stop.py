@@ -8235,6 +8235,7 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
         for label, text, is_error in kept:
             items = gu_owed(repo) + gu_call(repo, text, is_error=is_error, command=read_back) + [prompt("go on")]
             problems += ["control, %s merged line, %s: %s" % (form, label, p) for p in gu_demand(items)]
+    return problems
 
 
 # The busy-title backstop (decision session-title-status): a Stop under a `bz` title with no own agent or workflow open
