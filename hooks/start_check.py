@@ -65,10 +65,6 @@ LANE_AND_OWNER = (
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
 STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
 LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
-try:
-    from shared_names import DESKTOP_START_TOOL as START_TOOL  # the tool a caller starts a session with
-except Exception:  # a missing or old shared_names.py must not stop the load: this hook fails open
-    START_TOOL = None
 START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
 BLOCK_REASON = (
     "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "

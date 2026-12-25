@@ -14,7 +14,8 @@ PostToolUse additionalContext that tells the calling session to stop the new ses
 archive_session. A start that passes prints nothing. It never refuses and never exits 2.
 
 A lane start whose brief fails the guard's prior-work check (rule spawn-searches-existing-builds) also gets a note. The note
-is no reason of a bad start. A proposal is told to fix the brief, a started session to send the hits, once per start.
+is no reason of a bad start. A proposal is told to fix the brief, a flagged start to put the hits in
+the new start's brief, any other started session to be sent the hits, once per start.
 
 The start check cannot run at PreToolUse: a PreToolUse matcher that covers start_session makes the desktop app show
 the "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832). So the
@@ -155,7 +156,8 @@ def judged_input(payload, tool_input):
 
 def prior_work_note(payload):
     """The note for a lane start whose brief fails the prior-work check (guard_merge._prior_work_verdict), or "". A start
-    that carries proposal_id runs a card, whose brief was noted when it was proposed. A check that cannot run is no note."""
+    that carries proposal_id runs a card, whose brief was noted when it was proposed. A check that cannot run is no note.
+    A start flagged as bad (`start_flagged`) is to be stopped, so its hits go in the brief of the new start."""
     tool_input = payload.get("tool_input")
     try:
         if not isinstance(tool_input, dict) or "proposal_id" in tool_input or not lane_from_prompt(tool_input):
@@ -167,8 +169,12 @@ def prior_work_note(payload):
         if verdict is None:
             return ""
         text = response_text(payload.get("tool_response"))
-        action = ("fix the brief before the card runs" if PROPOSAL_ID.search(text) and not SESSION_ID.search(text)
-                  else "run the search and send the hits to the new session")
+        if PROPOSAL_ID.search(text) and not SESSION_ID.search(text):
+            action = "fix the brief before the card runs"
+        elif payload.get("start_flagged"):
+            action = "run the search and put the hits in the brief of the new start"
+        else:
+            action = "run the search and send the hits to the new session"
         return "Prior work note: this is a %s. Please %s.%s (rule spawn-searches-existing-builds)" % (
             verdict[0], action, guard_merge.ready_command(prompt))
     except Exception as err:  # the flag of a bad start must still print
@@ -228,6 +234,7 @@ def main():
         if not started(payload.get("tool_response")):
             return 0
         found = reasons(payload)
+        payload["start_flagged"] = bool(found)
         note = prior_work_note(payload)
         parts = [note] if note else []
         if found:
