@@ -49,7 +49,8 @@ SHORT_NAMES = {"claude-settings": "cs", "degen": "dg", "banchi": "bc", "home": "
 ROLES = ("coo", "triage", "consultant")
 _TITLE = re.compile(r"(?:(?P<code>\S+) )?\[(?P<repo>[a-z0-9]+)(?P<cloud>-c)?\](?: (?:%s))?: (?P<words>\S.*)\Z"
                     % "|".join(ROLES))
-_NUMBER = re.compile(r"#\s*\d|\b(?:PR|card)\s*#?\d", re.IGNORECASE)
+# A `#12`, `PR 12` or `card 12`. "C# 8", "Card 3D" and "PR2" are names, not numbers.
+_NUMBER = re.compile(r"(?<![a-z])#\d+|\b(?:PR|card)(?:\s*#|\s+)\d+\b", re.IGNORECASE)
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"|set_session_title')
@@ -82,10 +83,16 @@ def short_name(repo):
 
 
 def cloud_title(repo: str, slug: str) -> str:
-    """The label bin/lane-start gives a cloud lane in `owner/name`: the words of its slug, cut at a word to fit the cap.
-    No rule reads or requires it (decision agent-model-cap, The lane title)."""
+    """The label bin/lane-start gives a cloud lane in `owner/name`: the words of its slug, cut at a word to fit the cap,
+    less any number or `Lane ` lead the rename check refuses. A slug of nothing else reads `New Work`. No rule reads or
+    requires it (decision agent-model-cap, The lane title)."""
     lead = "[%s-c]: " % short_name(repo.rpartition("/")[2])
     text = " ".join(w[:1].upper() + w[1:] for w in slug.split("-") if w)
+    cut = None
+    while cut != text:  # a cut can join the words around it into a new match
+        cut, text = text, " ".join(_NUMBER.sub("", text).split())
+        text = re.sub(r"^(?:Lane )+", "", text)
+    text = text or "New Work"
     if len(lead + text) > CAP:
         head = text[:CAP - len(lead) + 1]
         text = head.rpartition(" ")[0] or head[:-1]
@@ -206,7 +213,8 @@ def busy_line(title):
     if code_of(title)[0] != "bz":
         return None
     return ("The title still reads `%s`, and no agent or workflow of this session runs. Set the code that is now true, "
-            "or none, before you stop (%s). %s %s" % (title, _call_hint(), _CODE_LIST, rules()))
+            "or none, before you stop (%s). %s Do not copy the old title's words. %s %s"
+            % (title, _call_hint(), _WRITE_FRESH, _CODE_LIST, rules()))
 
 
 def newest_title(transcript):
