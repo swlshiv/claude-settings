@@ -110,6 +110,7 @@ import hashlib
 import io
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -1987,6 +1988,17 @@ def revised_item(n):
     return dict(item(n), title="Revised %d" % n)
 
 
+DAY_ONE_AT, DAY_TWO_AT, DAY_THREE_AT = "2026-11-22T10:00:00Z", "2026-11-23T10:00:00Z", "2026-11-24T10:00:00Z"
+
+
+def said(n, pick, at):
+    """His answer to item n, given at `at`."""
+    return dict(answer_for("item-%03d" % n, n), pick=pick, at=at)
+
+
+OLD_LISTING = {"item-%03d" % n: said(n, "a", DAY_TWO_AT) for n in range(50, 55)}  # what the old page still lists
+
+
 class RecordBranch(Base):
     """The record branch fixture, one home for the rebuild, merge, export and held cases (copies-and-accounts.md step 1): a
     bare origin, and a writer's clone on `roadmap` whose copy folder holds 120 open items, committed and pushed. A subclass
@@ -2066,22 +2078,52 @@ class RecordBranch(Base):
         """The paths one commit changed; `flags` narrow them, such as --diff-filter=D for the deleted ones."""
         return set(self.git(clone, "show", "--name-only", "--format=", *flags, rev).splitlines())
 
-    def fetch_120(self, revised=(), closed=(), meta=None):
+    def fetch_120(self, revised=(), closed=(), meta=None, answers=None):
         """A fetch of the copy's 120 open items. Item n is `revised_item(n)` when n is in `revised`, and closed when n is in
-        `closed`. Every other item is byte-identical to the copy's, so it is not a change. `meta` is the page's meta doc."""
+        `closed`. Every other item is byte-identical to the copy's, so it is not a change. `meta` is the page's meta doc and
+        `answers` the page's answers."""
         items = {}
         for n in range(1, 121):
             data = revised_item(n) if n in revised else item(n)
             if n in closed:
                 data = dict(data, status="closed")
             items["item-%03d" % n] = data
-        return self.fetch(items=items, meta={"page": meta} if meta else None)
+        return self.fetch(items=items, answers=answers, meta={"page": meta} if meta else None)
 
     def mark_copy(self, clone, hosted):
-        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it."""
-        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(dict(META, hosted=hosted)))
+        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it.
+        None writes the meta doc with no `hosted` key."""
+        page = META if hosted is None else dict(META, hosted=hosted)
+        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(page))
         self.commit_copy(clone, "page mark", DAY_ONE)
         self.push_record(clone)
+
+    def copy_answer(self, clone, doc_id):
+        """The answer `doc_id` the clone's copy holds, or None."""
+        path = os.path.join(clone, COPY_FOLDER, "answers", doc_id + ".json")
+        return json.loads(read_text(path)) if os.path.isfile(path) else None
+
+    def commit_answers(self, clone, answers):
+        """The copy's answers, committed and pushed: each doc of `answers` is written, or removed where it is None."""
+        for doc_id, data in answers.items():
+            path = os.path.join(clone, COPY_FOLDER, "answers", doc_id + ".json")
+            if data is None:
+                os.remove(path)
+            else:
+                write_text(path, canonical(data))
+        self.commit_copy(clone, "answers", DAY_ONE)
+        self.push_record(clone)
+
+    def way_back(self, name, hosted):
+        """A clone whose git history holds answers of the hosted page, then the page mark `hosted`. item-050 holds a later
+        answer than OLD_LISTING lists and item-051 an earlier one. item-052 held exactly the listed answer and removed it.
+        item-053 held another answer and removed it. item-054 never held one. -> (origin, clone)."""
+        origin, clone = self.record_branch(name)
+        self.commit_answers(clone, {"item-050": said(50, "b", DAY_THREE_AT), "item-051": said(51, "b", DAY_ONE_AT),
+                                    "item-052": OLD_LISTING["item-052"], "item-053": said(53, "b", DAY_ONE_AT)})
+        self.commit_answers(clone, {"item-052": None, "item-053": None})
+        self.mark_copy(clone, hosted)
+        return origin, clone
 
     def export_in(self, clone, fetched, *extra, account=None):
         """The export of `fetched` into the clone's copy folder, under the fixture's git identity and dates, so a commit the
@@ -3337,6 +3379,66 @@ class ExportCommit(RecordBranch):
         r = self.export_in(clone, self.fetch_120(revised=(50,), meta=dict(META, hosted=True)))
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(json.loads(read_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json")))["hosted"], True)
+
+    def export_old_page(self, clone, env=None):
+        """The export of the old claude.ai page's listing, OLD_LISTING, into the clone's copy folder."""
+        args = ["--fetched", self.fetch_120(meta=META, answers=OLD_LISTING), "--out", os.path.join(clone, COPY_FOLDER)]
+        return self.run_cmd(*args, env=env or git_env(DAY_ONE))
+
+    def test_a_way_back_export_keeps_the_later_of_the_two_answers(self):
+        """The repo went back (`hosted: false`): the old page still lists its answers from before the move."""
+        _origin, clone = self.way_back("way-back-later", False)
+        r = self.export_old_page(clone)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.copy_answer(clone, "item-050"), said(50, "b", DAY_THREE_AT),
+                         "the old page's earlier answer overwrote git's later one. Output:\n" + shown(r))
+        self.assertEqual(self.copy_answer(clone, "item-051"), OLD_LISTING["item-051"],
+                         "his later answer on the old page was not written. Output:\n" + shown(r))
+
+    def test_a_way_back_export_does_not_write_back_an_answer_git_removed(self):
+        _origin, clone = self.way_back("way-back-removed", False)
+        self.assertIsNone(self.copy_answer(clone, "item-052"), "scope: the copy still holds the removed answer")
+        r = self.export_old_page(clone)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertIsNone(self.copy_answer(clone, "item-052"),
+                          "an answer git held and removed is written again. Output:\n" + shown(r))
+        self.assertEqual(self.copy_answer(clone, "item-053"), OLD_LISTING["item-053"],
+                         "git removed another answer of this item, and the listed one was not written. Output:\n" + shown(r))
+        self.assertEqual(self.copy_answer(clone, "item-054"), OLD_LISTING["item-054"],
+                         "an answer git never held was not written. Output:\n" + shown(r))
+
+    def test_a_way_back_export_in_a_shallow_clone_is_unknown_and_writes_nothing(self):
+        for hosted in (False, None):  # None, the control: a repo with no mark needs no history
+            with self.subTest(hosted=hosted):
+                origin, _full = self.way_back("shallow-%s" % hosted, hosted)
+                clone = os.path.join(self.tmp.name, "shallow-%s-depth-1" % hosted)
+                self.git(self.tmp.name, "clone", "-q", "--depth", "1", "-b", RECORD_BRANCH,
+                         pathlib.Path(origin).as_uri(), clone)
+                self.assertEqual(self.git(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: not shallow")
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_old_page(clone)
+                if hosted is None:
+                    self.assertEqual(r.returncode, 0, "a repo with no mark needs no history. Output:\n" + shown(r))
+                    self.assertEqual(self.copy_answer(clone, "item-052"), OLD_LISTING["item-052"], shown(r))
+                    continue
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote with no history to read. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed with no history. Output:\n" + shown(r))
+                self.assertEqual(r.returncode, 2, "not exit 2, unknown. Output:\n" + shown(r))
+                self.assertTrue(says(r, "unknown"), "no unknown line. Output:\n" + shown(r))
+
+    def test_an_export_with_no_page_mark_reads_no_history(self):
+        _origin, clone = self.way_back("no-mark-history", None)
+        trace = os.path.join(self.tmp.name, "git-trace")
+        r = self.export_old_page(clone, env=dict(git_env(DAY_ONE), GIT_TRACE=trace))
+        self.assertEqual(r.returncode, 0, shown(r))
+        for doc_id in ("item-050", "item-052"):
+            self.assertEqual(self.copy_answer(clone, doc_id), OLD_LISTING[doc_id], "%s is not as listed" % doc_id)
+        # fetch's own connectivity walk (--not --all) reads no history of the copy
+        walks = [line for line in read_text(trace).splitlines()
+                 if re.search(r"built-in: git (log|rev-list)\b", line) and "rev-list --objects --stdin --not" not in line]
+        self.assertEqual(len(walks), 1, "not the one history walk of the record branch check:\n" + "\n".join(walks))
 
     def test_rebuild_and_merge_run_on_a_switched_repo(self):
         _origin, clone = self.record_branch("switched-recovery")
