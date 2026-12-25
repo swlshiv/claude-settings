@@ -603,6 +603,7 @@ class GhApiBudget(tm.Env):
 
     def test_the_pushed_head_poll_sees_the_pushed_head_on_its_second_read(self):  # pins the head: the poll reads the pull request fresh, never the memo
         h = self.gh_host()
+        h.cwd = self.co  # where the poll reads origin's branch: the fixture clone, never the repo this suite runs from
         prior = h.pr(7)  # the read before the push, the poll's starting point; the run's memo now holds the prior head
         pushed = self.competitor_push()
         self.assertNotEqual(prior["head"], pushed, "scope: the push did not move the head")

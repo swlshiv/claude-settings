@@ -1609,8 +1609,8 @@ class RealListTests(unittest.TestCase):
             "new": "if _PW_ASSERT",
             "argv": ["python3", "hooks/test_mutate_replay.py", "PlaywrightClassifyTests"]},
         "3297d8fa-take-spare": {
-            "file": "merge/merge.py", "old": "lock.acquire(base, LOCK_TTL_SECONDS)", "new": "lock.acquire(base, LOCK_TTL_SECONDS + 600)",
-            "argv": ["python3", "merge/test_merge_lock.py", "LockProseStatesTheCode"]},
+            "file": "merge/merge_lock.py", "old": 'if not start or compile_queue.alive({"pid": pid, "start": start}):', "new": "if not start:",
+            "argv": ["python3", "merge/test_merge_lock.py", "LockFreesOnlyWhenTheHolderIsGone"]},
     }
 
     def listed(self):

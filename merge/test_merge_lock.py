@@ -85,13 +85,13 @@ class LockRetake(tm.Env):
 
     NET_DROP = "fatal: unable to access 'https://example.invalid/origin.git/': Failed to connect to example.invalid port 443 after 21 ms"
 
-    def drop_lock_pushes(self):
-        """Every push of the lock ref fails as a dropped network call: the origin never sees it, so the ref stays as it was.
-        Other git calls run for real. -> (the patch, the list that receives each faked push)."""
+    def drop_lock_pushes(self, times=None, match=lambda args: True):
+        """A push of the lock ref that `match` picks fails as a dropped network call: the origin never sees it, so the ref stays as it was.
+        `times` caps the drops; None drops every one. Other git calls run for real. -> (the patch, the list that receives each faked push)."""
         self.assertTrue(merge.is_net(128, self.NET_DROP), "scope: the faked push output is no network error line")
         real, pushes = merge.git, []
         def git(cwd, *args, input=None):
-            if args[:1] == ("push",):
+            if args[:1] == ("push",) and match(args) and (times is None or len(pushes) < times):
                 pushes.append(args)
                 return 128, self.NET_DROP
             return real(cwd, *args, input=input)
@@ -311,6 +311,16 @@ def release_out(test, lock, token):
 
 
 class ReleaseReports(tm.Env):
+    NET_DROP, drop_lock_pushes = LockRetake.NET_DROP, LockRetake.drop_lock_pushes
+
+    def test_a_release_whose_delete_push_drops_once_still_removes_the_ref(self):
+        tok = self.lock.acquire("main", 600)
+        patch, pushes = self.drop_lock_pushes(times=1)
+        with patch:
+            out = release_out(self, self.lock, tok)
+        self.assertEqual(len(pushes), 1, "scope: the release push was not dropped")
+        self.assertFalse(self.lock_ref(), "the dropped delete push was not sent again, so the lock ref stays: " + out)
+
     def test_a_normal_acquire_then_release_prints_no_line(self):
         tok = self.lock.acquire("main", 600)
         self.assertEqual(release_out(self, self.lock, tok), "")
@@ -474,7 +484,7 @@ class GhLockRateRetry(unittest.TestCase):
     clock), and drop the block before it reads the reply. The fake prints that block whenever it sees -i (see fake_sh)."""
     NOW = 1000.0
     OLD, NEW, BASE, TREE = "oldlock", "newlock", "base1", "tree1"
-    EXPIRED = (0, merge.lock_message(10, 0.0))  # expires at 10: expired at NOW
+    EXPIRED = (0, "merge lock\nexpires: 10\nowner: older-run")  # an older run's lock, the one kind that still publishes an expiry: expired at NOW
     LIVE = (0, "merge lock\nexpires: 2000\nowner: x")
     DEFAULT = {"lock-read": [(1, "gh: Not Found (HTTP 404)")], "lock-commit-read": [EXPIRED], "base-ref": [(0, BASE)],
                "base-tree": [(0, TREE)], "lock-commit-post": [(0, NEW)], "refs-post": [(0, "")], "delete": [(0, "")]}
@@ -634,6 +644,12 @@ class GhLockRateRetry(unittest.TestCase):
             self.fail(f"unlock stopped on a rate limit: {e}")
         self.assertEqual(self.calls["delete"], 2)
         self.assertEqual(self.pauses, RATE_LADDER[:1])
+
+    def test_an_unlock_leaves_a_lock_that_another_run_took_between_its_two_reads(self):
+        self.reply("lock-read", (0, self.OLD), (0, self.NEW))
+        with self.assertRaises(merge.Stop, msg="unlock went on although the lock moved between its reads"):
+            self.lock().unlock("main")
+        self.assertEqual(self.calls.get("delete", 0), 0, "unlock removed the lock another run took")
 
     def test_a_rate_limited_release_delete_is_retried_and_a_404_after_it_counts_as_done(self):
         self.reply("lock-read", (0, "tok"))
@@ -939,6 +955,8 @@ class Race(tm.Env):
 class CloudProxy(tm.Env):
     """The cloud proxy, measured on throwaway branches (c53): a push to refs/heads/* passes, any other ref and any ref delete get
     HTTP 403, and every REST write under git/ is refused. A pre-receive hook on the origin refuses the same pushes."""
+    NET_DROP = LockRetake.NET_DROP
+
     def setUp(self):
         super().setUp()
         hook = os.path.join(self.bare, "hooks", "pre-receive")
@@ -954,6 +972,14 @@ class CloudProxy(tm.Env):
         self.assertNotRegex(self.refs(), r"\trefs/merge-lock/")  # the ref the proxy refuses
         self.assertLessEqual(merge.expiry_of(self.lock_text()), self.now, out)  # released by a swap to an expired commit, never deleted
         self.assertNotIn("lock release failed", out)
+
+    def test_a_release_whose_expiring_push_drops_once_still_frees_the_lock(self):
+        tok = self.lock.acquire("main", 600)
+        patch, pushes = LockRetake.drop_lock_pushes(self, times=1, match=lambda args: not args[-1].startswith(":"))  # the push after the refused delete
+        with patch:
+            out = release_out(self, self.lock, tok)
+        self.assertEqual(len(pushes), 1, "scope: the release's second push was not dropped")
+        self.assertEqual(merge.expiry_of(self.lock_text()), 0, "the dropped push was not sent again, so the lock stays held: " + out)
 
     def test_a_second_run_is_held_while_the_first_holds_then_takes_the_released_lock(self):
         lock2 = merge.GitLock(self.other, now=lambda: self.now)
@@ -1093,6 +1119,33 @@ class ARunThatLostItsLockStops(tm.Env):
         self.host.on_claim = on_claim
         rc, out = self.run_merge("7", "--confirm")
         self.assertTrue(done, "scope: the run never pushed a claim")
+        self.assert_stopped(rc, out)
+
+    def steal_at(self, name):
+        """The lock is stolen inside the first call of merge.<name>; the call then runs as it is. -> the list, filled once stolen."""
+        real, done = getattr(merge, name), []
+        def stolen(*a, **k):
+            if not done:
+                done.append(True)
+                self.steal()
+            return real(*a, **k)
+        patch = unittest.mock.patch.object(merge, name, stolen)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return done
+
+    def test_a_lock_lost_after_the_last_read_of_the_base_stops_the_run_before_the_merge_call(self):
+        done = self.steal_at("lift_message")  # built after prove's own check of the lock, just before the merge call
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never came to the merge call")
+        self.assert_stopped(rc, out)
+
+    def test_a_lock_lost_during_the_clash_check_stops_the_run_before_the_enqueue(self):
+        self.host.queue = tm.QUEUE_RULE
+        done = self.steal_at("queue_clash")
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertTrue(done, "scope: the run never read for a clash in its enqueue span")
+        self.assertEqual((self.host.enqueued, self.host.cloud_enqueued), ([], []), "a run that lost its lock enqueued beside the run that holds it: " + out)
         self.assert_stopped(rc, out)
 
 
