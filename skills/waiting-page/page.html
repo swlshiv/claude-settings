@@ -1901,7 +1901,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, failed: new Set() };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, takesSends: undefined, failed: new Set() };
 // What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
 const UNREAD_SAYS = {
   items: "Your questions are missing here.",
@@ -1914,8 +1914,9 @@ const metaSettled = () => feed.meta || feed.metaFailed;
 // The repo split reads the meta only when it arrived before the page settled. A meta that arrives after a failed read or after the wait below is ignored
 // here until reload, so no drawn card or head moves; the identity (brand, name in the header) still reads it.
 const metaKnown = () => feed.meta && !feed.metaFailed;
-// A hosted repo whose page mark, once read, does not say hosted takes no answer and no ask (core.mjs unhosted). Each control that sends asks this.
-const unhosted = () => !!hostConfig() && metaKnown() && !(state.meta && state.meta.hosted === true);
+// GET /state says whether this address takes sends (core.mjs takesSends). Each control that sends asks this. Only a no hides it: with no field,
+// as on the claude.ai page, an older Worker or a page mark it could not read, the Worker decides at the send.
+const noSends = () => feed.takesSends === false;
 // A store that goes quiet is time-limited at about 10 s (db.d.ts). When items are in and the meta has neither arrived nor failed by then, the page treats the
 // meta as failed. The timer starts once, with the first items, and is cleared when the meta settles.
 const META_WAIT_MS = 10000;
@@ -2524,8 +2525,8 @@ function setSend(b, why, it) {
 }
 // The card's own Send and its reason. A press with nothing to send shows the reason, for a screen with no hover.
 function cardSend(it) {
-  const why = h("p", { class: "csend-why", id: "sendwhy-" + it.id, hidden: unhosted() });
-  const b = h("button", { class: "btn csend", type: "button", id: "b-send-" + it.id, "aria-label": "Send No. " + it.n + " only", hidden: unhosted() }, "Send");
+  const why = h("p", { class: "csend-why", id: "sendwhy-" + it.id, hidden: noSends() });
+  const b = h("button", { class: "btn csend", type: "button", id: "b-send-" + it.id, "aria-label": "Send No. " + it.n + " only", hidden: noSends() }, "Send");
   b.addEventListener("click", () => {
     if (!noSendWhy(it)) { sendAll([it], it); return; }
     const row = b.parentNode; row.classList.add("tip"); setTimeout(() => row.classList.remove("tip"), 3000);
@@ -3031,8 +3032,8 @@ function keptBackEls(it, rec) {
   const ta = asking ? h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) }) : null;
   const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const reply = asking
-    ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, hidden: unhosted(), onclick: () => addToQuestion(it) }, "Send reply")
-    : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), hidden: unhosted(), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
+    ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, hidden: noSends(), onclick: () => addToQuestion(it) }, "Send reply")
+    : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), hidden: noSends(), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
   if (ta) {
     ta.value = state.add[it.id] || "";
     reply.idle = idle; reply.disabled = idle();
@@ -3040,7 +3041,7 @@ function keptBackEls(it, rec) {
   }
   return [threadEl(it, false, [], ta ? [h("div", { class: "msgrow msgbox" }, ta)] : [], rec),
     h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply,
-      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, hidden: unhosted(),disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
+      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, hidden: noSends(),disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
@@ -3076,7 +3077,7 @@ function lineBody(it, a, msgs, kept) {
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
   ta.value = state.add[it.id] || "";
   const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
-  const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), hidden: unhosted(),onclick: () => addToQuestion(it) }, "Send");
+  const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), hidden: noSends(),onclick: () => addToQuestion(it) }, "Send");
   go.idle = idle;
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
@@ -3167,7 +3168,7 @@ async function writeAdd(it, text) {
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
   const text = typedAdd(it);
-  if (!text || !state.db || keyState.refused || unhosted() || state.adding[it.id]) return;
+  if (!text || !state.db || keyState.refused || noSends() || state.adding[it.id]) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
@@ -3438,7 +3439,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), unhosted(),state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), !!itemNotReadWords(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), noSends(),state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), !!itemNotReadWords(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -4130,9 +4131,9 @@ function replyRow(r, named) {
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
       boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
-        h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, hidden: unhosted(),onclick: () => openStripBox(r) }, "Reply"),
+        h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, hidden: noSends(),onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
-        h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
+        h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, hidden: noSends(), onclick: unread }, "Mark unread"),
         h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
 }
@@ -4299,7 +4300,7 @@ function renderBar() {
     sa.disabled = false; sa.textContent = "Paste new key";
   } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
   // A refused key keeps the button, which is then Paste new key, the one way back.
-  sa.hidden = unhosted() && !keyState.refused;
+  sa.hidden = noSends() && !keyState.refused;
   if (sa.hidden) { $("barStatus").replaceChildren("This repo takes no answers here yet."); $("copy").hidden = true; }
   // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
   const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
@@ -4395,7 +4396,7 @@ async function notifyClaude(text, can) {
 // `solo` is the card whose own Send this is: unless its answer asks something back, it folds in its slot instead of moving to Answered at once.
 // `words` is a strip row's Send: it takes what he typed on that one item and nothing staged beside it.
 async function sendAll(list, solo, words) {
-  if (!state.db || state.sending || keyState.refused || unhosted()) return; // Ctrl or Cmd+Enter reaches a send with no button
+  if (!state.db || state.sending || keyState.refused || noSends()) return; // Ctrl or Cmd+Enter reaches a send with no button
   const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
   const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
   const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
@@ -5017,7 +5018,7 @@ function replyForm(t) {
   const form = h("form", { class: "askform replyform", id: p + "f-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: p + "t-" + k }, "Your reply"), ta,
     h("div", { class: "askrow" }, h("p", { class: "askhint", id: p + "h-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
       h("button", { class: "btn quiet rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
-      h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, hidden: unhosted(),onclick: () => t.send() }, "Send reply")));
+      h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, hidden: noSends(),onclick: () => t.send() }, "Send reply")));
   form.tgt = t;
   return form;
 }
@@ -5069,7 +5070,7 @@ function renderAskForm() {
   if (slotKids.length !== slot.children.length || slotKids[0] !== slot.firstElementChild) slot.replaceChildren(...slotKids);
   $("askAdd").disabled = state.db === false || !typed || over;
   // The two ways into the sheet, its Send and the words that invite an ask.
-  for (const el of [$("askFab"), $("askNew"), $("askSend"), document.querySelector(".asks-head p")]) el.hidden = unhosted();
+  for (const el of [$("askFab"), $("askNew"), $("askSend"), document.querySelector(".asks-head p")]) el.hidden = noSends();
   $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over;
   const lbl = $("askSendLbl"), want = n > 1 ? "Send " + n + " asks" : "Send ask";
   if (lbl.textContent !== want) lbl.textContent = want;
@@ -5347,7 +5348,7 @@ function askFoldedMine(r) {
 /* The read mark and Mark unread: one write of `dismissed`, on the thread's root ask or on an item, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
 // The label of a press that waits for its write sits in the box of the widest label, so the button does not move.
 // One press for Mark read and Mark unread: label is the name of the thing it acts on.
-const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
+const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, hidden: noSends(), onclick, ...extra },
   h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
 const restoreBtn = (t) => markPress("quiet restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
@@ -5369,7 +5370,7 @@ function markView(g, isReadNow, dl) {
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
 async function writeRead(coll, k, to, gone, ids, patch, redraw) {
   const g = gone[k], kind = to ? "dismiss" : "restore";
-  if (!state.db || (g && g.state === "busy")) return;
+  if (!state.db || noSends() || (g && g.state === "busy")) return; // opening a reply marks it read with no press
   const back = !!g && (g.back || (g.kind === "restore" && g.state === "done"));
   gone[k] = { kind, state: "busy", back }; redraw();
   let code = "";
@@ -5392,7 +5393,7 @@ const restoreAsk = (k) => writeDismissed(k, null);
 function askReplyEnd(t) {
   const k = t.id;
   return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(askTarget(k))
-    : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, hidden: unhosted(),"aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
+    : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, hidden: noSends(),"aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
       askRead(t) ? restoreBtn(t) : null));
 }
 function askItem(t) {
@@ -5516,7 +5517,7 @@ function addAsk() {
 // `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
 async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
-  if (!state.db || keyState.refused || unhosted() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
+  if (!state.db || keyState.refused || noSends() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
   let batch;
   if (rp && row && row.about != null) {
     const text = rp.text.trim();
@@ -6352,8 +6353,9 @@ function hostDb(addr) {
     letGo();
     prune();
     derive();
-    // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
-    if (writes !== seenWrites) subs.forEach((s) => { delete s.last; });
+    // The page changes its own state as it writes, so the first read after a write tells every subscriber again. So does a new takesSends.
+    if (writes !== seenWrites || got.takesSends !== feed.takesSends) subs.forEach((s) => { delete s.last; });
+    feed.takesSends = got.takesSends;
     seenWrites = before;
     emitAll();
     etag = writes === before ? tag : null;

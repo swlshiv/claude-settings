@@ -10,7 +10,7 @@ Owner's condition (ruling `own-old-page-checks-at-switch`, owner, 2026-12-24 19:
 
 One Worker, one address and one device key serve every repo in the `swlshiv` org. A repo needs no deploy, key, registry line or act by him.
 
-- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`.
+- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`, which means "this repo has switched to the hosted page". That is the only new field. Name and colour stay in `identity`.
 - **Repo list.** New route `GET /repos` (device key needed). One GraphQL call with the shared read App lists the org's repos and reads that file from each `roadmap` branch. It returns address, name and colour. A partial reply gets 502, never a short list. Nothing stores the list.
 - **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max, whose reach by the shared App is unread).
 - **Session address.** The hosted origin is one key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo. This lands before the switch, so `page_link_check` accepts the hosted link.

@@ -11,12 +11,14 @@
    repos that have a page.
 
    One Worker serves every repo of the org: repo/swlshiv-<name> is swlshiv/<name> at branch roadmap, with no list entry.
-   A repo has a page when its waiting/meta/page.json holds `hosted: true`, and POST /send writes only to such a repo.
+   A repo has a page when its waiting/meta/page.json holds `hosted: true`: this repo has switched to the hosted page.
+   An address takes sends when SEND_ONLY_ADDRS allows it, and its repo has switched or SEND_ONLY_ADDRS names the address
+   itself; `*` names none. POST /send and POST /undo write only then, and GET /state says it in `takesSends`.
 
    env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined addresses allowed beside the
    org's; the first is the page's default), STORE_REPOS (comma-joined `addr=owner/repo@branch`, for a repo outside the
-   org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: POST /send and POST /undo write for these
-   alone, `*` alone for every address, unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
+   org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: the addresses POST /send and POST /undo
+   may write for, each with or without the page mark; `*` alone for every marked address; unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
    writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads; with
    none set, those use the mail App, and GET /repos is refused. deps: fetch, now, readView(addr), readStatus(addr).
 
@@ -266,10 +268,44 @@ function addrAllowed(addr, env) {
   return ORG_ADDR.test(addr) || listOf(env.ALLOWED_ADDRS).includes(addr) || listOf(env.STORE_REPOS).some((e) => e.startsWith(`${addr}=`));
 }
 
-// Whether POST /send and POST /undo may write for an address. A lost or emptied SEND_ONLY_ADDRS refuses every write.
+// Whether SEND_ONLY_ADDRS allows writes for an address. A lost or emptied value refuses every write.
 function writeAllowed(addr, env) {
   const only = (env.SEND_ONLY_ADDRS || "").trim();
   return addrAllowed(addr, env) && (only === "*" || listOf(only).includes(addr));
+}
+
+/* Whether an address takes sends: the one rule POST /send, POST /undo and GET /state act on. SEND_ONLY_ADDRS allows it,
+   and either names the address itself (`*` names none) or its page mark says this repo has switched to the hosted page.
+   `view`, when the caller has read it, saves the mark read if it carries the mark. A mark that cannot be read throws,
+   so it is never taken for a no. A 404 is no mark, with no repo read: an unseen repo is refused all the same. */
+async function takesSends(addr, env, deps, view) {
+  if (!writeAllowed(addr, env)) return false;
+  if (listOf(env.SEND_ONLY_ADDRS).includes(addr) || viewMarked(view)) return true;
+  try {
+    return JSON.parse(await readStoreFile("meta/page", addr, env, deps, true))?.hosted === true;
+  } catch (err) {
+    if (err instanceof ReadFailed && err.status === 404) return false;
+    throw err;
+  }
+}
+
+function viewMarked(view) {
+  try {
+    return JSON.parse(view)?.meta?.page?.hosted === true;
+  } catch {
+    return false;
+  }
+}
+
+/* null when the address takes sends, else the reply that refuses the write; `not` opens its reason. */
+async function refusesSends(addr, env, deps, not) {
+  try {
+    if (await takesSends(addr, env, deps)) return null;
+    return reply({ error: `${not}: this repo has no page (waiting/meta/page.json does not hold hosted: true)` }, 403);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: `${not}: the repo's page mark could not be read` }, 502);
+  }
 }
 
 /* The message one device sends: {text}, or {refused} when buildMessage will not take it. */
@@ -352,7 +388,7 @@ async function send(request, env, deps) {
   if (kind === "undo" && !isUndo(body)) return reply({ error: "bad undo" }, 400);
 
   const { text, refused } = deviceMessage(id, `page/${label}`, addr, kind, re, body);
-  return refused || (await misnamed(addr, env, deps)) || (await unhosted(addr, env, deps)) || writeMail(env, deps, addr, id, text);
+  return refused || (await misnamed(addr, env, deps)) || (await refusesSends(addr, env, deps, "not sent")) || writeMail(env, deps, addr, id, text);
 }
 
 /* null when GitHub calls the address's repo exactly what the address does, else the reply that refuses the send. GitHub
@@ -366,20 +402,6 @@ async function misnamed(addr, env, deps) {
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
     return reply({ error: err instanceof RepoUnreadable ? `not sent: ${err.message}` : "not sent: the repo could not be read" }, 502);
-  }
-}
-
-/* null when the repo's page mark holds `hosted: true`, else the reply that refuses the send. Only a 404 counts as no
-   mark: any other failed or unreadable read is a 502. It runs after misnamed, so the repo is known to be seen. */
-async function unhosted(addr, env, deps) {
-  const noPage = () => reply({ error: "not sent: this repo has no page (waiting/meta/page.json does not hold hosted: true)" }, 403);
-  try {
-    const mark = JSON.parse(await readStoreFile("meta/page", addr, env, deps, true));
-    return mark?.hosted === true ? null : noPage();
-  } catch (err) {
-    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-    if (err instanceof ReadFailed && err.status === 404) return noPage();
-    return reply({ error: "not sent: the repo's page mark could not be read" }, 502);
   }
 }
 
@@ -470,6 +492,8 @@ async function undo(request, env, deps) {
   const { addr, id } = input && typeof input === "object" ? input : {};
   if (!writeAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (!safeId(id)) return reply({ error: "bad id" }, 400);
+  const refused = await refusesSends(addr, env, deps, `undo ${id} not done`);
+  if (refused) return refused;
 
   try {
     return await deleteOpenMail(env, deps, await installationToken(mailApp(env), deps), addr, id);
@@ -740,8 +764,16 @@ async function readRoute(kind, request, env, deps) {
   if (view.status === "rejected") failed.push(`view read failed${repoReason(view.reason)}`);
   if (mail.status === "rejected") failed.push(mailReadFailed(mail.reason));
   if (failed.length) return reply({ error: failed.join("; ") }, 502);
-  const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}}`;
-  return bytesReply(request, text, `"${await sha256hex(`${mail.value.oid}\n${view.value}`)}"`);
+  // A mark that cannot be read leaves takesSends out, and POST /send decides again when the page sends.
+  let takes;
+  try {
+    takes = await takesSends(addr, env, deps, view.value);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+  }
+  const field = takes === undefined ? "" : `,"takesSends":${takes}`;
+  const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}${field}}`;
+  return bytesReply(request, text, `"${await sha256hex(`${mail.value.oid}\n${takes}\n${view.value}`)}"`);
 }
 
 /* ---------- the chat view: GET /threads ---------- */
