@@ -1,0 +1,11 @@
+{
+ "id": "own-qmax-drop-own-hook-copy",
+ "at": "2026-12-25T03:58:00-06:00",
+ "title": "q_max drops its own copy of the hook that protects main",
+ "ruling": "q_max stops carrying its own copy of the hook that protects main; its start script takes the hook from the claude-settings checkout.",
+ "quote": "approved",
+ "source": "the CI speed lane's chat at 03:58 CST Dec 25, under option a of waiting page card 1397, relayed by mail 6dc86c809e59",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "qmax-own-main-hook-copy"
+}

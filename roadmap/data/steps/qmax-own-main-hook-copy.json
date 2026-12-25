@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-25T03:45:15-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-25T04:00:00-06:00",
  "id": "qmax-own-main-hook-copy",
  "title": "Decide whether q_max keeps its own copy of the main protection hook",
  "why": "It is one of q_max's strict check misses and the copy is behind the original.",
  "source": "CI speed lane mail 10b56306438a, 03:44 CST Dec 25; waiting page card 1397.",
- "note": "On the owner's answer the CI speed lane acts."
+ "note": "On the owner's answer the CI speed lane acts. 03:58 CST Dec 25: owner approved (relayed); the q_max session builds it."
 }
