@@ -69,7 +69,7 @@ CFG = os.path.join(ROOT, "cfg")  # stands in for the config directory (sessions 
 
 
 def run_vcs(where, *args):
-    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True, timeout=10)
+    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True)
 
 
 def write(path, text):
@@ -662,7 +662,7 @@ class TempSweepTests(unittest.TestCase):
         if count_ps:
             env["PATH"] = os.pathsep.join(filter(None, [self.ps_shim(), env.get("PATH")]))
         return subprocess.run([sys.executable, TEMP_SWEEP_PATH, *flags], cwd=self.base, env=env,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True)
 
     def ps_shim(self):
         """A folder with a `ps` that logs each call's argv to self.ps_log, then runs the real `ps`. Prepended to PATH, it counts the
@@ -3084,7 +3084,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         write(path, json.dumps({"janitor": {"roots": [1, 2]}}))
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", path],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("malformed", result.stderr.lower())
@@ -3099,7 +3099,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", settings_path,
              "--restore-log", os.path.join(ROOT, "cli-explicit.log")],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(repo, result.stdout)
@@ -4254,6 +4254,13 @@ class TypedTimeBoundTests(unittest.TestCase):
         self.assertEqual(typed, [],
                          "a typed time bound is still set in the sweep's reads, so a run can stop on a "
                          "limit nobody set:\n  %s" % "\n  ".join(typed))
+        with open(__file__, encoding="utf-8") as handle:
+            own = ast.parse(handle.read(), filename="test_sweep.py")
+        helpers = [node for node in own.body if isinstance(node, ast.FunctionDef) and node.name == "run_vcs"]
+        self.assertEqual(len(helpers), 1, "test_sweep.py no longer defines run_vcs, which this case reads")
+        self.assertEqual(_typed_timeouts(helpers[0]), [],
+                         "run_vcs sets a typed time limit, so a slow runner fails a fixture's git call that "
+                         "would have ended")
 
     def _reap_trees(self):
         """Both modules parsed. Each must still define the function this suite reads it through, so a scan
@@ -6523,7 +6530,7 @@ class _AgentEndFixture(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         answer = subprocess.run([sys.executable, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
 
     def listed(self):
@@ -6567,7 +6574,7 @@ class _AgentEndFixture(unittest.TestCase):
                  "input=sys.stdin.read(), text=True).returncode)")
         answer = subprocess.run([sys.executable, "-c", relay, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         if check:
             self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
         return answer
@@ -9680,7 +9687,7 @@ class BuildDirReapTests(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         started = time.monotonic()
         result = subprocess.run([sys.executable, REAP_HOOK], input=payload, capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, "hook exited %d: %s" % (result.returncode,
                                                                        result.stderr[-300:]))
@@ -10220,7 +10227,7 @@ class BuildDirReapTests(unittest.TestCase):
         os.makedirs(temp, exist_ok=True)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, TMPDIR=temp, TEMP=temp, TMP=temp)
         result = subprocess.run([sys.executable, JANITOR, primary, "--confirm"], capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         self.assertEqual(result.returncode, 0, "janitor exited %d: %s"
                          % (result.returncode, result.stderr[-300:]))
         with self.subTest(control="leftover trash with no process"):
@@ -12043,7 +12050,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         origin = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         path = os.path.join(self.base, "c2")
         cloned = subprocess.run([VCS, "clone", "-q", "-b", "main", origin, path], capture_output=True,
-                                text=True, timeout=30)
+                                text=True)
         require(cloned.returncode == 0, "clone of origin failed: " + cloned.stderr.strip())
         return path
 
@@ -14609,7 +14616,7 @@ def _import_branches(root, stream):
     """Run `git fast-import` on STREAM: many branches in one call, where a fixture would otherwise
     spend several git calls on each. The stream goes in as bytes, so Windows keeps its newlines."""
     done = subprocess.run([VCS, "-C", root, "fast-import", "--quiet"], input=stream.encode("utf-8"),
-                          capture_output=True, timeout=60)
+                          capture_output=True)
     require(done.returncode == 0, "fast-import failed: %s" % done.stderr.decode("utf-8", "replace"))
 
 
@@ -14692,8 +14699,7 @@ class NoGuardAtImportTests(unittest.TestCase):
         family = sorted({"guard", "guard_core", *guard._FAMILY_MODULES})
         code = ("import json, sys\nsys.path.insert(0, %r)\nimport sweep\n"
                 "print(json.dumps(sorted(set(sys.modules) & set(%r))))" % (HERE, family))
-        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
-                              timeout=60)
+        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]), [],
                          "importing sweep loaded these guard modules")
@@ -14978,7 +14984,7 @@ class LeftoverTempFolderTests(unittest.TestCase):
                                          "eperm_pids": sorted(eperm_pids)})
         proc = subprocess.run([sys.executable, runner, "--restore-log", os.path.join(self.base, "restore.log"),
                                *flags, self.repo], cwd=self.base, env=self.child_env(),
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
         # Scope first: a run that crashed, or never reached its summary, says nothing about any folder.
         self.assertNotIn("Traceback", proc.stderr, "the sweep run crashed\n%s" % self.report(proc))
         self.assertIn("== summary ==", proc.stdout, "the sweep run never reached its summary\n%s" % self.report(proc))
@@ -16443,7 +16449,7 @@ class DerivedDataReapTests(unittest.TestCase):
             env.pop("JANITOR_DERIVED_DATA", None)
         flags = ["--confirm"] if confirm else []
         return subprocess.run([sys.executable, runner, "--restore-log", self.restore_log, *flags, self.repo],
-                              cwd=self.base, env=env, capture_output=True, text=True, timeout=120)
+                              cwd=self.base, env=env, capture_output=True, text=True)
 
     def confirm_with_control(self):
         """One --confirm run over every folder planted so far, plus a control. Returns (report, control, proc)."""
