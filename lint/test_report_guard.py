@@ -7422,6 +7422,8 @@ class UICopyLintTests(unittest.TestCase):
     def codes(self, path, text):
         return [f.code for f in self.check(path, text)]
 
+    def at(self, path, text):
+        return [(f.code, f.line) for f in self.check(path, text)]
 
     def test_87_class_name_with_long_text_passes(self):
         text = ('const x = <div className="in order to make the layout wide and prior to the '
@@ -7433,11 +7435,105 @@ class UICopyLintTests(unittest.TestCase):
         hit = [f for f in findings if f.code == "STE011"]
         self.assertTrue(hit)
         self.assertEqual((hit[0].line, hit[0].col), (2, 6))
+        for path, text, line in (
+                ("a.swift", '// In order to draw.\nText("In order to save, press it.")\n', 2),
+                ("a.astro", '---\nconst a = "in order to";\n---\n<p>In order to save, press it.</p>\n', 4),
+                ("a.strings", '/* In order to draw. */\n"in order to key" = "Save";\n"k" = "In order to go.";\n', 3),
+                ("format.swift", 'Text(String(format: "In order to see %d items\u2026", n))\n', 1),
+                ("case.swift", 'switch kind {\ncase .format: "In order to save, press it."\n}\n', 2)):
+            with self.subTest(path):
+                self.assertEqual(self.at(path, text), [("STE011", line)])
+        catalog = ('{"sourceLanguage": "en", "strings": {"greet": {"comment": "Shown prior to sign in.",\n'
+                   ' "localizations": {"en": {"stringUnit": {"state": "translated",\n'
+                   ' "value": "In order to go."}}}}}}\n')
+        with self.subTest("a.xcstrings"):
+            self.assertEqual(self.codes("a.xcstrings", catalog), ["STE011"])
 
     def test_89_bloat_in_js_string_passes(self):
         text = ('// in order to load it\nconst msg = "in order to save";\n'
                 "const re = /in order to/;\nconst t = `in order to ${a}`;\n")
         self.assertEqual(self.codes("a.tsx", text), [])
+        # Each Swift text holds one thing that is not screen text, then a screen string as the control.
+        control = 'Text("In order to go.")\n'
+        for name, line in (("line comment", '// say "in order to save"'),
+                           ("block comment", '/* say "in order to save" */'),
+                           ("print", 'print("In order to save.")'),
+                           ("NSLog", 'NSLog("In order to save.")'),
+                           ("os_log", 'os_log("In order to save.")'),
+                           ("fatalError", 'fatalError("In order to save.")'),
+                           ("Logger().error", 'Logger().error("In order to save.")'),
+                           ("Log.error", 'Log.error("In order to save.")'),
+                           ("Logger with a nested call in its arguments",
+                            'Logger(subsystem: "x", category: String(describing: Self.self)).error("In order to save.")'),
+                           ("assertionFailure", 'assertionFailure("In order to save.")'),
+                           ("translator comment", 'NSLocalizedString("Save", comment: "Shown in order to save")'),
+                           ("placeholder", 'Text("In order \\(x) to save.")')):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.swift", line + "\n" + control), [("STE011", 2)])
+
+    def test_swift_string_forms_are_read_whole(self):
+        # The bad phrase on the last line shows that the form before it did not swallow the rest of the file.
+        after = 'Text("In order to go.")\n'
+        for name, text, lines in (
+                ("line comment opener in a string", 'let a = "Open http://x in order to go." // prior to\n', [1, 2]),
+                ("block comment opener in a string", 'let a = "Type /* in order to go."\n', [1, 2]),
+                ("raw string", 'let a = #"Say "hi" in order to go."#\n', [1, 2]),
+                ("multi-line string", 'let a = """\n  Say "hi" now.\n  In order to go.\n  """\n', [3, 5]),
+                ("lone quote in a comment", '// a 5" screen, in order to fit\n', [2]),
+                ("string inside an interpolation", 'Text("Saved \\(name("in order to go")) now")\n', [1, 2])):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.swift", text + after), [("STE011", line) for line in lines])
+        with self.subTest("comment opener in a regex literal"):
+            try:
+                found = self.at("a.swift", "let slash = /\\/*/\n" + after)
+            except ValueError:
+                pass  # the file is reported unread
+            else:
+                self.assertEqual(found, [("STE011", 2)])
+
+    def test_astro_braces_and_strings_files_read_openers_and_quotes_as_text(self):
+        # The control line holds the one finding. Code or a comment read as text, or text read as a comment, changes the list.
+        control = "<p>In order to go.</p>\n"
+        for name, text, line in (
+                ("comment openers in strings in braces", '<a>{"// x" + "/* y"}</a>\n', 2),
+                ("closing brace in a string in braces", '<a>{"}" + "in order to"}</a>\n', 2),
+                ("lone quote in text in braces", "<a>{ok && <b>Don't stop</b>}</a>\n", 2),
+                ("lone quote in a comment in braces", "<a>{x /* don't } in order to */}</a>\n", 2),
+                ("multi-line template literal in braces", '<a>{`one }\nin order to\n// two /* ${"}"} `}</a>\n', 4)):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.astro", text + control), [("STE011", line)])
+        control = '"k" = "In order to go.";\n'
+        for name, text, lines in (
+                ("comment openers in a value", '"a" = "In order to type // or /* here.";\n', [1, 2]),
+                ("lone quote in a comment", '// a 5" screen\n/* don\'t */\n', [3]),
+                ("multi-line value", '"a" = "One\n// two\n/* three";\n', [4])):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.strings", text + control), [("STE011", line) for line in lines])
+
+    def test_astro_front_matter_template_literal_holding_a_rule_line_is_code(self):
+        text = "---\nconst a = `\n---\nin order to go\n`;\n---\n<p>In order to go.</p>\n"
+        self.assertEqual(self.at("a.astro", text), [("STE011", 7)])
+        # A regex literal opens no comment and no template literal, so the front matter still closes at its --- line.
+        for name, code in (("comment opener in a regex literal", r"const a = /\/*$/;"),
+                           ("backtick in a regex literal", "const a = /`/g;")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", "---\n%s\n---\n<p>In order to go.</p>\n" % code)
+                except ValueError as error:  # ste-lint exits 2 on this
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 4)])
+
+    def test_astro_markup_inside_braces_reads_comment_openers_as_text(self):
+        # `/*` and `//` in the text of markup open no comment. A real comment in code stays skipped.
+        for name, braces in (("block opener in markup text", "{a && <code>src/*</code>}"),
+                             ("line opener in markup text", "{a && <b>Use // now</b>}"),
+                             ("real comment in code", "{/* in order to } */ a}")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", braces + "\n<p>In order to go.</p>\n")
+                except ValueError as error:
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 2)])
 
     def test_90_generic_and_comparison_are_not_jsx(self):
         text = ("function f<T>(a: Array<T>) { return a.length < 3 && b > 1; }\n"
@@ -7463,6 +7559,15 @@ class UICopyLintTests(unittest.TestCase):
 
     def test_93_contraction_is_skipped_for_ui(self):
         self.assertEqual(self.codes("a.tsx", "const x = <p>You can't undo it.</p>;\n"), [])
+        # "not un..." and phrasal verbs are normal on a screen. Another double negative still blocks.
+        for copy in ("Could not unlock the thread.", "This does not unlock the door.",
+                     "This name is not unique.", "Turn on alerts."):
+            for path, text in (("a.tsx", "const x = <p>%s</p>;\n" % copy), ("a.swift", 'Text("%s")\n' % copy)):
+                with self.subTest(path=path, copy=copy):
+                    self.assertEqual(self.codes(path, text), [])
+        self.assertEqual(self.codes("a.swift", 'Text("Do not fail to save.")\n'), ["STE013"])
+        markdown = ste_lint.Linter(dict(ste_lint.DEFAULT_CONFIG)).check_text("t.md", "This step is not unsafe.\n")
+        self.assertIn("STE013", [f.code for f in markdown])
 
     def test_94_disable_comment_is_honored(self):
         text = ("const x = (\n  // ste-disable-next-line STE011: quoted label\n"
