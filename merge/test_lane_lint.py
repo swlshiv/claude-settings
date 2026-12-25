@@ -206,8 +206,8 @@ class CiJobStub:
 
 
 WAIT_LINE ="GitHub to show the pushed head"  # the progress text of the wait for a pushed head (merge.py PUSHED_HEAD_WAIT, printed by wait_pushed_head)
-WAIT_CEILING = 600  # fake seconds a wait may run. The bound is the builder's choice; this ceiling only proves the wait is finite
-WAIT_POLLS_CEILING = 30  # pull request reads one wait may make
+SLOW_POLLS = 12  # reads that still show the stale head, one a minute: GitHub shows the pushed one after more than 10 minutes
+PROMPT_POLLS = 3  # pauses a wait may take once the event that ends it has happened
 RUNAWAY_PAUSES = 500  # pauses after which a wait that never ends is stopped, so a broken wait cannot hang the run
 LAG_POLLS = 3  # reads that still show the stale head before GitHub shows the pushed one
 
@@ -219,6 +219,7 @@ class LagHost(tm.FakeHost):
     def __init__(self, root, other, stale, lag, clock):
         super().__init__(root, other)
         self.stale, self.lag, self.clock, self.minute = stale, lag, clock, 60  # minute: Host's default poll interval, for a wait that reads it
+        self.on_first_pause = None  # an event that happens during the wait: it runs once, inside the first pause
 
     def now(self):
         return self.clock.now()
@@ -227,6 +228,9 @@ class LagHost(tm.FakeHost):
         if len(self.clock.pauses) >= RUNAWAY_PAUSES:
             raise AssertionError("the wait paused %d times and never ended" % RUNAWAY_PAUSES)
         self.clock.pause(seconds)
+        event, self.on_first_pause = self.on_first_pause, None
+        if event:
+            event()
 
     def pr(self, n):
         info = super().pr(n)  # appends this read to pr_calls
@@ -1150,22 +1154,69 @@ class LaneLint(LaneFixture):
         self.assert_lint_merge(runs[0]["head"], pushed, "main")
         self.assertEqual(len(pass_lines(text)), 1, text)
 
-    def test_lane_lint_refuses_after_a_bounded_wait_when_github_never_shows_the_pushed_head(self):
+    def test_lane_lint_waits_past_ten_minutes_for_github_to_show_the_pushed_head(self):
         stale, pushed = self.push_lane_commit()
-        clock = self.lagging_host(stale, float("inf"))
+        clock = self.lagging_host(stale, SLOW_POLLS)
         self.use_ci_job(PASSING, 0)
         start = clock.now()
         rc, text = self.run_lane("--lane-lint", "7")
-        self.assertIn(WAIT_LINE, text, "lane_lint did not wait for GitHub to show the pushed head before it refused: " + text)
-        waited = clock.now() - start
-        self.assertLessEqual(waited, WAIT_CEILING, "the wait had no finite bound: it ran %d fake seconds" % waited)
-        self.assertLessEqual(len(self.host.pr_calls), WAIT_POLLS_CEILING, "the wait read GitHub %d times" % len(self.host.pr_calls))
-        self.assertEqual(rc, 1, "lane_lint did not refuse a head GitHub never showed: " + text)
-        refusal = "\n".join(line for line in text.splitlines() if WAIT_LINE not in line)
-        self.assertIn("GitHub", refusal, "the refusal does not say GitHub never showed the pushed head: " + text)
-        self.assertIn(pushed[:7], refusal, "the refusal does not name the local head GitHub never showed: " + text)
-        self.assertEqual(pass_lines(text), [], text)
+        self.assertEqual(rc, 0, "the wait ended on a clock, not on an event: " + text)
+        self.assertGreater(clock.now() - start, 600, "scope: GitHub showed the head within 10 minutes")
+        self.assertEqual(len(self.lint_calls()), 1, text)
+        waiting = "\n".join(line for line in text.splitlines() if WAIT_LINE in line)
+        self.assertIn("#7", waiting, "the wait line does not name the pull request, so a person cannot tell what to stop: " + text)
+        self.assertIn(pushed[:7], waiting, "the wait line does not name the head it waits for: " + text)
+
+    def wait_that_ends_on(self, event):
+        """A lane lint whose GitHub never shows the pushed head, while `event` happens during the first pause. -> (rc, the text but the wait line)."""
+        stale, pushed = self.push_lane_commit()
+        clock = self.lagging_host(stale, float("inf"))
+        self.host.on_first_pause = event
+        self.use_ci_job(PASSING, 0)
+        rc, text = self.run_lane("--lane-lint", "7")
+        self.assertIn(WAIT_LINE, text, "scope: the run never waited: " + text)
+        self.assertEqual(rc, 1, text)
         self.assertEqual(self.lint_calls(), [], "the lint ran on a head GitHub never showed")
+        self.assertLessEqual(len(clock.pauses), PROMPT_POLLS, "the wait went on after the event that ends it: " + text)
+        return rc, "\n".join(line for line in text.splitlines() if WAIT_LINE not in line)
+
+    def test_the_head_wait_ends_when_the_branch_moves_on_origin(self):
+        def move():
+            tm.put(os.path.join(self.co, "lane-push-2.txt"), "a second push\n")
+            tm.sh(self.co, "git", "add", "-A")
+            tm.sh(self.co, "git", "commit", "-q", "-m", "second push")
+            tm.sh(self.co, "git", "push", "-q", "origin", "HEAD:refs/heads/feat")
+        _rc, refusal = self.wait_that_ends_on(move)
+        self.assertRegex(refusal, r"(?i)\bmoved\b", "the refusal does not say origin's branch moved: " + refusal)
+
+    def test_the_head_wait_ends_when_the_pull_request_closes(self):
+        def close():
+            self.host.pr_state = "CLOSED"
+        _rc, refusal = self.wait_that_ends_on(close)
+        self.assertRegex(refusal, r"(?i)\bclosed\b|not open", "the refusal does not say the pull request closed: " + refusal)
+
+    def test_the_head_wait_ends_with_a_network_stop_when_the_branch_read_keeps_failing(self):
+        dropped = "fatal: unable to access 'https://example.invalid/origin.git/': Failed to connect to example.invalid port 443 after 21 ms"
+        real = merge.git
+
+        def drop():
+            def git(cwd, *args, input=None):
+                return (128, dropped) if args[:1] == ("ls-remote",) else real(cwd, *args, input=input)
+            patch = unittest.mock.patch.object(merge, "git", git)
+            patch.start()
+            self.addCleanup(patch.stop)
+        _rc, refusal = self.wait_that_ends_on(drop)
+        self.assertIn("Failed to connect to example.invalid", refusal, "the stop does not name the failed read: " + refusal)
+
+    def test_a_head_from_another_repository_refuses_before_any_wait(self):
+        stale, _pushed = self.push_lane_commit()
+        clock = self.lagging_host(stale, float("inf"))
+        self.host.head_repo = "someone/fork"
+        self.use_ci_job(PASSING, 0)
+        rc, text = self.run_lane("--lane-lint", "7")
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(clock.pauses, [], "the run waited for a head that origin's branch can never give: " + text)
+        self.assertIn("someone/fork", text, "the refusal does not name the head's repository: " + text)
 
     def test_lane_lint_does_not_wait_when_github_already_shows_the_pushed_head(self):  # the control
         head = self.head("feat")  # nothing pushed here: origin's feat is the pushed head, and GitHub shows it
@@ -1192,11 +1243,12 @@ class LaneLint(LaneFixture):
 
     def test_lane_lint_refuses_when_the_pull_request_base_changes_during_the_wait(self):
         stale, pushed = self.push_lane_commit()
-        self.lagging_host(stale, LAG_POLLS)
+        clock = self.lagging_host(stale, float("inf"))
         self.host.base_seq = ["main", "develop"]  # the base reads main on the first read, then develop on every later one
         self.use_ci_job(PASSING, 0)
         rc, text = self.run_lane("--lane-lint", "7")
         self.assertIn(WAIT_LINE, text, "lane_lint did not wait for GitHub to show the pushed head, so the base never moved during a wait: " + text)
+        self.assertLessEqual(len(clock.pauses), PROMPT_POLLS, "the wait went on after the pull request's base changed: " + text)
         self.assertEqual(rc, 1, "lane_lint did not refuse after the pull request's base moved from main to develop during the wait: " + text)
         refusal = "\n".join(line for line in text.splitlines() if WAIT_LINE not in line)
         self.assertIn("develop", refusal, "the refusal does not name the new base: " + text)

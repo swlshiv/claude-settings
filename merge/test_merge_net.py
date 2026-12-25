@@ -607,16 +607,16 @@ class GhApiBudget(tm.Env):
         pushed = self.competitor_push()
         self.assertNotEqual(prior["head"], pushed, "scope: the push did not move the head")
         self.set(lag={"n": 1, "prior": prior["head"]})  # GitHub shows the prior head on the poll's first read, then the pushed one
-        got = merge.wait_pushed_head(h, 7, prior, h.now() + merge.PUSHED_HEAD_WAIT_MINUTES * 60, want=pushed)
-        self.assertIsNotNone(got, "the poll ended at its bound on the prior head: its reads were served from the memo, so it never saw the push")
+        got = merge.wait_pushed_head(h, 7, prior, want=pushed)
+        self.assertIsNotNone(got, "the poll ended on the prior head: its reads were served from the memo, so it never saw the push")
         self.assertEqual(got["head"], pushed, "the poll returned a head other than the pushed one")
 
     def test_the_pushed_head_poll_with_no_read_before_it_returns_the_pushed_head_at_once(self):  # control: green on the old code and the new
         prior = self.head()
         pushed = self.competitor_push()
         h = self.gh_host()
-        got = merge.wait_pushed_head(h, 7, {"head": prior}, h.now() + merge.PUSHED_HEAD_WAIT_MINUTES * 60, want=pushed)
-        self.assertIsNotNone(got, "the poll ended at its bound with no read before it, although GitHub shows the pushed head")
+        got = merge.wait_pushed_head(h, 7, {"head": prior, "branch": "feat", "base": "main"}, want=pushed)
+        self.assertIsNotNone(got, "the poll ended with no read before it, although GitHub shows the pushed head")
         self.assertEqual(got["head"], pushed, "the poll returned a head other than the pushed one")
 
     def test_a_reply_with_a_header_block_and_no_budget_header_makes_the_next_bulk_read_go_out(self):  # pins the head: an unknown budget never refuses
