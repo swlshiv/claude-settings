@@ -11708,12 +11708,30 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             self.assertIn(found.get(name), (None, want),
                           "%s was written back unlike the index. Report: %s" % (name, why))
 
-    def refused_remove(self, tree, answer=None, deletes=()):
+    def test_a_write_back_that_fails_is_not_tried_again(self):
+        self.half_removed("once")
+        real, tries = sweep.git_reads._git, []
+
+        def fake(where, *args, **kwargs):
+            if args[:1] != ("checkout-index",):
+                return real(where, *args, **kwargs)
+            tries.append(where)
+            return None
+
+        with mock.patch.object(sweep.git_reads, "_git", fake):
+            out = self.run_sweep(5)
+        self.assertEqual(len(tries), 1, "the failed write-back ran %d times. Report: %s"
+                         % (len(tries), self.lines_about(out, "agent-once")))
+
+    def refused_remove(self, tree, answer=None, deletes=(), unread=False):
         """`remove_worktree` on TREE, which must end in "remove failed". With no DELETES git itself answers.
-        With DELETES the remove is SIMULATED: it deletes those files and answers ANSWER (None: cut short)."""
+        With DELETES the remove is SIMULATED: it deletes those files and answers ANSWER (None: cut short).
+        UNREAD fails the read of the deleted files that follows."""
         real = sweep.git_reads._git
 
         def fake(where, *args, **kwargs):
+            if unread and args == ("ls-files", "-z", "--deleted"):
+                return None
             if args[:2] != ("worktree", "remove"):
                 return real(where, *args, **kwargs)
             for name in deletes:
@@ -11751,14 +11769,16 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
     def test_a_remove_that_fails_half_way_keeps_its_marker(self):
         failed = subprocess.CompletedProcess([], 128, "", "error: failed to delete\n")
         for arm, answer, before in (("cut-short", None, False), ("git-error", failed, False),
-                                    ("dirty-before", failed, True)):
+                                    ("dirty-before", failed, True), ("unread", failed, False),
+                                    ("no-git-file", None, False)):
             with self.subTest(arm=arm):
                 tree = self.agent(arm)
+                marker = self.marker_of(tree)
                 if before:
                     os.remove(os.path.join(tree, "f.txt"))
-                self.refused_remove(tree, answer, deletes=(arm + ".txt",) if before else ("f.txt",))
-                self.assertTrue(os.path.isfile(self.marker_of(tree)),
-                                "a remove that deleted a tracked file and failed lost its marker")
+                deletes = {"dirty-before": arm + ".txt", "no-git-file": ".git"}.get(arm, "f.txt")
+                self.refused_remove(tree, answer, deletes=(deletes,), unread=arm == "unread")
+                self.assertTrue(os.path.isfile(marker), "a remove that may have deleted files lost its marker")
 
     def test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read(self):
         """A tree is written back only when it would go but for its dirty state. An untracked `secret.pem`
@@ -11807,7 +11827,17 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 return mock.patch.object(module, name, read)
             return patch
 
-        damage = {"modified": (modified, " M g.txt"), "staged": (staged, "M  g.txt"), "added": (added, "A  n.txt"),
+        def hidden(tree):
+            git(tree, "update-index", "--skip-worktree", "g.txt")
+            write(os.path.join(tree, "g.txt"), "a hidden edit\n")
+
+        def no_deletion(tree):
+            git(tree, "checkout", "--", *self.HALF_GONE)
+            git(tree, "update-index", "--assume-unchanged", "g.txt")
+            os.remove(os.path.join(tree, "g.txt"))
+
+        damage = {"hidden-edit": (hidden, None), "no-deletion": (no_deletion, None),
+                  "modified": (modified, " M g.txt"), "staged": (staged, "M  g.txt"), "added": (added, "A  n.txt"),
                   "renamed": (renamed, " R g.txt -> h.txt"), "conflicted": (conflicted, "UU g.txt"),
                   "locked": (locked, None)}
         reads = {"live-session": broken(sweep.git_reads, "worktree_live_session", 0, True),
@@ -11841,6 +11871,22 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 if reason:
                     self.assertIn(reason, why, "kept for another reason")
                 self.assertEqual(self.on_disk(tree), before, "the sweep changed a tree it kept. Report: %s" % why)
+
+    def test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process(self):
+        """The agent-end route writes back before it judges, so no later check covers these three."""
+        for arm, module, name, answer in (
+                ("lock", None, None, None),
+                ("live-session", sweep.git_reads, "worktree_live_session", True),
+                ("process", sweep, "processes_in_before_removal", ([4242], None))):
+            with self.subTest(arm=arm):
+                tree = self.half_removed("alone-" + arm)
+                if not module:
+                    done = run_vcs(self.repo, "worktree", "lock", "--reason", "held by a test", tree)
+                    require(done.returncode == 0, "lock failed: " + done.stderr)
+                patch = mock.patch.object(module, name, return_value=answer) if module else contextlib.nullcontext()
+                with patch:
+                    sweep._restore_cut_short(self.repo, {"path": tree})
+                self.assertNotWrittenBack(tree, "")
 
     def test_a_tree_with_no_marker_costs_the_sweep_at_most_one_more_git_start(self):
         """The baseline is the same run with `_restore_cut_short` stubbed out."""
