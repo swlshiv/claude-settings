@@ -1,6 +1,6 @@
 # Plan: switch claude-settings' waiting page to the hosted page
 
-Status (read from GitHub 2026-12-25 11:15 CST): A1 is open pull request 5895, A2 is open pull request 5897, A3 is merged as pull request 5894 (commit 59f14c905). A4 is reviewed on its lane, A5 is on lane/hosted-page-words. A6 and the switch are not built. Base: origin/main 71056e754d, written 2026-12-25 06:56 CST. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
+Status (read from GitHub 2026-12-25 12:24 CST): A1 is merged as pull request 5895 (11:43 CST, commit 0ea7d39c9). A2 is merged as pull request 5897 (12:22 CST, commit 3cfff2d7d). A3 is merged as pull request 5894 (commit 59f14c905). A4 is pull request 5900, open. A5 is on lane/hosted-page-words. A6 and the switch are not built. Base: origin/main 8a98e627d1, merged into lane/hosted-page-words on 2026-12-25. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
 
 Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
 
@@ -45,7 +45,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - Send waits until the mark is read, so a failed read never writes to the old store. An unmarked repo sends again once the read works.
   - An option he picked and never sent shows as "Not sent:" with its name.
 - After the merge, triage republishes the old page by its normal routine.
-- Done state: open pull request 5895 (read 2026-12-25 11:15 CST).
+- Done state: merged as pull request 5895, commit 0ea7d39c9 (11:43 CST Dec 25, 2026).
 
 ### A2, store writer takes over
 
@@ -57,7 +57,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - An export deletes each answer that git holds for an open item the page no longer lists. An answer the page still lists stays.
   - `--status <file>` commits `waiting/status.json`, alone or with writes. It makes no commit when only `builtAt` changed.
   - `export_check` skips a repo whose origin mark is true. With the mark false, it still blocks.
-- Done state: open pull request 5897 (read 2026-12-25 11:15 CST).
+- Done state: merged as pull request 5897, commit 3cfff2d7d (12:22 CST Dec 25, 2026).
 
 ### A3, old answers stay honest
 
@@ -77,7 +77,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 - Settings: `SEND_ONLY_ADDRS = "*"`, `ALLOWED_ADDRS = "repo/swlshiv-claude-settings"`, no `STORE_REPOS` entry for the test address.
 - The three `READ_` names are secrets set by his paste. They are not `wrangler.toml` entries, and a deploy keeps them.
 - Red first: under the committed file, an unmarked claude-settings refuses sends, a marked one sends, and the test address gets no send.
-- Done state: on lane/switch-deploy-settings, reviewed.
+- Done state: pull request 5900, open.
 
 ### A5, words and triage's routine
 
