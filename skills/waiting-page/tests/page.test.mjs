@@ -18450,18 +18450,18 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
   const cases = [
     ["a body the tab cannot draw", { status: '{"steps":{},"build":{"panels":[null]}}' }, 200],
     ["a missing status file", { status: null }, 502], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
-    ["a refused key", { statusFail: "refused" }, 401], ["a body that is not JSON", { status: '{"steps":' }, 200],
+    ["a refused key", { statusFail: "refused" }, 401, /Status not read: the key was refused\./], ["a body that is not JSON", { status: '{"steps":' }, 200],
     ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
     ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
   ];
-  for (const [name, bad, code] of cases) {
+  for (const [name, bad, code, says = /Status not read\. Open this tab again to retry\./] of cases) {
     const store = hostStore({ view: viewOf({ items: [DECISION] }) });
     Object.assign(store, { status: HOSTED_STEPS }, bad);
     const page = await openHost(t, store); if (!page) return;
     assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
     assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
     const panel = await partText(page, "#sPanel");
-    assert.match(panel, /Status not read\. Open this tab again to retry\./, `${name}: the tab does not show the not-read line`);
+    assert.match(panel, says, `${name}: the tab does not show the not-read line`);
     assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
     Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
     await questionsTab(page).click();
