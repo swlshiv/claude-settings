@@ -386,7 +386,6 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        Cost: see the decision. (silent-undo-check-design)
   frozen-path          deny. A write to the settings, hooks or global CLAUDE.md under
                        `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`. (frozen-path-resolves-shell-vars)
-                       Also work in the live pin (guard_frozen.pin_hit; merge-reinstalls-from-main).
   config-edit          noted. A write to a project's own settings or hooks. See below.
   agent-model-cap   ask. A write to a settings file that sets or changes
                        `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` or the `_FORCE` form.

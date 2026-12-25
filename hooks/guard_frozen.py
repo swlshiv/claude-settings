@@ -2,6 +2,12 @@
 
 guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
+
+Rule index:
+
+  frozen-path          deny. Work in the live pin: a git verb of PIN_GIT_VERBS run in it, or a
+                       write by a relative path after a `cd` into it. guard.py's index holds the config half.
+                       (merge-reinstalls-from-main)
 """
 import itertools
 import os
@@ -163,6 +169,7 @@ def _in_live_pin(target: str) -> bool:
 # NO WORK RUNS IN A PIN (decision merge-reinstalls-from-main, ruling 1). A file write is refused above; this half refuses
 # the git verbs that move the pin's HEAD, index or files, and a relative write after a `cd` into it. The install moves
 # the pin from inside its own process, which no hook judges. A script that writes through a variable is not seen.
+# copy-of: hooks/guard_core.py: the six of GIT_WRITES that move a pin, a choice no import gives
 PIN_GIT_VERBS = frozenset(("switch", "checkout", "commit", "reset", "merge", "restore"))
 PIN_REASON = (
     "Rule (configuration): this checkout is the live pin, which every session runs from, so no work runs in it. "
