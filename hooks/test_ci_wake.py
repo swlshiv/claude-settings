@@ -641,7 +641,7 @@ with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
 #   its own read is refused by a rate limit (the line carries the rate-limit text).
 # MAIN_VERDICT_FAST caps the hook's sleeps, as FAST_SLEEP does, so a re-read schedule costs no real wait.
 VERDICT_SRC = r'''
-import json, os, runpy, sys, time
+import json, os, runpy, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
 import gh_stub
 import guard_merge
@@ -649,12 +649,19 @@ import guard_merge
 merge = guard_merge.merge_module()
 _real_sleep = time.sleep
 HOSTS = []   # the Host of each call, kept alive so that no later Host reuses its id
+_LOG_LOCK = threading.Lock()
+
+def _append(path, line):
+    # The hook runs its watches as threads of one process. On Windows an append seeks to the end and then writes, so
+    # two at once write to one place and one line is lost: one thread at a time.
+    with _LOG_LOCK, open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
 
 def _sleep(seconds):
     # The argument is logged before any cap, so a case reads the schedule the hook asked for, whatever FAST cuts.
     if os.environ.get("MAIN_VERDICT_SLEEPS"):
-        with open(os.environ["MAIN_VERDICT_SLEEPS"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}) + "\n")
+        _append(os.environ["MAIN_VERDICT_SLEEPS"],
+                json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}))
     _real_sleep(min(seconds, 0.05) if os.environ.get("MAIN_VERDICT_FAST") else seconds)
 
 time.sleep = _sleep
@@ -690,9 +697,8 @@ def fake_main_run_verdict(*args, **kwargs):
         outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_RATE_LINE"]
     else:
         outcome, line = os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
-                            "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
+    _append(log, json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
+                             "ignore": sorted(getattr(host, "ignore", None) or {})}))
     return outcome, line
 
 merge._mr.main_run_verdict = fake_main_run_verdict
@@ -701,8 +707,7 @@ _real_load_config = merge.load_config
 def counted_load_config(*args, **kwargs):
     # One line per read of a merge config, in MAIN_VERDICT_CONFIG_LOG: a case counts the reads a watch makes.
     if os.environ.get("MAIN_VERDICT_CONFIG_LOG"):
-        with open(os.environ["MAIN_VERDICT_CONFIG_LOG"], "a", encoding="utf-8") as f:
-            f.write("read\n")
+        _append(os.environ["MAIN_VERDICT_CONFIG_LOG"], "read")
     return _real_load_config(*args, **kwargs)
 merge.load_config = counted_load_config
 sys.argv = sys.argv[1:]
