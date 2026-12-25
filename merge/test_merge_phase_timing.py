@@ -333,7 +333,7 @@ class StepsArePhases(unittest.TestCase):
                          [("_m.new_step", 13), ("host.new_read", 14), ("sweep.slow", 15), ("y", 16), ("host.aliased", 18), ("_m.in_a_callback", 20)])
 
 
-class ConfirmPhases(tm.Env):
+class ConfirmPhases(tm.CloudSession):
     """A scripted confirm run through merge.main, on the fixture's FakeHost. leave_no_pending_record leaves the lane nothing to claim, so the
     one run reaches merge-call. A run with a claim to push stops after prove and merges on a second run: that run is not a one-run case."""
 
@@ -388,9 +388,11 @@ class ConfirmPhases(tm.Env):
 
     @contextlib.contextmanager
     def standing_cloud(self):
-        """A cloud session that reads the standing merge role, so main() runs standing_refusal. The environment is tm.CloudSession's."""
-        self.cfg = os.path.join(self.t, "cfg")
-        with tm.CloudSession.cloud(self), unittest.mock.patch.object(merge, "read_merge_role", return_value=merge.STANDING_ROLE):
+        """A cloud session that holds the coordinator's hat lease on the fixture's origin, so it reads the standing role and main() runs
+        standing_refusal."""
+        self.take_lease("coordinator")
+        with self.cloud():
+            self.assertEqual(merge.read_merge_role(self.co), merge.STANDING_ROLE, "the fixture's session does not read the standing role")
             yield
 
     def test_a_fault_in_the_relayed_head_read_prints_its_stopped_line(self):
@@ -538,7 +540,8 @@ class QueueConfirmPhases(tm.Env):
         self.assertEqual(rc, 0, out)  # scope first: the run reached the enqueue
         self.assertEqual(by.get("main-run"), 1,
                          "the required-names read is not the one rules read counted under main-run: %r, none %d" % (by, none))
-        self.assertEqual(none, 1, "the first queue_rule read, before any phase, is the one owner call outside a phase (later calls use the kept list); the count is not 1: %r, none %d" % (by, none))
+        self.assertEqual((by.get("queue-hint"), none), (1, 0),
+                         "the first queue_rule read, in the queue hint, is not the one call counted under queue-hint, with none outside a phase: %r, none %d" % (by, none))
 
     def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
         rc, out, _by, _none = self.run_queue_confirm()
