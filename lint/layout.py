@@ -861,6 +861,18 @@ def devices(root):
     return [dict(table[item], id=item) for item in listed]
 
 
+PRIVACY_SLOT = "{privacy-stance}"  # an act that is this slot reads as the "privacy-stance" line, so each level holds no copy
+
+
+def privacy_stance():
+    """The owner's stance on what is private, one line: the "privacy-stance" key of lint/layout.json, its one home (decision
+    public-paths-no-scrub). Each caution level prints it, and hooks/privacy_stance.py judges by it."""
+    line = layout().get("privacy-stance")
+    if not isinstance(line, str) or not line.strip():
+        raise LayoutError("%s: no privacy-stance line" % LAYOUT_FILE)
+    return line
+
+
 def caution(root):
     """{level, facts, acts} for the repo at `root`: its "caution" key, else the level its "visibility"
     key maps to. A missing, non-string, "default" or unmapped visibility resolves to the layout's default,
@@ -872,7 +884,8 @@ def caution(root):
         if level not in layout().get("cautions", {}):
             raise LayoutError("%s: visibility-caution maps to no caution level" % LAYOUT_FILE)
     found = layout()["cautions"][level]
-    return {"level": level, "facts": list(found["facts"]), "acts": list(found["acts"])}
+    acts = [privacy_stance() if act == PRIVACY_SLOT else act for act in found["acts"]]
+    return {"level": level, "facts": list(found["facts"]), "acts": acts}
 
 
 def describe_devices(root):
