@@ -1639,7 +1639,7 @@ class Host:
                 return oid, ""
             raise _m.Stop(f"#{n} is merged at {str(head)[:9]}, not at the proven head {sha[:9]}: not this run's merge. Nothing was reverted {_m.REFUSED_CITE}.\n{out}")
         if state == "CLOSED":
-            return None, f"#{n} is closed, and was not merged {_m.REFUSED_CITE}.\n{out}"
+            return None, f"#{n} is closed, and was not merged {_m.REFUSED_CITE}."  # no gh text: after a network error it says to run again
         if state == "OPEN":
             held = self.main_merge_of(taken, sha)
             if held:
