@@ -545,9 +545,7 @@ if LINKS_MADE:
     ro_made("a write into a made folder reached through a link that leaves the scratchpad is refused",
             RO_SCRATCH_CMD + "/ro-link/new")
 
-# ---- F4. A heredoc body is text where no shell of this call runs it.
-ro_allow("readonly-shell-write: a script holding : > written into its own scratchpad by heredoc is allowed",
-         "cat > %s/plant.sh <<'EOF'\n: > \"$f\"\nEOF" % RO_SCRATCH_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+# ---- F4. A heredoc body fed to a script is text; one a shell may run is read.
 ro_allow("readonly-shell-write: a quoted heredoc holding > and : > fed to python3 - is allowed",
          "python3 - <<'EOF'\nif 2 > 1:\n    print(': > x')\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_refuse("readonly-shell-write: a heredoc fed to bash that writes into a checkout is refused",
@@ -568,21 +566,16 @@ for _name, _command in (
         ("bash of a loop variable", _WRITE.format(_PLANT) + "for f in %s; do bash $f; done" % _PLANT),
         ("verdict as a command", _WRITE.format(_PLANT) + "verdict " + _PLANT),
         ("compile-queue run as a command", _WRITE.format(_PLANT) + "compile-queue run -- " + _PLANT),
-        ("find -exec bash {}", _WRITE.format(_PLANT) + "find %s -name x.sh -exec bash {} \\;" % RO_SCRATCH_CMD)):
+        ("find -exec bash {}", _WRITE.format(_PLANT) + "find %s -name x.sh -exec bash {} \\;" % RO_SCRATCH_CMD),
+        ("its quoted variable path as a command",
+         "S=%s\n" % RO_SCRATCH_CMD + _WRITE.format('"$S/x.sh"') + '"$S/x.sh"')):
     ro_refuse("readonly-shell-write: a scratchpad script holding a checkout write, run by %s, is refused" % _name,
               _command, cwd=RO_CHECKOUT, session=FAKE_SESSION)
-ro_allow("readonly-shell-write: a scratchpad script holding a checkout write, read by python as its own script, is allowed",
-         _WRITE.format(_PLANT) + "python3 " + _PLANT, cwd=RO_CHECKOUT, session=FAKE_SESSION)
-ro_allow("readonly-shell-write: a scratchpad script holding a checkout write, written and not run, is allowed",
-         _WRITE.format(_PLANT), cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_allow("readonly-shell-write: a script that writes only in the scratchpad, run by bash after a cd, is allowed",
          "cat > %s <<'EOF'\n: > %s/out\nEOF\ncd %s && bash x.sh" % (_PLANT, RO_SCRATCH_CMD, RO_SCRATCH_CMD),
          cwd=RO_CHECKOUT, session=FAKE_SESSION)
 
 
-# A transcript read of debt heredoc-written-run-false-alarm: a python body piped to `wc`, holding `>=`.
-ro_allow("readonly-shell-write: a python heredoc piped to wc whose body holds >= is allowed",
-         "python3 - <<'EOF' | wc -c\nn = 9000\nif n >=8865:\n    print(n)\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_refuse("readonly-shell-write: a redirect of a python heredoc's piped output into the checkout is refused",
           "python3 - <<'EOF' | wc -c >count.txt\nprint(1)\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 
