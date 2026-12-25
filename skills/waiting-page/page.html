@@ -1486,6 +1486,51 @@ body.sheet-open { overflow: hidden; }
 .rrepo .rn { min-width: 0; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .rrepo { min-height: 44px; } }
 @media (min-width: 961px) { .rrepo { min-height: 26px; margin-top: 4px; } .chips-n > .rrun:first-child .rrepo { margin-top: 0; } .rrepo .rn { max-width: none; } }
+/* The hosted page's device key form (docs/design/page-device-key-box.html). The claude.ai page draws none of it. */
+/* No key, no repo name yet: no empty tile either. */
+.nokey .mark:empty { display: none; }
+/* Until a key has loaded the list once, the form is the page's only content. */
+.nokey :is(#tabs, #qView, #sPanel, #asks, #bar) { display: none; }
+/* Its field and button take the Ask box's look (.askform). */
+.keywrap { padding-top: 18px; container-type: inline-size; }
+.keybox { margin: 0; min-width: 0; display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 12px; position: relative; }
+.kwords, .kfield { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.kfield { gap: 4px; }
+.keybox h2 { font: 700 19px/1.25 var(--body); }
+.keybox p, .keybox ol { margin: 0; font-size: 15px; line-height: 1.45; max-width: 60ch; color: var(--muted); text-wrap: pretty; }
+.keybox ol { padding-inline-start: 1.4em; display: grid; gap: 4px; color: var(--ink); }
+.keybox p.kbad { color: var(--due); font-weight: 600; }
+.keybox label { font-size: 14px; font-weight: 600; }
+/* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
+.keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+/* The result line stays in the tree to be read out, and takes no room until it has words. */
+.keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
+.keybox input:focus-visible { border-color: var(--acc); }
+.keybox input[aria-invalid="true"] { border-color: var(--due); }
+.keybox .btn { min-height: 48px; white-space: nowrap; }
+.keybox .btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+.keybox .kclose { position: absolute; top: 4px; right: 4px; min-height: 44px; }
+.keybox:has(.kclose:not([hidden])) h2 { padding-inline-end: 72px; }
+/* Alone on the page: one narrow column. */
+.nokey .keybox { max-width: 35rem; margin-inline: auto; }
+/* Above the list: as wide as the list area, and where that is wide enough the words stand beside the field, so the box is low and the list moves less. */
+@media (min-width: 961px) { .keybox { max-width: calc(240px + 28px + 50rem); } }
+@media (max-width: 960px) { .keybox { max-width: 50rem; margin-inline: auto; } }
+@container (min-width: 640px) {
+  /* Top-aligned, so a result line under the field grows the box downward and moves nothing. */
+  html:not(.nokey) .keybox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 16px; align-items: start; }
+  html:not(.nokey) .keybox .kclose { position: static; }
+  html:not(.nokey) .keybox h2 { padding-inline-end: 0; }
+}
+@media (max-height: 500px) {
+  .keywrap { padding-top: 8px; } .keybox { padding-block: 12px; }
+  /* The Ask button would stand on the open form's corner here. It is back when the form closes. */
+  .keywrap:not([hidden]) ~ .bar > .fab { display: none; }
+}
+@media (forced-colors: active) { .keybox { border-color: CanvasText; } }
+/* The bar while the key is refused. Paste new key stands where Send stood, at the right edge. */
+.bar .brow:has(.keybad) .send { margin-inline-start: auto; }
+.bar .st .keybad { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
 </style>
 
 <header class="hdr"><div class="in">
@@ -1494,6 +1539,17 @@ body.sheet-open { overflow: hidden; }
 </div></header>
 
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
+<section class="in keywrap" id="keyWrap" aria-labelledby="keyTitle" hidden><form class="keybox" id="keyForm" novalidate>
+  <div class="kwords"><h2 id="keyTitle"></h2>
+    <p id="keyIntro" role="status"></p>
+    <ol id="keySteps" hidden><li>In Safari, open Share and choose <b>Add to Home Screen</b>.</li><li>Open the page from its new icon and paste the key there.</li></ol></div>
+  <div class="kfield"><label for="keyInput" id="keyLabel">Device key</label>
+    <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyIntro keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div>
+    <p id="keyWhy" role="status"></p></div>
+  <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
+</form></section>
+<p class="sr" id="keySays" role="status"></p>
+
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
   <div class="replies unread" id="unread" role="status"></div>
   <div class="replies" id="replies"></div>
@@ -1572,6 +1628,10 @@ body.sheet-open { overflow: hidden; }
 
 <script>
 const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
+// The hosted page's device key. `refused` is the bar's words while the server refuses the stored key, "" while it does not.
+const KEY_NAME = "waiting.key", heldKey = () => localStorage.getItem(KEY_NAME) || "";
+const keyState = { open: false, intro: "first", msg: "", busy: false, refused: "", saved: false, back: 0 };
+const KEY_FIRST = "Paste a new key first.";
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -2367,6 +2427,7 @@ function readyText(it) {
 }
 // Why a card's own Send has nothing to send, or "" when it has.
 function noSendWhy(it) {
+  if (keyState.refused) return KEY_FIRST;
   if (draftReady(it)) return "";
   const d = eff(it) || {};
   if (keptChange(it) && !blocked(it)) return it.kind === "task" ? "Turn Mark done off to send a change." : "Pick a different option to send a change.";
@@ -2850,18 +2911,18 @@ async function closeKept(it) {
 function keptBackEls(it, rec) {
   const asking = !!state.replying[it.id] || !!typedAdd(it);
   const ta = asking ? h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) }) : null;
-  const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const reply = asking
     ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, onclick: () => addToQuestion(it) }, "Send reply")
     : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
   if (ta) {
     ta.value = state.add[it.id] || "";
-    reply.disabled = idle();
+    reply.idle = idle; reply.disabled = idle();
     ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); reply.disabled = idle(); renderRail(); renderBar(); });
   }
   return [threadEl(it, false, [], ta ? [h("div", { class: "msgrow msgbox" }, ta)] : [], rec),
     h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply,
-      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
+      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
@@ -2895,8 +2956,9 @@ function lineBody(it, a, msgs, kept) {
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
   ta.value = state.add[it.id] || "";
-  const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
+  go.idle = idle;
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
@@ -2984,7 +3046,7 @@ async function writeAdd(it, text) {
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
   const text = typedAdd(it);
-  if (!text || !state.db || state.adding[it.id]) return;
+  if (!text || !state.db || keyState.refused || state.adding[it.id]) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
@@ -2992,7 +3054,7 @@ async function addToQuestion(it) {
     render();
     const told = await notifyClaude(noticeText([addedEntry(it, text)], "Added on the page."), can);
     if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
-  } catch (e) { state.notice[it.id] = notAdded(e); }
+  } catch (e) { state.notice[it.id] = notAdded(e); refusedSend([it], []); }
   finally { delete state.adding[it.id]; render(); }
 }
 // The card a card's own Send just sent, while its Undo window is open.
@@ -4111,6 +4173,14 @@ function renderBar() {
   sa.disabled = !state.db || state.sending || holdingForMeta() || !(ready || wd);
   sa.textContent = !ready && wd ? (wd === 1 ? "Withdraw answer" : "Withdraw " + wd + " answers") : ready > 1 ? "Send all " + ready : ready ? "Send 1" : "Send";
   $("copy").hidden = !(state.db === false || state.copyOffer);
+  if (keyState.refused) {
+    $("barStatus").replaceChildren(h("span", { class: "keybad" }, glyph("due"), h("span", {}, keyState.refused)));
+    sa.disabled = false; sa.textContent = "Paste new key";
+  } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
+  // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
+  const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
+  if ($("keySays").textContent !== says) $("keySays").textContent = says;
+  sa.classList.toggle("alt", !!keyState.refused && keyState.open); // with the form open, Save key is the one filled button
   fitBarNote();
 }
 // On a screen 500px high or less, a note's full words can push the Send row off the bar, or squeeze the ask receipt's first line (decision page-ask-sheet-bar). Only then does the bar take
@@ -4201,14 +4271,15 @@ async function notifyClaude(text, can) {
 // `solo` is the card whose own Send this is: unless its answer asks something back, it folds in its slot instead of moving to Answered at once.
 // `words` is a strip row's Send: it takes what he typed on that one item and nothing staged beside it.
 async function sendAll(list, solo, words) {
-  if (!state.db || state.sending) return;
+  if (!state.db || state.sending || keyState.refused) return;
   const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
   const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
   const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
-  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
+  const meant = [...st, ...adds, ...off];
+  if (!st.length && !adds.length) { refusedSend(meant, gone); if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); focusRefused(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
   // The rows whose box this Send closes, so its Undo opens them again.
@@ -4284,7 +4355,20 @@ async function sendAll(list, solo, words) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); } // a route that changed during the write moves its words now
+  } finally { refusedSend(meant, wrote); idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); focusRefused(); } // a route that changed during the write moves its words now
+}
+
+// The bar's words for a Send the server refused: it names the one item left unsent, else says how much of the Send was not sent.
+function refusedSend(meant, wrote) {
+  if (!keyState.refused) return;
+  const left = meant.filter((it) => !wrote.some((w) => w.it.id === it.id));
+  if (left.length) keyState.refused = "Key refused, " + (left.length === 1 ? nList([left[0].n]) + " not sent" : wrote.length ? "the rest not sent" : "nothing sent");
+}
+
+// After a refused Send, focus goes to Send, which now reads Paste new key, unless he has moved on.
+function focusRefused() {
+  const at = document.activeElement;
+  if (keyState.refused && (!at || at === document.body || at === $("send"))) $("send").focus({ preventScroll: true });
 }
 
 // Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
@@ -4588,6 +4672,7 @@ async function undoSend(p) {
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
     if (!w.prior && !w.added && w.act !== "close" && state.receipts[w.it.id]) { try { await state.db.collection("receipts").doc(w.it.id).delete(); } catch (e) {} delete state.receipts[w.it.id]; }
   }
+  if (failed.length && keyState.refused) keyState.refused = "Key refused, still sent";
   if (late.length) { late.sort((x, y) => x - y); state.barNote = "Too late to undo " + nList(late) + "."; }
   undone.forEach(unsinkSent);
   if (p.solo && undone.some((w) => w.it.id === p.solo.id)) p.solo = null;
@@ -4643,7 +4728,7 @@ $("copy").addEventListener("click", async () => {
   else { box.hidden = false; box.value = text; box.select(); state.barNote = "Select and copy the text in the box."; }
   renderBar();
 });
-$("send").addEventListener("click", () => sendAll());
+$("send").addEventListener("click", () => (keyState.refused ? openKeyForm() : sendAll()));
 
 /* ---------- Ask box: the owner's free text; a session answers under it (asks/<id>). Never mixed with Send answers. ---------- */
 // The page writes id, text and at once, at Send, and `re` with them when the ask is a reply to an answer. `about`, the item number, goes with an ask about an item. Later, when the owner opens an answered ask, it writes `dismissed` on the thread's root ask with update (an ISO time; Mark unread: null). Sessions write only owner, read, reply, answered, home, filed (SKILL.md, "The database").
@@ -4788,6 +4873,7 @@ function syncReplyForm(form) {
   const words = (w) => [h("span", {}, w, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   let cls = "askhint", kids;
   if (s.note) kids = [s.note];
+  else if (keyState.refused) kids = [KEY_FIRST];
   else if (s.err) { cls += " bad"; kids = ["Not saved (" + s.err + "). Your reply is still in the box: copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your reply is " + typed.length + " characters. The limit is " + s.max + ". Shorten it, then send. Nothing was cut."]; }
   else if (s.hold) kids = words(s.hold);
@@ -4797,7 +4883,7 @@ function syncReplyForm(form) {
   if (hint.dataset.sig !== sig) { hint.dataset.sig = sig; hint.className = cls; hint.replaceChildren(...kids); }
   const copy = s.err ? [slot.firstElementChild || h("button", { class: "btn alt", type: "button", id: t.p + "c-" + t.k, onclick: () => copyReply(form) }, "Copy reply")] : [];
   if (copy.length !== slot.children.length || copy[0] !== slot.firstElementChild) slot.replaceChildren(...copy);
-  form.querySelector(".askgo").disabled = !state.db || s.busy || !!s.hold || !!s.why || !typed || over;
+  form.querySelector(".askgo").disabled = !state.db || !!keyState.refused || s.busy || !!s.hold || !!s.why || !typed || over;
 }
 const syncReplyForms = () => document.querySelectorAll(".replyform").forEach(syncReplyForm);
 function replyForm(t) {
@@ -4839,7 +4925,8 @@ function renderAskForm() {
   const { counting, holding } = askHold(), rows = stackLive().filter((r) => !r.state), failed = rows.filter((r) => r.err).length;
   const n = rows.length + (typed ? 1 : 0), over = typed.length > ASK_MAX;
   const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
-  if (s.note) kids = [s.note];
+  if (keyState.refused) kids = ["Paste a new key to send. Your words stay here."];
+  else if (s.note) kids = [s.note];
   else if (state.db === false) { cls += " bad"; kids = ["This view cannot reach the page's store, so an ask cannot be saved here. Copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your ask is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
   else if (s.keepFail) { cls += " bad"; kids = ["This browser would not keep your list, so a reload would lose it. Send it, or copy it and paste it in chat."]; }
@@ -4857,7 +4944,7 @@ function renderAskForm() {
   // A button already there stays, so a press that is under way is not lost to a repaint each second.
   if (slotKids.length !== slot.children.length || slotKids[0] !== slot.firstElementChild) slot.replaceChildren(...slotKids);
   $("askAdd").disabled = state.db === false || !typed || over;
-  $("askSend").disabled = !state.db || s.busy || holding || !n || over;
+  $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over;
   const lbl = $("askSendLbl"), want = n > 1 ? "Send " + n + " asks" : "Send ask";
   if (lbl.textContent !== want) lbl.textContent = want;
   syncReplyForms();
@@ -5298,7 +5385,7 @@ function addAsk() {
 // `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
 async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
-  if (!state.db || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
+  if (!state.db || keyState.refused || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
   let batch;
   if (rp && row && row.about != null) {
     const text = rp.text.trim();
@@ -5333,6 +5420,7 @@ async function sendAsk(rk, row) {
     (s.map = s.map || {})[id] = body;
     r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
   }
+  if (keyState.refused && wrote.length < batch.length) keyState.refused = "Key refused, " + (wrote.length ? "the rest not sent" : "nothing sent");
   s.stack = s.stack.filter((r) => r.state !== "saved");
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
   const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
@@ -5385,6 +5473,7 @@ async function undoAsk() {
     saveAskStack();
   }
   a.busy = false;
+  if (code && keyState.refused) keyState.refused = "Key refused, still sent";
   a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length); if (!rk) a.abouts = a.abouts.slice(gone.length);
   if (!rk) { s.note = ""; s.copyBox = ""; }
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
@@ -5493,7 +5582,7 @@ async function readMock(m, item, d, key) {
   let html = null;
   try {
     const q = new URLSearchParams({ addr: hostConfig().addr, item, design: d.slug, commit: d.commit });
-    const res = await fetch("/design?" + q, { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store", signal: stop.signal });
+    const res = await keyFetch("/design?" + q, { cache: "no-store", signal: stop.signal });
     const text = await res.text(); // read on every status: an unread body leaves the request open
     if (res.status === 200) html = text;
   } catch (e) {}
@@ -5819,7 +5908,118 @@ function render() {
 // database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
-const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
+/* Every request that carries the device key goes through here, so each one tells a 401 from any other answer. The key goes only in the header,
+   to this page's own origin. */
+async function keyFetch(url, init = {}, key = heldKey()) {
+  const res = await fetch(url, { ...init, headers: { ...init.headers, authorization: "Bearer " + key } });
+  keyHeard(res.status, key);
+  return res;
+}
+// Only a 401 means refused, and a reply to a key no longer stored says nothing about the one that is.
+function keyHeard(status, key) {
+  if (!key || key !== heldKey()) return;
+  if (status === 401) {
+    keyState.refused = keyState.refused || "Key refused"; // a Send or an Undo then says what it did
+    if (!state.loaded && !keyState.open) { keyState.open = true; keyState.intro = "atload"; keyState.msg = ""; } // nothing is on screen yet, so nothing moves
+  } else if ((status === 200 || status === 304) && (keyState.refused || (keyState.open && !state.loaded))) {
+    // With nothing loaded the form is the whole page, and the stored key now reads: another tab may have saved it.
+    if (!state.loaded || (keyState.intro === "atload" && !keyState.msg)) { keyState.open = false; $("keyInput").value = ""; }
+    keyGood();
+  } else return;
+  setTimeout(paintKey); // after the caller has acted on the reply, so a Send's own words are the ones drawn
+}
+// The stored key reads. What a 401 wrote is no longer true, and the typed words stay.
+function keyGood() {
+  keyState.refused = ""; edited(); // edited drops the bar's note and its Copy offer
+  Object.keys(state.notice).forEach((id) => { if (state.notice[id].includes("(401)")) delete state.notice[id]; });
+  [...Object.values(strip.box), ...Object.values(askState.rep), ...askState.stack].forEach((r) => { if (r.err === "401") r.err = ""; });
+  if (askState.line && askState.line.code === "401") askState.line = null;
+  renderAsks();
+}
+// The words above the field say why the form opened (keyState.intro, true where they report a fault) and stay while it is open. What a press of
+// Save key brings (keyState.msg) stands under the field, so the field and Save key keep their place.
+const keyIntros = () => ({
+  first: [false, "It loads your questions and sends your answers. You paste it once on this device."],
+  again: [false, "The old key was refused. Your picks and typed words are still here."],
+  atload: [true, "The key on this device was refused." + (Object.keys(state.draft).length ? " Your picks and typed words are still here." : "")],
+});
+const KEY_RESULTS = {
+  refused: "That key was refused, so it was not saved. Check it, then paste it again.",
+  unreached: "Could not reach the page, so the key is not checked and not saved. Press Save key to try again.",
+};
+function paintKey() {
+  const [bad, words] = keyIntros()[keyState.intro];
+  // False only in an iOS Safari tab: a home-screen app says true, and every other browser has no such value.
+  const steps = keyState.intro === "first" && navigator.standalone === false;
+  const input = $("keyInput"), intro = $("keyIntro"), why = $("keyWhy"), save = $("keySave");
+  $("keyTitle").textContent = steps ? "Add this page to your Home Screen first" : heldKey() ? "Paste a new key" : "Paste this device's key";
+  if (intro.textContent !== words) intro.textContent = words; // a live region: rewritten only when its words change
+  intro.className = bad ? "kbad" : ""; intro.hidden = steps; $("keySteps").hidden = !steps;
+  // A check says so, so a second refusal in the same words is still a change to read out.
+  const says = keyState.busy ? "Checking the key." : KEY_RESULTS[keyState.msg] || "";
+  if (why.textContent !== says) why.textContent = says;
+  why.className = keyState.msg && !keyState.busy ? "kbad" : "";
+  $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
+  save.classList.toggle("alt", steps); // the steps are the way in, so Save key steps back to an outline
+  input.setAttribute("aria-describedby", steps ? "keySteps keyWhy" : "keyIntro keyWhy"); // the words above the field that are on screen
+  input.setAttribute("aria-invalid", String(keyState.msg === "refused")); // no answer is not the key's fault
+  input.readOnly = keyState.busy;
+  $("keySaveLbl").textContent = keyState.busy ? "Checking…" : "Save key"; save.setAttribute("aria-disabled", String(keyState.busy));
+  $("keyClose").hidden = !state.loaded; // with no list there is nothing to go back to
+  $("keyClose").setAttribute("aria-disabled", String(keyState.busy));
+  $("keyWrap").hidden = !keyState.open;
+  document.documentElement.classList.toggle("nokey", keyState.open && !state.loaded);
+  render(); renderAskForm(); syncBarH();
+  // A card is not rebuilt when only the key changes, so its own buttons are set again here.
+  state.items.forEach((it) => {
+    const own = $("b-send-" + it.id), why = $("sendwhy-" + it.id), close = $("keptclose-" + it.id);
+    if (own && why) setSend(own, why, it);
+    if (close) close.disabled = !state.db || !!keyState.refused || blocked(it);
+  });
+  document.querySelectorAll("[id^=add-send-]").forEach((b) => { if (b.idle) b.disabled = b.idle(); });
+  syncReplyForms();
+}
+function openKeyForm() {
+  if (!keyState.open) { keyState.back = scrollY; keyState.intro = "again"; keyState.msg = ""; $("keyInput").value = ""; }
+  if (!$("askSheet").hidden) closeSheet(); // his words stay in it
+  keyState.open = true; paintKey();
+  scrollTo(0, 0); $("keyInput").focus({ preventScroll: true }); // inside his press, so iOS opens the keyboard
+}
+// He goes back to the place he left.
+function shutKeyForm() {
+  keyState.open = false; paintKey();
+  if (state.loaded) scrollTo(0, keyState.back);
+  // Send takes no focus while it is off, and at a first load the bar holds nothing yet.
+  (state.loaded && !$("send").disabled ? $("send") : document.querySelector('#tabs [aria-selected="true"]')).focus({ preventScroll: true });
+}
+// One read of /state with the pasted key. Only a 200 lets it be stored.
+async function checkKey(key) {
+  if (/[^\x21-\x7e]/.test(key)) return "refused"; // a header cannot carry it, so it is no key
+  try {
+    const res = await keyFetch("/state?addr=" + encodeURIComponent(hostConfig().addr), { cache: "no-store" }, key);
+    await res.text();
+    return res.status === 200 ? "ok" : res.status === 401 ? "refused" : "unreached";
+  } catch (e) { return "unreached"; }
+}
+$("keyClose").addEventListener("click", () => { if (!keyState.busy) shutKeyForm(); });
+$("keyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("keyInput"), key = input.value.trim();
+  if (keyState.busy) return;
+  if (!key) { input.focus(); return; }
+  keyState.busy = true; paintKey();
+  const got = await checkKey(key);
+  keyState.busy = false;
+  if (got !== "ok") { keyState.msg = got; paintKey(); input.focus({ preventScroll: true }); input.select(); return; }
+  localStorage.setItem(KEY_NAME, key); input.value = ""; keyState.msg = "";
+  keyState.saved = true; keyGood(); shutKeyForm();
+  window.dispatchEvent(new Event("focus")); // hostDb reads /state again on this event
+  if (!$("sPanel").hidden) document.dispatchEvent(new Event("statusshown"));
+});
+// "Key saved." stands until the next press outside the form.
+document.addEventListener("click", (e) => { if (!e.target.closest("#keyForm")) keyState.saved = false; }, true);
+
+const MAIL_HEADER =/^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
@@ -5970,7 +6170,7 @@ function hostDb(addr) {
   const unshown = (s) => good && kept.sends.includes(s) && !s.captured && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
   const askState = async (id) => {
     try {
-      const res = await fetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+      const res = await keyFetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { cache: "no-store" });
       const text = await res.text();
       return res.status === 200 ? JSON.parse(text).state : null;
     } catch (e) { return null; }
@@ -5989,15 +6189,14 @@ function hostDb(addr) {
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
+    if (!heldKey()) return; // the key form is the page until a key is saved
     const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
     // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
     const past = new Set(kept.sends.filter((s) => s.captured).map((s) => s.id));
     const letGo = () => forget((s) => past.has(s.id));
     let got, tag;
     try {
-      const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
-      if (etag) headers["if-none-match"] = etag;
-      const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
+      const res = await keyFetch("/state?addr=" + encodeURIComponent(addr), { headers: etag ? { "if-none-match": etag } : {}, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
       if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
@@ -6036,7 +6235,7 @@ function hostDb(addr) {
   const post = async (path, payload) => {
     const once = async () => {
       try {
-        const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, body: JSON.stringify(payload) });
+        const res = await keyFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
         await res.text();
         return res.status;
       } catch (e) { return 0; }
@@ -6179,6 +6378,7 @@ function hostDb(addr) {
 }
 
 render(); renderAsks();
+if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
 (async () => {
   let db = null;
   const host = hostConfig();
@@ -6606,14 +6806,15 @@ const host = hostConfig();
 async function readStatus() {
   reading = true;
   root.innerHTML = notRead("Status not read yet: reading it now.");
-  let got = null;
+  let got = null, refused = false;
   try {
-    const res = await fetch("/status?addr=" + encodeURIComponent(host.addr), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+    const res = await keyFetch("/status?addr=" + encodeURIComponent(host.addr), { cache: "no-store" });
+    refused = res.status === 401;
     const text = await res.text(); // read on every status: an unread body leaves the request open
     if (res.status === 200) got = JSON.parse(text);
   } catch (e) {}
   reading = false;
-  const failed = () => { root.innerHTML = notRead("Status not read. Open this tab again to retry."); };
+  const failed = () => { root.innerHTML = notRead(refused ? "Status not read: the key was refused." : "Status not read. Open this tab again to retry."); };
   if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
   try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
 }

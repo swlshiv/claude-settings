@@ -32,6 +32,14 @@
 # this repo's own action (`$/actions/<name>`, `./actions/<name>`) or a remote one of claude-settings (`<owner>/claude-settings/actions/<name>@<ref>`), which runs only when the read of its action.yml below accepts it, else prints one unknown line. After the
 # last step, one line counts the steps run out of the job's total (--plan: "would run"). Neither it nor a `not run`
 # line starts with FAIL or unknown or moves the exit code: merge.py's lane lint reads those two words.
+# A --lint run ends with one `not run: <job>: <step>` line per run: step that CI runs for the diff (the job's and the step's `if:` as a pull request
+# reads them) and this run did not: no install step, and no step that already has a PASS, FAIL, unknown or skipped line. A step of
+# merge.readyChecks or merge.lintSuites is left out only when this run ran it. A job whose `if:` cannot be read gives one
+# `not run: <job>: unknown if` line in place of its steps; when the `if:` reads github.head_ref, the line ends `: <step>, <step>`. Each other
+# workflow file that runs on a pull request, or whose `on:` cannot be read, gets one `not run: <file>: ...` line: its steps are not read. A shared lint action (SHARED_LINT_ACTION) in a job outside the
+# lint family gets such a line too, and on an ubuntu job it ends `: add "<job>" to merge.lintJobs`. Each `::warning` line that a shared action
+# printed (saved with its cached pass) prints there too. merge.py carries both under its PASS. Cost: no process of its own; with readyChecks
+# declared, one load of merge/merge.py, and one read of each shared action step's part of the log.
 # A picked CI step whose every run: line is a suite line, and whose exact pass is not saved (the head or the tree is new), prints PASS (carried) and runs
 # nothing when its pass saved at an earlier head still serves (run_step, carry_served): that head is an ancestor of HEAD, the base commit is the same, and the
 # delta between the two saved trees picks none of the step's suites (carry_delta). An empty delta carries; a delta that touches the selector,
@@ -889,7 +897,7 @@ def local_action(name, step, ctx, log, dry, ready, named=False):
                 state = "would run"
             else:
                 start = os.path.getsize(log) if os.path.exists(log) else 0
-                state, detail = run_step(sname, st, False, detail, shell, {**env, "GITHUB_WORKSPACE": top}, cwd, ctx, log)
+                state, detail = run_step(sname, st, False, detail, shell, {**env, "GITHUB_WORKSPACE": top}, cwd, ctx, log, shared=True)
                 state = named_state(state, detail) if named else state
                 if named and state in ("FAIL", "unknown"):
                     shown.extend("  " + ln.rstrip() for ln in log_text(log, start).splitlines() if ln.strip() and not ln.startswith("=== verdict run"))
@@ -1181,14 +1189,16 @@ def touch_log(log):
         pass
 
 
-def run_step(name, step, install, detail, shell, env, cwd, ctx, log, suite=False, carry=()):
+def run_step(name, step, install, detail, shell, env, cwd, ctx, log, suite=False, carry=(), shared=False):
     """run_step_uncached behind the rerun cache: a step that passed at the same key returns (PASS, CACHE_MARK + its saved line) and runs
     nothing; any other step runs and, when it passed, is saved. A hit makes the log file, since a parallel caller appends it.
     carry: the suites of a CI step that holds suite lines only (carry_suites). Such a step that misses its exact key is served from
-    its pass saved at an earlier head when carry_served finds the delta holds nothing it runs: (PASS, CARRY_MARK + that line)."""
+    its pass saved at an earlier head when carry_served finds the delta holds nothing it runs: (PASS, CARRY_MARK + that line).
+    shared: a step of a local or remote action. Its `::warning` lines, and a shared lint action step's, join WARNED, and a saved pass keeps them."""
     key, facts = cache_key(name, install, detail, shell, env, cwd, ctx, suite)
     saved = cache_read(key, name) if key else None
     if saved:
+        WARNED.extend(saved.get("warnings") or [])
         touch_log(log)
         return "PASS", (CARRY_MARK if saved.get("carried") is True else CACHE_MARK) + saved["first"]
     served = carry_served(step, name, carry, facts, ctx) if key and carry else None
@@ -1196,9 +1206,12 @@ def run_step(name, step, install, detail, shell, env, cwd, ctx, log, suite=False
         cache_save(key, name, served, {"carried": True})  # a rerun at this head reads the exact key, and still reads as carried
         touch_log(log)
         return "PASS", CARRY_MARK + served
+    start = os.path.getsize(log) if os.path.exists(log) else 0
     state, first = run_step_uncached(name, step, install, detail, shell, env, cwd, ctx, log, suite)
+    warnings = [ln for ln in log_text(log, start).splitlines() if ln.startswith("::warning")] if shared or known_action(step) else []
+    WARNED.extend(warnings)
     if key and state == "PASS" and first.startswith("PASS "):
-        cache_save(key, name, first)
+        cache_save(key, name, first, {"warnings": warnings} if warnings else None)
         if carry and tree_clean(ctx[0], facts["tree"]):  # a pass of a dirty tree is no pass of any head, so it is no source of a carry
             cache_save(facts["key"], name, first, {"head": facts["head"], "tree": facts["tree"], "base": facts["base"], "suites": list(carry)})
     return state, first
@@ -1554,7 +1567,7 @@ def reached_suites(top, base, owed):
                                 s in changed or changed.intersection(norm(p) for p in suite_subjects(top, s)))}
 
 
-def tell_owed(label, step, owed, top, base, tally, runner=None):
+def tell_owed(job, label, step, owed, top, base, tally, runner=None):
     """Print what this --lint run says of a CI step whose suites it does not run: an `unknown` line for the suites the change reaches, and one `not run`
     line for the rest that names them and says they run in CI (on `runner`, when it is not the Linux one this runs on). True when a `not run` line printed."""
     flags = ", ".join(sorted({m.group(1) for m in SCOPE_TERM.finditer(step_key(step, "if") or "") if (SCOPE["flags"] or {}).get(m.group(1)) != "false"}))
@@ -1562,6 +1575,7 @@ def tell_owed(label, step, owed, top, base, tally, runner=None):
     reach = reached_suites(top, base, owed)
     if reach:
         tally["unknown"] += 1
+        COVERED.add((job, step))
         print("%-15s %s: --lint cannot run suite %s, and the change touches it or a file it tests%s" % ("unknown", label, ", ".join(sorted(reach)), on))
     rest = [s for s in owed if s not in reach]
     if rest:
@@ -1576,6 +1590,9 @@ def job_runner(block):
     return m.group(1).strip("'\"") if m else "?"
 
 
+SHARED_LINT_ACTION = re.compile(r"(?:\S*/)?actions/(?:ste-lint|code-check|zizmor|claude-md-cites)(?:@\S*)?")  # a lint check that a job outside the lint family hides from lane lint
+COVERED = set()  # (job, step text) of each step this --lint run ran (--plan: would run) or gave a FAIL, unknown or skipped line
+WARNED = []  # each `::warning` line a shared action printed in this run
 LINT_JOBS_DEFAULT = ["checks"]  # the lint family of a repo with no merge.lintJobs: the one job named on the command line, as before
 MERGE_TOOL = os.path.join(os.path.dirname(BIN), "merge", "merge.py")  # the home of the list's naming form (ready_job_groups)
 LIVE = set()  # (job, step index) of each listed step this --lint run runs itself (listed_live); every other read of a job skips them
@@ -1669,7 +1686,7 @@ def unmarked(state, first):
     return state, first
 
 
-def run_listed(label, step, ctx, log, dry, tally):
+def run_listed(job, label, step, ctx, log, dry, tally):
     """Run one listed step as CI runs it (its if:, env:, shell) and print its one line. A missing tool is unknown and names the tools the step runs:
     a tool the step's shell cannot find exits 127 without saying which. True when it ran (--plan: would run)."""
     top, base, values, pinned = ctx
@@ -1677,7 +1694,10 @@ def run_listed(label, step, ctx, log, dry, tally):
     if state != "run":
         tally["unknown"] += state == "unknown"
         print("%-15s %s: %s" % (state, label, detail))
+        if state in ("unknown", "skipped"):
+            COVERED.add((job, step))
         return False
+    COVERED.add((job, step))
     if dry:
         print("%-15s %s" % ("would run", label))
         return True
@@ -1690,10 +1710,74 @@ def run_listed(label, step, ctx, log, dry, tally):
     return True
 
 
+def job_if(block):
+    """The job's own `if:` text, or None."""
+    m = re.search(r"^    if:\s*(.+?)\s*$", block or "", re.M)
+    return m.group(1) if m else None
+
+
 def job_reached(block):
     """False when the job's own `if:` reads false for a pull request (its scope flag is off), else True: a job with no `if:` or an unreadable one runs."""
-    m = re.search(r"^    if:\s*(.+?)\s*$", block or "", re.M)
-    return not m or condition(m.group(1), True) is not False
+    return condition(job_if(block), True) is not False
+
+
+OTHER_EVENT = re.compile(r"github\.event_name\s*(==|!=)\s*'(?!pull_request'|merge_group')\w+'")  # an event a pull request run is not
+
+
+def pr_condition(text):
+    """condition() of an `if:` on a pull request run, where a read of any other event's name is known too."""
+    return condition(OTHER_EVENT.sub(lambda m: " F " if m.group(1) == "==" else " T ", text) if text else text, True)
+
+
+def unrun_lines(top, text, jobs, family, ran_suites):
+    """The `not run:` lines of a --lint run over the workflow `text` (see the header), from COVERED. family: the jobs whose lint steps this run takes."""
+    out = []
+    for job in jobs:
+        block = job_block(text, job)
+        reached = pr_condition(job_if(block))
+        if reached is False:
+            continue
+        names, fixes = [], []
+        for n, st in enumerate((s for s in step_blocks(block) if not is_wait_step(s)), 1):
+            if pr_condition(step_key(st, "if")) is False:
+                continue
+            name = step_key(st, "name") or "step %d" % n
+            if SHARED_LINT_ACTION.fullmatch(uses(st)):
+                if job not in family:
+                    fix = ': add "%s" to merge.lintJobs' % job if job_runner(block).startswith("ubuntu") else ""
+                    fixes.append("not run: %s: %s%s" % (job, name, fix))
+            elif (run_body(st) is not None and not is_install(st) and (job, st) not in COVERED
+                    and not (carry_suites(st) and set(suite_paths(st)) <= ran_suites)):  # a step of suite lines alone, each run by another job
+                names.append(name)
+        if reached is None and (names or fixes):
+            head_ref = "github.head_ref" in job_if(block) and names  # a head ref is not read here, so name what the job holds
+            out.append("not run: %s: unknown if%s" % (job, ": " + ", ".join(names) if head_ref else ""))
+        elif reached:
+            out += fixes + ["not run: %s: %s" % (job, name) for name in names]
+    return out
+
+
+def unread_workflows(top, workflow):
+    """One `not run:` line for each other workflow file that runs on a pull request, or that cannot be read for it."""
+    folder, out = os.path.join(top, ".github", "workflows"), []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        path = os.path.join(folder, name)
+        if not name.endswith((".yml", ".yaml")) or os.path.realpath(path) == os.path.realpath(workflow):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            lint = os.path.join(os.path.dirname(BIN), "lint")
+            if lint not in sys.path:
+                sys.path.append(lint)
+            from all_jobs_passed_rules import triggers_on  # the one home of "has this trigger"
+            runs = triggers_on(text, "pull_request")
+        except Exception:  # a file or a reader that cannot be read is unknown, so the file is named
+            runs = None
+        if runs is not False:
+            out.append("not run: %s: %s" % (name, "another workflow that runs on a pull request; --lint reads none of its steps" if runs
+                                             else "another workflow whose triggers cannot be read; --lint reads none of its steps"))
+    return out
 
 
 def carry_suites(step):
@@ -1846,6 +1930,8 @@ def main(argv, sibling=False, ran_suites=None, family=None):
               "github.event.merge_group.base_ref": "",  # a local run is no merge group run
               "github.token": ""}  # no runner token here (RUNNER_UNSET): a step that maps it into GH_TOKEN reads gh's own login
     if not sibling:
+        COVERED.clear()
+        WARNED.clear()
         PYTHON_NOTED.clear()
         LOCAL_PYTHON.clear()
     if lint:  # the job's Python steps run under the Python its workflow pins when this machine has it; else one line says they do not
@@ -1972,14 +2058,16 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                     continue
                 if blocker:
                     tally["unknown"] += 1
+                    COVERED.add((job, step))
                     print("%-15s %s: --lint did not run it: install step %s did not finish" % ("unknown", name, blocker))
                     continue
-                started = run_listed(name, step, ctx, log, dry, tally)
+                started = run_listed(job, name, step, ctx, log, dry, tally)
                 ran += started
                 ran_lint += started
                 continue
             if suites[n - 1] and base and picked is None:  # the selector could not run: never a pass with no suite run
                 tally["unknown"] += 1
+                COVERED.add((job, step))
                 print("%-15s %s: --lint could not select suites: %s" % ("unknown", name, why))
                 continue
             if lint and "failure()" in (step_key(step, "if") or "") and condition(step_key(step, "if"), True) is False:  # the red-job wake step: a green lint run never reaches it (decision ci-wait-reads-run-status)
@@ -1999,7 +2087,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 continue
             owed = owing[n - 1]
             if owed:  # a suite CI runs for this diff that the selector did not pick: never a pass over it
-                told = tell_owed(name, step, owed, top, base, tally) or told  # only a suite the change touches, or a file it tests, reads unknown
+                told = tell_owed(job, name, step, owed, top, base, tally) or told  # only a suite the change touches, or a file it tests, reads unknown
                 continue
             if sibling and not kind[n - 1]:
                 continue
@@ -2018,6 +2106,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 continue
             if kind[n - 1] == "lint" and blocker and runs[n - 1]:
                 tally["unknown"] += 1
+                COVERED.add((job, step))
                 print("%-15s %s: --lint did not run it: install step %s did not finish" % ("unknown", name, blocker))
                 continue
             state, detail, shell, env, cwd = planned[n - 1] or plan(step, bool(base), values, top, lint, pinned)
@@ -2030,9 +2119,12 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                     state, detail = "unknown", "--step named it, but it did not run (%s): %s" % (state, detail)
                 print("%-15s %s: %s" % (state, name, detail))
                 tally["unknown"] += state == "unknown"
+                if state in ("unknown", "skipped"):
+                    COVERED.add((job, step))
                 blocker = blocker or (name if kind[n - 1] == "install" and state == "unknown" else None)
                 continue
             ran += 1
+            COVERED.add((job, step))
             ran_lint += kind[n - 1] in ("lint", "suite")  # a picked suite step that ran is a lint run too
             if kind[n - 1] == "suite" and picked is not None:
                 ran_suites.update(picked.intersection(suites[n - 1]))
@@ -2106,16 +2198,20 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 for i, st in enumerate(step_blocks(job_block(text, other))):
                     owed = owed_suites(st) if (other, i) not in LIVE | FOREIGN else []  # a listed step the change reaches runs or reads unknown below
                     if owed:
-                        tell_owed("job %s: %s" % (other, step_key(st, "name") or "a step"), st, owed, top, base, tally, None if runner.startswith("ubuntu") else runner)
+                        tell_owed(other, "job %s: %s" % (other, step_key(st, "name") or "a step"), st, owed, top, base, tally, None if runner.startswith("ubuntu") else runner)
         for other, i in sorted(k for k in LIVE if k[0] != job and not sibling):  # each listed step of another job that the change reaches, on this machine's own OS
             st = step_blocks(job_block(text, other))[i]
-            run_listed("job %s: %s" % (other, step_key(st, "name") or "a step"), st, ctx, log, dry, tally)
+            run_listed(other, "job %s: %s" % (other, step_key(st, "name") or "a step"), st, ctx, log, dry, tally)
         for other, i in sorted(k for k in FOREIGN if not sibling):  # a listed step the change reaches on a runner this machine is not: named, not run
             tally["unknown"] += 1
+            COVERED.add((other, step_blocks(job_block(text, other))[i]))
             print("%-15s job %s: %s: listed in merge.lintSuites, the change reaches it, and it is not run here: its job runs on %s, which this %s machine cannot stand in for" % (
                 "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", job_runner(job_block(text, other)), sys.platform))
         code = 1 if tally["FAIL"] else code
         code = code or 2 * bool(tally["unknown"])  # a reached suite of a job no pass ran reads unknown
+        if not sibling:
+            for line in [*unrun_lines(top, text, jobs, {job, *fam_jobs}, ran_suites), *unread_workflows(top, workflow), *dict.fromkeys(WARNED)]:
+                print(line)
     if not dry and not family:  # a family pass wrote to the head pass's log, which names it
         print("log=%s" % log)
     return code
