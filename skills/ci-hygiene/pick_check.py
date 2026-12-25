@@ -395,8 +395,8 @@ def planted_defects(root):
 
 
 def catchers(argv, held, every):
-    """The tracked files that the words of a defect's `argv` name, the tests of the profile first: a path,
-    `path::case`, or a unittest name with dots."""
+    """The tests of the profile that the words of a defect's `argv` name: a path, `path::case`, or a unittest name
+    with dots. A file that is no test, such as a start script, names no suite."""
     found = set()
     for word in argv:
         name = mutate_shared.split_suite(word)[0]
@@ -407,7 +407,7 @@ def catchers(argv, held, every):
             name = next((module for module in modules if module in held), None)
         if name:
             found.add(name)
-    return found & every or found
+    return found & every
 
 
 def defect_plan(defects, held, every):
