@@ -634,7 +634,7 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
 def git(cwd, *a, input=None):
     """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input), cwd)
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
