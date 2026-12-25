@@ -471,8 +471,9 @@ mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: u
 /* On a phone the age words run under Change, so the longer words of a failed read do not wrap onto another line. */
 @media (max-width: 520px) {
   .receipt .line .read[data-age] { grid-column: 2 / -1; }
-  .receipt .line:has([data-age]) .changebtn { grid-row: 1; }
-  .astate:has([data-age]) { min-height: 2lh; }
+  /* Change keeps its 44px tap height and gives it up in the layout, so the words sit under the choice. */
+  .receipt .line:has([data-age]) .changebtn { grid-row: 1; margin-block: -11px; }
+  .astate:has([data-age]), .msgrow.await:has([data-age]) > span { min-height: 2lh; }
 }
 .receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
 /* A multi answer lists each pick with its letter and title, in order. */
