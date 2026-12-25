@@ -634,7 +634,7 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
 def git(cwd, *a, input=None):
     """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input), cwd)
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -2726,8 +2726,11 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 held = pr_owner_refusal(root, a.pr, info)
                 if held:
                     raise Stop(held + " (decision lease, a pull request has one holder)")
-        if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
-            raise Stop(HEAD_MOVED.format(n=a.pr))
+        if a.confirm and a.head and not merged_by_queue:  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
+            with timed_phase("relayed-head"):
+                holds = relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config))
+            if not holds:
+                raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
             cfg = load_config(root, h.base if a.reviewed else info["base"], a.config, head=None if a.reviewed or merged_by_queue else info["head"], branch=None if a.reviewed or merged_by_queue else info["branch"])
         if a.reviewed:
@@ -2761,7 +2764,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
         if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
-            why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
+            with timed_phase("standing-refusal"):
+                why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
@@ -2773,10 +2777,12 @@ def run_main(argv, host=None, lock=None, hosts=None):
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
         if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
-            lint_check(h, a.pr, info, root, a.config)
+            with timed_phase("lint-check"):
+                lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
         if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the draft step
-            queue_hint(root, h, a.pr, info)
+            with timed_phase("queue-hint"):
+                queue_hint(root, h, a.pr, info)
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments

@@ -35,6 +35,14 @@ Changes at Migration step 4:
 
 Departs from: the old install.ps1 retried a failed landing at 2, 4 and 8 s (`Resolve-Failures`) and re-read the stamp of each copied guard file. install.sh retries each rename 8 times, waiting 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s between tries, about 9.5 s in all (`mv_retry`; owner, 09:45 CST Dec 21, "yes make that change") and does not re-read a stamp. The old install.ps1 also read `CLAUDE_SETTINGS_FORCE_COPY=1` to force copy mode on any machine. install.sh reads it on Windows. With exactly `1`, it skips the link probe and the run lands copies.
 
+## The store-app warning
+
+owner, 2026-12-24 18:28 CST (ruling own-windows-warning-where-app): "C: Only where the store app is installed".
+
+- A local Windows run of install.sh asks PowerShell for `Get-AppxPackage -Name *Claude*`. A result adds `rules/windows-store-app.md` to the user's `rules` folder (`land_app_warning`). Mac, Linux and cloud runs never ask.
+- No result, or a failed check, adds nothing and removes nothing. So an added warning stays after the app is removed. The ruling does not cover that case.
+- A file of the person's at that name stays as it is.
+
 ## Measured
 
 Source: a side session's census and probes, on the owner's Windows PC, 2026-12-15, at main f47749c8ce.
@@ -51,6 +59,7 @@ Source: a side session's census and probes, on the owner's Windows PC, 2026-12-1
 
 Unmeasured:
 
+- The store-app check on a real Windows PC. Its cases in `hooks/test_install_src.sh` use a stub PowerShell.
 - install.sh timing on Mac and Linux.
 - install.sh rerun time on a Windows runner.
 - The copy fallback on a Windows host that refuses a real link. Case `copyfallback1` in `hooks/test_install_src.sh` fakes the refusal with a stub `ln`. No probe is planned: every Windows account the owner uses has Developer Mode on, so no real host of his takes the copy path (owner, 10:27 CST Dec 21); the stub case covers the code.

@@ -397,7 +397,7 @@ def _fetch_store_ref(repo_dir):
         run = fetch
     else:
         def run():
-            return git_reads.retry_lock_loss(("fetch",), fetch)
+            return git_reads.retry_lock_loss(("fetch",), fetch, repo_dir)
     try:
         code = run()[0]
     except (OSError, subprocess.SubprocessError, ValueError) as err:
