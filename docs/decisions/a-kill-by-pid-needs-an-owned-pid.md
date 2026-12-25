@@ -35,7 +35,7 @@ Why: an agent must not stop another agent's server or the owner's editor by pid,
 - Measured on macOS, 2026-10-26 (claude 2.1.296, PreToolUse on Bash): the main-session payload has `agent_id` and `agent_type` null. Foreground and background general-purpose agent payloads carry both, with the same `session_id`. `transcript_path` is present on both and is the main session's `<session_id>.jsonl`.
 - Unmeasured: the payload of a fork agent (the CLI does not offer the type). Also unmeasured: that every agent which left a process has its file on disk, that a resumed agent keeps its id, and the folder layout on Windows and Linux.
 - Known gaps, on main and unchanged here. They go to the owner's list keeper; this record does not fix them.
-- Gap, Windows: `Get-Process | Stop-Process` with no name, a stop inside `ForEach-Object`, a listing stored in a variable first, `Stop-Process -InputObject (Get-Process node)`, `Stop-Process -Name:node`, and `taskkill /FI` on a user or a window title.
+- Gap, Windows: `Get-Process | Stop-Process` with no name, a stop inside `ForEach-Object`, a listing stored in a variable first, `Stop-Process -InputObject (Get-Process node)`, `(Get-Process node).Kill()`, `Stop-Process -Name:node`, and `taskkill /FI` on a user or a window title.
 - Gap: a kill that a `python3` heredoc reaches through `os.system`.
 - Gap: a kill fed to `sh` by a here-string.
 - Gap: a kill that `echo` pipes to `sh`.

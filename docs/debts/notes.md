@@ -206,7 +206,6 @@
 - purge-orphan-ref-kept: purge keeps a ref with no log entry forever; old code dropped it at 90 days (janitor/sweep.py) Fix: none — owner decides. Until: 2026-11-23
 - purge-realpath-per-row: realpath per unexpired row makes a dry run 1.35 s against 0.015 s before (janitor/sweep.py) Fix: none — rare and harmless. Until: 2026-11-24
 - purge-snapshot-race: unexpired rows are read once at purge start, so a later reap logging the same commit is unseen (janitor/sweep.py) Fix: none — rare and harmless. Until: 2026-11-25
-- pwsh-cmd-script-gaps: cmd lone &, -EncodedCommand, substitution in script and iex forms pass the kill, WSL and stream rules (hooks/guard_core.py) Fix: none — rare and harmless. Until: 2026-11-19
 - quoted-script-unnamed-runner: rm -rf or tail -f inside a quoted script for an unnamed runner, such as docker run img sh -c, passes (hooks/guard_push_delete.py) Fix: none — rare and harmless. Until: 2026-11-19
 - reader-tree-kill-unproven: a mutant killing only the top process passes all cases; a hung claude agents child can linger (hooks/sendmessage_state.py) Fix: none — rare and harmless. Until: 2026-11-19
 - rebase-loss-before-base-unread: after a rebase, main work older than the rebase base is not read by the silent-undo window (lint/check_silent_undo.py) Fix: none — rare and harmless. Until: 2026-11-19
