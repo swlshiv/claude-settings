@@ -4,8 +4,8 @@
  "title": "No session adds a gate of its own caution",
  "ruling": "Owner, 15:42 CST Dec 24, typed in the session-tags lane's chat (relayed): how things work is decided, and a session's own caution must be blocked by a mechanism. The lane builds a guard: no session runs a whole heavy suite by its own choice, and a turn cannot end while its own ready, green pull request is not in the queue.",
  "quote": "I've explicitly decided how things work i do'nt want sessions exercising \"their own caution\" it should be mechanically disavowed for this",
- "source": "mail b67206b2fb1c from cloud/session_01MVD32NPkXMyNCjz3hZnk86; decision lanes-run-no-full-ci-job; branch lane/no-own-caution-gate",
+ "source": "mail b67206b2fb1c from cloud/session_01MVD32NPkXMyNCjz3hZnk86; decision lanes-run-no-full-ci-job; branch lane/no-own-caution-gate; landed by pull request 5787 (merge ee3a592c02)",
  "relayed": true,
- "status": "open",
+ "status": "built",
  "supersedes_none": true
 }
