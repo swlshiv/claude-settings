@@ -14,7 +14,7 @@
 # cannot run is unknown on each such CI step, exit 2. The selector has no time limit: ci-job runs it under the hang stop (decision hang-stop). With no base or no
 # pick, the CI step is `not run`. A suite the diff picks for another job of the workflow runs too, by a second pass over that
 # job (a sibling pass, in the order the workflow lists the jobs): only the steps of that job with a picked suite run, each as
-# CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* prints one `not run` line naming
+# CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* (an expression that can yield any other one, or that cannot be read, included) prints one `not run` line naming
 # the job, its picked suites and its runner. A suite already run in an earlier pass prints one `not run` line and runs once. The
 # list of jobs and their suites is the workflow's own, read from the same file as the linted job. A step of a sibling job whose
 # `if:` or `env:` this runner cannot read prints unknown, as any step's does. Cost: one selector process per
@@ -51,7 +51,7 @@
 # A repo may list suite steps in .github/stamp.json merge.lintSuites, in the form merge.readyChecks uses (`<job>:<step>`, a bare name is a step of
 # job `checks`; merge.ready_job_groups reads it, loaded from merge/merge.py beside bin/ only when a list is declared). Under --lint a listed step is run
 # here, whatever its language, when the change reaches it (reached_suites over each file its run: names in command position, suite_files any_file), its own
-# `if:` does not read false, and this machine can stand in for its job's runner (ubuntu-*: any machine; macos-* and windows-*: that OS only); the job's own
+# `if:` does not read false, and this machine can stand in for its job's runner (ubuntu-*: any machine; macos-* and windows-*: that OS only; an expression: every runner it can yield, and no machine when choice_runners cannot read them all); the job's own
 # `if:` is not read. Its verdict is the step's: PASS, FAIL, or unknown when a tool is missing (the line names the tools the step runs when the shell
 # gave only exit 127). A listed step the change does not reach reads as an unlisted one does; one it reaches on a runner this OS cannot stand in for is one
 # unknown line naming the step and saying it is not run here; a listed name that the workflow lacks is one FAIL line naming it. --plan prints `would run`.
@@ -209,7 +209,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import is_wait_step, job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_wait_step, job_block, job_ids, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
@@ -1580,14 +1580,72 @@ def tell_owed(job, label, step, owed, top, base, tally, runner=None):
     rest = [s for s in owed if s not in reach]
     if rest:
         print("%-15s %s: --lint did not run suite %s: it runs in CI%s%s; the change touches neither it nor a file it tests" % (
-            "not run", label, ", ".join(rest), " on %s" % runner if runner else "", on))  # the tail is exact: the change does not touch the suite or a path its text names, and the selector's import reach is no part of it
+            "not run", label, ", ".join(rest), " on %s" % runner_words(runner) if runner else "", on))  # the tail is exact: the change does not touch the suite or a path its text names, and the selector's import reach is no part of it
     return bool(rest)
 
 
+CHOICE_TOKEN = re.compile(r"\s*(?:(?P<text>'(?:[^']|'')*')|(?P<op>\|\||&&|==|!=|<=|>=|<|>|!|\(|\))|(?P<name>[\w.-]+)|(?P<end>\}\}))")
+RUNNER_LABEL = re.compile(r"(?:ubuntu|macos|windows)-[\w.-]+")
+
+
+def choice_runners(value):
+    """The runners a `${{ ... }}` runs-on value can yield, lower case (GitHub reads a label without regard to case), or None when this cannot read
+    every one. It reads `<condition> && '<runner>' || ... || '<runner>'`, split outside brackets and quotes: each `||` alternative yields its last
+    `&&` operand, and the last alternative has no condition, or the value could be false. A value that is in brackets or is no quoted runner label,
+    a call with a comma and an unpaired bracket are unread."""
+    tokens, pos = [], value.index("${{") + 3
+    while True:
+        m = CHOICE_TOKEN.match(value, pos)
+        if not m:
+            return None
+        pos = m.end()
+        if m.lastgroup == "end":
+            break
+        tokens.append(m.group(m.lastgroup))
+    if not re.match(r"""["']?\s*(?:#.*)?$""", value[pos:]):
+        return None
+    alternatives = [[[]]]  # each `||` alternative: its `&&` operands, each a list of tokens
+    depth = 0
+    for token in tokens:
+        depth += (token == "(") - (token == ")")
+        if depth < 0:
+            return None
+        if token == "||" and not depth:
+            alternatives.append([[]])
+        elif token == "&&" and not depth:
+            alternatives[-1].append([])
+        else:
+            alternatives[-1][-1].append(token)
+    if depth or len(alternatives[-1]) > 1 or not all(all(operands) for operands in alternatives):
+        return None
+    runners = []
+    for operands in alternatives:
+        label = operands[-1][0][1:-1].lower() if len(operands[-1]) == 1 and operands[-1][0].startswith("'") else ""
+        if not RUNNER_LABEL.fullmatch(label):
+            return None
+        runners.append(label)
+    return list(dict.fromkeys(runners))
+
+
 def job_runner(block):
-    """The `runs-on:` runner of a job block, or "?" when it names none."""
-    m = re.search(r"^    runs-on:\s*(\S+)", block or "", re.M)
-    return m.group(1).strip("'\"") if m else "?"
+    """The `runs-on:` runner of a job block. An expression gives each runner it can yield (choice_runners), joined by " or ". "?" when it names none
+    or cannot be read."""
+    m = re.search(r"^    runs-on:\s*((\S+).*)", block or "", re.M)
+    if not m:
+        return "?"
+    if not m.group(1).lstrip("'\"").startswith("${{"):
+        return m.group(2).strip("'\"")
+    return " or ".join(choice_runners(m.group(1)) or ()) or "?"
+
+
+def runner_words(runner):
+    """`runner` (job_runner) as a printed line says it."""
+    return "a runner it cannot read" if runner == "?" else runner
+
+
+def all_ubuntu(runner):
+    """True when every runner `runner` (job_runner) names is an ubuntu one."""
+    return all(name.startswith("ubuntu") for name in runner.split(" or "))
 
 
 SHARED_LINT_ACTION = re.compile(r"(?:\S*/)?actions/(?:ste-lint|code-check|zizmor|claude-md-cites)(?:@\S*)?")  # a lint check that a job outside the lint family hides from lane lint
@@ -1652,8 +1710,10 @@ def listed_groups(names):
 
 
 def runs_here(runner):
-    """True when this machine can run a step of a job on `runner`: lint reads the Linux runner everywhere, and a macOS or Windows runner only on that OS."""
-    return runner.startswith("ubuntu") or (runner.startswith("macos") and sys.platform == "darwin") or (runner.startswith("windows") and os.name == "nt")
+    """True when this machine can stand in for every runner `runner` (job_runner) names: lint reads the Linux runner everywhere, and a macOS or Windows
+    runner only on that OS."""
+    return all(n.startswith("ubuntu") or (n.startswith("macos") and sys.platform == "darwin") or (n.startswith("windows") and os.name == "nt")
+               for n in runner.split(" or "))
 
 
 def listed_reached(top, base, step):
@@ -1744,7 +1804,7 @@ def unrun_lines(top, text, jobs, family, ran_suites):
             name = step_key(st, "name") or "step %d" % n
             if SHARED_LINT_ACTION.fullmatch(uses(st)):
                 if job not in family:
-                    fix = ': add "%s" to merge.lintJobs' % job if job_runner(block).startswith("ubuntu") else ""
+                    fix = ': add "%s" to merge.lintJobs' % job if all_ubuntu(job_runner(block)) else ""
                     fixes.append("not run: %s: %s%s" % (job, name, fix))
             elif (run_body(st) is not None and not is_install(st) and (job, st) not in COVERED
                     and not (carry_suites(st) and set(suite_paths(st)) <= ran_suites)):  # a step of suite lines alone, each run by another job
@@ -1969,7 +2029,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     suites = [suite_paths(st) if lint and not k else [] for st, k in zip(steps, kind)]  # each step's suite lines
     elsewhere = {}  # each other job: the suites of its CI steps, which this run does not run
     reaching = set()  # each other job with a CI step that CI runs for this diff and that holds a suite the selector does not govern (owed_suites)
-    jobs = re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], re.M)
+    jobs = job_ids(text.split("\njobs:", 1)[-1])
     if lint and base and not sibling:
         for other in jobs:
             if other == job:
@@ -2163,9 +2223,9 @@ def main(argv, sibling=False, ran_suites=None, family=None):
         if fam_block is None:
             tally["FAIL"] += 1
             print("%-15s merge.lintJobs: %s names no job in %s" % ("FAIL", other, os.path.basename(workflow)))
-        elif not job_runner(fam_block).startswith("ubuntu"):
+        elif not all_ubuntu(job_runner(fam_block)):
             tally["unknown"] += 1
-            print("%-15s job %s: listed in merge.lintJobs, and it is not run here: its job runs on %s, which this Linux lint does not run" % ("unknown", other, job_runner(fam_block)))
+            print("%-15s job %s: listed in merge.lintJobs, and it is not run here: its job runs on %s, which this Linux lint does not run" % ("unknown", other, runner_words(job_runner(fam_block))))
         else:
             print("job %s: in merge.lintJobs; running its lint steps" % other)
             sub = main([other, "--lint", "--workflow", workflow] + (["--base", base] if base else []) + (["--plan"] if dry else []), True, ran_suites, fam_state)
@@ -2185,8 +2245,8 @@ def main(argv, sibling=False, ran_suites=None, family=None):
         for other in (j for j in jobs if (j in elsewhere or j in reaching) and j not in fam_jobs):  # the second pass: each other job that holds a picked suite, or a suite CI runs for this diff, run as CI's own list of jobs names it
             hit = picked.intersection(elsewhere.get(other, ())) if picked is not None else set()
             runner = job_runner(job_block(text, other))
-            if hit and not runner.startswith("ubuntu"):
-                print("%-15s job %s: picked %s; it runs on %s, which this Linux lint does not run" % ("not run", other, ", ".join(sorted(hit)), runner))
+            if hit and not all_ubuntu(runner):
+                print("%-15s job %s: picked %s; it runs on %s, which this Linux lint does not run" % ("not run", other, ", ".join(sorted(hit)), runner_words(runner)))
             elif hit and hit <= ran_suites:
                 print("%-15s job %s: picked %s; each already ran above" % ("not run", other, ", ".join(sorted(hit))))
             elif hit:  # the sibling pass runs the job's picked steps, and tells each other suite step of it the same way
@@ -2198,7 +2258,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 for i, st in enumerate(step_blocks(job_block(text, other))):
                     owed = owed_suites(st) if (other, i) not in LIVE | FOREIGN else []  # a listed step the change reaches runs or reads unknown below
                     if owed:
-                        tell_owed(other, "job %s: %s" % (other, step_key(st, "name") or "a step"), st, owed, top, base, tally, None if runner.startswith("ubuntu") else runner)
+                        tell_owed(other, "job %s: %s" % (other, step_key(st, "name") or "a step"), st, owed, top, base, tally, None if all_ubuntu(runner) else runner)
         for other, i in sorted(k for k in LIVE if k[0] != job and not sibling):  # each listed step of another job that the change reaches, on this machine's own OS
             st = step_blocks(job_block(text, other))[i]
             run_listed(other, "job %s: %s" % (other, step_key(st, "name") or "a step"), st, ctx, log, dry, tally)
@@ -2206,7 +2266,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             tally["unknown"] += 1
             COVERED.add((other, step_blocks(job_block(text, other))[i]))
             print("%-15s job %s: %s: listed in merge.lintSuites, the change reaches it, and it is not run here: its job runs on %s, which this %s machine cannot stand in for" % (
-                "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", job_runner(job_block(text, other)), sys.platform))
+                "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", runner_words(job_runner(job_block(text, other))), sys.platform))
         code = 1 if tally["FAIL"] else code
         code = code or 2 * bool(tally["unknown"])  # a reached suite of a job no pass ran reads unknown
         if not sibling:

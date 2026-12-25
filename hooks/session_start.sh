@@ -127,6 +127,20 @@ self_line() {
   printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, pass get_session no session_id for your own record. send_message never takes "self". Copy your own id from get_session, never from memory.'
 }
 
+# read_pointer: sets d to the pointer checkout, the folder the global rules file names, else to nothing.
+config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+global_md="$config_dir/CLAUDE.md"
+read_pointer() {
+  d=""
+  [ -f "$global_md" ] || return 0
+  d=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$global_md" 2>/dev/null | head -n1)
+  # SC2088: the pattern is the literal two characters "~/" that the pointer line holds, never an expansion.
+  # shellcheck disable=SC2088
+  case "$d" in
+    "~"/*) d="$HOME${d#\~}" ;;
+  esac
+}
+
 command -v git >/dev/null 2>&1 || self_line
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
@@ -375,6 +389,13 @@ case "$ss_rp" in
 esac
 ptr_store=""
 [ -n "$toplevel" ] || self_line
+# A folder with no checkout loads no repo grants file, so it gets the grant names too (hooks/child_start.py).
+if [ -z "$toplevel" ]; then
+  read_pointer
+  if [ -n "$d" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$(dirname "$0")/child_start.py" "$d" 2>/dev/null
+  fi
+fi
 [ -n "$toplevel" ] || { tier_line; exit 0; }
 
 # One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
@@ -572,6 +593,24 @@ if [ -n "$gm_out" ]; then
 fi
 
 
+# A child repo of the owner: the names of claude-settings' standing grants, and what its setup lacks
+# (hooks/child_start.py, which prints nothing in any other repo; roadmap step c-lag). One python start per start in a git
+# tree, run under the watchdog of the other reads (bounded_run); a run that does not finish is said to be unknown. No
+# network and no kept file: its output goes to the run's temp folder. Added time, median of 7 runs on a 4-core Linux
+# cloud machine, Dec 24, 2026: 0.45 s in banchi.
+read_pointer
+cl_out="${ss_tmp:+$ss_tmp/cl}"
+if [ -n "$cl_out" ] && command -v python3 >/dev/null 2>&1; then
+  bounded_run "$toplevel" "$cl_out" /dev/null python3 "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/child_start.py" "$d" "$toplevel"
+  cl_rc=$?
+  while IFS= read -r cl_line; do
+    printf '%s\n' "$cl_line"
+  done <"$cl_out"
+  # A run that stopped may not have read whose repo this is, so the line calls it no child.
+  [ "$cl_rc" -eq 0 ] || printf 'repo setup check: unknown, it did not finish (exit %s)\n' "$cl_rc"
+fi
+
+
 # Decision merge-reinstalls-from-main, ruling 1: no work runs in the live pin. A cwd whose toplevel is the
 # pin says so, and names the clone to cd to. Same test as live_pin_clone in install.sh, repeated here
 # because sh cannot source install.sh. The pin is <clone>-live, or <clone>-live-<12 hex>, as a linked worktree
@@ -654,15 +693,7 @@ fi
 # the checkout's CLAUDE.md differ by design, so the raw file compare below runs only on both
 # trees sharing one origin. Read the origin fails closed: either remote missing or unreadable
 # means silence, never a printed line.
-config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-global_md="$config_dir/CLAUDE.md"
 if [ -f "$global_md" ]; then
-  d=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$global_md" 2>/dev/null | head -n1)
-  # SC2088: the pattern is the literal two characters "~/" that the pointer line holds, never an expansion.
-  # shellcheck disable=SC2088
-  case "$d" in
-    "~"/*) d="$HOME${d#\~}" ;;
-  esac
   if [ -n "$d" ] && [ -f "$d/CLAUDE.md" ] && [ -f "$toplevel/CLAUDE.md" ]; then
     pointer_target="$d/CLAUDE.md"
     checkout_md="$toplevel/CLAUDE.md"

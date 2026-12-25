@@ -30,6 +30,10 @@ BATCH_PREFIX = "batch-"
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
+# The package managers' lock files. skills/ci-hygiene/pick_check.py asks no test of one, and lint/find_copies.py calls none a copy.
+LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock", "Cargo.lock",
+              "Package.resolved")
+
 # THE LIVE PIN'S NAMES (decision merge-reinstalls-from-main). The pin is `<clone>-live`, and each move leaves a stamped
 # worktree `<clone>-live-<12 hex>`. merge/install_from_main.sh builds the same name (`pin="$clone-live"`) and must stay
 # equal to LIVE_PIN_SUFFIX; the guard (guard_frozen.py) and the stale-install hook (stale_install.py) read these.

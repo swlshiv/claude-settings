@@ -356,10 +356,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   red-run              deny. A `git commit` with no push after it, or a `git push` whose range (the one
                        conflict-markers reads, less the commits the default base holds) has a non-merge commit that adds lines to a test path and has no
                        valid `Red-run:` trailer, judged by `judge` in lint/check_red_run.py, the one home. A
-                       commit in the same call before the push counts, read from its `-m` text (an `--amend`
-                       with none keeps the commit's own); a message the guard cannot read, a failed read and a
+                       commit in the same call before the push counts, read from its `-m` text, the heredoc body
+                       of `-F -` or the file `-F <file>` names, with its `--trailer` values (an `--amend`
+                       with no message keeps the commit's own); a message the guard cannot read, a failed read and a
                        default base it cannot read are no hit. A lone `git commit` (no push after it in the
-                       call) that stages added lines on a test path is judged too, by its own `-m` text (or the heredoc body of `-F -`), and a test path written by an earlier step of the call counts when the commit takes the working tree; a
+                       call) that stages added lines on a test path is judged too, by its own message, read the same way, and a test path written by an earlier step of the call counts when the commit takes the working tree; a
                        merge or other replay in progress is no hit. A push with no such gap is refused too when
                        the check's Case read (`case_findings`) fails a commit it sends. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it

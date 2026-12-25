@@ -83,6 +83,7 @@ MESSAGE_VALUE_FLAGS = {"--message", "--body"}
 MESSAGE_FILE_FLAGS = {"--file", "--body-file"}
 TITLE_FLAGS = {"--title", "--subject"}
 MESSAGE_FILE_MAX = 64 * 1024
+MESSAGE_FILE_CAP = 1 << 20   # bytes; a longer message file is not read (_read_message)
 STDIN_NAMES = {"-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}   # a file value that means stdin
 
 CITE_REASON = (
@@ -351,12 +352,24 @@ def heredoc_offsets(segments, ends, bodies_kept=True):
     return offsets
 
 
-def _read_message(path: str):
-    """The text of a message file, or None when it cannot be read."""
+def _read_message(path: str, whole: bool = False):
+    """The text of the message file at `path`, the one reader of one, or None when it is not read: no plain file there
+    (the open of a FIFO would block), a path under /dev or /proc (those name the hook's own streams; /dev/null is
+    empty), or a failed read. A search for a cite takes the first MESSAGE_FILE_MAX characters, whatever their bytes.
+    `whole` is for a caller that judges what a message lacks: a file over MESSAGE_FILE_CAP or not UTF-8 is not read.
+    Comment lines stay, as git's cleanup for `-F` keeps them."""
     try:
-        with open(os.path.normpath(path), encoding="utf-8", errors="replace") as handle:
-            return handle.read(MESSAGE_FILE_MAX)
-    except Exception:
+        if path == "/dev/null":
+            return ""
+        if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
+            return None
+        cap = MESSAGE_FILE_CAP if whole else MESSAGE_FILE_MAX
+        with open(path, "rb") as handle:
+            data = handle.read(cap + 1)
+        if whole and len(data) > cap:
+            return None
+        return data[:cap].decode("utf-8", "strict" if whole else "replace").replace("\r\n", "\n")
+    except (OSError, ValueError):
         return None
 
 
@@ -386,6 +399,8 @@ def message_texts(segment: str, raw: str, where: str, before: int, titles: bool 
     for name in files:
         if is_env(name):
             continue   # never opened here: the environment-file rule judges it, and refuses
+        if name in STDIN_NAMES:
+            continue   # stdin is no file: its heredoc is read below
         text = _read_message(_absolute(name, where))
         if text is None:
             return call is not None, texts, name   # unknown, never a pass
