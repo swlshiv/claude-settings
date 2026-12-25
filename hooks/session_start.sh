@@ -1,8 +1,7 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on each start event, after one origin refresh per git store. Grant lines print first, in case it is killed. On resume, says if the worktree is gone, and to retake a held hat. In the live pin, names the clone to use. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
-# In a git tree, patches the platform's Stop-hook script once to skip a merged branch.
-# In a child repo, names the standing grants and the missing setup (child_start.py).
-# With no git tree, prints the role, self and grant lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE. Says if the patch misfits or that write fails. Exits 0, nothing on stderr.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume says if the recorded worktree is gone, and to retake a held hat. Names the clone to cd to from the live pin. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
+# In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch, or says it could not.
+# With no git tree, prints the role and self lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE, or says it could not. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -216,7 +215,8 @@ bounded_git() {
 # does not list a hat deletes that hat's tracking ref (a lease ref deleted by hand drops its roster row). A remote that
 # lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
-# ref only. An ls-remote or fetch that fails or is killed counts as not run and deletes nothing. The one retry: a fetch
+# ref only. An ls-remote that fails or is killed deletes nothing. After a good ls-remote, a fetch that fails or is
+# killed counts as not run, but the hat refs that the remote no longer lists are deleted all the same. The one retry: a fetch
 # that named the record branch beside another refspec and failed or was killed runs once more without it, so the record
 # branch never stops the refresh of main and stable, and only a retry that also fails counts as not run.
 # For the session repo (<dir> is $toplevel, never the pointer clone), the same two calls also carry its record branch,

@@ -141,11 +141,35 @@ Orchestrator's call, not an owner grant: the required unit, the role list, and t
 - A record that cannot be read, a grant of the wrong shape, an unknown role or a git error is no lift.
 - `guard.log` gets one line per lift (`step-grant`, with the step) and per unreadable record (`step-grant-unread`).
 
+## The frozen paths an override opens
+
+Owner, 2026-12-24 16:40 CST, typed in chat, above the list of seven `Edit(~/.claude/...)` deny entries: "I want some way of being able to say "override" and it lifts the denies on these". This changes his 2026-10-18 15:34 CDT ruling, which shut every frozen path to every override.
+
+Owner, 2026-12-24 17:14 CST, on the draft pull request of this change: "yes ull be granted for any pr here". The session reads "here" as this session.
+
+Owner, 2026-12-24 19:29 CST, on landing a version that opened four of the seven on his computer to shell writes only: "do the whole fix first".
+
+- Opened: `settings.json`, `CLAUDE.md`, `hooks/`, `lint/`, `agents/`, `janitor/` and `state/` in the config folder (`OVERRIDE_OPENS_FILES`, `OVERRIDE_OPENS_DIRS` in `hooks/guard_frozen.py`). Every other frozen path stays shut.
+- How: the guard refuses the write with `frozen-path`. He types `override`, which binds to that refusal and lifts the next one, once. `override frozen-path 15m` lifts each one until it ends, as the whole message or as a line of its own. A plain ask that names a rule after `override` grants that rule alone.
+- Links: the install links each file, and the edit tools refuse a link. So the link stays refused, with a hint, and spends no grant. The file it points at opens (`is_opened_link`, `_opened_link_target`), in a cloud install and in the live pin of a computer. The `pointer-edit` and `other-checkout` rules leave those files to `frozen-path` (`left_to_frozen`), so it opens from a session that stands in the clone or in a worktree of it too.
+- How long an edit lasts: the next install replaces a cloud install's files. On a computer, an edit of a tracked file in the live pin stops the install from moving the pin until the change is committed or discarded there (`move_pin` in `merge/install_from_main.sh`). A new file there does not stop it. So an override fits a quick repair, and a lasting change goes through a pull request.
+- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard now reads more write forms for these names (`frozen_write_hit`): a relative path after a `cd`, a folder as the target of a copy or a removal, `touch`, `rsync`, `dd of=`, and an inline python or node script, with a path that it names in full or from a direct `expanduser`, `Path.home()` or `homedir()` call.
+- Known gap (notes `frozen-write-by-script-file` and `frozen-node-store-writes`): a write the scan cannot see passes, such as one by a script file or a path built at run time. No deny entry stands behind it now. Known false alarm: after a `cd` into the config folder, a second `cd` to a path the guard cannot read (`cd $(git rev-parse --show-toplevel)`) leaves the guard reading the config folder. `cd` in a call of its own avoids it.
+- Agent model cap: an edit of `settings.json` that leaves another cap value stays refused (`cap_moves`). One that keeps the value opens. A shell write of that file stays refused too, because the guard does not see its result.
+- Session's picks, not his words:
+  - `state/override` and `state/relay` stay shut (`GRANT_STORES`), and so does `state/brake-mode.json`, the load brake mode he types. The two folders hold his grants. A session that could write there could grant itself an override, against "The owner's words only". A spelling the shell still expands, and a command that makes a link, stay shut for the same reason (`is_never_opened`).
+  - A blanket grant, such as `override 15m`, opens no frozen path. It may be typed for another act.
+  - A relayed grant, one from a `system` prompt (both `untyped` in the grant file) and an in service grant open none.
+- A lifted write does not end the check. Every later rule still judges the call.
+- Not covered: Claude Code's own permission check may still ask about, or refuse, a write under `~/.claude`. No hook lifts that.
+- Cost: no process start and no log write beyond the guard's own. Each shell call gets one more text scan, not pinned by a test: 1.3 ms by hand on 2026-12-24, over 200 runs. It reads the folder of each step in one walk, so a long `rm`, `find` or `cp` command stays cheap. The `rm-var` scaling cases of the guard suite time the `rm` form.
+
 ## Outside every override
 
 Vetoed rules stay never lifted. The veto is `never_lifted` in `hooks/guard.py`. No grant of any kind, blanket or for one rule, lifts these.
 
-- Owner, 2026-10-18 15:34 CDT: a write to a frozen path, and a command that sets a git location variable (`git-env-set-refused`, a git-env-set command is refused).
+- Owner, 2026-10-18 15:34 CDT: a command that sets a git location variable (`git-env-set-refused`, a git-env-set command is refused).
+- A write to a frozen path that "The frozen paths an override opens" does not name.
 - Owner, 2026-10-18 16:00 CDT, `Never pass them`: a kill of pid 0, 1 or -1 (`a-kill-by-pid-needs-an-owned-pid`, a kill by pid needs an owned pid).
 - Owner, 2026-10-18 16:25 CDT: the role and model guards (the settings-write ask of `agent-model-cap`, the no-model refusal of `agent-role-model` (its above-row refusal is liftable, owner, 2026-11-01 17:25 CST, item 127, pick a), `roles-third-round-steps-up`, `builder-test-edit` and the other role guards). `agent-model-floor` is not an override matter: the owner's model name lifts it (owner, 2026-11-18 19:03 CST, "if i say haiku it should work, there shouldnt be any guards on a FLOOR"; decision `agent-model-cap`, the owner's model name). The owner's model word (decision `agent-model-cap`): a held haiku lifts the floor (`owner_names_model`), and a held model is the role row's ceiling (`role_hold_verdict`). `take()` lifts neither. A held model lifts the spawn refusal of its own model only (`_take_opus`, given the spawn's model).
 - Owner, 2026-10-18 18:37 CDT, `Never lift it`: `worktree-home`, the guard that keeps an agent inside its own worktree (`an-agent-outside-its-home-tree-must-stop`, an agent outside its home tree must stop).

@@ -50,6 +50,9 @@
 # or 124 when S passes first. With no CMD it waits for S (exit 0) or INT, TERM, HUP (exit 130); a session runs that in
 # the background so its MCP launch can use the device the live lease of this pid holds. The crash watch runs for the
 # whole hold. It cleans up as a test run does.
+# Compile first, then hold or test: on brake light or normal a build is slower (decision machine-load-brake, Modes). A build inside
+# a hold's CMD is stopped when S passes, and a test run that still has to compile holds the device lock longer, so another run's
+# wait for that device (300 s, inside 540 s) can run out.
 # Compile slot: xcodebuild runs under `compile-queue run` (bin/compile-queue, beside this script), the one Mac-wide queue for
 # compiles, so the slot is held for the run and goes back when xcodebuild ends. The slot wait has no time limit; only a caller's own
 # COMPILE_QUEUE_WAIT_S caps it, at what is left of the budget above when that is less, and no slot in time then exits 1 with the holders named. The run carries COMPILE_QUEUE_FROM_SIM_TEST=1: the queue refuses a simulator boot or an iOS

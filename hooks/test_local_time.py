@@ -5161,6 +5161,57 @@ def case_relay_blanket_override_leaves_a_frozen_path_refused():
           "stdout %r; stderr %r" % (stdout[-300:], (proc.stderr if proc else "")[-300:]))
 
 
+def case_relay_frozen_path_grant_opens_nothing():
+    """a relayed `override frozen-path 15m` writes a grant scoped to the rule, and the Write is still refused under it; the
+    same words typed in the session itself open the same file (decision owner-override, The frozen paths an override opens)"""
+    words = "override frozen-path 15m"
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn(words)])
+    relay_run(cfg, relay_text(words))
+    path = os.path.join(cfg, "state", "override", OV_SESSION + ".json")
+    held = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            held = json.load(handle)
+    check("relay: the relayed frozen-path grant is written, marked as untyped",
+          held.get("rule") == "frozen-path" and held.get("untyped") is True, "got %r" % (held,))
+    proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
+    stdout = proc.stdout if proc else ""
+    check("relay: a Write to the config folder's settings.json stays refused under a relayed frozen-path grant",
+          '"permissionDecision":"deny"' in stdout.replace(" ", "") and "frozen-path" in stdout, "stdout %r" % stdout[-300:])
+    held.pop("untyped", None)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(held, handle)
+    proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
+    stdout = proc.stdout if proc else ""
+    check("relay: the same grant without the relay mark, as typed words write it, opens the file",
+          proc is not None and "permissionDecision" not in stdout and "override lifted: frozen-path" in stdout,
+          "stdout %r" % stdout[-300:])
+
+
+def case_system_source_frozen_path_grant_opens_nothing():
+    """a prompt with source `system` that reads `override frozen-path 15m` leaves the config folder's settings.json refused"""
+    cfg = ov_cfg()
+    ov_type(cfg, "override frozen-path 15m", extra={"source": "system"})
+    proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
+    stdout = proc.stdout if proc else ""
+    check("override: a frozen-path grant from a `system` prompt opens no frozen path",
+          '"permissionDecision":"deny"' in stdout.replace(" ", ""), "stdout %r" % stdout[-300:])
+
+
+def case_override_ask_that_names_a_rule_grants_that_rule_alone():
+    """`override frozen-path 15m please` grants frozen-path for 15 minutes, never a blanket override, which opens no frozen path"""
+    for name, prompt in (("the rule, a length and more words", "override frozen-path 15m please"),
+                         ("the rule inside a sentence", "please override frozen-path for 15 minutes")):
+        cfg = ask_grants(name, prompt, "timed-rule", timedelta(minutes=15))
+        path, held = os.path.join(cfg, "state", "override", OV_SESSION + ".json"), {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                held = json.load(handle)
+        check("override ask: %s: the grant is for frozen-path alone" % name, held.get("rule") == "frozen-path",
+              "got %r" % (held,))
+
+
 def case_override_ask_judge_yes_grants():
     for name, prompt, kind, length in OV_ASK_GRANTS:
         ask_grants(name, prompt, kind, length)
@@ -6595,6 +6646,7 @@ def suite_cases():
         case_opus_model_ask_plain_lists_still_grant_both,
         case_opus_scope_cloud_seed_record_is_not_context,
         case_opus_scope_seed_record_names_reviewer_outside_a_cloud_session,
+        case_override_ask_that_names_a_rule_grants_that_rule_alone,
         case_override_ask_judge_yes_grants,
         case_relay_quote_grants_a_timed_override,
         case_relay_old_time_still_grants,
@@ -6633,6 +6685,8 @@ def suite_cases():
         case_relay_two_desktop_records_grant_nothing,
         case_relay_from_the_receiving_session_grants_nothing,
         case_relay_blanket_override_leaves_a_frozen_path_refused,
+        case_relay_frozen_path_grant_opens_nothing,
+        case_system_source_frozen_path_grant_opens_nothing,
         case_override_ask_judge_not_yes_keeps_the_main_result,
         case_override_ask_not_asked_grants_nothing,
         case_override_ask_off_word_leaves_the_override_standing,

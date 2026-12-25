@@ -8492,6 +8492,49 @@ def run_route(number, status):
     return json_route(200, {"id": number, "status": status, "conclusion": "success" if status == "completed" else None})
 
 
+def jobs_route(number, jobs, total=None):
+    """The jobs list of run `number` in GitHub's shape. `jobs`: (name, started, completed) with each time as MM:SS past
+    10:00, or (name, None, None) for a skipped job. `total`: a total_count past the jobs sent."""
+    at = lambda clock: clock and "2026-12-20T10:%sZ" % clock
+    return json_route(200, {"total_count": total or len(jobs), "jobs": [
+        # copy-of: tests/guard/s43884-run-cancel.py: GitHub names these job fields, and that guard fixture module is no import for a lint suite
+        {"id": number * 100 + i, "run_id": number, "name": name, "status": "completed",
+         "conclusion": "success" if start else "skipped", "started_at": at(start), "completed_at": at(end)}
+        for i, (name, start, end) in enumerate(jobs)]})
+
+
+def jobs_path(number):
+    return "%s%d/jobs?per_page=100" % (RUNS_PATH, number)
+
+
+# `suite (1)` is the last to end in both runs: 277 s with a lead of 127 s over `lint`, then 343 s with a lead of 133 s.
+# `build` runs longest in run 11 and ends early. The rollup waits on every job, so it ends after them all.
+RUN_JOBS = {
+    11: (("lint", "00:00", "03:00"), ("suite (1)", "00:30", "05:07"), ("build", "00:00", "01:00"),
+         ("e2e", None, None), ("all-jobs-passed", "05:10", "05:15")),
+    12: (("all-jobs-passed", "06:15", "06:20"), ("suite (1)", "00:30", "06:13"), ("lint", "00:00", "04:00"),
+         ("build", "00:00", "01:00")),
+}
+LAST_JOB = 'pass - "suite (1) ends last in both runs" (runs 11, 12)'
+# A run where `lint` ends last: 360 s, with a lead of 53 s over `suite (1)`.
+LINT_LAST = (("suite (1)", "00:30", "05:07"), ("lint", "00:00", "06:00"), ("all-jobs-passed", "06:05", "06:10"))
+# Two run kinds, each with a job that the other kind lacks. That job ends last in its own kind.
+DRAFT_RUN = (("lint", "00:00", "03:00"), ("draft-tests", "00:10", "04:00"), ("all-jobs-passed", "04:05", "04:10"))
+QUEUE_RUN = (("lint", "00:00", "03:00"), ("queue-tests", "00:05", "08:00"), ("all-jobs-passed", "08:05", "08:10"))
+# `suite` is the start of the name `suite (1)`. `suite (1)` ends last in the first of these runs, `suite` in the second.
+SHARD_LAST = (("suite", "00:00", "03:00"), ("suite (1)", "00:30", "05:07"))
+BARE_LAST = (("suite", "00:00", "06:00"), ("suite (1)", "00:30", "05:07"))
+
+
+def job_routes(**changed):
+    """The run and jobs routes of runs 11 and 12. `changed`: `run11` or `run12` to the jobs that run lists instead."""
+    routes = {}
+    for number, jobs in RUN_JOBS.items():
+        routes[RUNS_PATH + str(number)] = run_route(number, "completed")
+        routes[jobs_path(number)] = jobs_route(number, changed.get("run%d" % number, jobs))
+    return routes
+
+
 class HandRows(StrictSteps, unittest.TestCase):
     """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
     checks. Most cases read a fixture parent, so a case states which rows exist."""
@@ -8572,16 +8615,57 @@ class HandRows(StrictSteps, unittest.TestCase):
     def test_two_finished_runs_are_read(self):
         parent = self.parent()
         routes = {RUNS_PATH + str(n): run_route(n, "completed") for n in (11, 12)}
-        result = self.runs_result(parent, "11, 12", routes, {"GITHUB_TOKEN": "test-token"})
+        asked = []
+        result = self.runs_result(parent, "11, 12", routes, {"GITHUB_TOKEN": "test-token"}, asked=asked)
         self.passed(result, 6)
+        self.assertFalse([url for url in asked if "/jobs" in url], "a row with no job check read the jobs: %r" % asked)
+        with self.subTest(case="ci-longest-job: the named job ends last, and its seconds and lead are printed"):
+            asked = []
+            code, lines, _ = self.runs_result(self.longest_parent(), "11, 12", job_routes(),
+                                              {"GITHUB_TOKEN": "test-token"}, "ci-longest-job", LAST_JOB, asked)
+            self.assertEqual(code, 0, lines)
+            self.assertTrue(lines[-1].startswith("%s6 read by hand; child " % self.PASS), lines)
+            said = "\n".join(line for line in lines[:-1] if "ci-longest-job" in line)
+            self.assertIn("suite (1)", said, "no line names the job the run waits on: %r" % lines)
+            for seconds, what in ((277, "run 11 seconds"), (127, "run 11 lead"), (343, "run 12 seconds"),
+                                  (133, "run 12 lead")):
+                self.assertRegex(said, r"(?<![0-9])%d ?s(?![a-z])" % seconds, "the line lacks the %s: %r" % (what, lines))
+            want = [RUNS_PATH + "11", RUNS_PATH + "12", jobs_path(11), jobs_path(12)]
+            self.assertEqual(sorted(url[len(GITHUB_API):] for url in asked), sorted(want),
+                             "strict did not read just the cited runs and one page of each run's jobs")
+        # Each entry of `last`: the job one run ends on, its seconds and its lead over the next job.
+        for case, quote, routes, last in (
+                ("the cited runs end on different jobs, and the quote names both",
+                 "suite (1) and lint each end last in a run", job_routes(run12=LINT_LAST),
+                 (("suite (1)", 277, 127), ("lint", 360, 53))),
+                ("each run kind has its own last job, and the quote names both",
+                 "draft-tests and queue-tests each end their run", job_routes(run11=DRAFT_RUN, run12=QUEUE_RUN),
+                 (("draft-tests", 230, 60), ("queue-tests", 475, 300))),
+                ("the quote names a job and a second job whose name starts with it",
+                 "suite (1) and suite each end last in a run", job_routes(run11=SHARD_LAST, run12=BARE_LAST),
+                 (("suite (1)", 277, 127), ("suite", 360, 53)))):
+            with self.subTest(case="ci-longest-job: " + case):
+                code, lines, _ = self.runs_result(self.longest_parent(), "11, 12", routes, {"GITHUB_TOKEN": "test-token"},
+                                                  "ci-longest-job", 'pass - "%s" (runs 11, 12)' % quote)
+                self.assertEqual(code, 0, "a quote that names each job a cited run ends on was not proven: %r" % lines)
+                for name, seconds, lead in last:
+                    said = [line for line in lines[:-1] if name in line and
+                            all(re.search(r"(?<![0-9])%d ?s(?![a-z])" % n, line) for n in (seconds, lead))]
+                    self.assertTrue(said, "no line gives %s its %d s and its %d s lead: %r" % (name, seconds, lead, lines))
 
-    def runs_result(self, parent, ids, routes, env):
+    def longest_parent(self):
+        """The fixture parent with its longest-job row under the id that strict checks against the runs' jobs."""
+        skill = FIXTURE_CI_SKILL.replace("hand:longest-job", "hand:ci-longest-job")
+        self.assertNotEqual(skill, FIXTURE_CI_SKILL, "the fixture text moved")
+        return self.parent(ci_skill=skill)
+
+    def runs_result(self, parent, ids, routes, env, rid="longest-job", reading=None, asked=None):
         repo = Repo(self, origin=True)
         repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
-        read_by_hand(repo, parent.root, {"longest-job": 'pass - "both runs took 4 minutes" (runs %s)' % ids})
+        read_by_hand(repo, parent.root, {rid: reading or 'pass - "both runs took 4 minutes" (runs %s)' % ids})
         repo.git("push", "-q", "origin", "main")
         repo.git("remote", "set-url", "origin", "https://github.com/%s.git" % FACTS_LIVE_REPO)
-        with github_reads_to_stub(self, routes):
+        with github_reads_to_stub(self, routes, asked=asked):
             return self.strict(repo, parent=parent.root, env=env)
 
     def test_a_runs_reading_that_the_api_does_not_prove_is_unknown(self):
@@ -8595,6 +8679,24 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("no token", "11, 12", done, None, r"token")):
             with self.subTest(case=case):
                 self.refused(self.runs_result(parent, ids, routes, env), "longest-job", reason)
+        waited = self.longest_parent()
+        for case, reading, routes, reason in (
+                ("the named job is not last in one run", LAST_JOB, job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names two jobs and leaves out one that a run ends on",
+                 'pass - "suite (1) and build take the longest" (runs 11, 12)', job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names only a job whose name starts with the last job's name",
+                 LAST_JOB, job_routes(run11=BARE_LAST, run12=BARE_LAST), r"\bsuite\b(?! \(1\))"),
+                ("the named job is last in no run", 'pass - "build is the longest job" (runs 11, 12)', job_routes(),
+                 r"suite \(1\)"),
+                ("the reading names no job of the runs", 'pass - "the tests end last here" (runs 11, 12)', job_routes(),
+                 r"suite \(1\)"),
+                ("the jobs of a run cannot be read", LAST_JOB,
+                 dict(job_routes(), **{jobs_path(12): json_route(500, {})}), r"\b500\b|jobs"),
+                ("the jobs list is cut short", LAST_JOB,
+                 dict(job_routes(), **{jobs_path(12): jobs_route(12, RUN_JOBS[12], total=150)}), r"jobs")):
+            with self.subTest(case="ci-longest-job: " + case):
+                self.refused(self.runs_result(waited, "11, 12", routes, token, "ci-longest-job", reading),
+                             "ci-longest-job", reason)
 
     def test_a_reading_the_tool_cannot_verify_is_unknown(self):
         parent = self.parent()

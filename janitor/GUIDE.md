@@ -19,10 +19,11 @@ remote-tracking refs only: no local branch, no tag, no working tree.
 A run, a preview too, also clears a dead ref lock that fails that fetch (decision
 `when-a-worktree-may-be-removed`).
 
-The sweep never stops a program a live session still needs. It can stop three
+The sweep never stops a program a live session still needs. It can stop four
 kinds. The first is an orphaned TCP listener inside a repository or worktree this
-sweep covers. The second is an orphaned dead-rooted server. The third is an iOS
-simulator that a session booted. The first two must be owned by the account
+sweep covers. The second is an orphaned dead-rooted server. The third is an
+orphan of a test run whose test folder is gone (a full run only, never the run at
+a session's end). The fourth is an iOS simulator that a session booted. The first three must be owned by the account
 running the sweep. See "Orphaned TCP listeners" and "Dead-rooted servers" below.
 A simulator is machine-wide. The sweep stops only a device that a session booted,
 that is idle, and that the owner did not boot (decision
@@ -121,6 +122,10 @@ The sweep keeps `main`, `master` and the default branch itself.
 
 The sweep keeps a worktree that holds uncommitted or untracked work.
 
+The sweep keeps a worktree with an edit that git hides: a file under
+assume-unchanged or skip-worktree whose content or type differs from the index. The reason names
+the first such path.
+
 The sweep keeps a worktree that a live session stands in.
 
 The sweep keeps a worktree that holds a lock, and it names the holder. A stale
@@ -142,10 +147,8 @@ tree's dirty state is archived on top of those commits before the removal. The
 agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
-commits". A repository with no remote keeps every worktree. A tree kept by a
-failed read of its own state has the reason `unreadable-subject: <what> could not
-be read`. Other failed reads keep a bare `unreadable-subject`; decision
-`when-a-worktree-may-be-removed` lists them. A tree whose index holds an unmerged
+commits". A repository with no remote keeps every worktree. A reason
+`unreadable-subject: <what>` names the read that failed. A tree whose index holds an unmerged
 path is kept as `dirty`. A failed fetch is one `git fetch failed:` line for the
 repository, with git's error text or the sweep's own reason. No tree's reason
 names it. The sweep judges the other trees on the refs as they stand. A

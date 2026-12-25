@@ -54,6 +54,7 @@ sweeping it a second time as its own "repository" would apply the keep rule agai
 tree entirely.
 """
 import argparse
+import bisect
 import calendar
 import concurrent.futures
 import contextlib
@@ -419,7 +420,7 @@ def decide_branch(where: str, base: str, branch: str, protected_prefixes, checke
     label = git_reads.branch_proof(where, base, branch,
                                None if batch is None else branch in batch["names"])
     if label is None:
-        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}
+        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}
     if label is False:
         return {"name": branch, "action": "keep", "reason": "only-copy"}
     if label == "on-remote" and _fetch_throttled(where):
@@ -484,16 +485,18 @@ def _ticks_lock_stale(pid: int, ticks: int):
     if not sys.platform.startswith("linux"):
         return None
     try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
-            text = handle.read()
+        return _proc_start_ticks(pid) != ticks
     except (FileNotFoundError, ProcessLookupError):
         return True
-    except OSError:
+    except (OSError, ValueError, IndexError):
         return None
-    try:
-        return int(text.rsplit(")", 1)[1].split()[22 - 3]) != ticks  # fields after ')' start at field 3
-    except (ValueError, IndexError):
-        return None
+
+
+def _proc_start_ticks(pid: int) -> int:
+    """Field 22 of /proc/PID/stat: PID's start in clock ticks since boot. Raises where it cannot be read."""
+    with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
+        text = handle.read()
+    return int(text.rsplit(")", 1)[1].split()[22 - 3])  # fields after ')' start at field 3
 
 
 def stale_agent_lock_verdict(reason: str):
@@ -738,7 +741,7 @@ def worktree_idle_seconds(path: str, now=None):
 
 UNMERGED_REASON = "unmerged: HEAD has a commit the default branch lacks"
 
-# What a failed read of a tree could not read. A keep from such a read says which one (`_blind`).
+# What a failed read could not read. A keep from such a read says which one (`_blind`).
 NO_STATUS = "git status could not be read"
 NO_IGNORED = "git status --ignored could not be read"
 NO_IDLE = "the idle time could not be read"
@@ -748,6 +751,17 @@ NO_TRACKING = "the remote-tracking refs could not be read"
 NO_DIRTY = "the dirty files could not be read"
 NO_UNPUSHED = "the unpushed commits could not be read"
 UNMERGED_PATH = "the index holds an unmerged path"
+NO_HIDDEN = "the files under assume-unchanged or skip-worktree could not be read"
+NO_PRIMARY = "the primary checkout could not be read"
+NO_SESSIONS = "the session records could not be read"
+NO_PROCESSES = "the process table could not be read"
+NO_PARENT = "the parent process could not be read"
+NO_OWNER = "the process owner could not be read"
+NO_UNCOMMITTED = "the uncommitted work could not be read"
+NO_FOLDER = "the folder could not be listed"
+NO_LOCK = "the lock could not be read"
+NO_OPTOUT = "the opt-out file could not be read"
+NO_TASK = "the agent's background task list could not be read"
 
 
 def _blind(path: str, what: str):
@@ -758,6 +772,55 @@ def _blind(path: str, what: str):
 def _is_blind(reason: str) -> bool:
     """True for the reason of a keep that a failed read made, named or not."""
     return reason.startswith("unreadable-subject")
+
+
+def _hidden_edit_keep(path: str):
+    """The keep decision for tree PATH when a file under assume-unchanged or skip-worktree is on disk and
+    differs from its index entry, so git status does not show the edit, or when a read failed. Else None."""
+    # Without the setting, git shows no skip-worktree bit on a present file outside a sparse cone.
+    listed = git_reads._git(path, "-c", "sparse.expectFilesOutsideOfPatterns=true",
+                            "ls-files", "-v", "-s", "-z", binary=True)
+    if listed is None or listed.returncode != 0:
+        return _blind(path, NO_HIDDEN)
+    differs, files = [], {}  # FILES: {name: blob} of the flagged regular files on disk
+    for record in listed.stdout.split(b"\0"):
+        head, _, raw = record.partition(b"\t")
+        parts = head.decode("ascii", "replace").split()
+        if len(parts) != 4 or not (parts[0].islower() or parts[0] == "S"):  # lowercase: assume-unchanged
+            continue
+        mode, blob, name = parts[1], parts[2], os.fsdecode(raw)
+        full = os.path.join(path, name)
+        try:
+            kind = os.lstat(full).st_mode
+            if mode == "120000" and stat.S_ISLNK(kind):
+                target = os.fsencode(os.readlink(full))
+                made = hashlib.new("sha256" if len(blob) == 64 else "sha1", b"blob %d\0" % len(target) + target)
+                if made.hexdigest() != blob:
+                    differs.append(name)
+            elif mode.startswith("100") and stat.S_ISREG(kind):
+                files[name] = blob
+            elif not (mode == "160000" and stat.S_ISDIR(kind) and not os.listdir(full)):
+                differs.append(name)  # another type than the index holds
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return _blind(path, NO_HIDDEN)
+    if files:
+        # One run, with the filters and line endings of each path applied. A name that could end or open a
+        # line of the input is C-quoted.
+        asked = b"".join(
+            (b'"%s"' % raw.replace(b"\\", b"\\\\").replace(b'"', b'\\"').replace(b"\n", b"\\n").replace(b"\r", b"\\r")
+             if raw.startswith(b'"') or b"\n" in raw or b"\r" in raw else raw) + b"\n"
+            for raw in map(os.fsencode, files))
+        hashed = git_reads._git(path, "hash-object", "--stdin-paths", stdin=asked, binary=True)
+        made = [] if hashed is None or hashed.returncode != 0 else hashed.stdout.decode("ascii", "replace").split()
+        if len(made) != len(files):
+            return _blind(path, NO_HIDDEN)
+        differs += [name for (name, blob), got in zip(files.items(), made) if got != blob]
+    if not differs:
+        return None
+    return {"path": path, "action": "keep", "reason":
+            "hidden-edit: %s differs from the index under assume-unchanged or skip-worktree" % min(differs)}
 
 
 def _merged_read(where: str, path: str, batch=None):
@@ -1006,8 +1069,12 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     if dirty_tree:
         dirty = []
 
+    def going(decision):
+        # Asked only of a tree that would otherwise go, so a kept tree costs nothing.
+        return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision
+
     def settle(decision):
-        return _dirty_verdict(where, entry, path, decision) if dirty_tree else decision
+        return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
     if dirty is None:
         return _blind(path, NO_STATUS)
@@ -1035,7 +1102,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.
     live = git_reads.worktree_live_session(path, absent_is_out=True)
     if live is None:
-        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+        return _blind(path, NO_SESSIONS)
     if live:
         return {"path": path, "action": "keep", "reason": "live-session"}
     to_archive = False
@@ -1085,7 +1152,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # returning `(None, None)`) means keep-everything.
     inside, _unreadable = processes_in_before_removal(path, recheck_inside=host_lock)
     if inside is None:
-        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+        return _blind(path, NO_PROCESSES)
     if inside and host_lock:
         stops = host_child_stops(inside, int(AGENT_LOCK_RE.match(host_holder).group(1)), path,
                                  _own_chain_pids(), agent_tree_id(path))
@@ -1103,7 +1170,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                        "reason": "removable: " + ("stale agent lock" if stale_agent_lock else "own agent lock"),
                        "unlock": True, "lock_reason": holder})
     if to_archive:
-        return _unpushed_verdict(where, entry, path, {"path": path, "action": "reap"})
+        return going(_unpushed_verdict(where, entry, path, {"path": path, "action": "reap"}))
     return settle({"path": path, "action": "reap", "reason": "removable"})
 
 
@@ -1795,37 +1862,37 @@ def decide_listener(entry: dict):
     it; no live Claude session has a cwd in the same checkout (git_reads.py's own tested oracle,
     reused verbatim, never re-derived here); owned by the current user. Because the dirty and
     process checks run first, a session record whose folder is gone reads as not in the checkout
-    (`absent_is_out`). Any `None` along the way means keep, reported as `unreadable-subject`."""
+    (`absent_is_out`). Any `None` along the way means keep, reported as `unreadable-subject: <what>`."""
     pid = entry["pid"]
     base = dict(entry, command=process_command(pid))
 
     orphan = is_orphan(pid)
     if orphan is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_PARENT}
     if not orphan:
         return {**base, "action": "keep", "reason": "not-orphaned"}
 
     dirty = read_dirty(entry["checkout"])
     if dirty is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_STATUS}
     if dirty:
         return {**base, "action": "keep", "reason": "dirty"}
     inside, _unreadable = processes_in(entry["checkout"])
     if inside is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_PROCESSES}
     others = _pids_but_listener(inside, pid)
     if others:
         return {**base, "action": "keep", "reason": process_inside_reason(others)}
 
     live = git_reads.worktree_live_session(entry["checkout"], absent_is_out=True)
     if live is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_SESSIONS}
     if live:
         return {**base, "action": "keep", "reason": "live-session"}
 
     owner = is_current_user_process(pid)
     if owner is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_OWNER}
     if not owner:
         return {**base, "action": "keep", "reason": "not-current-user"}
 
@@ -1866,7 +1933,7 @@ def find_dead_rooted():
     checkout or worktree). `None` when the machine pid enumeration failed.
     Decision: {"pid", "command", "missing", "home", "action": "reap"|"keep", "reason"}.
     Reap only when `is_orphan` and `is_current_user_process` both answer a confirmed yes;
-    `None` from either is `unreadable-subject`, keep.
+    `None` from either is a keep that names that read.
 
     The argv is the subject here, so `process_command` decides WHICH processes qualify. It never
     decides reap-or-keep: that stays with the two reads and a pid-only signal."""
@@ -1892,8 +1959,10 @@ def find_dead_rooted():
         base = {"pid": pid, "command": command, "missing": hit[0], "home": hit[1]}
         orphan = is_orphan(pid)
         owner = is_current_user_process(pid) if orphan else None
-        if orphan is None or (orphan and owner is None):
-            found.append({**base, "action": "keep", "reason": "unreadable-subject"})
+        if orphan is None:
+            found.append({**base, "action": "keep", "reason": "unreadable-subject: " + NO_PARENT})
+        elif orphan and owner is None:
+            found.append({**base, "action": "keep", "reason": "unreadable-subject: " + NO_OWNER})
         elif not orphan:
             found.append({**base, "action": "keep", "reason": "not-orphaned"})
         elif not owner:
@@ -1914,6 +1983,81 @@ def print_dead_rooted_report(decisions, out=sys.stdout):
             "REAP" if d["action"] == "reap" else "KEEP", d["pid"], d["missing"], d["reason"]),
             file=out)
     print("  dead-rooted servers examined: %d" % len(decisions), file=out)
+
+
+# ------------------------------------------------------------------ orphans left in a deleted test folder
+#
+# A killed test run can leave a shell or a Python process that loops for ever in a folder since removed.
+
+
+def _start_identity(pid: int):
+    """A value that changes when PID is reused, or None when it cannot be read. Linux reads /proc, so no
+    process starts; elsewhere `git_reads._process_start_ms`."""
+    if sys.platform.startswith("linux"):
+        try:
+            return _proc_start_ticks(pid)
+        except (OSError, ValueError, IndexError):
+            return None
+    start = git_reads._process_start_ms(pid)
+    return None if start is git_reads.PROCESS_START_UNREADABLE else start
+
+
+def _folder_is_gone(path: str) -> bool:
+    """True only when PATH is proven missing; a read that fails for another reason is not proof."""
+    # macOS reads names through `lsof`, which escapes a byte its locale cannot print (`\xc3\xa9`, `^X`,
+    # `\\`), so such a path is not the folder's name. The /proc and Windows reads give the real name.
+    if sys.platform == "darwin" and ("\\" in path or "^" in path):
+        return False
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def find_stray_test_processes():
+    """One dict {"pid", "start", "cwd"} per orphan of the current user whose working folder was under the
+    test temp root and is gone. Any read that cannot be made leaves the process out, so it is kept."""
+    root = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp")
+    if sys.platform == "darwin":
+        cwds = _all_cwds_macos() or []  # one `lsof` for every process
+    else:
+        cwds = [(pid, process_cwd(pid)) for pid in _run_pids() or []]
+    found = []
+    for pid, cwd in cwds:
+        if not cwd or not _cwd_under_checkout(cwd, root) or not _folder_is_gone(cwd):
+            continue
+        start = _start_identity(pid)  # read first, so the two checks below are about this same process
+        if start is not None and is_orphan(pid) is True and is_current_user_process(pid) is True:
+            found.append({"pid": pid, "start": start, "cwd": cwd})
+    return found
+
+
+def stray_test_pass(confirm: bool):
+    """Prints, and with CONFIRM signals, each stray test process. Returns the ones signalled."""
+    print("")
+    print("== orphans in deleted test folders ==")
+    signalled = []
+    for d in find_stray_test_processes():
+        if not confirm:
+            print("  WOULD reap pid=%d %s" % (d["pid"], d["cwd"]))
+            continue
+        if _past_deadline():
+            continue
+        # A pid can be reused, and the shared cwd table may be older than the start identity: read this
+        # one folder again, then the identity, so both are about the process that gets the signal.
+        cwd = process_cwd(d["pid"])
+        if cwd != d["cwd"] or not _folder_is_gone(cwd) or _start_identity(d["pid"]) != d["start"]:
+            continue
+        reap_listener(d)
+        if "error" in d:
+            print("  FAILED pid=%d %s (%s)" % (d["pid"], d["cwd"], d["error"]))
+        else:
+            print("  REAPED pid=%d %s" % (d["pid"], d["cwd"]))
+            signalled.append(d)
+    return signalled
 
 
 # ------------------------------------------------------------------ the simulator tier
@@ -2543,13 +2687,37 @@ def derived_data_pass(confirm: bool) -> int:
 SESSION_MARK = os.path.join(".claude", "shell-snapshots")
 
 
+# Within `_sweep_roots`, the loose-process report and the stray test process pass share one pid list.
+_PID_SHARE = None  # {} while a run shares it; its "pids" key holds the read, None if it failed
+
+
+@contextlib.contextmanager
+def shared_pid_list():
+    """Within the block, `_run_pids` reads the machine pid list once, at its first call."""
+    global _PID_SHARE
+    outer, _PID_SHARE = _PID_SHARE, {}
+    try:
+        yield
+    finally:
+        _PID_SHARE = outer
+
+
+def _run_pids():
+    """The run's shared pid list when one is active (`shared_pid_list`), else one read."""
+    if _PID_SHARE is None:
+        return list_all_pids()
+    if "pids" not in _PID_SHARE:
+        _PID_SHARE["pids"] = list_all_pids()
+    return _PID_SHARE["pids"]
+
+
 def find_loose_processes():
     """Return one dict per ORPHANED process whose argv contains a shell-snapshots path, or `None`
     when the pid enumeration failed. REPORT ONLY: nothing here, and nothing in `main`, signals
     one. Dict: {"pid", "command", "orphan", "owner"}; `orphan` and `owner` are True or None
     (unreadable). A process that is not an orphan (a live session's shell wrapper) is left
     out, and so is a process of another user. An unreadable owner or orphan read is listed."""
-    pids = list_all_pids()
+    pids = _run_pids()
     if pids is None:
         return None
     found = []
@@ -3141,7 +3309,7 @@ def _lock_unlockable(root: str, path: str, decision: dict):
         return True
     decision.pop("unlock", None)
     decision["action"] = "keep"
-    decision["reason"] = ("unreadable-subject" if reason is _LOCK_UNREADABLE
+    decision["reason"] = ("unreadable-subject: " + NO_LOCK if reason is _LOCK_UNREADABLE
                           else "locked: %s" % reason)
     return False
 
@@ -3228,6 +3396,14 @@ def remove_worktree(root: str, path: str, decision: dict):
     if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
         return
+    hidden = _hidden_edit_keep(path)
+    if hidden:
+        if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
+            decision["relocked"] = relock_worktree(root, path, decision)
+        decision.update(action="keep", reason=hidden["reason"])
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
+        return
     if not unlock_for_removal(root, path, decision):
         return
     admin = _admin_dir(path)
@@ -3278,6 +3454,11 @@ ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix ho
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
+ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
+ARCHIVE_HELD_LINES_AFTER = 5  # time-pinned-ok: a count of lines under a match, set by no outside system: `password: |` puts its value below the name
+# A line that ends, before trailing space or a comment, in a mark that puts the value below it. The `:` of a URL's
+# `://` is not one.
+ARCHIVE_VALUE_BELOW_RE = re.compile(r"(?:[|>][-+]?|[(\[{=\\]|:(?!//|#))(?=\s*(?:$|#|//|/\*|--\s))")
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
@@ -3318,17 +3499,52 @@ def _secret_shapes():
     return _SECRET_SHAPES["loaded"]
 
 
-def _token_kind(added_text: str):
-    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load."""
+def _held_matcher(text: str, held: str):
+    """A test of a match in TEXT: True when HELD holds, as one run of whole lines, the lines the match touches
+    and the ARCHIVE_HELD_LINES_AFTER lines after them (fewer at the end of TEXT). False when the last line it
+    touches opens a value that continues below (ARCHIVE_VALUE_BELOW_RE), at any distance. Each pair of first
+    and last line is judged once."""
+    breaks = [found.start() for found in re.finditer("\n", text)]
+    ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
+    padded, judged = "\n" + ended(held), {}
+
+    def holds(match):
+        pair = (bisect.bisect_left(breaks, match.start()),
+                bisect.bisect_left(breaks, max(match.start(), match.end() - 1)))
+        if pair not in judged:
+            first, last = pair
+            start_of = lambda line: breaks[line - 1] + 1 if line else 0
+            after = last + ARCHIVE_HELD_LINES_AFTER
+            run = text[start_of(first):breaks[after] + 1] if after < len(breaks) else text[start_of(first):]
+            line = text[start_of(last):breaks[last] if last < len(breaks) else len(text)]
+            judged[pair] = (not any(line.count(quote) % 2 for quote in ('"""', "'''"))
+                            and not ARCHIVE_VALUE_BELOW_RE.search(line)
+                            and "\n" + ended(run) in padded)
+        return judged[pair]
+
+    return holds
+
+
+def _token_kind(added_text: str, held=None):
+    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load. HELD is
+    HEAD's text of the same file: a match it already holds (`_held_matcher`) does not count, save for a shape of
+    ARCHIVE_ALWAYS_NEW_SHAPES. With HELD, CRLF reads as LF in both texts: a checkout may write CRLF where the blob
+    holds LF."""
     loaded = _secret_shapes()
     if loaded is None:
         return None
     shapes, no_secret = loaded
+    if held is not None:
+        added_text, held = (text.replace("\r\n", "\n") for text in (added_text, held))
+    holds = None if held is None else _held_matcher(added_text, held)
     for name, shape in shapes:
         if name in ARCHIVE_PERSONAL_SHAPES:
             continue
         skip = no_secret.get(name, lambda match: False)
-        if any(not skip(match) for match in shape.finditer(added_text)):
+        old = None if name in ARCHIVE_ALWAYS_NEW_SHAPES else holds
+        # the held test first: a skip can read the rest of the match's line, and the held test is judged once a line
+        if any(not (old and old(match)) and not skip(match)
+               for match in shape.finditer(added_text)):
             return name
     return ""
 
@@ -3342,7 +3558,7 @@ def _blob_reads(path: str, blobs):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 
     def run(mode, wanted):
-        done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
+        done = _nowindow.run(["git", "--no-replace-objects", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
                              capture_output=True, env=env)
         return done.stdout if done.returncode == 0 else None
 
@@ -3371,16 +3587,53 @@ def _blob_reads(path: str, blobs):
         return None
 
 
-def _content_scan(path: str, names, blobs=()):
+def _head_blobs(path: str, head: str):
+    """`{name: sha}` for the regular files commit HEAD holds; empty when the read failed."""
+    listed = _git_ok(path, ["--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", head])
+    found = {}
+    for entry in (listed or "").split("\0"):
+        meta, _, name = entry.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[0] in ("100644", "100755"):
+            found[name] = parts[2]
+    return found
+
+
+def _content_scan(path: str, head: str, names, blobs=(), fresh=()):
     """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
     one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
     `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
     tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
     are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
-    caps. A link is not followed: its target text is scanned, as git stores it."""
+    caps. A link is not followed: its target text is scanned, as git stores it. A match that commit HEAD's
+    version of the same path already holds does not count (`_token_kind`), unless the path is in FRESH, the
+    untracked files. A HEAD version counts toward the total cap, and one that is not read excuses nothing."""
     if _secret_shapes() is None:
         return None, None
     total = 0
+    in_head, held = None, {}  # both read only once a file holds a shape
+
+    def held_text(name):
+        nonlocal total, in_head
+        if name not in held:
+            if in_head is None:
+                in_head = _head_blobs(path, head)
+            sha = in_head.get(name)
+            read = None if sha is None else _blob_reads(path, [(name, sha)])
+            content = None if read is None else read.get(sha)
+            if content is not None and total + len(content) <= ARCHIVE_SCAN_TOTAL_BYTES:
+                total += len(content)
+                held[name] = content.decode("latin-1")
+            else:
+                held[name] = None
+        return held[name]
+
+    def new_kind(name, text):
+        kind = _token_kind(text)
+        if not kind or not head or name in fresh:
+            return kind
+        return _token_kind(text, held_text(name))
+
     for name in sorted(names):
         full = os.path.join(path, name)
         try:
@@ -3397,7 +3650,7 @@ def _content_scan(path: str, names, blobs=()):
                     text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
         except OSError:
             return "unscanned", name
-        kind = _token_kind(text)
+        kind = new_kind(name, text)
         if kind:
             return kind, name
     read = _blob_reads(path, blobs)
@@ -3406,7 +3659,7 @@ def _content_scan(path: str, names, blobs=()):
         total += 0 if content is None else len(content)
         if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
             return "unscanned", name
-        kind = _token_kind(content.decode("latin-1"))
+        kind = new_kind(name, content.decode("latin-1"))
         if kind:
             return kind, name
     return "", None
@@ -3479,7 +3732,7 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
     names = untracked + [name for status, name in changed if status != "D"]
     blobs = [(name, sha) for status, name, sha in staged if status != "D"]
-    code, why = _file_leaks(path, new_names, names, blobs)
+    code, why = _file_leaks(path, head, new_names, names, blobs, set(untracked))
     if code:
         return code, why
     if not head:
@@ -3490,16 +3743,16 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     return _unpushed_leaks(path, head, heads)
 
 
-def _file_leaks(path: str, new_names, names, blobs):
+def _file_leaks(path: str, head: str, new_names, names, blobs, fresh=()):
     """`(code, why)`, as `_leaks`, for files: the secret names and token shapes in NEW_NAMES, and the content of
-    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps."""
+    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps, against commit HEAD."""
     for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", NO_DIRTY
         if secret:
             return "keep", "secret-named file %s" % name
-    kind, found = _content_scan(path, names, blobs)
+    kind, found = _content_scan(path, head, names, blobs, fresh)
     if kind is None:
         return "unreadable", NO_DIRTY
     if kind == "unscanned":
@@ -3531,7 +3784,7 @@ def _tree_leaks(path: str, head: str, trees):
                 new_names.add(name)
             if parts[4] != "D":
                 blobs.add((name, parts[3]))
-    return _file_leaks(path, sorted(new_names), [], blobs)
+    return _file_leaks(path, head, sorted(new_names), [], blobs)
 
 
 def _archive_name(entry: dict):
@@ -3547,13 +3800,12 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     def keep(why):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
-    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     branch = _archive_name(entry)
     if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
         return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
     optout = read_optout(where)
     if optout is None:
-        return unreadable
+        return _blind(path, NO_OPTOUT)
     if optout.get("noArchive") is True:
         return keep("noArchive is set for this repository")
     excludes = _build_excludes(path, optout)
@@ -3773,12 +4025,11 @@ def _unpushed_verdict(where: str, entry: dict, path: str, decision: dict):
     def keep(why):
         return {"path": path, "action": "keep", "reason": "unpushed: " + why}
 
-    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
         return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
     optout = read_optout(where)
     if optout is None:
-        return unreadable
+        return _blind(path, NO_OPTOUT)
     if optout.get("noArchive") is True:
         return keep("noArchive is set for this repository")
     listed = git_reads._git(path, "ls-remote", "--heads", "origin", capped=False,
@@ -4068,17 +4319,18 @@ def husk_verdict(root: str, path: str, entries, names):
     registered = {os.path.normcase(os.path.realpath(e["path"])) for e in entries}
     if os.path.normcase(os.path.realpath(path)) in registered:
         return None
-    keep = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     try:
         contents = os.listdir(path)
     except OSError:
-        return keep
+        return _blind(path, NO_FOLDER)
     if not contents or not set(contents) <= set(names):
         return None
     live = git_reads.worktree_live_session(path)
     inside, _ = processes_in_before_removal(path)
-    if live is None or inside is None:
-        return keep
+    if live is None:
+        return _blind(path, NO_SESSIONS)
+    if inside is None:
+        return _blind(path, NO_PROCESSES)
     if live:
         return {"path": path, "action": "keep", "reason": "live-session"}
     if inside:
@@ -4380,8 +4632,12 @@ def trash_verdict(path: str):
     dirty = trash_dirty(path)
     inside, _ = processes_in_before_removal(path)
     live = git_reads.worktree_live_session(path, absent_is_out=True)
-    if dirty is None or live is None or inside is None:
-        return False, "unreadable-subject"
+    if dirty is None:
+        return False, "unreadable-subject: " + NO_UNCOMMITTED
+    if live is None:
+        return False, "unreadable-subject: " + NO_SESSIONS
+    if inside is None:
+        return False, "unreadable-subject: " + NO_PROCESSES
     if dirty:
         return False, "dirty"
     if live:
@@ -4664,7 +4920,7 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         if is_primary is None:
             # Could not tell whether this IS the primary checkout. Rule 7's direction: an
             # unreadable subject means keep, never a guess that it is safe to evaluate.
-            return {"path": entry["path"], "action": "keep", "reason": "unreadable-subject"}
+            return _blind(entry["path"], NO_PRIMARY)
         if archive_dirty:
             entry = dict(entry, archive_dirty=True, archive_unpushed=True)
         return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
@@ -4993,7 +5249,7 @@ def print_grace_period_report(reaped, out=sys.stdout):
     if not reaped:
         return
     print("", file=out)
-    print("waiting %.0fs, then checking every signalled listener ..."
+    print("waiting %.0fs, then checking every signalled process ..."
           % LISTENER_GRACE_PERIOD_SECONDS, file=out)
     time.sleep(LISTENER_GRACE_PERIOD_SECONDS)
     still_alive = [d for d in reaped if pid_alive(d["pid"])]
@@ -5003,7 +5259,7 @@ def print_grace_period_report(reaped, out=sys.stdout):
             print("    pid=%s port=%s %s" % (d["pid"], d.get("port", "-"),
                                             d.get("cwd") or d.get("missing") or "?"), file=out)
     else:
-        print("  every signalled listener is gone.", file=out)
+        print("  every signalled process is gone.", file=out)
 
 
 def print_purge_report(decisions, confirm: bool, out=sys.stdout):
@@ -5168,6 +5424,7 @@ def draft_idle_pass(results, confirm):
             print("    " + line)
 
 
+@shared_pid_list()
 def _sweep_roots(args, roots, restore_log_path, mode):
     def one(root):
         result = sweep_repo(root, args.confirm, restore_log_path, mode, args.attended)
@@ -5209,8 +5466,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
     session_end = getattr(args, "session_end", False)
     if not session_end and not _past_deadline():
         print_loose_processes_report(find_loose_processes())
+    reaped = reaped_listener_decisions(results) if args.confirm else []
     if args.confirm:
-        reaped = reaped_listener_decisions(results)
         for d in dead or []:
             if session_end and not _cwd_under_checkout(d["home"], roots[0]):
                 continue  # another repository's dead server waits for the daily job
@@ -5219,6 +5476,9 @@ def _sweep_roots(args, roots, restore_log_path, mode):
                     break  # the next run reaps it
                 reap_listener(d)
                 reaped.append(d)
+    if not session_end and not _past_deadline():  # machine-wide: the scheduled job and a person's run
+        reaped += stray_test_pass(args.confirm)
+    if args.confirm:
         print_grace_period_report(reaped)
     if not _past_deadline():
         print_sim_report(sim_tier(args.confirm), args.confirm)

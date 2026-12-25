@@ -116,7 +116,7 @@ def build_parser():
     p.add_argument("--net-value", choices=_m.REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3) when that round failed; a passing round, or a passing fix verifier after any round, owes none")
     p.add_argument("--touches", action="store_true", help="list the open pull requests that touch a failing case or a named file; takes no lock, merges and posts nothing")
     p.add_argument("--run", default=None, metavar="RUN", help="a workflow run, by its id or its Actions run URL. With --touches: the run whose failing log lines name the cases")
-    p.add_argument("--main-run", type=main_run_arg, default=None, metavar="SHA", help="judge the push run of commit SHA on main against the push run before it and print one line, `main run <sha9>: <outcome>. <detail>`; stands alone; takes no lock, merges and writes nothing")
+    p.add_argument("--main-run", type=main_run_arg, default=None, metavar="SHA", help="judge each push run of commit SHA on main against the push run before it and print one line, `main run <sha9>: <outcome>. <detail>`; a commit with no push run of its own, pushed with later merges, costs one compare read to find the run that covers it, and a new break one more for the merges of its push; stands alone; takes no lock, merges and writes nothing")
     p.add_argument("--case", action="append", default=[], metavar="TEXT", help="with --touches: a case to find in the `+` lines of an open pull request's patch; repeat it")
     p.add_argument("--file", action="append", default=[], metavar="PATH", help="with --touches: a file an open pull request changes; repeat it")
     return p

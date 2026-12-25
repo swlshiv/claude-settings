@@ -123,6 +123,52 @@ SUITE_FOR_TARGET = {
 # module that holds the primitive sweep.py calls and never re-implements (see the module docstring
 # above).
 MUTATIONS = [
+    # ---- a tracked file under assume-unchanged or skip-worktree keeps its tree ----
+    ('hidden edit: the judge sends a reap on unasked',
+     'sweep',
+     'return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision',
+     'return decision',
+     'test_a_hidden_edit_beside_an_ordinary_dirty_one_keeps_the_tree'),
+    ('hidden edit: the removal does not ask again',
+     'sweep',
+     'hidden = _hidden_edit_keep(path)\n',
+     'hidden = None\n',
+     'test_a_hidden_edit_written_after_the_judge_keeps_the_tree'),
+    ('hidden edit: only skip-worktree counts',
+     'sweep',
+     '(parts[0].islower() or parts[0] == "S")',
+     '(parts[0] == "S")',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: only assume-unchanged counts',
+     'sweep',
+     '(parts[0].islower() or parts[0] == "S")',
+     'parts[0].islower()',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: the sparse setting is dropped',
+     'sweep',
+     '"-c", "sparse.expectFilesOutsideOfPatterns=true",\n',
+     '\n',
+     'test_an_edit_outside_a_sparse_cone_keeps_the_tree'),
+    ('hidden edit: a failed ls-files reads as clean',
+     'sweep',
+     'if listed is None or listed.returncode != 0:\n        return _blind(path, NO_HIDDEN)',
+     'if listed is None or listed.returncode != 0:\n        return None',
+     'test_a_failed_hidden_bit_read_keeps_the_tree'),
+    ('hidden edit: a failed hash-object reads as clean',
+     'sweep',
+     'if len(made) != len(files):\n            return _blind(path, NO_HIDDEN)',
+     'if len(made) != len(files):\n            return None',
+     'test_a_failed_hidden_bit_read_keeps_the_tree'),
+    ('hidden edit: the content is not compared',
+     'sweep',
+     'differs += [name for (name, blob), got in zip(files.items(), made) if got != blob]',
+     'differs += []',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: a keep leaves the lifted lock off',
+     'sweep',
+     'lifted the lock before it stopped processes\n            decision["relocked"] = relock_worktree(root, path, decision)',
+     'lifted the lock before it stopped processes\n            pass',
+     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
     # ---- a kept tree says what could not be read: each anchor is the reason phrase, one double-quoted literal in sweep.py ----
     ('a conflicted index reads as unreadable',
      'sweep',
@@ -324,10 +370,10 @@ MUTATIONS = [
      "test_refusal_dirty_worktree"),
     ("refusal: a live session no longer keeps its worktree",
      "sweep",
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
      "test_refusal_live_session_worktree"),
@@ -352,9 +398,9 @@ MUTATIONS = [
     ("refusal: an unreadable branch subject reaps instead of keeping",
      "sweep",
      '    if label is None:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      '    if False:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
     # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
@@ -397,7 +443,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -430,7 +476,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -1168,8 +1214,8 @@ MUTATIONS = [
      'test_trash_folder_is_kept_for_uncommitted_work_beside_such_a_record'),
     ('build dirs trash failed read: a failed dirty read of a trash name reads as clean',
      'sweep',
-     '    if dirty is None or live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
-     '    if live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     '    if dirty is None:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
+     '    if False:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
      'test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none'),
 
     # The trash sweep's nested-repo walk (has_nested_git) and the status-line placement (_own_trash_lines).
@@ -1973,6 +2019,66 @@ MUTATIONS = [
      '"--no-renames", head, tree])\n        if listed is None:\n',
      '"--no-renames", head, tree])\n        listed = listed or ""\n        if listed is None:\n',
      'test_8_token_shaped_tracked_diff_keeps_its_tree',
+     'posix'),
+    ('old shape: the lines after a match are not compared',
+     'sweep',
+     'ARCHIVE_HELD_LINES_AFTER = 5  #',
+     'ARCHIVE_HELD_LINES_AFTER = 0  #',
+     'test_an_old_token_beside_an_edit_is_archived',
+     'posix'),
+    ('old shape: a value below its name is not new',
+     'sweep',
+     'and not ARCHIVE_VALUE_BELOW_RE.search(line)\n',
+     'and True\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
+    ('old shape: an unclosed triple quote is not new',
+     'sweep',
+     'judged[pair] = (not any(line.count(quote) % 2 for quote in (\'"""\', "\'\'\'"))\n',
+     'judged[pair] = (True\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
+    ('old shape: a private key is not always new',
+     'sweep',
+     'ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)',
+     'ARCHIVE_ALWAYS_NEW_SHAPES = ()',
+     'test_a_changed_private_key_body_keeps_the_tree',
+     'posix'),
+    ('old shape: an unread HEAD version reads as held',
+     'sweep',
+     '        return _token_kind(text, held_text(name))\n',
+     '        version = held_text(name)\n        return "" if version is None and name in in_head else _token_kind(text, version)\n',
+     'test_an_unreadable_head_version_keeps_the_tree',
+     'posix'),
+    ('old shape: the blob read follows git replace',
+     'sweep',
+     '["git", "--no-replace-objects", "-C", path, "cat-file", mode]',
+     '["git", "-C", path, "cat-file", mode]',
+     'test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree',
+     'posix'),
+    ('old shape: the HEAD listing follows git replace',
+     'sweep',
+     '["--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", head]',
+     '["ls-tree", "-r", "-z", "--full-tree", head]',
+     'test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree',
+     'posix'),
+    ('old shape: an untracked file is compared with HEAD',
+     'sweep',
+     'if not kind or not head or name in fresh:\n',
+     'if not kind or not head:\n',
+     'test_an_untracked_file_head_still_holds_keeps_the_tree',
+     'posix'),
+    ('old shape: CRLF does not read as LF',
+     'sweep',
+     'added_text, held = (text.replace("\\r\\n", "\\n") for text in (added_text, held))\n',
+     'pass\n',
+     'test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines',
+     'posix'),
+    ('old shape: a line pair is judged once a match',
+     'sweep',
+     '        if pair not in judged:\n',
+     '        if True:\n',
+     'test_old_matches_on_one_line_are_judged_once',
      'posix'),
 ]
 

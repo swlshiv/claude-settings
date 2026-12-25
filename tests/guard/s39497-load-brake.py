@@ -1543,11 +1543,11 @@ LB_BACKGROUND = re.compile(r"\bbackground\b", re.I)   # the refusal says to star
 LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
 
 
-def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None,
+def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None, rule=None,
                   remote=None, opened=None, limits_rows=None, loaded=False, own_env=None, transcript=None):
     """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
     a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
-    must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
+    must be the load-brake rule (or `rule`, the pattern of another one) and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
     here: an agent's call makes the guard's own checkout read, which is not the reader's. With `loaded`, main sees the fake host
     too, as in lb_required_run; its counts replace the reader's, so `loaded` takes scope=False."""
     def check():
@@ -1564,7 +1564,7 @@ def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), 
             return False, "the brake opened the mode file %d time(s), want %d" % (side.get("opened", 0), opened)
         if got != want:
             return False, "%s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
-        if want == "deny" and not LB_SHELL_RULE.search(reason):
+        if want == "deny" and not (rule or LB_SHELL_RULE).search(reason):
             return False, "%s is refused, but not by load-brake: %s" % (tool, reason[:120])
         for pattern in names:
             if not pattern.search(reason):
@@ -1580,12 +1580,12 @@ lb_add("an agent's last commit at the CPU Full limit: allowed",
        lb_call_check("Bash", {"command": LB_LAST_COMMITS[0]}, "allow", LB_CPU_FULL_OVER, agent=LB_AGENT))
 
 
-def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
+def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True, rule=None):
     """lb_call_check for a Bash call of `command`, with run_in_background set when `background` is given."""
     tool_input = {"command": command}
     if background is not None:
         tool_input["run_in_background"] = background
-    return lb_call_check("Bash", tool_input, want, fake, agent=agent, names=names, lacks=lacks, scope=scope)
+    return lb_call_check("Bash", tool_input, want, fake, agent=agent, names=names, lacks=lacks, scope=scope, rule=rule)
 
 
 # THE COMPILE QUEUE IS REQUIRED (owner, 14:52 CST Dec 21 2026, "ok then go for it now"; decision machine-load-brake, the bullet
@@ -1647,9 +1647,9 @@ def lb_required_check(command, want, fake=None, background=None, agent=None, rem
 
 LB_REQUIRED_NAMES = (LB_QUEUE_RUN,)
 # Test runners and build tools of the brief, each as a separate case so one missing word shows by name.
-LB_REQUIRED_REFUSE = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
+LB_REQUIRED_REFUSE = ("pytest -q", "GUARD_FAMILY=load-brake python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
                     "cargo build", "cargo test", "go test ./...", "make", "make test", "xcodebuild -scheme App test",
-                    "make ui-test", "make build", "make merge test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py",
+                    "make ui-test", "make build", "make merge test", "node --test", "bash tests/run.sh", "verdict pytest -q", "GUARD_FAMILY=load-brake verdict python3 hooks/test_guard.py",
                     "red-run 0934d9f -- pytest -q", "red-run 0934d9f --add tests/x.py -- swift test", "caffeinate pytest -q",
                     "caffeinate -i make test", "caffeinate -t 3600 swift build")
 for _command in LB_REQUIRED_REFUSE:
@@ -1668,10 +1668,10 @@ lb_add("an agent's 'pytest -q' at an idle CPU: refused by load-brake, names comp
 lb_add("foreground 'pytest -q' at an idle CPU: the refusal says to start the queued run in the background, names no 540 s cap",
        lb_required_check("pytest -q", "deny", names=LB_REQUIRED_NAMES + (LB_BACKGROUND,), lacks=LB_REQUIRED_LACKS))
 # A queued run, lint, installers, CI job, the queuing tools and recovery commands are allowed at idle.
-for _command in ("compile-queue run -- pytest -q", "compile-queue run -- python3 hooks/test_guard.py",
+for _command in ("compile-queue run -- pytest -q", "GUARD_FAMILY=load-brake compile-queue run -- python3 hooks/test_guard.py",
                  "compile-queue run --wait 600 --work test -- swift test", "verdict compile-queue run -- pytest -q",
                  "ruff check .", "eslint .", "mypy .", "shellcheck x.sh", "make lint", "npm run lint", "pre-commit run --all-files",
-                 "pip install x", "npm ci", "brew install x", "bin/ci-job checks", "bin/sim-test x", "bin/ios-ship x",
+                 "pip install x", "npm ci", "brew install x", "bin/ci-job checks --step x", "bin/sim-test x", "bin/ios-ship x",
                  "merge 12 --ready", "git status", "gh pr view 1", "npx tsc --noEmit", "tsc --noEmit", "make phone", "make testflight",
                  "make merge", 'make merge ARGS="12 --confirm"',
                  "compile-queue run -- red-run 0934d9f -- pytest -q", "red-run 0934d9f -- compile-queue run -- pytest -q",
@@ -1710,6 +1710,10 @@ lb_add("'pytest' in a heredoc body at 4.1 per CPU: allowed, a body is no command
 # machine-load-brake). `verdict` hides nothing, so `verdict bin/ci-job <job>` is the same run. `ci-job --lint` waits for the CPU
 # inside itself, and `ci-job --plan` runs nothing: both are allowed.
 LB_CI_JOB_NAMES = (LB_CI_PUSH, LB_WAIT_LOAD, LB_CPU_WORD)
+# A full lint that the load brake lets through is refused by agent-full-lint, the session's own call too (owner, 15:42 CST
+# Dec 24, 2026; decision lanes-run-no-full-ci-job). The refusal is not the brake's.
+LB_FULL_LINT = (re.compile(r"^agent-full-lint: "),)
+LB_NOT_BRAKE = (re.compile(r"^load-brake: "),)
 for _command in ("bin/ci-job checks", "bin/ci-job lane --pinned", "verdict bin/ci-job checks"):
     lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run" % _command,
            lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
@@ -1720,8 +1724,8 @@ lb_add("'bin/ci-job checks' in the background at 4.1 per CPU: refused by load-br
 # A CHAIN OF HEAVY PARTS. The CI push is the remedy only when every heavy part of the call is a `ci-job <job>` run, in any
 # order. A local suite part (pytest, swift) anywhere in the chain gets compile-queue run instead. Both orders and both joiners
 # (&& and ;) are pinned, so the remedy cannot read the first heavy part alone.
-LB_CHAIN_LOCAL = ("bin/ci-job checks && pytest -q", "pytest -q && bin/ci-job checks",
-                  "bin/ci-job checks; swift test", "swift test; bin/ci-job checks")
+LB_CHAIN_LOCAL = ("bin/ci-job checks --step x && pytest -q", "pytest -q && bin/ci-job checks --step x",
+                  "bin/ci-job checks --step x; swift test", "swift test; bin/ci-job checks --step x")
 for _command in LB_CHAIN_LOCAL:
     lb_add("%r at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push and no CPU (a local suite part is in the chain)"
            % _command,
@@ -1740,10 +1744,12 @@ for _command in LB_LAUNCHED_CI:
     lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (a launched ci-job run)"
            % _command,
            lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
-lb_add("'python3 bin/ci-job x && pytest' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push and no CPU (a local part is in the chain)",
-       lb_required_check("python3 bin/ci-job x && pytest", "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES,
+lb_add("'python3 bin/ci-job x --step y && pytest' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push and no CPU (a local part is in the chain)",
+       lb_required_check("python3 bin/ci-job x --step y && pytest", "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES,
                          lacks=LB_REQUIRED_LACKS))
-for _command in ("python3 bin/ci-job --lint", "python3 bin/ci-job --plan", "python3 bin/ci-job checks --plan",
+lb_add("'python3 bin/ci-job --lint' at 4.1 per CPU: the brake lets it through, and agent-full-lint refuses it",
+       lb_shell_check("python3 bin/ci-job --lint", "deny", LB_SHELL_CPU_OVER, rule=LB_FULL_LINT[0], lacks=LB_NOT_BRAKE))
+for _command in ("python3 bin/ci-job --plan", "python3 bin/ci-job checks --plan",
                  "python3 -c 'print(1)'", "python3 script.py"):
     lb_add("%r at 4.1 per CPU: allowed (a --lint or --plan form, or a launcher with no ci-job word)" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
@@ -1753,9 +1759,11 @@ lb_add("'env X=1 bin/ci-job checks' at 4.1 per CPU: refused by load-brake, names
 for _command in ("cat bin/ci-job", "grep -n x bin/ci-job", "git log -- bin/ci-job"):
     lb_add("%r at 4.1 per CPU: allowed (a read-only or git command is never a ci-job run)" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
-for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
-    lb_add("%r at 4.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
-           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint"):
+    lb_add("%r at 4.1 per CPU: the brake lets it through, and agent-full-lint refuses it" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, rule=LB_FULL_LINT[0], lacks=LB_NOT_BRAKE))
+lb_add("'bin/ci-job checks --plan' at 4.1 per CPU: allowed (a plan runs nothing)",
+       lb_shell_check("bin/ci-job checks --plan", "allow", LB_SHELL_CPU_OVER))
 # A quote or a comment mark before the heavy command: the scanner reads the segments, so pytest after them is still heavy.
 lb_add("'echo \"# x\"; pytest -q' at 4.1 per CPU: refused by load-brake, a hash in quotes is no comment",
        lb_required_check('echo "# x"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=LB_REQUIRED_NAMES))
@@ -1797,8 +1805,8 @@ lb_add("bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused, nam
        lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "deny",
                          (LB_LOAD_RULE, LB_LOAD_CITE, LB_SWEEP, LB_OVERRIDE_LINE, lb_gb(3.1, 926)),
                          tool_input=LB_CI_LINT_BG))
-lb_add("bin/ci-job --lint, background, normal reading: allowed, the reader runs once",
-       lb_decision_check("Bash", LB_NORMAL, "allow", tool_input=LB_CI_LINT_BG, reads=1))
+lb_add("bin/ci-job --lint, background, normal reading: the brake reads once and lets it through, and agent-full-lint refuses it",
+       lb_decision_check("Bash", LB_NORMAL, "deny", LB_FULL_LINT, tool_input=LB_CI_LINT_BG, reads=1, lacks=LB_NOT_BRAKE))
 lb_add("merge --lane-lint, background, normal reading: allowed, the reader runs once",
        lb_decision_check("Bash", LB_NORMAL, "allow", tool_input=LB_LANE_LINT_BG, reads=1))
 lb_add("a Bash call that is no lint start, 97.2% memory and 3.1 GB free of 926 GB: allowed, and the reader does not run",
@@ -1857,19 +1865,19 @@ lb_add("echo hi # bin/ci-job --lint, background, full disk: allowed, and the rea
 # background list. `echo hi & ...` is refused by detached-launch, not by the brake, so its case pins only that the
 # brake does not refuse it. A foreground `merge --lane-lint` with a time limit is refused by check-timeout at any limit.
 # With no limit it is allowed (ruling own-896-897-glued-amp-b).
-lb_add("foreground, bin/ci-job --lint, full disk: allowed, and the reader does not run",
-       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
-                                                     tool_input={"command": "bin/ci-job --lint"}, reads=0)))
-lb_add("foreground, bin/ci-job --lint 2>&1, full disk: allowed, and the reader does not run",
-       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
-                                                     tool_input={"command": "bin/ci-job --lint 2>&1"}, reads=0)))
+lb_add("foreground, bin/ci-job --lint, full disk: the brake does not read, and agent-full-lint refuses it",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_FULL_LINT,
+                                                     tool_input={"command": "bin/ci-job --lint"}, reads=0, lacks=LB_NOT_BRAKE)))
+lb_add("foreground, bin/ci-job --lint 2>&1, full disk: the brake does not read, and agent-full-lint refuses it",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_FULL_LINT,
+                                                     tool_input={"command": "bin/ci-job --lint 2>&1"}, reads=0, lacks=LB_NOT_BRAKE)))
 lb_add("foreground, echo hi & bin/ci-job --lint, full disk: refused by detached-launch and not the load brake, the reader does not run",
        lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "deny", (re.compile(r"^detached-launch: "),),
                                                      tool_input={"command": "echo hi & bin/ci-job --lint"}, reads=0,
                                                      lacks=(LB_LOAD_RULE, LB_LOAD_CITE))))
-lb_add("foreground, bin/ci-job --lint && echo ok, full disk: allowed, and the reader does not run",
-       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
-                                                     tool_input={"command": "bin/ci-job --lint && echo ok"}, reads=0)))
+lb_add("foreground, bin/ci-job --lint && echo ok, full disk: the brake does not read, and agent-full-lint refuses it",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_FULL_LINT,
+                                                     tool_input={"command": "bin/ci-job --lint && echo ok"}, reads=0, lacks=LB_NOT_BRAKE)))
 lb_add("foreground, merge --lane-lint 9, full disk: allowed (no time limit, so check-timeout passes it), the load brake does not refuse it, and the reader does not run",
        lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
                                                      tool_input={"command": "merge --lane-lint 9"}, reads=0)))
@@ -1895,13 +1903,13 @@ lb_add("linux, local, Agent run_in_background true, memory 50%: allowed",
 lb_add("linux, local, merge --lane-lint background, memory 50%: allowed, the reader runs once",
        lb_decision_check("Bash", None, "allow", tool_input=LB_LANE_LINT_BG, fake=lb_fake("linux", memory=50.0),
                          reads=1))
-lb_add("linux, local, bin/ci-job --lint background, memory 50%: allowed, the reader runs once",
-       lb_decision_check("Bash", None, "allow", tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=50.0),
-                         reads=1))
+lb_add("linux, local, bin/ci-job --lint background, memory 50%: the brake lets it through, and agent-full-lint refuses it",
+       lb_decision_check("Bash", None, "deny", LB_FULL_LINT, tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=50.0),
+                         reads=1, lacks=LB_NOT_BRAKE))
 # Between busy and full: a lint start is judged on full only, so memory over 80% and up to 90% passes it.
-lb_add("linux, local, bin/ci-job --lint background, memory 90%: allowed, the reader runs once",
-       lb_decision_check("Bash", None, "allow", tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=90.0),
-                         reads=1))
+lb_add("linux, local, bin/ci-job --lint background, memory 90%: the brake lets it through, and agent-full-lint refuses it",
+       lb_decision_check("Bash", None, "deny", LB_FULL_LINT, tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=90.0),
+                         reads=1, lacks=LB_NOT_BRAKE))
 lb_add("foreground, bin/ci-job --lint & echo $!, linux, local, memory 96%: refused, names the memory and the override line",
        lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input={"command": "bin/ci-job --lint & echo $!"},
                          fake=lb_fake("linux", memory=96.0)))
@@ -2307,14 +2315,16 @@ LB_CRITICAL = lb_reading(memory_critical=True)   # pressure critical, memory 40%
 LB_STOP = (re.compile(r"Stop this agent"),)
 
 
-def lb_agent_heavy_check(command, names=(), main_allowed=True):
+def lb_agent_heavy_check(command, names=(), main_allowed=True, main_command=None):
     """An agent's `command` at critical pressure alone is refused by load-brake, names the pressure and each of `names`, and gives no
-    order to stop. With `main_allowed`, the orchestrator's same call passes, as before. The read count is not judged: the agent's
+    order to stop. With `main_allowed`, the orchestrator's same call passes, as before; `main_command` is that call where another
+    rule refuses `command` itself. The read count is not judged: the agent's
     Full check and the heavy-command check may each read."""
     tool_input = {"command": command}
     agent = lb_decision_check("Bash", LB_CRITICAL, "deny", (LB_LOAD_RULE, LB_PRESSURE[0]) + names, tool_input=tool_input,
                               agent=LB_AGENT, lacks=LB_STOP, reads=None)
-    main = lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=tool_input, reads=None)
+    main = lb_decision_check("Bash", LB_CRITICAL, "allow",
+                             tool_input={"command": main_command} if main_command else tool_input, reads=None)
 
     def check():
         ok, note = agent()
@@ -2328,10 +2338,10 @@ def lb_agent_heavy_check(command, names=(), main_allowed=True):
 lb_add("an agent's shell at 97.2% and critical pressure: stopped for the percent, and the text names no pressure",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2, memory_critical=True), "deny", lb_names("memory", "97.2"),
                          tool_input={"command": "ls"}, agent=LB_AGENT, lacks=LB_PRESSURE))
-lb_add("bin/ci-job --lint, background, critical pressure only: allowed, it waits inside, one read",
-       lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=LB_CI_LINT_BG, reads=1))
+lb_add("bin/ci-job --lint, background, critical pressure only: the brake reads once and lets it through, and agent-full-lint refuses it",
+       lb_decision_check("Bash", LB_CRITICAL, "deny", LB_FULL_LINT, tool_input=LB_CI_LINT_BG, reads=1, lacks=LB_NOT_BRAKE))
 lb_add("an agent's 'bin/ci-job checks' at critical pressure, CPU idle: refused, names the pressure; the orchestrator's passes",
-       lb_agent_heavy_check("bin/ci-job checks"))
+       lb_agent_heavy_check("bin/ci-job checks", main_command="bin/ci-job checks --step x"))
 lb_add("an agent's 'npm ci' at critical pressure: refused, names compile-queue run, no order to stop",
        lb_agent_heavy_check("npm ci", names=(LB_COMPILE_QUEUE,), main_allowed=False))
 
