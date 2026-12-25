@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-25T06:38:35.476Z",
+  "choice": "a",
+  "followup": true,
+  "item": "mailaudit-allow-auto-merge",
+  "label": "A: Yes, turn it on",
+  "n": 1391,
+  "note": "shouldn't have even been a question ",
+  "optionId": "turn-on"
+}
