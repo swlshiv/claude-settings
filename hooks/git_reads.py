@@ -1548,10 +1548,10 @@ def _git_pids():
 def _named_git_dirs(pid: int, cwd):
     """The git dirs on disk that PID names by `--git-dir`, with None for one that cannot be read for certain. Empty when it names
     none. Windows has no cheap read of the arguments. The arguments are never printed or logged."""
-    named = []
+    git_dirs = []
     try:
         if sys.platform.startswith("win"):
-            return named
+            return git_dirs
         exact = sys.platform.startswith("linux")
         if exact:
             with open("/proc/%d/cmdline" % pid, "rb") as handle:
@@ -1569,7 +1569,7 @@ def _named_git_dirs(pid: int, cwd):
             folder = os.path.join(cwd or "", value) if cwd or os.path.isabs(value) else ""
             if exact:
                 if os.path.isdir(folder):
-                    named.append(folder)
+                    git_dirs.append(folder)
                 continue
             # certain: a git dir, and no join with the words that follow is a folder too
             certain = os.path.isfile(os.path.join(folder, "HEAD"))
@@ -1577,10 +1577,10 @@ def _named_git_dirs(pid: int, cwd):
             for more in words[at + (1 if joined else 2):]:
                 longer += " " + more
                 certain = certain and not os.path.isdir(longer)
-            named.append(folder if certain else None)
+            git_dirs.append(folder if certain else None)
     except Exception:
-        named.append(None)
-    return named
+        git_dirs.append(None)
+    return git_dirs
 
 
 def git_processes():
