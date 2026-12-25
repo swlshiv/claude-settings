@@ -154,7 +154,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [] } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -186,6 +186,8 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
+  // init: a function that runs in the page before its script, such as a recorder of what each frame paints.
+  if (init) await page.addInitScript(init);
   if (clock) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install();
   if (host && host.served) await page.addInitScript(() => { window.__blocked = []; document.addEventListener("securitypolicyviolation", (e) => window.__blocked.push(e.violatedDirective + " " + e.blockedURI)); });
@@ -11883,6 +11885,40 @@ async function answerWithoutSend(t, { width, scheme }) {
   await page.waitForFunction(([id, h]) => document.getElementById(id).getBoundingClientRect().height < h - 100, [I, pre[I].h]);
   const dropped = await cardMap(page);
   assert.ok(Math.abs(dropped[B].top - scrolled[B].top) <= 1, `the card below moved when the held card dropped: ${scrolled[B].top} to ${dropped[B].top}`);
+}
+
+// An answered card at load takes its receipt's own height, and no painted frame shows it at another. A group member stays in its section until the whole
+// group is answered, so it is a receipt card in view. The hosted page takes the items and the answers in one read; on the claude.ai page the answers
+// may arrive after the items and the meta.
+const recordAnsweredHeights = () => {
+  window.__painted = [];
+  const f = () => { const c = document.getElementById("item-done"); if (c) window.__painted.push(c.getBoundingClientRect().height); requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+};
+for (const late of [false, true]) for (const width of [390, 1100]) {
+  const which = late ? "claude.ai page with the answers read last" : "hosted page";
+  test(`at load, an answered card in view takes its receipt's own height and paints no other, ${which}, at ${width} wide`, async (t) => {
+    const items = [mk("done", 1, { context: LONG, group: "pair" }), mk("open", 2, { group: "pair" })];
+    const answers = { done: { item: "done", n: 1, at: "2026-10-29T14:00:00Z", choice: "a", note: "" } };
+    const opts = { viewport: { width, height: 1600 }, init: recordAnsweredHeights }; // tall, so the card below its open sibling is in view
+    const page = late ? await open(t, { ...opts, items, answers, meta: { writer: "triage" }, holdRead: ["answers"] })
+      : await openHost(t, hostStore({ view: viewOf({ items, answers }) }), opts);
+    if (!page) return;
+    if (late) { await frameWait(page, 4); await page.evaluate(() => window.__recoverRead("answers")); }
+    const done = card(page, items[0]);
+    await done.locator(":scope > .receipt").waitFor();
+    await frameWait(page, 4);
+    const got = await done.evaluate((c) => {
+      const b = c.getBoundingClientRect(), s = getComputedStyle(c);
+      return { group: c.closest("section").id, top: b.top, h: b.height, blank: b.bottom - c.lastElementChild.getBoundingClientRect().bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth), painted: window.__painted };
+    });
+    assert.equal(got.group, "group-pair", "fixture: the answered card left its group, so it is not a card that stays in its section");
+    assert.ok(got.top >= 0 && got.top < 1600, `fixture: the answered card is not in view at load, top ${got.top}`);
+    assert.ok(got.blank <= 1, `an answered card holds a blank area under its receipt at load: ${Math.round(got.blank)}px of a ${Math.round(got.h)}px card`);
+    assert.ok(got.painted.length > 0, "fixture: no painted frame of the answered card was recorded");
+    const other = got.painted.filter((h) => Math.abs(h - got.h) > 1);
+    assert.equal(other.length, 0, `an answered card was painted at ${Math.round(other[0])}px before it took its ${Math.round(got.h)}px at load, so what is below it moved`);
+  });
 }
 
 for (const scheme of ["light", "dark"]) for (const width of [1280, 390]) {
