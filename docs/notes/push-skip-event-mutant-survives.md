@@ -1,1 +1,0 @@
-- push-skip-event-mutant-survives: A mutant of the event check in actions/push-skip/push-skip.py survives the tests (#4704 review). Seen: 2026-12-12 x1

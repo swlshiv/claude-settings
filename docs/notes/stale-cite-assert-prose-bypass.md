@@ -1,1 +1,0 @@
-- stale-cite-assert-prose-bypass: The cite check bypasses prose such as "The cases now assert X" and "A page case checks X", so a dead name in that prose is not caught. Found in the round 3 review of the design-notes cite check (pull request 5272). Seen: 2026-12-21 x1
