@@ -2085,9 +2085,9 @@ def _start_identity(pid: int):
 
 def _folder_is_gone(path: str) -> bool:
     """True only when PATH is proven missing; a read that fails for another reason is not proof."""
-    # `lsof` escapes a byte its locale cannot print (`\xc3\xa9`, `^X`, `\\`), so such a path is not
-    # the folder's name. Both reads of the pass end here.
-    if "\\" in path or "^" in path:
+    # macOS reads names through `lsof`, which escapes a byte its locale cannot print (`\xc3\xa9`, `^X`,
+    # `\\`), so such a path is not the folder's name. The /proc and Windows reads give the real name.
+    if sys.platform == "darwin" and ("\\" in path or "^" in path):
         return False
     try:
         os.stat(path)
