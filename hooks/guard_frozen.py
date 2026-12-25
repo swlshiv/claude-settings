@@ -238,14 +238,20 @@ def _override_opens(rel: str) -> bool:
     return parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES
 
 
+def _live_roots():
+    """The folders the installed links lead into: the live install's own, or a clone's."""
+    config = guard_core.config_dir()
+    return {os.path.normcase(root) for root in (
+        os.path.dirname(os.path.realpath(os.path.join(config, "settings.json"))),
+        os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(config, "hooks", "guard.py")))))}
+
+
 def _opened_link_target(resolved: str) -> bool:
     """True when `resolved` is the file that an opened installed path links to. The install links each file, and the edit
     tools refuse a link, so an edit names the target. The target's own folder gives the relative path, and the
     installed name at that path must lead back to the same file."""
     config = guard_core.config_dir()
-    roots = {os.path.dirname(os.path.realpath(os.path.join(config, "settings.json"))),
-             os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(config, "hooks", "guard.py"))))}
-    for root in map(os.path.normcase, roots):
+    for root in _live_roots():
         if resolved.startswith(root + os.sep):
             rel = resolved[len(root) + 1:]
             if _override_opens(rel) and os.path.normcase(os.path.realpath(os.path.join(config, rel))) == resolved:
@@ -274,26 +280,27 @@ def is_never_opened(path: str, cwd: str) -> bool:
 
 
 def is_opened_link(path: str, cwd: str) -> bool:
-    """True when the path is a frozen name the install made as a link, which the edit tools refuse to write."""
+    """True when the path is an installed link that an override would open, but for the edit tools' refusal of a link."""
     try:
-        return is_frozen(path, cwd) and os.path.islink(_literal_resolved(path, cwd))
+        return (is_frozen(path, cwd) and os.path.islink(_literal_resolved(path, cwd))
+                and not is_never_opened(path, cwd))
     except Exception:
         return False
 
 
-def _is_opened_folder(path: str, cwd: str) -> bool:
-    """True when the path is the config directory or one of its OVERRIDE_OPENS_DIRS: a copy into it, or its removal,
-    writes the frozen files it holds."""
-    try:
-        return _config_rel(_literal_resolved(path, cwd)) in ("",) + OVERRIDE_OPENS_DIRS
-    except Exception:
-        return False
+def _opened_folder(path: str, cwd: str):
+    """'' when the path is the config directory or the live install's folder, the name when it is one of the
+    OVERRIDE_OPENS_DIRS in either, else None. A copy into such a folder, or its removal, writes the frozen files it holds."""
+    literal, resolved = _literal_resolved(path, cwd), _resolved(path, cwd)
+    rels = [_config_rel(literal)]
+    for root in _live_roots():
+        # A clone the links lead into is a work tree, and its files are not frozen.
+        if (resolved == root or resolved.startswith(root + os.sep)) and is_frozen(os.path.join(root, "hooks", "_"), cwd):
+            rels.append(resolved[len(root) + 1:])
+    return next((rel for rel in rels if rel in ("",) + OVERRIDE_OPENS_DIRS), None)
 
 
-_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:\bcp\b[^\n;|&]*\s-[A-Za-z]*[ls])", re.IGNORECASE)
-_JS_HOME = r"(?:require\(\s*['\"](?:node:)?os['\"]\s*\)\.|\bos\.)?\bhomedir\(\s*\)"
-_JS_HOME_PLUS = re.compile(_JS_HOME + r"\s*\+\s*(['\"`])")
-_DD_OUTPUT = re.compile(r"\bdd\b[^\n;|&]*?\bof=(\"[^\"\n]+\"|'[^'\n]+'|[^\s;|&]+)")
+_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:\bcp\b[^\n;|&]*\s(?:-[A-Za-z]*[ls]|--l|--sy))", re.IGNORECASE)
 
 
 def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
@@ -321,9 +328,9 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
         if not _unquoted(path):
             return False   # the empty word that stands for a `cp` source or a script, never a path
         try:
-            if _is_opened_folder(path, where):
-                rel = _config_rel(_literal_resolved(path, where))
-                return not never_opened or makes_link or rel in ("", os.path.normcase("state"))
+            folder = _opened_folder(path, where)
+            if folder is not None:
+                return not never_opened or makes_link or folder in ("", os.path.normcase("state"))
             rel = _config_rel(_literal_resolved(path, where))
         except Exception:
             return False
@@ -337,17 +344,19 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
     try:
         ends = []
         segments = split_segments(_resolve_vars(shell_text), ends)
-        last = dir_before_segment(segments, len(segments) - 1, cwd, ends) if segments else None
-        for found in _DD_OUTPUT.finditer(shell_text):
-            if any(named(_unquoted(found[1]), where) for where in {cwd, last or cwd}):
-                return found[1]
-        for kind, script, at in interpreter_scripts(raw, cwd):
-            if kind != "py":   # the home folder as the text the path reader knows
-                script = re.sub(_JS_HOME, "'~'", _JS_HOME_PLUS.sub(r"\1~", script))
-            for where in {at, last or at}:
-                hit = _py_hit(script, where, named, protected=True) if kind == "py" else _js_hit(script, where, named)
-                if hit:
-                    return hit
+        for number, segment in enumerate(segments):
+            tokens = segment_tokens(segment)
+            index = resolve_command(tokens) if tokens else None
+            if index is not None and basename(tokens[index]) == "dd":
+                where = dir_before_segment(segments, number, cwd, ends) or cwd
+                for word in tokens[index + 1:]:
+                    if word.startswith("of=") and named(word[3:], where):
+                        return word[3:]
+        for kind, script, where in interpreter_scripts(raw, cwd, follow_cd=True):
+            hit = (_py_hit(script, where, named, protected=True) if kind == "py"
+                   else _js_hit(_js_with_home(script), where, named))
+            if hit:
+                return hit
     except Exception:
         return ""   # as interpreter_write_hit: a crash of the scan never skips the rules after it
     return ""
@@ -2876,21 +2885,37 @@ def interpreter_write_hit(raw: str, cwd: str, predicate, script_files: bool = Fa
         return ""
 
 
-def interpreter_scripts(raw: str, cwd: str):
+def _js_with_home(script: str) -> str:
+    """The node script with each direct read of the home folder written as `~`, which the path predicates expand."""
+    from guard_mask_script import js_views
+    home = "(?:" + _js_homedir_pattern(*js_views(script)).pattern + ")"
+    script = re.sub(r"\$\{\s*" + home + r"\s*\}", "~", script)
+    script = re.sub(home + r"\s*\+\s*(?P<opens>['\"`])", lambda found: found["opens"] + "~", script)
+    return re.sub(home, "'~'", script)
+
+
+def interpreter_scripts(raw: str, cwd: str, follow_cd: bool = False):
     """Yield (kind, script, folder) for each python ("py") and node ("js") script `raw` feeds: the body of each heredoc
-    whose header names one (the folder is `cwd`), and each `python -c` and `node -e` script (the folder the shell is in
+    whose header names one (the folder is `cwd`, or with `follow_cd` the one the shell is in when it runs), and each `python -c` and `node -e` script (the folder the shell is in
     when it runs). The one reading of these scripts; `_interpreter_write_hit` and the handoff rules take it from here."""
     if "<<" in raw:
         seen = set()
+        ends = []
+        segments = split_segments(_strip_heredoc_bodies_unconditionally(raw), ends) if follow_cd else []
         for reading in (False, True):   # bash's own walk, and the one where a contraction's `'` is text
+            used = set()
             for _quote, body, header in _split_heredocs(raw, reading)[1]:
+                number = next((n for n, segment in enumerate(segments)
+                               if n not in used and "<<" in segment and segment.strip() in header), None)
+                used.add(number)
+                where = cwd if number is None else dir_before_segment(segments, number, cwd, ends) or cwd
                 if (header, body) in seen:
                     continue
                 seen.add((header, body))
                 if _PY_HEADER.search(header):
-                    yield "py", body, cwd
+                    yield "py", body, where
                 elif _NODE_HEADER.search(header):
-                    yield "js", body, cwd
+                    yield "js", body, where
     if any(flag in raw for flag in _INLINE_FLAG_WORDS):
         for kind, script, number, segments, ends in _inline_scripts(raw):
             yield kind, script, dir_before_segment(segments, number, cwd, ends) or cwd

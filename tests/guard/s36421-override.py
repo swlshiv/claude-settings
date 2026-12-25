@@ -1502,17 +1502,20 @@ OVF_FORMS = (
     "python3 -c \"open('C/settings.json','w').write('x')\"", "dd if=/tmp/a of=/tmp/b; dd if=/tmp/a of=C/settings.json",
     "cd C && python3 - <<'EOF'\nopen('settings.json','w')\nEOF",
     "python3 -c \"import shutil; shutil.rmtree('C/hooks')\"",
+    "cd C && python3 - <<'EOF'\nopen('settings.json','w')\nEOF\ncd /tmp && ls",
 )
 # Reads and nearby writes that stay allowed with no override.
 OVF_READS = ("cat C/settings.json", "cp C/settings.json /tmp/s.json", "cp -r C/hooks /tmp/h", "ls C > /tmp/list", "cd C && ls hooks",
              "cd C && cp settings.json /tmp/x", "cd C/hooks && cp guard.py /tmp/x", "cd C && cp -r projects /tmp/p",
-             "cd C && python3 -c \"open('/tmp/x','w').write(open('settings.json').read())\"", "grep -rn install C/hooks", "cd C/hooks && python3 x.py > /tmp/out", "cp /tmp/a C/projects/a",
+             "python3 -c \"open('settings.json','w').write('1')\" && cd C && ls",
+             "python3 - <<'EOF' && cd C/hooks && ls\nopen('out.txt','w')\nEOF", "dd if=/tmp/a of=big.img && cd C/hooks && ls",
+             "echo 'never run: dd if=/dev/zero of=C/settings.json'", "cd C && python3 -c \"open('/tmp/x','w').write(open('settings.json').read())\"", "grep -rn install C/hooks", "cd C/hooks && python3 x.py > /tmp/out", "cp /tmp/a C/projects/a",
              "python3 -c \"print('echo x > C/settings.json')\"")
 # Spellings that reach a grant store, or that the shell still expands: shut under a grant.
 OVF_SPELLINGS = (
     "echo x > C/state/overrid?/z.json", "cp /tmp/a C/state/o*/z.json", "echo x > C/state/{override,}/z.json",
     "echo x > C/state/$(echo override)/z.json", "echo x > C/state/$NOPE/z.json", "echo x > C/state/over\\ride/z.json",
-    "ln -s override C/state/x; echo y > C/state/x/z.json", "cp -r /tmp/n C/state", "cp /tmp/s C",
+    "ln -s override C/state/x; echo y > C/state/x/z.json", "cp -r /tmp/n C/state", "cp /tmp/s C", "cp --link /tmp/n/a C/hooks/x.py", "cp --symbolic-link /tmp/n/a C/hooks/x.py",
     "cd C/state/override && echo x > z.json",
 )
 
@@ -1575,6 +1578,7 @@ OVF_HOME = (
     "python3 - <<'EOF'\nimport os\np=os.path.expanduser('~/.claude/settings.json')\nopen(p,'w')\nEOF",
     "python3 - <<'EOF'\nfrom pathlib import Path\n(Path.home()/'.claude'/'settings.json').write_text('{}')\nEOF",
     "node -e \"require('fs').writeFileSync(require('os').homedir()+'/.claude/settings.json','x')\"",
+    "node -e 'const os=require(\"os\");require(\"fs\").writeFileSync(`${os.homedir()}/.claude/settings.json`,\"x\")'",
 )
 
 
@@ -1607,6 +1611,19 @@ def ovf_link_check():
         os.symlink(os.path.join(config, "installs", "a", "hooks", "guard.py"), os.path.join(config, "hooks", "guard.py"))
     except OSError:
         return True, "no symlink on this machine, so the install copies its files"
+    write(os.path.join(config, "installs", "a", "bin", "merge"), "x")
+    os.makedirs(os.path.join(config, "bin"), exist_ok=True)
+    os.symlink(os.path.join(config, "installs", "a", "bin", "merge"), os.path.join(config, "bin", "merge"))
+    os.symlink(os.path.join(config, "installs", "a"), os.path.join(config, ".cs-current"))
+    root = slash(config)
+    for command in ("cd C/.cs-current && cp /tmp/guard.py hooks/", "cd C/installs/a/hooks && cp /tmp/guard.py .",
+                    "cd C/installs/a && cp /tmp/settings.json .", "cd C/.cs-current && echo x > hooks/guard.py"):
+        got, reason = ovf_shell(config, session, command.replace("C", root, 1), 0)
+        if got != "deny" or "frozen-path" not in reason:
+            return False, "%s: got %s (%s)" % (command, got, reason[:90])
+    got, reason = ovf_write(config, session, "bin/merge", 0)
+    if got != "deny" or "is a link" in reason:
+        return False, "a link no override opens: got %s (%s)" % (got, reason[-200:])
     note = ov_type(config, session, OVF_TIMED)
     for rel in ("hooks/guard.py", "settings.json", "installs/b/hooks/guard.py", "installs/a/skills/roadmap/SKILL.md"):
         got, reason = ovf_write(config, session, rel, 10)
