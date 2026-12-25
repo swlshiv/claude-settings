@@ -944,7 +944,7 @@ test("a context in the required form shows its Goal and Problem lines, and one D
   for (const line of [DEPARTS_LINE, WAIT_LINE]) assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
 });
 
-// Owner ruling own-question-cost-needs-source: an option's loss names its source, and the card holds it behind Details.
+// Decision question-form: an option's loss names its source, and the card holds it behind Details.
 // This item has no other fact and a short context, so only the sources can give it a Details control.
 test("each option's loss source is behind Details, named by its option's letter", async (t) => {
   const sources = ["hooks/guard.py:120", "unmeasured: checked the open items; none records a time"];

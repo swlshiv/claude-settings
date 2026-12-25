@@ -506,7 +506,7 @@ DEPARTS_LINE = "Departs from: lint/stamp.py:run_stamp — the stamp check moves 
 WAITING_LINE = "Waiting on: the change waits until your answer; the session acts next."
 
 
-# A loss names its source (owner ruling own-question-cost-needs-source): a page option's `source` field, a chat
+# A loss names its source (decision question-form): a page option's `source` field, a chat
 # description's `Source:` after its `Lose:`. SOURCE_TAIL is what a passing chat description ends with.
 LOSS_SOURCE = "hooks/guard.py:120"
 SOURCE_TAIL = " Source: " + LOSS_SOURCE
@@ -1197,6 +1197,12 @@ def case_question_box_prose_none_with_no_search_is_refused():
     r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
           detail(r))
+    # Catches: the same none written inside a loss's Source text, where a reader that skips sources misses it.
+    hidden = " Source: unmeasured: checked the settings; " + SC_BOX_PROBLEM_NONE.split(": ", 1)[1]
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, hidden)) for o in good_options()]
+    r = run_hook(question_input(box=good_box(options=options), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a none of the repo inside a loss source, with no search, is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
@@ -1254,6 +1260,9 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
 # search_claims.prior_run_gap, over the box's words less the form's labels. The result text is the tool's, sources line first.
 PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
 PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
+# Words that only a loss source holds: a run over them backs no question.
+PW_SOURCE_WORDS = "zebra walrus ledger tally"
+PW_SOURCE_ONLY = (PW_SOURCE_WORDS, PW_RESULT % ("", 0, PW_SOURCE_WORDS))
 PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
 PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 10/11\nunknown: pull requests (gh failed)\n"
               "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
@@ -1279,7 +1288,10 @@ def case_question_box_prior_work():
     # The allowed row's box cites a finished refuter run that its turn holds (the consult rule, decision consult-before-ask);
     # the refused rows keep the plain box, and prior-work refuses them before the consult check reads anything.
     plain, cited = good_box(), good_box(based=cb_based(CB_RUN))
-    cases = (("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
+    sourced = good_box(options=[dict(o, description=o["description"].replace(
+        SOURCE_TAIL, " Source: unmeasured: checked the %s; none holds one" % PW_SOURCE_WORDS)) for o in good_options()])
+    cases = (("a run that shares only a loss source's words", pw_transcript("pw-source", [PW_SOURCE_ONLY]), True, sourced),
+             ("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
              ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True, plain),
              ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING],
                                                                  before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_POINTER)), False, cited))
@@ -2968,6 +2980,18 @@ def case_past_ruling_replay_item_145():
     check("past ruling 145: the prompt holds the keep-the-apps ruling's slug and its line",
           len(r.calls) == 1 and APPS_SLUG in without_call(prompt, box) and APPS_RULING in without_call(prompt, box),
           detail(r))
+    # Catches: a loss source's words pulling a ruling into the prompt of a question about something else.
+    tail = "unmeasured: checked the GitHub audit of Cloudflare, Render and Renovate apps; none counts bloated ones"
+    options = [dict(o, description=o["description"].replace(SOURCE_TAIL, " Source: " + tail)) for o in good_options()]
+    item = good_page_item()
+    item["options"] = [dict(o, source=tail) for o in item["options"]]
+    for label, asked, payload in (
+            ("box", good_box(options=options), question_input(box=good_box(options=options), cwd=DECISIONS_REPO)),
+            ("page item", item, page_input("set", item, cwd=DECISIONS_REPO))):
+        r = run_hook(payload, answer=ALLOW)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("past ruling: a ruling that shares words only with a %s's loss sources is not listed" % label,
+              len(r.calls) == 1 and APPS_RULING not in without_call(prompt, asked), detail(r))
 
 
 def case_past_ruling_replay_item_133():

@@ -543,7 +543,7 @@ def case_options_state_gain_and_loss():
 
 # ------------------------------------------------------------------ each loss names its source
 
-# Owner ruling own-question-cost-needs-source (17:51 CST Dec 24): each loss names its source (a file, test or dated
+# Decision question-form: each loss names its source (a file, test or dated
 # measurement), or says unmeasured plus what was checked and why that gave no answer. Gains stay unchecked. A page
 # option holds it in `source`; a chat description holds `Source: <source>` after its `Lose:`.
 SOURCE_FORMS = [
