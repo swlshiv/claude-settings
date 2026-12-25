@@ -3251,6 +3251,8 @@ top_round = _rl.top_round
 
 _rr = load_family("merge_review_read.py")  # the review log readers' family: the lane-lint verdict, the review state at the live head and the carry; each name stays readable as merge.<name>
 lint_body = _rr.lint_body
+ready_line_owed = _rr.ready_line_owed
+counted_lints = _rr.counted_lints
 lint_state = _rr.lint_state
 lint_heads = _rr.lint_heads
 lint_passed = _rr.lint_passed

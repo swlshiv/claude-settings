@@ -7,9 +7,30 @@ This file never imports merge: under the guard the merge module is named merge_t
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
 
-def lint_body(n, head, result="PASS"):
-    """-> the lane-lint comment text: the marker, the pull request, the head the lint read, and its result, one per line."""
-    return "\n".join([_m.LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {result}"]) + "\n"
+LINT_READY_LINE = "Ready checks: PASS"  # the last line of a lane-lint PASS whose lint also ran the repo's merge.readyChecks
+
+def lint_body(n, head, result="PASS", ready=False):
+    """-> the lane-lint comment text: the marker, the pull request, the head the lint read, and its result, one per line. `ready`: the ready checks ran too (LINT_READY_LINE)."""
+    return "\n".join([_m.LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {result}", *([LINT_READY_LINE] if ready else [])]) + "\n"
+
+def ready_line_owed(root, base, cfgrel, head=None, branch=None, memo=None):
+    """True when a lane-lint PASS counts only with LINT_READY_LINE: the repo's requiredChecks is "none" (the base's, or a setup head's own stamp) and its base declares
+    merge.readyChecks (decision private-repos-no-ci). A config read that fails is a Stop. `memo` ({base: merge block}) keeps one base read for a caller that asks about many pull requests.
+    Cost: load_config's (one fetch of the base) once per base and memo; head_none_stamp's local reads where the base declares readyChecks and is not "none"."""
+    memo = {} if memo is None else memo
+    if base not in memo:
+        with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; two fields are read here
+            memo[base] = _m.load_config(root, base, cfgrel, " " + _m.LANE_LINT_CITE)["merge"]
+    cfg = memo[base]
+    return bool(cfg.get("readyChecks")) and (cfg.get("requiredChecks") == "none" or _m.head_none_stamp(root, head, cfgrel, branch, base) is not None)
+
+def counted_lints(bodies, root, cfgrel, base, head=None, branch=None, memo=None):
+    """-> the lane-lint comments of `bodies` that count: the one filter for every reader of a PASS (the live head, a carried head, a replaced source, `--reviewed` and `--audit-prs`).
+    Where ready_line_owed holds, a PASS without LINT_READY_LINE is dropped. No config is read when no body is such a PASS. A config read that fails is a Stop."""
+    unsaid = [b for b in bodies if "Result: PASS" in b.splitlines() and LINT_READY_LINE not in b.splitlines()]
+    if not unsaid or not ready_line_owed(root, base, cfgrel, head, branch, memo):
+        return bodies
+    return [b for b in bodies if b not in unsaid]
 
 def lint_state(bodies, head):
     """-> "pass", "fail", "unknown" or "none": what the newest lane-lint comment of `bodies` (oldest first) that names `head` says. A comment for
@@ -413,15 +434,15 @@ def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passe
             return None
     return None
 
-def source_lint_passed(h, n, body):
+def source_lint_passed(h, n, body, counted=lambda bodies: bodies):
     """-> (source, passed): the source number that the body of pull request `n` names (replaces_source) and the heads that carry a lane-lint PASS on
     it, newest first; (None, []) when it names none. A source read that cannot run gives no heads, which reads as no carry (lint_carried is False).
-    Cost: Host.source_comments, once per source a run."""
+    `counted` is the caller's filter of the comments (counted_lints, for the live head's config). Cost: Host.source_comments, once per source a run."""
     m = replaces_source(n, body)
     if m is None:
         return None, []
     try:
-        return m, lint_passed(h.source_comments(m)[1].get(m, []))
+        return m, lint_passed(counted(h.source_comments(m)[1].get(m, [])))
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):
         return m, []
 
@@ -451,13 +472,21 @@ def lint_verdict(h, n, info, root, cfgrel):
         lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
     except _m.Stop as e:
         raise _m.Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run this again when GitHub answers. {_m.PROOF_WAYS.format(n=n)} {_m.LANE_LINT_CITE}")
-    lint = lint_state(lints.get(n, []), info["head"])
+    memo = {}
+
+    def counted(bodies):
+        return counted_lints(bodies, root, cfgrel, info["base"], info["head"], info.get("branch"), memo)
+    try:
+        own = counted(lints.get(n, []))
+    except _m.Stop as e:
+        raise _m.Stop(f"lane lint unknown for #{n}: the config of {info['base']} could not be read ({' '.join(str(e).split())}). Run this again. {_m.LANE_LINT_CITE}")
+    lint = lint_state(own, info["head"])
     if lint == "none":
-        older = lint_passed(lints.get(n, []))
+        older = lint_passed(own)
         if older and not _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{info['branch']}:refs/remotes/origin/{info['branch']}")[0]:
             if lint_carried(root, cfgrel, info["base"], n, older, info["head"], h):
                 return "pass"
-        if lint_carried(root, cfgrel, info["base"], n, [], info["head"], h, source_lint_passed(h, n, info.get("body"))[1]):
+        if lint_carried(root, cfgrel, info["base"], n, [], info["head"], h, source_lint_passed(h, n, info.get("body"), counted)[1]):
             return "pass"
     return lint
 

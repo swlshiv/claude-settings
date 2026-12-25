@@ -173,7 +173,7 @@ def audit_status_labels(h, since, write=False):
 
 def audit_prs(h, labels=False):
     """-> (lines, counts) of `merge --audit-prs`: one line per open pull request, then the gh calls of each route. Two bulk reads and no per-PR call: the open pull
-    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A line holds the number, branch, head, draft or ready,
+    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A lane-lint PASS counts as counted_lints reads it: one git fetch per base that holds a PASS with no ready line. A line holds the number, branch, head, draft or ready,
     the mergeable state (UNKNOWN: the list does not carry it, and a read for each pull request is the cost this audit avoids), the newest review record's
     last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop.
     With `labels` it prints audit_type_labels' lines instead."""
@@ -184,9 +184,13 @@ def audit_prs(h, labels=False):
         made = [d["created_at"] for d in pulls if d.get("created_at")]
         since = min(made) if made else _m.datetime.datetime.fromtimestamp(h.now(), _m.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if not pulls else "1970-01-01T00:00:00Z"  # no open pull request: nothing to match, so the read is of the newest comments only
         records, lints, _pointers, _waits = h.issue_comments(since)
-    lines = []
+    lines, root, configs = [], h.cwd or ".", {}
     for d in sorted(pulls, key=lambda d: d["number"]):
         n, sha = d["number"], d["head"]["sha"]
+        try:
+            lint = _m.lint_state(_m.counted_lints(lints.get(n, []), root, _m.DEFAULT_CONFIG, d["base"]["ref"], sha, d["head"]["ref"], configs), sha)
+        except _m.Stop:  # the base's config is unread, so whether a PASS counts is unknown
+            lint = "unknown"
         rows = records.get(n)
         rec = _m.parse_review(rows[-1][0]) if rows else None
         rec = rec if rec and rec["n"] == n else None
@@ -200,5 +204,5 @@ def audit_prs(h, labels=False):
             review = (f"round {i} {verdict} ({role})" if i else f"fix verifier {fix[3]} ({fix[1]})" if fix else "no round")
             review += "" if rec["head"] == sha else ", at an older head"
         lines.append(f"#{n} {d['head']['ref']} {sha[:9]} {'draft' if d.get('draft') else 'ready'} {(d.get('mergeable_state') or 'unknown').upper()} "
-                     f"review: {review}; lint: {_m.lint_state(lints.get(n, []), sha)}")
+                     f"review: {review}; lint: {lint}")
     return lines or ["no open pull requests."], [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
