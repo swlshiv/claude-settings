@@ -6582,6 +6582,7 @@ class LintListedSuites(Job):
     UBUNTUS = "${{ inputs.old && 'ubuntu-22.04' || inputs.new && 'ubuntu-24.04' || 'ubuntu-latest' }}"  # a chain of choices
     COMPARED = "${{ github.event_name == 'push' && 'macos-26' || 'ubuntu-latest' }}"  # a quoted word in a comparison is no value
     CASED = "${{ inputs.mac && 'macOS-latest' || 'ubuntu-latest' }}"  # GitHub reads a label without regard to case
+    GROUPED = "${{ (inputs.a || inputs.b) && 'macos-26' || 'ubuntu-latest' }}"  # brackets in a condition are no value
     # Each may yield a value no machine is known to stand in for, though it may also yield an ubuntu runner.
     UNREADABLE = (("matrix", "${{ matrix.os }}"),
                   ("xcode", "${{ inputs.mac && 'xcode-27' || 'ubuntu-latest' }}"),
@@ -6733,14 +6734,20 @@ class LintListedSuites(Job):
         self.assertEqual(rc, 0, out)
 
     def test_a_listed_step_the_change_does_not_reach_is_named_for_the_pass(self):
-        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS."""
-        self.base(self.declare(["Listed scanner suite"]))
+        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS, also
+        for a step of a job on a runner this run (sys.platform forced to linux) cannot stand in for."""
+        extra, names = self.runner_jobs(("macos-listed", "macos-latest", "Listed macos suite"), ("mixed", self.MIXED, "Listed mixed suite"))
+        self.base(self.declare(["Listed scanner suite", *names]))
         self.lane({"hooks/guard.py": "x = 1\n"})
         self.assert_code_on("a hooks/guard.py change")
-        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
-        self.assert_not_run_in_ci(rc, lines, "listed-node", "lint/test_listed.mjs", out)
-        self.assertEqual([ln for ln in unrun_lines(lines) if "Listed scanner suite" in ln], ["not run: checks: Listed scanner suite"],
-                         "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP, extra=extra, launch=self.as_platform("linux"))
+        self.assertFalse(self.ran("listed-node"), "--lint ran a listed step the change does not reach\n" + out)
+        self.assertEqual(rc, 0, "a step the change does not reach must not fail the pass (exit %d)\n%s" % (rc, out))
+        self.assertEqual([ln for ln in lines if ln.startswith("unknown")], [], "a step the change does not reach reads unknown\n" + out)
+        for job, name in (("checks", "Listed scanner suite"), ("macos-listed", "Listed macos suite"), ("mixed", "Listed mixed suite")):
+            with self.subTest(job=job):
+                self.assertEqual([ln for ln in unrun_lines(lines) if name in ln], ["not run: %s: %s" % (job, name)],
+                                 "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
 
     def test_an_unlisted_shell_suite_the_change_reaches_keeps_its_unknown_line(self):
         """Control, green now: a shell suite the list does not name keeps the unknown line of the old read, since the change touches it."""
@@ -6774,7 +6781,8 @@ class LintListedSuites(Job):
         macs = (("macos-listed", "macos-latest", "Listed macos suite", "macos-latest"),
                 ("mixed", self.MIXED, "Listed mixed suite", "macos-26 or ubuntu-latest"),
                 ("compared", self.COMPARED, "Listed compared suite", "macos-26 or ubuntu-latest"),
-                ("cased", self.CASED, "Listed cased suite", "macos-latest or ubuntu-latest"))
+                ("cased", self.CASED, "Listed cased suite", "macos-latest or ubuntu-latest"),
+                ("grouped", self.GROUPED, "Listed grouped suite", "macos-26 or ubuntu-latest"))
         extra, names = self.runner_jobs(*[m[:3] for m in macs], ("ubuntus", self.UBUNTUS, "Listed ubuntu suite"), *self.unreadable_jobs())
         self.base(self.declare(names))
         self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
@@ -6795,7 +6803,7 @@ class LintListedSuites(Job):
         PASS is the step's verdict. A step whose expression may give a value that cannot be read still stands in nowhere."""
         ran = (("macos-listed", "macos-latest", "Listed macos suite"), ("mixed", self.MIXED, "Listed mixed suite"),
                ("compared", self.COMPARED, "Listed compared suite"), ("cased", self.CASED, "Listed cased suite"),
-               ("ubuntus", self.UBUNTUS, "Listed ubuntu suite"))
+               ("ubuntus", self.UBUNTUS, "Listed ubuntu suite"), ("grouped", self.GROUPED, "Listed grouped suite"))
         extra, names = self.runner_jobs(*ran, *self.unreadable_jobs())
         self.base(self.declare(names))
         self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
