@@ -1147,13 +1147,18 @@ def _plain_words(words):
 # A wrapper that only starts its argument: it says nothing about what reads a written file.
 _PREFIX_RUNNER = re.compile(r"(?:sudo|env|timeout|nohup|nice|command|time)(?:\.exe|\.cmd)?").fullmatch
 _SHELL_WORD = re.compile(r"(?:" + _SHELLS + r")(?:\.exe|\.cmd)?").fullmatch
+# A command that starts what follows it, and a shell argument that names no one file: either may run any script.
+_STARTERS = {"verdict", "compile-queue", "red-run", "sim-test", "setsid", "stdbuf", "ionice", "unbuffer", "caffeinate",
+             "watch", "flock", "find", "uv", "if", "then", "elif", "else", "while", "until", "do", "!", "{", "builtin"}
+_ANY_FILE = re.compile(r"\$\{?[\w@*]+(?:\[[^\]]*\])?\}?|\{\}|.*[*?].*").fullmatch
 
 
 def _shell_runs_written(text: str, header: str) -> bool:
-    """True when a shell reads the file the header's heredoc writes as shell lines. Unlike `_runs_written_file`, a
+    """True when a shell reads the file the header's heredoc writes as shell lines, or may: the file matches by its
+    last name part, and a shell that runs a variable, a glob or `{}` runs every written file. Unlike `_runs_written_file`, a
     pipeline is cut by `split_segments`, so a `;` inside a quoted script starts none, and the runner is the first
     word past the prefix wrappers: `timeout 5 python3 f` runs python, never a shell, unless a shell word is there too."""
-    written = set(_plain_words(_WRITE_TARGET.findall(header)))
+    written = {word.rsplit("/", 1)[-1] for word in _plain_words(_WRITE_TARGET.findall(header))}
     if not written:
         return False
     ends, pipelines, open_pipe = [], [], False
@@ -1169,8 +1174,14 @@ def _shell_runs_written(text: str, header: str) -> bool:
         lead = next((name for name in runners if not _PREFIX_RUNNER(name)), runners[0] if runners else "")
         if lead and _SCRIPT_RUNNER(lead) and not any(_SHELL_WORD(name) for name in runners):
             continue
-        if any(word in written and (lead or at == 0) for words in stages for at, word in enumerate(words)):
-            return True
+        for words in stages:
+            names = [word.rsplit("/", 1)[-1] for word in words]
+            started = bool(names) and names[0] in _STARTERS
+            if any(name in written and (lead or started or at == 0) for at, name in enumerate(names)):
+                return True
+            shell = next((at for at, name in enumerate(names) if _SHELL_WORD(name) or (at == 0 and name in (".", "source"))), None)
+            if shell is not None and any(map(_ANY_FILE, words[shell + 1:])):
+                return True
     return False
 
 
@@ -1260,7 +1271,7 @@ def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = F
     keep = []
     # The per-body reading starts from main's whole-command test, which both its callers read before.
     if (SHELL_HEREDOC if shells_only and not per_body else INTERPRETER_HEREDOC)(text) or _runs_written_file(
-            text, headers):
+            text, headers) or (shell_run_only and any(_shell_runs_written(text, header) for header in headers)):
         # The body may be executed, so keep it under inspection. With the two walks reading these headers
         # differently, no body can be told apart from another; a heredoc that eval or source runs may open
         # on a line before its header.

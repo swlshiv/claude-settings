@@ -2672,16 +2672,30 @@ def _heredoc_scripts(raw: str, segments, ends, cwd: str) -> dict:
 
 def _heredoc_replaces(segments, number: int, ends, redirect: str) -> bool:
     """True when the heredoc write of `segments[number]` surely overwrites its file: no append (`>>`, `tee -a`), not
-    after `||` or a test, and in no `if`, loop or `case`, where the old file may be what runs."""
+    after `||` or a test, in no `if`, loop, `case`, group or function, and after `&&` only behind `cd` or `mkdir`: else
+    the old file may be what runs."""
     if redirect.lstrip().startswith(">>") or re.match(r"tee\s+(?:-\S+\s+)*(?:-\w*a|--append)\b", redirect):
         return False
     if number and ends[number - 1] == "||":
+        return False
+    at = number
+    while at and ends[at - 1] == "&&":
+        at -= 1
+        if segments[at].split()[:1] not in (["cd"], ["mkdir"]):
+            return False
+    if any(re.match(r"\s*(?:[({]|function\s|[\w-]+\s*\(\))", segment) for segment in segments[:number + 1]):
         return False
     for segment in segments[:number + 1]:
         words = segment.split()
         if words and words[0] in ("if", "then", "else", "elif", "for", "while", "until", "do", "case", "test", "[", "[["):
             return False
     return True
+
+
+def _rewritten(segments, path: str) -> bool:
+    """True when one of these segments may write `path` again: it names the file, or is a git verb that restores one."""
+    named = re.compile(r"(?<![\w.-])" + re.escape(basename(path)) + r"(?![\w.-])|\bgit\b.*\s(?:checkout|restore|stash|reset)\b")
+    return any("<<" not in segment and named.search(segment) for segment in segments)
 
 
 def _script_file_hit(raw: str, cwd: str, predicate) -> str:
@@ -2711,7 +2725,8 @@ def _script_file_hit(raw: str, cwd: str, predicate) -> str:
             continue
         if written is None:
             written = _heredoc_scripts(raw, segments, ends, cwd) if "<<" in raw else {}
-        before = [(body, replaces) for made, body, replaces in written.get(path, ()) if made < number]
+        before = [(body, replaces and not _rewritten(segments[made + 1:number], path))
+                  for made, body, replaces in written.get(path, ()) if made < number]
         last = max((i for i, (_body, replaces) in enumerate(before) if replaces), default=None)
         bodies = [(body, False) for body, _replaces in before[last or 0:]]
         if last is None and not (basename(path).startswith("test_") and predicate(path, at)):

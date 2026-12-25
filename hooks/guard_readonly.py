@@ -37,6 +37,9 @@ from guard_write import unquoted_at
 # exemption never applies: that path sits on the other machine. Quotes, comments and heredoc bodies are read as
 # the other shell rules read them (`split_segments`, `strip_heredoc_bodies`, `strip_redirections`). Cost: pure
 # text work inside the guard call already running; no process, no file.
+# A step that can move a `red-run` command out of its copy: `eval`, a sourced file, `env -C`.
+_LEAVES_COPY = re.compile(r"(?:^|[;&|({'\"\n]|\b(?:then|do|builtin|command)\s)\s*(?:eval|source|\.)\s|"
+                          r"\benv\s[^;&|\n]*?(?<!\S)(?:-\w*C|--chdir)")
 READONLY_WRITE_DEPTH = 4          # nested shells, ssh commands and substitutions read; text nested deeper is not judged
 READONLY_STREAMS = ("/dev/stdout", "/dev/stderr", "/dev/tty")   # open descriptors and the terminal: no file is written
 READONLY_TOUCH_VALUE_FLAGS = ("-d", "-t", "-r", "--date", "--reference")   # `touch` flags that take the next word
@@ -50,12 +53,13 @@ def shell_text(command: str) -> str:
 
 def _red_run_texts(tokens) -> list:
     """The command texts a `red-run` in this segment runs in its copy. With `--link`, which puts a link to a folder of
-    the caller's checkout in the copy, there are none: a relative write could go through it."""
+    the caller's checkout in the copy, there are none: a relative write could go through it. A text that may leave the
+    copy (`_LEAVES_COPY`) is left out too."""
     found = []
     for at in command_indexes(tokens):
         word, rest = runner_at(tokens, at)
         if word == "red-run" and "--link" not in rest[:rest.index("--") if "--" in rest else 0]:
-            found.extend(wrapped_commands(tokens, at))
+            found.extend(text for text in wrapped_commands(tokens, at) if not _LEAVES_COPY.search(text))
     return found
 
 
