@@ -68,10 +68,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
-import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
+import cost_probe  # noqa: E402  the shared judge time (testing/cost_probe.py)
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 
 REQUIRED = "case: the rule under test"
@@ -340,8 +340,9 @@ class GuardTreeImportsTests(unittest.TestCase):
     limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
-        dest = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, dest, True)
+        root = tempfile.mkdtemp()  # guard_tree writes bin/verdict beside dest, so dest sits one folder down
+        self.addCleanup(shutil.rmtree, root, True)
+        dest = os.path.join(root, "hooks")
         mutate_shared.guard_tree(dest)
         shutil.copy(os.path.join(HOOKS, "config_watch.py"), dest)
         for module in ("guard", "config_watch"):
@@ -349,7 +350,7 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
-        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # call_judge's spawn check reads the command-hook-timeout row less one hang stop through limits.json beside it. A copy
         # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
         # The child pins its clock, so no time has elapsed when the limit is read.
         result = subprocess.run(
@@ -358,7 +359,7 @@ class GuardTreeImportsTests(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0,
                          "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
-        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        expected = float(cost_probe.judge_room())
         self.assertEqual(float(result.stdout), expected,
                          "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
@@ -526,8 +527,8 @@ class SafeNameTests(unittest.TestCase):
         """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
         the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
         characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
-        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
-        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        (b) Production: the temp folder, then main's folder with PROD_WORK_PREFIX, then `w`, then the root. Here it runs to
+        205 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
         is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
         temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
         stem, read = guard_root_stem_length(), longest_guard_read_path()
@@ -543,7 +544,7 @@ class SafeNameTests(unittest.TestCase):
         self.assertLessEqual(path, WIN_PATH_LIMIT,
                              "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
                              % (path, label, WIN_PATH_LIMIT))
-        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail + len("/w"))
         self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
                              "a production guard-root path is %d characters, for the label %r, over the limit %d "
                              "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))

@@ -491,17 +491,17 @@ def all_cwds():
 def _decide(target: str, payload=None):
     primary = sweep._is_primary_checkout(target)
     if primary is None:
-        return "unreadable-subject", []
+        return "unreadable-subject: " + sweep.NO_PRIMARY, []
     if primary:
         return "primary-checkout", []
     live = git_reads.worktree_live_session(target, absent_is_out=True)
     if live is None:
-        return "unreadable-subject", []
+        return "unreadable-subject: " + sweep.NO_SESSIONS, []
     if live:
         return "live-session", []
     read = cwd_reader()
     if read is None:
-        return "unreadable-subject", []
+        return "unreadable-subject: " + sweep.NO_PROCESSES, []
     pids, cwd_of = read
     decisions = []
     own = []  # the own-task read, made at the first reap candidate and shared by the rest of the run
@@ -512,14 +512,14 @@ def _decide(target: str, payload=None):
         base = {"pid": pid, "cwd": cwd, "command": sweep.process_command(pid)}
         orphan = tree_root_orphaned(pid, target, cwd_of)
         if orphan is None:
-            decisions.append(dict(base, action="keep", reason="unreadable-subject"))
+            decisions.append(dict(base, action="keep", reason="unreadable-subject: " + sweep.NO_PARENT))
             continue
         if not orphan:
             decisions.append(dict(base, action="keep", reason="not-orphaned"))
             continue
         owner = sweep.is_current_user_process(pid)
         if owner is None:
-            decisions.append(dict(base, action="keep", reason="unreadable-subject"))
+            decisions.append(dict(base, action="keep", reason="unreadable-subject: " + sweep.NO_OWNER))
             continue
         if not owner:
             decisions.append(dict(base, action="keep", reason="not-current-user"))
@@ -527,7 +527,7 @@ def _decide(target: str, payload=None):
         if not own:
             own.append(own_task_running(payload))
         if own[0] is None:
-            decisions.append(dict(base, action="keep", reason="unreadable-subject"))
+            decisions.append(dict(base, action="keep", reason="unreadable-subject: " + sweep.NO_TASK))
             continue
         if own[0]:
             decisions.append(dict(base, action="keep", reason="agent-task-running"))

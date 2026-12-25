@@ -172,7 +172,9 @@ def assemble_mutations(table, folder: str):
 def guard_tree(dest: str) -> None:
     """Copy every module in HOOKS_DIR (module_files) and every data file beside them (data_files) into `dest`, so a
     copied guard.py finds its siblings beside it, never the real ones, and a module they import or a file they read
-    cannot be left out."""
+    cannot be left out. bin/verdict goes to <parent of dest>/bin/verdict, where _nowindow.py looks for it, so `dest`
+    sits one folder below a folder the caller owns. A verdict already there stays: copies that share a parent run at
+    the same time, and a rewrite could be read half done."""
     os.makedirs(dest, exist_ok=True)
     for path in module_files(HOOKS_DIR) + data_files(HOOKS_DIR):
         shutil.copy(path, dest)
@@ -180,6 +182,12 @@ def guard_tree(dest: str) -> None:
     prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")
     if os.path.isfile(prompt):
         shutil.copy(prompt, dest)
+    # A copy with no bin/verdict has no hang check, so every hang limit read from it is 0.
+    verdict = os.path.join(HOOKS_DIR, os.pardir, "bin", "verdict")
+    beside = os.path.join(os.path.dirname(os.path.abspath(dest)), "bin")
+    if os.path.isfile(verdict) and not os.path.isfile(os.path.join(beside, "verdict")):
+        os.makedirs(beside, exist_ok=True)
+        shutil.copy(verdict, beside)
 
 
 def find_anchor(folder: str, old: str, files=None):

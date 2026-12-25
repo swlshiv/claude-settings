@@ -5940,6 +5940,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
+                    # The hang check: a copied _nowindow.py loads it from beside its hooks folder.
+                    os.path.join("bin", "verdict"),
                     # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
                     os.path.join("docs", "decisions", "agent-model-cap.md"),
                     os.path.join("settings.json"),
@@ -6044,9 +6046,6 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
-        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
-        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
-        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
@@ -6323,7 +6322,9 @@ def main() -> int:
     # The pid in the name lets merge.py's sweep remove this folder after a run that died before its cleanup.
     # The signal handlers go on before the folder is made, so a TERM, HUP or INT ends the run through the `finally` below.
     with stop_on_signals():
-        work = tempfile.mkdtemp(prefix="mutate_guard_%d-" % os.getpid())
+        outer = tempfile.mkdtemp(prefix="mutate_guard_%d-" % os.getpid())
+        # `work` sits one folder below the run's own folder: guard_tree(work) writes bin/verdict beside it.
+        work = os.path.join(outer, "w")
         try:
             # A "watch" mutant is a copy of config_watch.py that runs OUTSIDE hooks/, as its own
             # subprocess, and it does a plain `import guard` (never GUARD_UNDER_TEST: a mutation of the
@@ -6348,7 +6349,7 @@ def main() -> int:
                 controls=run_controls(sources, work, chosen), control_of=lambda entry: mutation_parts(entry)[3],
                 verdict_key=verdict_digest(sources))
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(outer, ignore_errors=True)
 
 
 if __name__ == "__main__":
