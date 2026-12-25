@@ -14,7 +14,7 @@
 # cannot run is unknown on each such CI step, exit 2. The selector has no time limit: ci-job runs it under the hang stop (decision hang-stop). With no base or no
 # pick, the CI step is `not run`. A suite the diff picks for another job of the workflow runs too, by a second pass over that
 # job (a sibling pass, in the order the workflow lists the jobs): only the steps of that job with a picked suite run, each as
-# CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* (an expression that names any other one included) prints one `not run` line naming
+# CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* (an expression that can yield any other one, or that cannot be read, included) prints one `not run` line naming
 # the job, its picked suites and its runner. A suite already run in an earlier pass prints one `not run` line and runs once. The
 # list of jobs and their suites is the workflow's own, read from the same file as the linted job. A step of a sibling job whose
 # `if:` or `env:` this runner cannot read prints unknown, as any step's does. Cost: one selector process per
@@ -51,7 +51,7 @@
 # A repo may list suite steps in .github/stamp.json merge.lintSuites, in the form merge.readyChecks uses (`<job>:<step>`, a bare name is a step of
 # job `checks`; merge.ready_job_groups reads it, loaded from merge/merge.py beside bin/ only when a list is declared). Under --lint a listed step is run
 # here, whatever its language, when the change reaches it (reached_suites over each file its run: names in command position, suite_files any_file), its own
-# `if:` does not read false, and this machine can stand in for its job's runner (ubuntu-*: any machine; macos-* and windows-*: that OS only; an expression: every runner its quoted literals name, and no machine when they name none); the job's own
+# `if:` does not read false, and this machine can stand in for its job's runner (ubuntu-*: any machine; macos-* and windows-*: that OS only; an expression: every runner it can yield, and no machine when choice_runners cannot read them all); the job's own
 # `if:` is not read. Its verdict is the step's: PASS, FAIL, or unknown when a tool is missing (the line names the tools the step runs when the shell
 # gave only exit 127). A listed step the change does not reach reads as an unlisted one does; one it reaches on a runner this OS cannot stand in for is one
 # unknown line naming the step and saying it is not run here; a listed name that the workflow lacks is one FAIL line naming it. --plan prints `would run`.
@@ -1573,26 +1573,70 @@ def tell_owed(job, label, step, owed, top, base, tally, runner=None):
     flags = ", ".join(sorted({m.group(1) for m in SCOPE_TERM.finditer(step_key(step, "if") or "") if (SCOPE["flags"] or {}).get(m.group(1)) != "false"}))
     on = " (scope flags on: %s)" % flags if flags else ""
     reach = reached_suites(top, base, owed)
+    if reach or runner:  # on another runner this line is the step's one line: unrun_lines names it no second time
+        COVERED.add((job, step))
     if reach:
         tally["unknown"] += 1
-        COVERED.add((job, step))
         print("%-15s %s: --lint cannot run suite %s, and the change touches it or a file it tests%s" % ("unknown", label, ", ".join(sorted(reach)), on))
     rest = [s for s in owed if s not in reach]
     if rest:
         print("%-15s %s: --lint did not run suite %s: it runs in CI%s%s; the change touches neither it nor a file it tests" % (
-            "not run", label, ", ".join(rest), " on %s" % runner if runner else "", on))  # the tail is exact: the change does not touch the suite or a path its text names, and the selector's import reach is no part of it
+            "not run", label, ", ".join(rest), " on %s" % runner_words(runner) if runner else "", on))  # the tail is exact: the change does not touch the suite or a path its text names, and the selector's import reach is no part of it
     return bool(rest)
 
 
+CHOICE_TOKEN = re.compile(r"\s*(?:(?P<text>'(?:[^']|'')*')|(?P<op>\|\||&&|==|!=|<=|>=|<|>|!)|(?P<name>[\w.-]+)|(?P<end>\}\}))")
+RUNNER_LABEL = re.compile(r"(?:ubuntu|macos|windows)-[\w.-]+")
+
+
+def choice_runners(value):
+    """The runners a `${{ ... }}` runs-on value can yield, lower case (GitHub reads a label without regard to case), or None when this cannot read
+    every one. It reads `<condition> && '<runner>' || ... || '<runner>'`: each `||` alternative yields its last `&&` operand, and the last alternative
+    has no condition, or the value could be false. A bracket, a function call or a value that is no quoted runner label is unread."""
+    tokens, pos = [], value.index("${{") + 3
+    while True:
+        m = CHOICE_TOKEN.match(value, pos)
+        if not m:
+            return None
+        pos = m.end()
+        if m.lastgroup == "end":
+            break
+        tokens.append(m.group(m.lastgroup))
+    if not re.match(r"""["']?\s*(?:#.*)?$""", value[pos:]):
+        return None
+    alternatives = [[[]]]  # each `||` alternative: its `&&` operands, each a list of tokens
+    for token in tokens:
+        if token == "||":
+            alternatives.append([[]])
+        elif token == "&&":
+            alternatives[-1].append([])
+        else:
+            alternatives[-1][-1].append(token)
+    if len(alternatives[-1]) > 1 or not all(all(operands) for operands in alternatives):
+        return None
+    runners = []
+    for operands in alternatives:
+        label = operands[-1][0][1:-1].lower() if len(operands[-1]) == 1 and operands[-1][0].startswith("'") else ""
+        if not RUNNER_LABEL.fullmatch(label):
+            return None
+        runners.append(label)
+    return list(dict.fromkeys(runners))
+
+
 def job_runner(block):
-    """The `runs-on:` runner of a job block. An expression gives each runner its quoted literals name, joined by " or ". "?" when it names none."""
+    """The `runs-on:` runner of a job block. An expression gives each runner it can yield (choice_runners), joined by " or ". "?" when it names none
+    or cannot be read."""
     m = re.search(r"^    runs-on:\s*((\S+).*)", block or "", re.M)
     if not m:
         return "?"
     if not m.group(1).lstrip("'\"").startswith("${{"):
         return m.group(2).strip("'\"")
-    literals = re.findall(r"'([^']*)'", m.group(1).partition("}}")[0])
-    return " or ".join(dict.fromkeys(n for n in literals if n.startswith(("ubuntu", "macos", "windows")))) or "?"
+    return " or ".join(choice_runners(m.group(1)) or ()) or "?"
+
+
+def runner_words(runner):
+    """`runner` (job_runner) as a printed line says it."""
+    return "a runner it cannot read" if runner == "?" else runner
 
 
 def all_ubuntu(runner):
@@ -2177,7 +2221,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             print("%-15s merge.lintJobs: %s names no job in %s" % ("FAIL", other, os.path.basename(workflow)))
         elif not all_ubuntu(job_runner(fam_block)):
             tally["unknown"] += 1
-            print("%-15s job %s: listed in merge.lintJobs, and it is not run here: its job runs on %s, which this Linux lint does not run" % ("unknown", other, job_runner(fam_block)))
+            print("%-15s job %s: listed in merge.lintJobs, and it is not run here: its job runs on %s, which this Linux lint does not run" % ("unknown", other, runner_words(job_runner(fam_block))))
         else:
             print("job %s: in merge.lintJobs; running its lint steps" % other)
             sub = main([other, "--lint", "--workflow", workflow] + (["--base", base] if base else []) + (["--plan"] if dry else []), True, ran_suites, fam_state)
@@ -2198,7 +2242,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             hit = picked.intersection(elsewhere.get(other, ())) if picked is not None else set()
             runner = job_runner(job_block(text, other))
             if hit and not all_ubuntu(runner):
-                print("%-15s job %s: picked %s; it runs on %s, which this Linux lint does not run" % ("not run", other, ", ".join(sorted(hit)), runner))
+                print("%-15s job %s: picked %s; it runs on %s, which this Linux lint does not run" % ("not run", other, ", ".join(sorted(hit)), runner_words(runner)))
             elif hit and hit <= ran_suites:
                 print("%-15s job %s: picked %s; each already ran above" % ("not run", other, ", ".join(sorted(hit))))
             elif hit:  # the sibling pass runs the job's picked steps, and tells each other suite step of it the same way
@@ -2218,7 +2262,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             tally["unknown"] += 1
             COVERED.add((other, step_blocks(job_block(text, other))[i]))
             print("%-15s job %s: %s: listed in merge.lintSuites, the change reaches it, and it is not run here: its job runs on %s, which this %s machine cannot stand in for" % (
-                "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", job_runner(job_block(text, other)), sys.platform))
+                "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", runner_words(job_runner(job_block(text, other))), sys.platform))
         code = 1 if tally["FAIL"] else code
         code = code or 2 * bool(tally["unknown"])  # a reached suite of a job no pass ran reads unknown
         if not sibling:
