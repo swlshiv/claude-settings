@@ -348,10 +348,11 @@ def past_docs(top, tip, paths):
     return found
 
 
-def history_cut(top, tip):
-    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary."""
-    shallow, shallow_file = must(top, "unknown", ["rev-parse", "--is-shallow-repository", "--git-path",
-                                                  "shallow"]).splitlines()
+def history_cut(top, tip, read=None):
+    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary.
+    `read` is (--is-shallow-repository, --git-path shallow) from a rev-parse the caller already ran."""
+    shallow, shallow_file = read or must(top, "unknown", ["rev-parse", "--is-shallow-repository", "--git-path",
+                                                          "shallow"]).splitlines()
     if shallow != "true":
         return False
     with open(os.path.join(top, shallow_file), encoding="utf-8") as handle:
