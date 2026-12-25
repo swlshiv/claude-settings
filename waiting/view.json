@@ -914,34 +914,47 @@
     "ci-checkout-fetch-60s": {
       "added": "2026-12-25T08:44:20Z",
       "alone": true,
-      "context": "Goal: cut the time CI and the merge queue spend waiting\nProblem (rule): may git end a CI checkout fetch after 60 seconds with no byte, when a new number that stops a run waits for your word?\nBased on (notes): the CI speed lane reports two merge queue runs on Dec 25 that stood 24 and 28 minutes inside the checkout fetch\nBased on (notes): the lane reports 287 real fetches on Dec 24 with a median of 2 s for one commit and a slowest of 96.8 s\nDeparts from: main 600 s for a read outside a hook \u2014 60 s for the git fetch of a CI checkout only\nWaiting on: nothing stopped; the CI speed lane builds with 600 s and changes one number on your yes",
+      "context": "Goal: a hung download in CI does not hold a merge queue\nProblem (rule): after how many seconds with no progress may git stop a CI download and try again, when each new number that stops a run waits for your word?\nBased on (notes): the CI speed lane reports that of 2,730 checkouts on 2026-12-25 the longest healthy one took 81 s and each longer one was a hang of 488 s or more\nBased on (notes): the lane reports that hangs held the merge queue for 27 minutes here and 42 minutes in banchi\nBased on (notes): 600 s is the default in use, which you have not approved for CI\nDeparts from: main 600 s for a read outside a hook \u2014 the number you pick, for the git fetch of a CI checkout\nWaiting on: nothing stopped; the CI speed lane builds your number in each repo that takes the lines",
       "home": "ci-checkout-fetch-silence-stop",
       "kind": "decision",
       "n": 1396,
       "options": [
         {
-          "gain": "A hung checkout costs the queue about 2 to 3 minutes, not 11 to 12.",
-          "how": "The checkout fetch stops after 60 seconds with no byte and is fetched again.",
+          "gain": "A hang costs about 1 minute.",
+          "how": "The fetch stops after 60 seconds with no progress and is tried again.",
           "id": "yes-sixty",
           "key": "a",
           "label": "Yes, 60 seconds",
-          "lose": "A slow fetch that would have recovered is fetched again, and three in a row turn the job red."
+          "lose": "A slow but healthy download may be cut, since the four slowest spent 68 to 80 s in it.",
+          "source": "(measured 2026-12-25, the CI speed lane's read of checkout logs: the four slowest spent 68 to 80 s downloading)"
         },
         {
-          "gain": "No healthy slow fetch is ever cut.",
-          "how": "The build keeps the 600 seconds the hang rule already gives.",
+          "gain": "No slow download is ever cut.",
+          "how": "The build keeps the number in use.",
           "id": "no-keep-600",
           "key": "b",
           "label": "No, keep 600 seconds",
-          "lose": "Each hung checkout holds the merge queue about 10 minutes longer."
+          "lose": "One hang costs about 10 minutes, and three in a row about 31.",
+          "source": "docs/decisions/hang-stop.md:34"
+        },
+        {
+          "gain": "A hang costs about 2 minutes, and no healthy checkout measured that day would have been cut.",
+          "how": "The fetch stops after 120 seconds with no progress and is tried again.",
+          "id": "one-twenty",
+          "key": "c",
+          "label": "120 seconds",
+          "lose": "A download silent for 2 minutes that would recover starts again, and three in a row fail the job.",
+          "source": "(measured 2026-12-25, the CI speed lane's count of 2,730 checkouts: the longest healthy one took 81 s)"
         }
       ],
       "port": false,
       "rank": 15,
       "rankAt": "2026-12-25T08:44:20Z",
       "rankWhy": "Two hung checkouts held the merge queue for over 20 minutes each tonight.",
-      "recommended": "a",
+      "recommended": "c",
       "ref": "step:ci-checkout-fetch-silence-stop, end a hung checkout fetch sooner",
+      "replied": "2026-12-25T11:09:50Z",
+      "reply": "Rewritten with a new option C, 120 seconds, on the lane's measurement of 2,730 checkouts.",
       "repo": "swlshiv/claude-settings",
       "short": "Hung checkout fetch",
       "shown": [
@@ -954,11 +967,16 @@
           "id": "no-keep-600",
           "key": "b",
           "label": "No, keep 600 seconds"
+        },
+        {
+          "id": "one-twenty",
+          "key": "c",
+          "label": "120 seconds"
         }
       ],
       "status": "open",
-      "title": "May git end a CI checkout fetch after 60 seconds with no byte?",
-      "why": "The longest measured healthy fetch ended by itself and hung ones cost the whole queue."
+      "title": "How long may a CI download show no progress before it is stopped and tried again?",
+      "why": "It cuts a hang to about 2 minutes and would have cut no healthy checkout measured."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
