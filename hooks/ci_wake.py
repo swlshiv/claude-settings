@@ -132,6 +132,10 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+try:
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # a failed import ends in an unknown line, as below
+    SHELL_TOOLS = ("Bash", "PowerShell")
 
 # The sibling modules (guard_core, guard_env, guard_merge, _nowindow) load inside main() and gh(), so a
 # failed import ends in an unknown line, never a traceback and exit 1.
@@ -1562,7 +1566,7 @@ def main():
     data = json.load(sys.stdin)
     if not isinstance(data, dict):
         return 0
-    if data.get("tool_name") not in ("Bash", "PowerShell", MCP_READY_TOOL):
+    if data.get("tool_name") not in SHELL_TOOLS + (MCP_READY_TOOL,):
         from guard_merge import CREATE_PR_MCP_TOOL   # the one home of the MCP create tool's name
         if data.get("tool_name") != CREATE_PR_MCP_TOOL:
             return 0
@@ -1571,7 +1575,7 @@ def main():
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
         calls = [(selector, repo, None, cwd) for selector, repo in mcp_ready_calls(data.get("tool_input"))]
-    elif data["tool_name"] not in ("Bash", "PowerShell"):   # the MCP create
+    elif data["tool_name"] not in SHELL_TOOLS:   # the MCP create
         drafts = mcp_draft_calls(data.get("tool_input"), data.get("tool_response"))
     else:
         command, reply = data["tool_input"]["command"], data.get("tool_response")

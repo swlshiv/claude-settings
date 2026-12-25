@@ -7,7 +7,7 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, fnmatch, glob, json, os, re, sys, unittest
+import ast, fnmatch, glob, io, json, os, re, sys, tokenize, unittest
 from unittest import mock
 from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
@@ -315,6 +315,106 @@ class JudgedToolMatcher(unittest.TestCase):
 
     def test_scan_of_empty_source_finds_nothing(self):
         self.assertEqual(compared_with_tool(""), set())
+
+
+# A SHELL CALL READS THE SAME IN BASH AND POWERSHELL. The names of the shell tools have one home, shared_names.SHELL_TOOLS.
+# A comparison with "Bash" alone skips every PowerShell call, and a second literal pair drifts from the home.
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+SHELL_SCAN_FOLDERS = ("hooks", "lint", "merge", "janitor", "skills")
+SHELL_NAMES_HOME = "hooks/shared_names.py"
+BASH_ONLY = re.compile(r"#\s*bash-only:\s*\S")   # the marker of a site that is Bash alone on purpose, with its reason
+
+
+def shell_name_faults(source):
+    """[(line, what)] for each shell-tool name read in `source` that skips PowerShell or copies the home's list:
+    - a comparison with "Bash" alone (==, !=, or in / not in a collection that holds it alone), unless a `# bash-only:
+      <reason>` comment stands on one of the comparison's lines;
+    - a literal tuple, list or set holding "Bash" and "PowerShell", unless it stands in an `except` handler and equals the
+      pair: the fallback of a file that must load with no file of ours.
+    ast reads code and tokenize reads comments, so text inside a string is neither."""
+    marked = {token.start[0] for token in tokenize.generate_tokens(io.StringIO(source).readline)
+              if token.type == tokenize.COMMENT and BASH_ONLY.match(token.string)}
+    tree = ast.parse(source)
+    fallbacks = {id(node) for handler in ast.walk(tree) if isinstance(handler, ast.ExceptHandler)
+                 for node in ast.walk(handler)
+                 if isinstance(node, (ast.Tuple, ast.List, ast.Set)) and sorted(literal_names(node)) == ["Bash", "PowerShell"]}
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            sides = [node.left] + node.comparators
+            alone = any(
+                literal_names(side) == ["Bash"] and (isinstance(op, (ast.Eq, ast.NotEq))
+                                                     or (isinstance(op, (ast.In, ast.NotIn)) and not isinstance(side, ast.Constant)))
+                for op, left, right in zip(node.ops, sides, sides[1:]) for side in (left, right))
+            if alone and not marked.intersection(range(node.lineno, node.end_lineno + 1)):
+                faults.append((node.lineno, "compares a tool name with Bash alone"))
+        elif isinstance(node, (ast.Tuple, ast.List, ast.Set)) and id(node) not in fallbacks:
+            if {"Bash", "PowerShell"} <= {e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}:
+                faults.append((node.lineno, "copies the pair of shell tool names"))
+    return sorted(faults)
+
+
+def shell_scan_files():
+    """The product .py files of SHELL_SCAN_FOLDERS, as repo paths with `/`. Test files and the home are left out."""
+    found = []
+    for folder in SHELL_SCAN_FOLDERS:
+        for path in glob.glob(os.path.join(REPO, folder, "**", "*.py"), recursive=True):
+            name = os.path.relpath(path, REPO).replace(os.sep, "/")
+            base = os.path.basename(path)
+            if (name != SHELL_NAMES_HOME and base != "conftest.py" and not base.startswith("test_")
+                    and not base.endswith("_test.py") and not {"guard.d", "node_modules"} & set(name.split("/"))):
+                found.append(name)
+    return sorted(found)
+
+
+class ShellToolNames(unittest.TestCase):
+    def test_no_product_file_skips_powershell_or_copies_the_pair(self):
+        # Mistake it stops: eight sites compared a tool name with "Bash" alone, so a push, a merge, a failed
+        # `gh pr merge`, a memory write and a route row were each unread when PowerShell ran them.
+        files = shell_scan_files()
+        self.assertIn("lint/report_guard.py", files, "scope: the scan does not reach lint/report_guard.py")
+        self.assertIn("skills/project-ops/scripts/count_handoffs.py", files, "scope: the scan does not reach skills/")
+        found = []
+        for name in files:
+            with open(os.path.join(REPO, name), encoding="utf-8") as f:
+                found += ["%s:%d %s" % (name, line, what) for line, what in shell_name_faults(f.read())]
+        if found:
+            self.fail("use shared_names.SHELL_TOOLS, or mark a Bash-only site `# bash-only: <reason>`:\n" + "\n".join(found))
+
+    def test_the_shell_tool_names_live_in_shared_names(self):
+        self.assertEqual(sorted(getattr(shared_names_module(), "SHELL_TOOLS", ())), ["Bash", "PowerShell"],
+                         "shared_names.SHELL_TOOLS does not hold the two shell tools")
+
+    def test_shell_scan_reads_code_and_not_strings_or_comments(self):
+        sample = "\n".join([
+            'a = name == "Bash"',                                       # 1
+            'b = "Bash" != payload.get("tool_name")',                   # 2
+            'c = name in ("Bash",)',                                    # 3
+            'PAIR = ("Bash", "PowerShell")',                            # 4
+            'MORE = ["Read", "PowerShell", "Bash"]',                    # 5
+            'd = name == "Bash"  # bash-only: only Bash sends it',      # 6, marked
+            'e = name == "Bash"  # bash-only:',                         # 7, no reason
+            'f = (name == "Bash", "# bash-only: in a string")',         # 8
+            'TEXT = "# tool == \'Bash\' /* // (\'Bash\', \'PowerShell\')"',
+            'NOTE = """',
+            'if tool == "Bash": pass',
+            '"""',
+            'WORDS = "don\'t"',
+            'OPEN, g = "/*", tool == "Bash"',                           # 14
+            'URL, h = "http://x", tool == "Bash"',                      # 15
+            '# if tool == "Bash": pass',
+            'i = "Bash" in frontmatter_tools',                          # a membership in a value, not a tool-name test
+            'j = tool == "PowerShell"',                                 # the shell kind
+            'record("Bash", "noted")',
+            'try:',
+            '    from shared_names import SHELL_TOOLS',
+            'except ImportError:',
+            '    SHELL_TOOLS = ("Bash", "PowerShell")',
+        ])
+        self.assertEqual([line for line, _ in shell_name_faults(sample)], [1, 2, 3, 4, 5, 7, 8, 14, 15])
+
+    def test_shell_scan_of_empty_source_finds_nothing(self):
+        self.assertEqual(shell_name_faults(""), [])
 
 
 class Matcher(unittest.TestCase):

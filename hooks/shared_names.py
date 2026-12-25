@@ -27,6 +27,9 @@ MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
 
+# The tools that run a shell command line. A rule that reads a command reads it from each of them.
+SHELL_TOOLS = ("Bash", "PowerShell")
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
