@@ -902,7 +902,9 @@ test("hosted page: an overturned ruling nobody has taken says not received yet, 
   assert.ok(await answerIs(page, ruling, "overturn"), "setup: the overturn is not on the ruling");
   assert.ok(await answerIs(page, closed, "a"), "setup: the closed item's answer is not held");
   await assertSlot(page, ruling, NOT_TAKEN, "an overturn nobody has taken does not say so");
-  assert.equal(await page.evaluate(() => (document.body.textContent.match(/not received yet/g) || []).length), 1, "a closed item that is no ruling shows the words");
+  // The page's script is inside the body and holds the words too.
+  const drawnTimes = () => page.evaluate(() => { const c = document.body.cloneNode(true); c.querySelectorAll("script, style").forEach((e) => e.remove()); return (c.textContent.match(/not received yet/g) || []).length; });
+  assert.equal(await drawnTimes(), 1, "a closed item that is no ruling shows the words");
 });
 
 test("hosted page: a taken answer with no receipt says received, not read yet, with its age", async (t) => {
@@ -1132,19 +1134,31 @@ test("hosted page: a send made while reads fail shows no age", async (t) => {
 
 // ---- a failed read on a phone
 
-test("hosted page: at 390 px, the as of words of a failed read do not grow the list", async (t) => {
+// Today's "as of" grows nothing. One that names an earlier day may take one more line.
+const PHONE_READS = [
+  { name: "the as of words of a failed read do not grow the list", clock: WAIT_NOW, failedAt: WAIT_NOW, says: /as\s+of\s+\d\d:/, lines: 0 },
+  { name: "the as of words of an earlier day add at most one line", clock: "2027-02-02T05:00:00Z", failedAt: "2027-02-02T06:30:00Z", says: /as\s+of\s+Feb\s+1,/, lines: 1 },
+];
+for (const v of PHONE_READS) test("hosted page: at 390 px, " + v.name, async (t) => {
   const follow = mk("age-phone-follow", 622), ask = askSent("ask-phone-age");
   const store = waitStore({ items: [AGE_A, AGE_B, follow], taken: { [AGE_B.id]: sentAt(AGE_B), [follow.id]: followAt(follow, WAIT_SENT) }, mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)], asks: { [ask.id]: ask } });
-  const page = await openWait(t, store, { timers: true, viewport: { width: 390, height: 844 } }); if (!page) return;
+  const page = await openWait(t, store, { timers: true, clock: v.clock, viewport: { width: 390, height: 844 } }); if (!page) return;
   await openLine(page, follow);
   await openAskSheet(page);
-  const heights = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("article.card"), document.getElementById("askList")].map((e) => [e.id, Math.round(e.getBoundingClientRect().height)])));
-  const before = await heights();
-  assert.ok(Object.values(before).every((h) => h > 0), "setup: a card or the ask list is not drawn: " + JSON.stringify(before));
+  // A card that has just become a receipt off screen drops its old height on a timer, which this read runs.
+  assert.ok(await poll(page), "setup: no good poll");
+  assert.ok(await holds(page, () => [...document.querySelectorAll("article.card")].every((c) => !c.style.minHeight)), "setup: a card still holds the height it had before its receipt");
+  // Each element's height, and the line height of its age words.
+  const sizes = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("article.card"), document.getElementById("askList")].map((e) => [e.id, { h: Math.round(e.getBoundingClientRect().height), line: Math.ceil(parseFloat(getComputedStyle(e.querySelector("[data-age]") || e).lineHeight)) }])));
+  const before = await sizes();
+  assert.ok(Object.values(before).every((b) => b.h > 0 && b.line > 0), "setup: a card or the ask list is not drawn: " + JSON.stringify(before));
+  if (v.failedAt !== v.clock) await page.clock.setSystemTime(new Date(v.failedAt));
   store.fail = "502";
   assert.ok(await poll(page), "no poll after 30 s");
-  assert.ok(await holds(page, () => /as\s+of\s/.test(document.getElementById("askList").textContent)), "setup: the ask does not say as of the last good read");
-  assert.deepEqual(await heights(), before, "the as of words grew a card or the ask list");
+  assert.ok(await holds(page, (src) => new RegExp(src).test(document.getElementById("askList").textContent), v.says.source), "setup: the ask does not say as of the last good read");
+  const after = await sizes();
+  const grew = Object.keys(before).filter((id) => !(after[id].h >= before[id].h && after[id].h <= before[id].h + v.lines * before[id].line)).map((id) => `${id} ${before[id].h} to ${after[id].h}`);
+  assert.deepEqual(grew, [], "the as of words changed a height by more than " + v.lines + " lines");
 });
 
 test("times are 24-hour Chicago time with the zone named", async (t) => {
