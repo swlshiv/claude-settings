@@ -447,6 +447,29 @@ class OldPageAfterSwitch(Record):
             with self.subTest(case):
                 root = self.hosted_repo(held=[{ANSWER_DOC: answer(**extra)}])
                 self.assertCounted(self.check(root, self.pair()), verdict("a"))
+        # A session never writes answers/: its words are the item's `reply`, and every entry in `messages` is the owner's.
+        first = {"text": "go", "at": AT}
+        session = {"items/" + ITEM_ID: item(reply="Done, see the item.", replied="2026-11-04T14:00:00Z")}
+        for case, held, fields in (("a session's reply", session, {}),
+                                   ("a message the old page holds too", {}, {"note": "go", "messages": [first]})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(**fields), **held}])
+                line = verdict("a") + (' note="go"' if fields else "")
+                self.assertCounted(self.check(root, self.pair(answer_fields=fields)), line)
+        later = {"text": "but wait for the run", "at": "2026-11-04T14:00:00Z"}
+        for case, fetched, more in (("his followup", {"note": "go"}, {"followup": True}),
+                                    ("his message", {}, {"messages": [later]}),
+                                    ("his second message", {"note": "go", "messages": [first]},
+                                     {"messages": [first, later]})):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(**dict(fetched, **more))}])
+                r = self.check(root, self.pair(answer_fields=fetched))
+                self.assertEqual(r.returncode, 0, "%s: the same pick is not counted: %r %r" % (case, r.stdout, r.stderr))
+                line = verdict("a") + (' note="go"' if fetched else "")
+                self.assertEqual(r.stdout.splitlines()[:1], [line], "%s: the counted line differs" % case)
+                for words in ("more", "new page", "read"):
+                    self.assertIn(words, r.stdout.lower(),
+                                  "%s: the output does not say he wrote more on the new page: read it" % case)
 
     def test_different_answer_in_git_not_counted(self):
         """The new answer lands after this checkout's last fetch, so only a fresh fetch sees it."""
@@ -458,6 +481,17 @@ class OldPageAfterSwitch(Record):
                 r = self.check(root, self.pair())
                 self.assertNotCounted(r, case, reason="newer answer")
                 self.assertIn("new page", r.stdout, "the text does not say where the newer answer is")
+        # The old page's `at` is later than git's, so he answered there last. The second time differs from AT only in
+        # milliseconds, where the two strings sort the other way.
+        for case, at in (("old page an hour later", "2026-11-04T13:00:00Z"),
+                         ("old page 78 ms later", "2026-11-04T13:56:29Z")):
+            with self.subTest(case):
+                root = self.hosted_repo(held=[{ANSWER_DOC: answer(at=at, choice="b")}])
+                r = self.check(root, self.pair())
+                self.assertNotCounted(r, case, reason="old page")
+                self.assertIn("later", r.stdout, "the text does not say the old page holds the later answer")
+                self.assertIn("in words", r.stdout, "the text does not say to ask him in words which answer stands")
+                self.assertNotIn("newer", r.stdout, "the text still says a newer answer sits on the new page")
 
     def test_answer_git_held_and_removed_not_counted(self):
         for case, commits in (("removed", [{ANSWER_DOC: answer()}, {ANSWER_DOC: None}]),
@@ -466,7 +500,10 @@ class OldPageAfterSwitch(Record):
             with self.subTest(case):
                 root = self.hosted_repo()
                 self.land(*commits)
-                self.assertNotCounted(self.check(root, self.pair()), case, reason="taken back")
+                r = self.check(root, self.pair())
+                self.assertNotCounted(r, case, reason="removed")
+                for words in ("held", "taken back", "filed", "read the item"):
+                    self.assertIn(words, r.stdout, "the text does not say git held it and removed it, taken back or filed")
 
     def test_answer_git_never_held_counted(self):
         """Control: a late answer from an old open tab. In one, another answer to the item was removed."""
