@@ -411,6 +411,17 @@ sh("builder script file: a heredoc that writes another file does not hide the di
 sh("builder script file: a heredoc into a variable path does not hide the disk copy that runs",
    'cat > "$OUT" ' + _HARMLESS + "python3 probe.py", "deny", rule=BT, **SB)
 
+# A rewrite that may not happen, or is undone before the run: the disk copy still counts.
+_REWRITE = "cat > probe.py " + _HARMLESS
+for _name, _command in (
+        ("that a failed grep skips", "grep -q zzz probe.js && " + _REWRITE + "python3 probe.py"),
+        ("after false &&", "false && " + _REWRITE + "python3 probe.py"),
+        ("inside a function never called", "f() {\n" + _REWRITE + "}\npython3 probe.py"),
+        ("undone by git checkout --", _REWRITE + "git checkout -- probe.py && python3 probe.py"),
+        ("undone by cp", _REWRITE + "cp tools/writes_doc.py probe.py && python3 probe.py")):
+    sh("builder script file: a script that writes a test path, run after a heredoc rewrite %s, is refused" % _name,
+       _command, "deny", rule=BT, **SB)
+
 # RED, a heredoc that adds to a script file: the file's own body on disk is judged, and each body the
 # command writes to it is judged, not the first one only. A heredoc body never hides the file it adds to.
 sh("builder script file: a heredoc that appends to a script whose own body writes a test path, then runs it, is refused",
