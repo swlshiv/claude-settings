@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T05:54:00-06:00",
+ "id": "merge-title-line-role-title",
+ "title": "Keep a role session's title when the merge tool asks for a new one",
+ "why": "A coordinator that merges a pull request can have its role name replaced by work words.",
+ "source": "Title lane, 05:53 CST Dec 25; PR 5877 round 2 review nit.",
+ "note": "merge/merge.py say_title_line passes no old title to title_status.reminder; the keep text should say a role title keeps its role name."
+}
