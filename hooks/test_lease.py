@@ -35,9 +35,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
-import own_session  # noqa: E402  the one reader of a lease record's send id
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
 import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
+import own_session  # noqa: E402  the one reader of a lease record's send id
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
