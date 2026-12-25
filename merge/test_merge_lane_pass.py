@@ -537,9 +537,9 @@ class LintCheckJoin(tm.CloudSession):
         self.assertIn("lane lint unknown", out, "a failed comment read was refused with no line that reads `lane lint unknown`:\n" + out)
         tm.assert_shared_proof_wording(self, out)
 
-    def set_main_required_checks(self, value):
-        """origin/main's stamp with merge.requiredChecks set to `value`; the lane's head takes main in (put_base_config). Scope first: the stamp reads back as `value`."""
-        tm.put_base_config(self, tl.config_on_main(self, requiredChecks=value))
+    def set_main_required_checks(self, value, **fields):
+        """origin/main's stamp with merge.requiredChecks set to `value` and `fields` set in the merge block; the lane's head takes main in (put_base_config). Scope first: the stamp reads back as `value`."""
+        tm.put_base_config(self, tl.config_on_main(self, requiredChecks=value, **fields))
         self.assertEqual(json.loads(tl.main_config_text(self))["merge"]["requiredChecks"], value, "scope: origin/main's stamp does not set requiredChecks to %r" % (value,))
 
     def test_a_local_join_under_none_with_no_lint_pass_is_refused_before_any_push(self):
@@ -551,6 +551,20 @@ class LintCheckJoin(tm.CloudSession):
     def test_a_local_join_under_none_on_a_lint_pass_at_the_live_head_merges(self):  # control: green on the old code
         self.set_main_required_checks("none")
         rc, out = self.join([lint_comment(2, self.head("feat"))], remote=False, required="none", once=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
+
+    def none_with_ready_checks(self):
+        """requiredChecks "none" with a declared ready check: a PASS counts only when it says the ready checks ran."""
+        self.set_main_required_checks("none", readyChecks=["Unit tests"])
+
+    def test_a_join_under_none_with_ready_checks_refuses_a_pass_that_does_not_say_they_ran(self):
+        self.none_with_ready_checks()
+        self.assert_refused([lint_comment(2, self.head("feat"))], "a PASS that names no ready checks", remote=False, required="none", once=True)
+
+    def test_a_join_under_none_with_ready_checks_merges_on_a_pass_that_says_they_ran(self):  # control: green on the old code
+        self.none_with_ready_checks()
+        rc, out = self.join([lint_comment(2, self.head("feat"), ready=True)], remote=False, required="none", once=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
 

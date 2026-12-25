@@ -61,6 +61,15 @@ class ReviewedList(tm.ReviewEnv):
         self.assertEqual(rc, 0, out + err)
         self.assertRegex(list_line(self, out, 7), rf"^#7 feat7 {REVIEW_HEAD[:9]} done: ")
 
+    def test_under_none_with_ready_checks_a_done_record_needs_a_pass_that_says_they_ran(self):
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none", readyChecks=["Unit tests"]))), takes_head=False)
+        record = review_comment(1, 7, record_text(rounds=REVIEW_PASS))
+        for ran, state in ((False, "no lint"), (True, "done")):
+            with self.subTest(ran=ran):
+                _host, rc, out, err = self.listing([batch_pull(7, REVIEW_HEAD)], [record, tm.lint_comment(2, REVIEW_HEAD, ready=ran)])
+                self.assertEqual(rc, 0, out + err)
+                self.assertRegex(list_line(self, out, 7), rf"^#7 feat7 {REVIEW_HEAD[:9]} {state}: ")
+
     def test_a_record_for_an_older_head_is_stale(self):
         comments = [review_comment(1, 7, record_text(rounds=REVIEW_PASS, head=REVIEW_OLD_HEAD))]
         host, rc, out, err = self.listing([batch_pull(7, REVIEW_HEAD)], comments)

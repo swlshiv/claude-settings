@@ -208,6 +208,7 @@ class FakeHost:
         self.readies, self.ready_refuse = [], None  # readies: each n a draft confirm asked to mark ready; ready_refuse: the reason the host refuses
         self.batch_pulls, self.batch_pr_calls = {}, []  # batch_pulls: the pull requests add_pr holds, by number; batch_pr_calls: each branch batch_pr read
         self.posted = []  # (n, body) of each comment post_comment was asked to make: a lane-lint PASS
+        self.comments = []  # the repo's issue comments a case scripts, as lint_comment gives them: what issue_comments reads
         self.state_sets = []  # (n, state) of each set_pr_state call
         self.pulls, self.pull_list_reads = None, 0  # pulls: {number: REST row} of the other PRs a case scripts (None: the own PR only); pull_list_reads: each open_pulls call
         self.changed, self.files_error = [("README.md", "modified", 0)], None  # changed: the (path, status, additions) triples pr_files reports; files_error: raised by pr_files instead
@@ -232,6 +233,12 @@ class FakeHost:
 
     def pr_paths(self, n, changed=None):  # the new path of each changed file, as Host.pr_paths reports them; it reads pr_files, so a files_error raises here too
         return [p for p, _, _ in self.pr_files(n, changed)]
+
+    def issue_comments(self, since, status=None):  # Host.issue_comments over self.comments, sorted by the tool's own sorter
+        records, lints = {}, {}
+        for c in self.comments:
+            merge.sort_comment(c, records, lints)
+        return records, lints, {}, {}
 
     def review_comments(self, since):  # {PR number: [review record bodies]}: none here, so a record run reads no earlier record; the record cases pass theirs through PullsHost
         return {}
@@ -10172,9 +10179,11 @@ SHIVINATE_COLLABORATOR = {"login": "shivinate7", "association": "COLLABORATOR"} 
 FALLBACK_COLLABORATOR = {"login": GH_FALLBACK_LOGIN, "association": "COLLABORATOR"}  # the owner's fallback login, given access the same way
 OTHER_COLLABORATOR = {"login": "someone", "association": "COLLABORATOR"}  # another collaborator
 
-def lint_body(head, verdict="PASS", n=7):
-    """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
-    return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}"]) + "\n"
+READY_RAN_LINE = "Ready checks: PASS"  # the line a lane-lint PASS carries when it ran the ready checks too
+
+def lint_body(head, verdict="PASS", n=7, ready=False):
+    """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict. ready: it says the ready checks ran."""
+    return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}", *([READY_RAN_LINE] if ready else [])]) + "\n"
 
 def assert_shared_proof_wording(test, out):
     """A remedy that names the lane lint says first that a green CI run of the head is the proof, and that with no merge queue, on a computer,
@@ -10189,10 +10198,10 @@ def assert_shared_proof_wording(test, out):
     test.assertTrue(any("lint" in s and "on a computer" not in s for s in only),
                     "the sentence for a head that no CI run can prove does not name the lane lint, or limits it to a computer: " + out)
 
-def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER):
+def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER, ready=False):
     """A comment on pull request n as the repo-wide issue comment list gives it: its body and its author."""
     return {"id": cid, "created_at": "2026-10-02T00:00:00Z", "issue_url": f"https://api.github.com/repos/o/r/issues/{n}",
-            "body": lint_body(head, verdict, n), "user": {"login": by["login"]}, "author_association": by["association"]}
+            "body": lint_body(head, verdict, n, ready), "user": {"login": by["login"]}, "author_association": by["association"]}
 
 def lint_of(n, head):
     """The lane-lint PASS of pull request n at `head`, as the comment list gives it. A done pull request needs one (decision lanes-run-no-full-ci-job)."""

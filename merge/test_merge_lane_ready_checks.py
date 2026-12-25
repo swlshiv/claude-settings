@@ -271,10 +271,10 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.init_stub()
         self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # a current page: a draft with no debt rebuilds nothing, pushes nothing, and marks ready; a case that stales the page pushes on purpose
 
-    def declare(self, names, stamp_kinds=False):
-        """Put the base's stamp on main with merge.readyChecks `names` (None: no key). Stamp kinds stay off, so no claim,
+    def declare(self, names, stamp_kinds=False, **fields):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        """Put the base's stamp on main with merge.readyChecks `names` (None: no key), and `fields` set in the merge block. Stamp kinds stay off, so no claim,
         unless stamp_kinds gives the repo's own kinds: a claim head needs its pending record."""
-        block = dict(tm.CONFIG["merge"])
+        block = dict(tm.CONFIG["merge"], **fields)
         if names is not None:
             block["readyChecks"] = names
         kinds = tm.CONFIG["kinds"] if stamp_kinds else []
@@ -284,16 +284,48 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         """feat carries a debt its page does not list, so a draft run rebuilds the page and would push it."""
         self.on("feat", {"debts/gap-one.md": tm.DEBT_TEXT})
 
-    def base_stamp(self, base, names):
+    def base_stamp(self, base, names, **fields):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
         """A branch `base` on origin, made from main, whose stamp declares `names`. The pull request's base becomes it:
         a pull request's config is read from its own base, so the declaration lives there."""
         o = self.other
         tm.sh(o, "git", "fetch", "-q", "origin")
         tm.sh(o, "git", "checkout", "-q", "-B", base, "origin/main")
-        tm.put(os.path.join(o, ".github", "stamp.json"), json.dumps(dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], readyChecks=names))))
+        tm.put(os.path.join(o, ".github", "stamp.json"), json.dumps(dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], readyChecks=names, **fields))))
         tm.sh(o, "git", "commit", "-qam", f"{base}: declare the ready checks")
         tm.sh(o, "git", "push", "-q", "origin", base)
         self.host.base = base
+
+    def none_draft_with_pass(self, base, ran):
+        """A draft under requiredChecks "none" on base `base`, whose head holds a lane-lint PASS; `ran`: the PASS says the ready checks ran.
+        -> (rc, output, head, the steps the ci-job runs of the head were asked for)."""
+        self.declare(list(READY_WITH_ACTION), requiredChecks="none")
+        self.host.body, self.host.pulls, self.host.draft = tl.lane_body(tl.OWN), {}, True
+        if base != "main":
+            self.base_stamp(base, list(READY_WITH_ACTION), requiredChecks="none")  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        head = self.head("feat")
+        self.host.comments = [tm.lint_comment(2, head, ready=ran)]
+        self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+        rc, out = self.pre_ready()
+        return rc, out, head, [n for call in self.runs_split(base)[0] for n in step_names(call["argv"])]
+
+    def assert_runs_only_the_body_rows(self, base):
+        rc, out, head, asked = self.none_draft_with_pass(base, True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(asked, [ACTION_READY], "want only the row that reads the PR body run again; the PASS says the others ran: " + out)
+        self.assertEqual(self.host.readies, [7], out)
+        self.assertNotIn("draft run on GitHub", out, "a repo with no CI names a run on GitHub as the source: " + out)
+        self.assertRegex(out, r"(?i)lane-lint PASS.*%s|%s.*lane-lint PASS" % (head[:9], head[:9]), "no line names the lane-lint PASS on the head as the source: " + out)
+
+    def test_a_draft_under_none_with_a_pass_that_ran_the_ready_checks_runs_only_the_body_rows(self):
+        self.assert_runs_only_the_body_rows("main")
+
+    def test_the_same_holds_on_a_base_that_is_not_the_default(self):
+        self.assert_runs_only_the_body_rows("side")
+
+    def test_a_draft_under_none_with_a_pass_that_does_not_say_they_ran_runs_every_row(self):  # control: green on the old code
+        rc, out, _head, asked = self.none_draft_with_pass("main", False)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(asked), sorted(bare for _job, bare in map(job_and_step, READY_WITH_ACTION)), "a PASS that names no ready checks covered a row: " + out)
 
     def test_a_declared_step_that_fails_stops_the_draft_before_any_push_or_ready(self):
         self.declare(["check invariants"])

@@ -22,14 +22,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import merge  # noqa: E402  merge/merge.py: the tool under test, the same module object test_merge.py patches
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py)
 from test_merge import (  # noqa: E402
-    CONFIG, LINT_STATES, MAILAUDIT_CHECK, PullsHost, RepoDirRuns, ScopedRepo, batch_pull, check_run_reads, checkout_key,
+    CONFIG, LINT_STATES, READY_RAN_LINE, MAILAUDIT_CHECK, PullsHost, RepoDirRuns, ScopedRepo, batch_pull, check_run_reads, checkout_key,
     draft_row, green, hex_head, lint_body, put_base_config, record_of, second_checkout, sh,
 )
 
 
 def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a lane lint that reaches the prose judge's model call must not start `claude -p`
+    cpu_wait.start_quiet()  # the ready checks wait on CPU: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # and refuse a full disk first: a live floor reads this host's drives
 
 
 class ModelGuard(tm.ModelGuard):
@@ -42,10 +46,11 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
     lint reads no draft run and the local lint decides. A case scripts the head's check runs (FakeHost.draft_rows, read by the real judge) and the
     local lint's answer (merge.ci_job_run, LINT_STATES)."""
 
-    def lane_head(self, required, rows):
+    def lane_head(self, required, rows, ready=None):
         """Write the base's config with requiredChecks `required`, then script the lane head's check runs as `rows` ([] is a head with no check run).
-        -> the head's sha, read after the base's merge into the lane (head_takes_base)."""
-        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=required))))
+        `ready` is the base's merge.readyChecks, when given. -> the head's sha, read after the base's merge into the lane (head_takes_base)."""
+        block = dict(CONFIG["merge"], requiredChecks=required, **({"readyChecks": ready} if ready else {}))
+        put_base_config(self, json.dumps(dict(CONFIG, merge=block)))
         head = self.head("feat")
         self.host.draft_rows = {head: rows}
         return head
@@ -62,9 +67,35 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
                 unittest.mock.patch.object(tempfile, "tempdir", self.run_dir):
             yield calls
 
-    def lane_lint_run(self):
+    @contextlib.contextmanager
+    def lint_and_ready_answer(self, ready="PASS", lint_ran=()):
+        """merge.ci_job_run answers the lint run (`--lint`) with a PASS that prints one line for each step in `lint_ran`, and a ready-check run
+        (`--step NAME`) with `ready` for each step it names: PASS, FAIL or unknown, in bin/ci-job's own line form. Yields the steps each
+        ready-check run named, one list per run."""
+        runs = []
+
+        def answer(wt, *args, raw=None, **kw):
+            lint = "--lint" in args
+            named = [args[i + 1] for i, a in enumerate(args) if a == "--step"]
+            verdict = "PASS" if lint else ready
+            if not lint:
+                runs.append(named)
+            lines = ["%-15s %s: stub step" % (verdict, name) for name in (lint_ran if lint else named)]
+            if raw is not None:
+                raw.extend(lines)
+            state = {"PASS": "pass", "FAIL": "fail", "unknown": "unknown"}[verdict]
+            return state, [] if state == "pass" else lines, [], state == "unknown"
+        with unittest.mock.patch.object(merge, "ci_job_run", side_effect=answer), unittest.mock.patch.object(tempfile, "tempdir", self.run_dir):
+            yield runs
+
+    def ready_lane(self, rows=("Unit tests",)):
+        """A READY pull request 7 under requiredChecks "none" whose base declares `rows` as its ready checks. -> the head."""
+        self.host.draft = False
+        return self.lane_head("none", [], ready=list(rows))
+
+    def lane_lint_run(self, *extra):
         """`merge --lane-lint 7` as a local run, with CLAUDE_CODE_REMOTE unset. -> (rc, stdout and stderr together)."""
-        rc, out, err = self.run_main("--lane-lint", "7", CLAUDE_CODE_REMOTE=None)
+        rc, out, err = self.run_main("--lane-lint", "7", *extra, CLAUDE_CODE_REMOTE=None)
         return rc, out + err
 
     def test_a_lane_head_with_no_check_run_under_none_takes_the_lint_and_posts_its_pass(self):
@@ -152,6 +183,54 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         self.assertIn("FAIL: lint-marker", text, text)
         self.assertEqual(self.host.posted, [], "a failing lint posted a PASS comment")
 
+
+    def test_under_none_a_failing_ready_check_posts_no_pass_and_ends_with_the_lint_remedy(self):
+        self.ready_lane()
+        with self.lint_and_ready_answer(ready="FAIL") as runs:
+            rc, text = self.lane_lint_run()
+        self.assertEqual(self.host.posted, [], "a lane lint posted a PASS while the ready check `Unit tests` fails: " + text)
+        self.assertEqual(rc, 1, "a failing ready check did not fail the lane lint: " + text)
+        self.assertIn(["Unit tests"], runs, "the lane lint ran no ready check: " + text)
+        self.assertIn("Unit tests", text, "the refusal does not name the failing row: " + text)
+        self.assertIn(merge.LANE_LINT_REMEDY, text, "the refusal does not end with the lane lint remedy: " + text)
+        self.assertNotIn("stays a draft", text, "the lane lint refusal speaks of a draft: " + text)
+
+    def test_under_none_an_unknown_ready_check_posts_no_pass_and_no_flag_lifts_it(self):
+        self.ready_lane()
+        for label, extra in (("plain", ()), ("--lint-unknown-ok", ("--lint-unknown-ok", "the tool is missing"))):
+            with self.subTest(label), self.lint_and_ready_answer(ready="unknown"):
+                rc, text = self.lane_lint_run(*extra)
+                self.assertEqual(self.host.posted, [], "a lane lint posted a PASS while a ready check reads unknown: " + text)
+                self.assertEqual(rc, 1, "an unknown ready check did not stop the lane lint: " + text)
+
+    def test_under_none_passing_ready_checks_are_said_in_the_comment_and_never_as_a_ready_pass(self):
+        head = self.ready_lane()
+        with self.lint_and_ready_answer() as runs:
+            rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(runs, [["Unit tests"]], "the lane lint did not run the ready checks once: " + text)
+        self.assertEqual(self.host.posted, [(7, lint_body(head, ready=True))], "the PASS comment does not say %r: %s" % (READY_RAN_LINE, text))
+        self.assertNotIn(merge.READY_PASS_FMT.split("{")[0], text,
+                         "the lane lint printed a ready pass line, which the ready-mark guard reads as a whole ready pass: " + text)
+
+    def test_under_none_a_ready_check_the_lint_step_run_passed_is_not_run_again(self):
+        head = self.ready_lane(("Code check", "Unit tests"))
+        with self.lint_and_ready_answer(lint_ran=("Code check",)) as runs:
+            rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(runs, [["Unit tests"]], "want one ready-check run, without the step --lint already ran: " + text)
+        self.assertEqual(self.host.posted, [(7, lint_body(head, ready=True))], text)
+
+    def test_a_named_check_list_or_first_proof_runs_no_ready_check_in_the_lane_lint(self):  # control: green on the old code
+        for required, rows in (("first-proof", []), (["checks"], [draft_row("touched")])):
+            with self.subTest(required=required):
+                self.host.posted = []
+                head = self.lane_head(required, rows, ready=["Unit tests"])
+                with self.lint_and_ready_answer(ready="FAIL") as runs:
+                    rc, text = self.lane_lint_run()
+                self.assertEqual(rc, 0, text)
+                self.assertEqual(runs, [], "a repo with CI on ran a ready check in its lane lint: " + text)
+                self.assertEqual(self.host.posted, [(7, lint_body(head))], text)
 
     @contextlib.contextmanager
     def ci_job_prints(self, lines):

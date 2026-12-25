@@ -148,6 +148,17 @@ class AuditPrs(tm.Env):
         self.assertTrue(line, f"the audit printed no line for #1 at its head (exit {rc}): {text[-200:]}")  # scope first
         self.assertIn("review: round 1 PASS (reviewer)", line, "the line does not name the newest record's round and verdict: " + line)
 
+    def test_under_none_with_ready_checks_the_audit_reads_a_pass_that_does_not_say_they_ran_as_none(self):
+        tm.put_base_config(self, json.dumps(dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], requiredChecks="none", readyChecks=["Unit tests"]))), takes_head=False)
+        head = sha_of(1)
+        for ran, word in ((False, "none"), (True, "pass")):
+            with self.subTest(ran=ran):
+                self.set(open_prs=self.open_prs(1), issue_comments=[tm.lint_comment(2, head, n=1, ready=ran)])
+                rc, text, _routes, _made, _before, _after = self.audit()
+                line = printed(text, f"#1 feat1 {head[:9]}")
+                self.assertTrue(line, f"the audit printed no line for #1 (exit {rc}): {text[-200:]}")  # scope first
+                self.assertIn(f"lint: {word}", line, line)
+
 # ---- PR type labels. A type label comes from the changed paths: type:docs (a path merge.py's is_doc reads as a doc), type:screens (a path with a
 # SCREEN_SUFFIXES suffix), type:plumbing (any other path). The label sync runs at `merge --ready` and `merge --confirm`; `--audit-prs --labels` prints them.
 # Each case names the tool's output, never the code that builds it.
