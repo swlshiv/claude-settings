@@ -101,7 +101,8 @@ stops no process. It runs no process tier.
 `--branches` reaps branches that hold no unique work. It previews without
 `--confirm`. It removes no worktree and prunes no registration, so every
 branch that a worktree checks out stays held. When git gives no worktree
-list, it refuses the repository.
+list, it refuses the repository. `--branches` and `--fast` report strays and
+leftover folders as `unknown (not scanned in <mode> mode)`.
 
 `--fast` removes a worktree whose HEAD is already in the default branch. It also
 removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
@@ -128,7 +129,8 @@ the first such path.
 
 The sweep keeps a worktree that a live session stands in.
 
-The sweep keeps a worktree that holds a lock, and it names the holder. A stale
+The sweep keeps a worktree that holds a lock, and it names the holder, then any
+failed read of an agent lock. A stale
 Claude agent lock does not keep the worktree. The lock forms and the stale test
 are in decision `the-janitor-is-one-machine-wide-sweep` (the janitor is one
 machine-wide sweep), "A stale agent lock does not keep a worktree".
