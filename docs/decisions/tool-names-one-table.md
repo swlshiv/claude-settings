@@ -49,3 +49,6 @@ No new hook, process, file, timer or model call. The settings name the same tool
 - One generic translator for every family. It would be a switch over families that share no fields.
 - Any tool whose name ends in `send_message`. Another server's tool would be judged as a session send.
 - A pattern in the hook settings (decision `start-session-not-pretooluse`).
+
+Kind: build
+Plan: docs/decisions/tool-names-one-table.md#the-ruling (all)
