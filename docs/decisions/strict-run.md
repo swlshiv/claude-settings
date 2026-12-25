@@ -94,7 +94,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 | Field | Holds |
 | --- | --- |
 | `row` | the exact group and item, such as `ci: queue-ready` or `hand: waiter-loops` |
-| `grade` | the one miss grade it excuses |
+| `grade` | the one miss grade it excuses; `partial` for `test-pick: shared` |
 | `repo` | a name in `docs/children.txt` |
 | `reason` | why (the file is public, so no private detail) |
 | `grant` | his words in double quotes, with the date and time |
@@ -103,7 +103,8 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - A row covers its `group: item` in every file of the repo. Only a `test-pick: shared` row names files.
 - An excused line prints as `excepted: <line> (grant <date>)` and is no miss. It also names a listed path that the `shared` line does not print.
 - A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
-- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a file that is not valid JSON; and a row of this child whose item passes, with the remedy "delete the row". An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
+- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes; the next bullet judges a `test-pick: shared` row instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
+- A `test-pick: shared` row is judged by its own files, since a `shared` line names only files that a recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
 - A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
 - A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
 

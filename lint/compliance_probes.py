@@ -210,7 +210,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   reads itself, rulesets, branch protection, a remote reusable workflow, a remote action's steps, and a local action
   that no job uses.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
-  of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
+  of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
+  the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
+  (class Exceptions). Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
   Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
   with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
@@ -4193,10 +4195,15 @@ def pick_line_kinds():
     return LINE_KINDS
 
 
+# What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
+# mapped to pick_check's answer (`213/319 wide`, `no rule`, `gone`), or None while unread. Empty outside strict and with no row.
+PICK_ALSO = {}
+
+
 def probe_test_pick(root):
+    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO]
     try:
-        code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
-                                                      stdin=subprocess.DEVNULL)
+        code, output, hung = _nowindow.run_until_hang(argv, stdin=subprocess.DEVNULL)
     except OSError as err:
         raise CannotRun("pick_check.py: %s" % err)
     if hung:
@@ -4215,6 +4222,10 @@ def probe_test_pick(root):
     unknown = sorted(kind for kind in found.keys() - set(pick_line_kinds()) if not kind.startswith("ERROR "))
     if unknown:
         raise CannotRun("pick_check.py printed an unknown line kind: %s" % cut_list.joined(unknown, 3))
+    for hit in found.get("also", []):
+        words = hit.rsplit(" ", 1 if hit.endswith(" gone") else 2)
+        if words[0] in PICK_ALSO:
+            PICK_ALSO[words[0]] = " ".join(words[1:])
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
@@ -5075,11 +5086,17 @@ class Exceptions:
     """The list's rows for one child, and what the run read of each row's item.
 
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
-    in each run. A row of this child whose item passes is stale."""
+    in each run. A stale row of this child is a miss: its item passes.
+
+    The shared row is judged by its own files (`picked`) instead, since a `shared` line names only files a recent
+    change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
+    names a test for. It is stale when none of its files is wide, has no rule or had a failed select."""
 
     def __init__(self, repo):
         self.repo, self.rows, self.faults = repo, [], []
         self.missed, self.unread, self.unread_groups = set(), set(), set()
+        self.picked = {}  # a file of the shared row -> pick_check's answer, or None
+        self.printed = [], True  # (the files the `shared` line prints, whether that is all of them)
         try:
             with open(os.path.join(HERE, EXCEPTIONS_FILE), "rb") as handle:
                 listed = json.loads(handle.read().decode("utf-8"))
@@ -5097,6 +5114,8 @@ class Exceptions:
                 self.faults.append(" row %d: %s" % (number, fault))
             elif repo and row["repo"].casefold() == repo.casefold():
                 self.rows.append(row)
+                if row["row"] == SHARED_ROW:
+                    self.picked.update(dict.fromkeys(row["paths"]))
 
     @staticmethod
     def fault(row):
@@ -5131,6 +5150,8 @@ class Exceptions:
             return "`paths` is for `%s` only" % SHARED_ROW if "paths" in row else None
         if not (isinstance(paths, list) and paths and all(isinstance(p, str) and p for p in paths)):
             return "`paths` does not name the files it excuses"
+        if row["grade"] != "partial":  # the item grades `partial`, so any other grade excuses nothing
+            return "the grade of a `%s` row is `partial`" % SHARED_ROW
         return None
 
     def apply(self, key, grade, finding, row):
@@ -5140,6 +5161,9 @@ class Exceptions:
                 self.unread.add(key)
             return row
         self.missed.add(key)
+        if key == SHARED_ROW:
+            hits, count = shared_hits(finding)
+            self.printed = hits, count == "total: %d" % len(hits)
         for rule in self.rows:
             if rule["row"] == key and rule["grade"] == grade and (key != SHARED_ROW or shared_within(finding, rule["paths"])):
                 note = "grant %s" % grant_date(rule["grant"])
@@ -5155,9 +5179,33 @@ class Exceptions:
         for rule in self.rows:
             key = rule["row"]
             group = key.partition(": ")[0]
-            if group not in self.unread_groups and key not in self.missed | self.unread:
+            if group in self.unread_groups:
+                continue
+            answers = {path: self.picked[path] for path in rule.get("paths", ()) if self.picked[path]}
+            kept = key == SHARED_ROW and (any(answer.endswith((" wide", "no rule")) for answer in answers.values())
+                                          or "test-pick: select-failed" in self.unread)
+            if not kept and key not in self.missed | self.unread:
                 lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
+                continue
+            for path, answer in answers.items():
+                if answer.endswith(" wide"):
+                    continue
+                if answer == "no rule":
+                    lines.append("%s: `%s`: no rule names a test for `%s`, so add it to the picker's map"
+                                 % (EXCEPTIONS_FILE, key, path))
+                    continue
+                now = "is gone" if answer == "gone" else "picks %s of %s now" % tuple(answer.split()[0].split("/"))
+                lines.append("%s: `%s`: `%s` %s, so take it out of the row" % (EXCEPTIONS_FILE, key, path, now))
         return [("miss", "exceptions: miss - " + line) for line in lines]
+
+    def use_lines(self):
+        """The line that names the wide files of the shared row that the `shared` line does not print, or none. A cut
+        `shared` line hides files, so it proves no file untouched."""
+        hits, whole = self.printed
+        quiet = ["%s %s" % (path, answer.split()[0]) for path, answer in self.picked.items()
+                 if answer and answer.endswith(" wide") and path not in hits]
+        return (["exceptions: in use - %s: %s (no recent change)" % (SHARED_ROW, ", ".join(quiet))]
+                if quiet and whole else [])
 
 
 def grant_date(grant):
@@ -5226,16 +5274,21 @@ def main_strict(argv):
         if base:
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
+        PICK_ALSO.clear()
+        PICK_ALSO.update(exceptions.picked)
         for group in GROUPS:
             if group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
     finally:
+        exceptions.picked.update(PICK_ALSO)
+        PICK_ALSO.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
     rows += exceptions.own_rows()
+    notes += exceptions.use_lines()
     for line in [line for _, line in rows] + notes:
         print(line)
     rows = [row for row in rows if row[0] not in UNCOUNTED]  # shown above, and neither a miss nor an unknown

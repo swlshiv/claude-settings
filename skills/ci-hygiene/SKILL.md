@@ -345,6 +345,7 @@ lint is owed.
     | `whole-tree: <suite>` | the suite runs on every change, a records-only one aside | Move each check that reads named files to a suite those files pick. Record the rest |
     | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
     | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` or `shared` line | Nothing |
+    | `also: <path> n/m wide` or `narrow`, `also: <path> no rule`, `also: <path> gone` | the answer for each `--also <path>`, judged as `shared` is, whether or not a change holds the path. A strict run passes the files of a `test-pick: shared` exception row (decision `strict-run`) | A `narrow` or `gone` file leaves the row. A `no rule` file needs a line in the picker's map |
     | `every-test: <path>` | the profile's lockfile, or the `package.json` beside a `package-lock.json`, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |

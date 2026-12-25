@@ -125,7 +125,7 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 | --- | --- |
 | out | a `missing-test`, `no-rule` or `pick-miss` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
-| in shape | none of those. `checked-by`, `gone` and `every-test` lines give no miss |
+| in shape | none of those. `checked-by`, `gone`, `every-test` and `also` lines give no miss. `also` lines come only under `strict`, and judge the `test-pick: shared` exception row (decision `strict-run`) |
 | unknown | a `stale-case` line, or the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang, an unknown line kind. Do not fetch to fix it |
 
 ## Records page
