@@ -171,7 +171,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
   `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown; a
-  CI_DRAFT_LIGHT_USES action is not light there), and no
+  CI_DRAFT_LIGHT_USES action is not light there). Three steps with an unread `if:` pass: one narrowed by a scope
+  output that runs when the output is empty or 'true' (`needs.J.outputs.O != 'false'`, or the WORK form of CI_WORK), one
+  that a leg of a literal matrix runs, and one for a push only whose outputs nothing reads. Limit of the first: the pass
+  line names J.O, and J's script is not read, so a script that answers 'false' on merge_group is not seen. And no
   diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only).
@@ -2262,6 +2265,10 @@ CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_r
 CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
 CI_BASE_VAR = re.compile(r"\$(?:GITHUB_BASE_REF\b|\{GITHUB_BASE_REF\})")  # a `${GITHUB_BASE_REF:-x}` fallback is not one
 CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
+# A step `if:` for one leg of a matrix, and the job's WORK value for a step narrowed by a scope output (skill ci-hygiene,
+# platforms.md): an empty answer, or a scope job that did not succeed, still runs the step.
+CI_MATRIX_IF = re.compile(r"(?:\$\{\{)?\s*matrix\.([\w-]+)\s*(==|!=)\s*('[^']*'|\d+)\s*(?:\}\})?")
+CI_WORK = re.compile(r"\$\{\{\s*needs\.([\w-]+)\.result\s*!=\s*'success'\s*\|\|\s*needs\.\1\.outputs\.[\w-]+\s*!=\s*'false'\s*\}\}")
 CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
 # The only commands that leave a detect step light, each matched as the exact word, so `./test` is not `test`.
 CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat",
@@ -2663,6 +2670,7 @@ class CiWorkflow:
         self.unlabeled = unlabeled  # ci_eval's `unlabeled`, for every `if:` read here
         self.states = {}
         self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
+        self.narrowings = set()  # `J.O` of each scope output that queue_bases read a step as narrowed by
 
     def block(self, job):
         from all_jobs_passed_rules import job_block
@@ -2762,6 +2770,83 @@ class CiWorkflow:
             return None
         return (queue_scope_outputs(ACTIONS_DIR, event, draft, queued) or {}).get(output)
 
+    def scope_narrowing(self, job, step):
+        """`J.O` when the unread part of `step`'s `if:` is a scope output O of the job J that leaves the step running when
+        O is empty or 'true', and J computes O on a merge_group run from a base that is set there. Else None. J's script
+        is read only for whether it expands that base."""
+        from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB, step_key, unwrap, yaml_scalar
+        from workflow_steps import step_map
+        inner = unwrap(step_key(step, "if")) or ""
+        if inner == "env.WORK == 'true'":
+            block = self.block(job)
+            found = re.search(r"^    env:[ \t]*\n(?:(?:      .*)?\n)*?      WORK:[ \t]*(.*?)[ \t]*$", block + "\n", re.M)
+            value = yaml_scalar(found.group(1)) if found else ""
+            overridden = "WORK" in step_map(step, "env") or ("GITHUB_ENV" in block and re.search(r"\bWORK=", block))
+            if overridden or not CI_WORK.fullmatch(value):
+                return None
+            inner = unwrap(value)
+        refs = set(re.findall(r"\bneeds\.([\w-]+)\.outputs\.([\w-]+)", inner))
+        if len(refs) != 1:
+            return None
+        name, output = refs.pop()
+        status = re.search(r"!\s*cancelled\(\)|\balways\(\)", self.condition(job) or "")
+        if name not in self.needs(job) or self.block(name) is None or not (status or name in self.needs(ALL_JOBS_PASSED_JOB)):
+            return None
+        results = dict.fromkeys(self.ancestors(job), "success")
+        ref = "needs.%s.outputs.%s" % (name, output)
+        for value in ("", "true"):
+            known = lambda read, queued: value if read == ref else None
+            if ci_eval(inner, "merge_group", False, results, known, self.actions, self.unlabeled) is not True:
+                return None
+        mapped = re.search(r"^    outputs:[ \t]*\n(?:(?:      .*)?\n)*?      %s:[ \t]*\$\{\{ *steps\.([\w-]+)\.outputs\."
+                           r"[\w-]+ *\}\}[ \t]*$" % re.escape(output), self.block(name) + "\n", re.M)
+        source = mapped and next((s for s in self.steps(name) if step_key(s, "id") == mapped.group(1)), None)
+        if not source or not self.runs(name, "merge_group", False) or self.step_runs(name, source, "merge_group", False) is not True:
+            return None
+        segments = split_segments(strip_heredoc_bodies(ci_script(source)))  # a comment is in no segment
+        for var, raw in step_map(source, "env").items():
+            expr = CI_EXPR.fullmatch(yaml_scalar(raw))
+            if (expr and CI_BASE_REF.search(expr.group(1)) and ci_base_value(expr.group(1))
+                    and any(ci_uses_in(segment, var) for segment in segments)):
+                return "%s.%s" % (name, output)
+        return None
+
+    def matrix_leg_runs(self, job, step):
+        """True when the step's `if:` tests only a `matrix.` value and some leg of the job's literal matrix passes it. A
+        matrix with `exclude:` can drop that leg, so it is not read."""
+        from all_jobs_passed_rules import step_key
+        found = CI_MATRIX_IF.fullmatch((step_key(step, "if") or "").strip())
+        matrix = found and re.search(r"^    strategy:[ \t]*\n(?:(?:      .*)?\n)*?      matrix:[ \t]*\n((?:(?:        .*)?\n)+)",
+                                     self.block(job) + "\n", re.M)
+        if not matrix:
+            return False
+        key, op, literal = found.groups()
+        lines = [line for line in matrix.group(1).split("\n") if line.strip()]
+        if not lines or any(line.strip().startswith("exclude:") for line in lines):
+            return False
+        depth = len(lines[0]) - len(lines[0].lstrip())
+        for at, line in enumerate(lines):
+            entry = re.fullmatch(r" {%d}%s:[ \t]*(.*?)[ \t]*" % (depth, re.escape(key)), line)
+            if entry:
+                under = itertools.takewhile(lambda later: len(later) - len(later.lstrip()) > depth
+                                            or later.lstrip().startswith("- "), lines[at + 1:])
+                values = ci_list(entry.group(1), list(under))
+                return any((value == literal.strip("'")) == (op == "==") for value in values or ())
+        return False
+
+    def push_only(self, job, step):
+        """True when the step's `if:` holds `github.event_name == 'push'` as one part of an `&&` chain, with no `||` and
+        no grouping, and nothing in the job reads the step's outputs."""
+        from all_jobs_passed_rules import step_key, unwrap
+        inner = unwrap(step_key(step, "if")) or ""
+        bare = re.sub(r"\b\w+\(\)", "", re.sub(r"'[^']*'", "", inner))
+        if "||" in bare or "(" in bare:
+            return False
+        number = step_key(step, "id")
+        if number and re.search(r"\bsteps\.%s\." % re.escape(number), self.block(job)):
+            return False
+        return "github.event_name == 'push'" in [part.strip() for part in inner.split("&&")]
+
     def draft_load(self, job):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown."""
@@ -2818,8 +2903,8 @@ class CiWorkflow:
 
     def queue_bases(self, job):
         """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run, and for a
-        step that may not run there and is not shown to be light. A step only for after a failure or a cancel is no such
-        step. A script under .github/scripts/ is not read, so it is not shown to be light here."""
+        step that may not run there and is not shown to be light. A step only for after a failure or a cancel, only for a
+        push (push_only), narrowed by a scope output (scope_narrowing) or run by one matrix leg is no such step. A script under .github/scripts/ is not read, so it is not shown to be light here."""
         from all_jobs_passed_rules import step_key
         from workflow_steps import step_map, step_with
         if self.runs(job, "merge_group", False) is False:
@@ -2832,6 +2917,14 @@ class CiWorkflow:
             found.append(("unknown", "its steps cannot be read"))
         for step in steps:
             answer = self.step_runs(job, step, "merge_group", False)
+            if answer is None:
+                narrowing = self.scope_narrowing(job, step)
+                if narrowing:
+                    self.narrowings.add(narrowing)
+                if narrowing or self.matrix_leg_runs(job, step):
+                    answer = True
+                elif self.push_only(job, step):
+                    continue
             after_failure = re.fullmatch(r"(?:\$\{\{)? *(?:failure|cancelled)\(\)(?: *\|\| *(?:failure|cancelled)\(\))* *(?:&&[^|]*?)?(?:\}\})?",
                                          step_key(step, "if") or "")
             dropped = ("unknown", "a step may not run on merge_group")
@@ -2965,7 +3058,8 @@ def ci_items(root, files, rel, flow):
                 items.append(("queue-ready", "gap", "job %s skips on merge_group, so the rollup fails there" % job))
             items += [("queue-ready", grade, "job %s: %s" % (job, why)) for grade, why in flow.queue_bases(job)]
     for name, fine in (("pull-request", "runs on ready_for_review"), ("draft-skip", "a draft runs no heavy needed job"),
-                       ("queue-ready", "merge_group trigger, rollup and diff bases read well")):
+                       ("queue-ready", "merge_group trigger, rollup and diff bases read well"
+                        + "".join("; narrowed by %s; its script is not read" % n for n in sorted(flow.narrowings)))):
         if not any(item[0] == name for item in items):
             items.append((name, "pass", fine))
     return ["  %s: %s - %s (%s)" % (name, grade, why, rel) for name, grade, why in items], {item[1] for item in items}
@@ -3786,7 +3880,7 @@ class Exceptions:
 
     def __init__(self, repo):
         self.repo, self.rows, self.faults = repo, [], []
-        self.passed, self.missed, self.unread, self.unread_groups = set(), set(), set(), set()
+        self.missed, self.unread, self.unread_groups = set(), set(), set()
         try:
             with open(os.path.join(HERE, EXCEPTIONS_FILE), "rb") as handle:
                 listed = json.loads(handle.read().decode("utf-8"))
@@ -3831,23 +3925,30 @@ class Exceptions:
             return "the child list cannot be read: %s" % one_line(err)
         if row["repo"].casefold() not in names:  # `all` is no child either
             return "repo `%s` is not in docs/children.txt" % row["repo"]
-        if not grant_date(row["grant"]):
-            return "the grant has no date"
+        if not (grant_date(row["grant"]) and re.search(r"\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}", row["grant"])
+                and re.search(r'"[^"]+"', row["grant"])):
+            return "the grant needs a date, a time and his quoted words"
         paths = row.get("paths")
-        if row["row"] == SHARED_ROW and not (isinstance(paths, list) and paths
-                                             and all(isinstance(p, str) and p for p in paths)):
+        if row["row"] != SHARED_ROW:
+            return "`paths` is for `%s` only" % SHARED_ROW if "paths" in row else None
+        if not (isinstance(paths, list) and paths and all(isinstance(p, str) and p for p in paths)):
             return "`paths` does not name the files it excuses"
         return None
 
     def apply(self, key, grade, finding, row):
         """`row`, the (class, line) of item `key` at `grade`, or the `excepted` row that replaces its miss."""
         if row[0] != "miss":
-            (self.unread if row[0] == "unknown" else self.passed).add(key)
+            if row[0] == "unknown":
+                self.unread.add(key)
             return row
         self.missed.add(key)
         for rule in self.rows:
             if rule["row"] == key and rule["grade"] == grade and (key != SHARED_ROW or shared_within(finding, rule["paths"])):
-                return ("excepted", "excepted: %s (grant %s)" % (row[1], grant_date(rule["grant"])))
+                note = "grant %s" % grant_date(rule["grant"])
+                gone = [p for p in rule.get("paths", ()) if p not in shared_hits(finding)[0]]
+                if gone:
+                    note += "; listed, not printed: %s" % ", ".join(gone)
+                return ("excepted", "excepted: %s (%s)" % (row[1], note))
         return row
 
     def own_rows(self):
@@ -3856,7 +3957,7 @@ class Exceptions:
         for rule in self.rows:
             key = rule["row"]
             group = key.partition(": ")[0]
-            if key not in self.missed | self.unread and (key in self.passed or group not in self.unread_groups):
+            if group not in self.unread_groups and key not in self.missed | self.unread:
                 lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
         return [("miss", "exceptions: miss - " + line) for line in lines]
 
@@ -3873,10 +3974,15 @@ def grant_date(grant):
     return found.group(0)
 
 
+def shared_hits(finding):
+    """(the files a `shared` finding prints, its `total: N` words)."""
+    listed, _, count = finding.removesuffix(" (pick_check.py)").rpartition("; ")
+    return [hit.rpartition(" ")[0] for hit in listed.split(", ")], count
+
+
 def shared_within(finding, paths):
     """True when every file a `shared` finding prints is in `paths`. A cut list hides files, so it is never within."""
-    listed, _, count = finding.removesuffix(" (pick_check.py)").rpartition("; ")
-    hits = [hit.rpartition(" ")[0] for hit in listed.split(", ")]
+    hits, count = shared_hits(finding)
     return count == "total: %d" % len(hits) and all(hit in paths for hit in hits)
 
 

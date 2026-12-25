@@ -416,6 +416,7 @@ SHARED_TOUCHED = ("actions", "touched-tests", "touched_tests.py")  # under TOOL_
 PROFILE_ACTION = _m.re.compile(r"(?:\S*/)?actions/(?:touched-tests|mutation-report)(?:@\S*)?")  # each action whose `profile:` input is a REPLAY_PROFILES name
 UNRUN_SHOWN = 12  # the `not run:` lines, and the unpicked test lines, a lint prints before it counts the rest
 FIX_TAIL = " to merge.lintJobs"  # the end of bin/ci-job's `not run:` line that names its fix: it prints first and takes no place of the cap
+OTHER_WORKFLOW_TAIL = "; --lint reads none of its steps"  # the end of bin/ci-job's line for another workflow: right after the fix lines, outside the cap too
 NOT_PICKED = "not picked "  # the start of the skip line for an edited test that the profile does not run
 
 def capped(lines, counted):
@@ -425,9 +426,9 @@ def capped(lines, counted):
     return [*(n for n in lines if not counted(n)), *held[:UNRUN_SHOWN], *more]
 
 def pass_notes(notes):
-    """`notes` as a PASS prints them: each other line, each `not run:` line that names a fix, then the capped `not run:` lines."""
-    fix = lambda n: n.startswith(_m.UNRUN_PREFIX) and n.endswith(FIX_TAIL)
-    ordered = [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *filter(fix, notes), *(n for n in notes if n.startswith(_m.UNRUN_PREFIX) and not fix(n))]
+    """`notes` as a PASS prints them: each other line, each `not run:` line that names a fix, then one for another workflow, then the capped `not run:` lines."""
+    fix = lambda n: n.startswith(_m.UNRUN_PREFIX) and n.endswith((FIX_TAIL, OTHER_WORKFLOW_TAIL))
+    ordered = [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *sorted(filter(fix, notes), key=lambda n: n.endswith(OTHER_WORKFLOW_TAIL)), *(n for n in notes if n.startswith(_m.UNRUN_PREFIX) and not fix(n))]
     return capped(ordered, lambda n: n.startswith(_m.UNRUN_PREFIX) and not fix(n))
 
 def touched_profile(wt):
@@ -467,6 +468,7 @@ def run_shared_touched(wt, paths):
     name, why = touched_profile(wt)
     if why:
         return 0, [], [none + why], []
+    ran, fails, unknowns, unpicked = 0, [], [], []  # the last `except` returns them, so a later break loses no failed test
     try:
         spec = _m.importlib.util.spec_from_file_location("shared_touched_tests", _m.os.path.join(TOOL_ROOT, *SHARED_TOUCHED))
         shared = _m.importlib.util.module_from_spec(spec)
@@ -476,7 +478,6 @@ def run_shared_touched(wt, paths):
             return 0, [], [none + f"the profile {name!r} that a workflow names is no REPLAY_PROFILES entry"], []
         parts, picked = shared.picked_suites(wt, profile, {p: "M" for p in paths})
         parts = [dict(part, install=None) if installed_by_lint(wt, part) else part for part in parts]
-        ran, fails, unknowns = 0, [], []
         import guard_paths  # hooks/guard_paths.py, the one reader of what a test path is
         suites = {suite for _index, suite in picked}
         unpicked = [f"{NOT_PICKED}{p}: the profile {name!r} does not run it" for p in sorted(paths) if p not in suites and guard_paths.is_test_rel(p)]
@@ -502,7 +503,7 @@ def run_shared_touched(wt, paths):
                     ran += 1
         return ran, fails, unknowns, unpicked
     except Exception as e:  # a tool tree with no shared selector, or a profile read that failed: unknown, never a pass or a traceback
-        return 0, [], [none + f"the shared selector failed: {type(e).__name__}: {e}"], []
+        return ran, fails, [*unknowns, none + f"the shared selector failed: {type(e).__name__}: {e}"], unpicked
 
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
@@ -823,7 +824,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if skips:
             _m.say(*capped(skips, lambda n: n.startswith(NOT_PICKED)))
         if fails:
-            raise _m.Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, _m.LANE_LINT_REMEDY]))
+            raise _m.Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, *unknowns, _m.LANE_LINT_REMEDY]))
         if unknowns:
             if any(map(_m._nowindow.is_stop_line, unknowns)):  # a hang or disk stop says nothing about the test, and no flag lifts it
                 raise _m.Stop("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,

@@ -48,9 +48,23 @@ def is_wait_step(step):
     return step_key(step, "wait-all") is not None and run_body(step) is None
 
 
+JOB_LINE_END = r":(?:[ \t]+#[^\n]*)?\s*$"  # after a job key: nothing, or a comment
+
+
+def job_key_re(name):
+    """The pattern of the job key `name` (a regex), bare or quoted."""
+    return rf"""(?:{name}|"{name}"|'{name}')"""
+
+
 def job_re(name):
     """The pattern of one job: group 1 is the text from its `  name:` line to the next job line. `name` is a regex."""
-    return re.compile(rf"^  {name}:\s*$(.*?)(?=^  [\w-]+:\s*$|\Z)", re.M | re.S)
+    next_job = job_key_re(r"[\w-]+") + JOB_LINE_END
+    return re.compile(rf"^  {job_key_re(name)}{JOB_LINE_END}(.*?)(?=^  {next_job}|\Z)", re.M | re.S)
+
+
+def job_ids(text):
+    """Each job id in `text`, a workflow's text from its `jobs:` line on, in file order, without its quotes."""
+    return [key.strip("\"'") for key in re.findall(rf"^  ({job_key_re(r'[\w-]+')}){JOB_LINE_END}", text, re.M)]
 
 
 def job_block(text, name):
@@ -101,7 +115,7 @@ def job_name(text, job):
 def job_names(text):
     """{job id: its check name} for each job under `jobs:`. The one reader that maps an id (the stamp, the ready rows, `needs:`) to the name a check row carries."""
     top = re.search(r"^jobs:", text, re.M)
-    ids = re.findall(r"^  ([\w-]+):[ \t]*$", text[top.end():] if top else "", re.M)
+    ids = job_ids(text[top.end():] if top else "")
     return {job: job_name(text, job) for job in ids}
 
 

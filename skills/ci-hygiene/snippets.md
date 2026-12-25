@@ -75,7 +75,7 @@ jobs:
             *) base= ;;
           esac
           if [ -n "$base" ] && files=$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD) && [ -n "$files" ]; then
-            grep -Eq '^(src/|slow-check/)' <<< "$files" || slow=false
+            grep -Eq '^(src/|slow-check/)' <<< "$files" || { [ $? -ne 1 ] || slow=false; }
           fi
           echo "slow=$slow" >> "$GITHUB_OUTPUT"
   slow-check:
@@ -91,7 +91,8 @@ jobs:
         run: echo "run the slow check here"
 ```
 
-Replace the grep pattern with the paths the check reads. Schedule and manual runs skip
+Replace the grep pattern with the paths the check reads. Only grep's exit 1, no match, sets `false`: a pattern or a
+pattern file it cannot use exits 2, and the check runs. Schedule and manual runs skip
 detection, so `slow` stays true. If `slow` is false, the job still starts, so it bills its
 setup minutes (step 19).
 
