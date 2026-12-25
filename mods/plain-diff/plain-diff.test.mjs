@@ -37,9 +37,9 @@
 import '../../lint/_test_git.mjs'  // test-run signing opt-out (lint/_test_git.mjs)
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { register as registerHooks } from 'node:module'
 import * as lib from './hooks/lib.mjs'
 import { mock } from 'node:test'
@@ -237,17 +237,26 @@ function gitIn(dir, args) {
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`)
   return r.stdout
 }
-// A repo with committed files, then changed files, then git config keys.
-function repoWith(initial, changed, config) {
+// A repo with committed files, then changed files, then git config keys. A changed file that `initial` does
+// not name is untracked. commit: false leaves a repo with no commit, so every file is untracked.
+function repoWith(initial, changed, config = {}, { commit = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'plain-diff-r2-'))
   gitIn(dir, ['init', '-q'])
   gitIn(dir, ['config', 'user.name', 'test'])
   gitIn(dir, ['config', 'user.email', 'test@example.com'])
   gitIn(dir, ['config', 'commit.gpgsign', 'false'])
-  for (const [p, c] of Object.entries(initial)) writeFileSync(join(dir, p), c)
-  gitIn(dir, ['add', '-A'])
-  gitIn(dir, ['commit', '-q', '-m', 'init'])
-  for (const [p, c] of Object.entries(changed)) writeFileSync(join(dir, p), c)
+  const put = files => {
+    for (const [p, c] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, p)), { recursive: true })
+      writeFileSync(join(dir, p), c)
+    }
+  }
+  put(initial)
+  if (commit) {
+    gitIn(dir, ['add', '-A'])
+    gitIn(dir, ['commit', '-q', '-m', 'init'])
+  }
+  put(changed)
   for (const [k, v] of Object.entries(config)) gitIn(dir, ['config', k, v])
   return dir
 }
@@ -738,6 +747,99 @@ await test('R3-4 register: a control character inside a key value is still skipp
 await test('R3-4 looksSecret on the sanitized line is true (the scan may run after sanitizeForCode)', () => {
   assert.equal(need('looksSecret')(lib.sanitizeForCode('+key = sk-ant-abcdefghij\x01klmnopqrstuvwxyz')), true)
 })
+
+// ---------- new files git does not track yet ----------
+// Every case uses a real repo, so git itself lists the files and writes their diffs.
+const seed = { 'seed.txt': 'seed\n' }
+async function inRepo(dir, body) {
+  try {
+    await body(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+// Run the command over a real repo. `answer(argv)` may replace git's own result for one call.
+async function paneOf(dir, answer = () => null) {
+  const real = realRun(dir)
+  const t = host({ run: argv => answer(argv) ?? real(argv) })
+  await t.run()
+  const rows = await t.rows()
+  const codes = (await t.codes()).join('\n')
+  return { calls: t.calls, sent: JSON.stringify(t.calls), rows, codes, shown: rows + '\n' + codes }
+}
+const diffOf = name => argv => argv.includes('--no-index') && argv.at(-1) === name
+
+for (const [label, initial, opts, cwd] of [
+  ['from the repo root', seed, {}, '.'],
+  ['from a subfolder', { ...seed, 'sub/kept.txt': 'k\n' }, {}, 'sub'],
+  ['in a repo with no commit', {}, { commit: false }, '.'],
+]) {
+  await test(`untracked: a new file shows with its diff, ${label}`, () =>
+    inRepo(repoWith(initial, { 'brand.txt': 'brand new line\n' }, {}, opts), async dir => {
+      const p = await paneOf(join(dir, cwd))
+      assert.ok(p.rows.includes('brand.txt'), `the new file has no row: ${show(p.rows)}`)
+      assert.ok(p.codes.includes('+brand new line'), `the new file has no diff block: ${show(p.codes)}`)
+    }))
+}
+
+await test('untracked: a secret new file, by name or by content, is neither shown nor sent', () =>
+  inRepo(repoWith(seed, { 'credentials.json': 'BYNAME-MARK\n', 'notes.txt': `${AWS}\n`, 'plain.txt': 'plain\n' }), async dir => {
+    const p = await paneOf(dir)
+    assert.equal(count(p.rows, 'Skipped: secret file'), 2, `secret rows: ${show(p.rows)}`)
+    for (const s of ['BYNAME-MARK', AWS]) {
+      assert.ok(!p.sent.includes(s), `secret text sent to the model: ${s.slice(0, 6)}`)
+      assert.ok(!p.shown.includes(s), `secret text shown in the pane: ${s.slice(0, 6)}`)
+    }
+  }))
+
+await test('untracked: an ignored file is absent and never sent', () =>
+  inRepo(repoWith({ ...seed, '.gitignore': 'skip.log\n' }, { 'skip.log': 'IGNORED-MARK\n', 'plain.txt': 'plain\n' }), async dir => {
+    const p = await paneOf(dir)
+    assert.ok(p.rows.includes('plain.txt'), `the plain new file has no row: ${show(p.rows)}`)
+    assert.ok(!p.shown.includes('skip.log') && !p.shown.includes('IGNORED-MARK'), `the ignored file is shown: ${show(p.shown)}`)
+    assert.ok(!p.sent.includes('skip.log') && !p.sent.includes('IGNORED-MARK'), 'the ignored file was sent to the model')
+  }))
+
+await test('untracked: 33 new files show 30, count 33 and say 3 are not counted', () => {
+  const many = Object.fromEntries(Array.from({ length: lib.MAX_FILES + 3 }, (_, i) => [`n${i}.txt`, `n${i}\n`]))
+  return inRepo(repoWith(seed, many), async dir => {
+    const lines = (await paneOf(dir)).rows.split('\n')
+    const head = '33 files changed, +30 -0. Lines in 3 new files not shown are not counted.'
+    assert.ok(lines.includes(head), `header: ${lines.find(l => l.includes('files changed')) ?? 'none'}`)
+    assert.ok(lines.includes('showing 30 of 33 files'), `count line: ${lines.find(l => l.startsWith('showing')) ?? 'none'}`)
+  })
+})
+
+await test('untracked: a new file whose diff git cut short makes no model call', () =>
+  inRepo(repoWith(seed, { 'cut.txt': 'CUT-MARK\n', 'plain.txt': 'plain\n' }), async dir => {
+    // git's real diff, marked as cut by the host.
+    const cut = argv => (diffOf('cut.txt')(argv) ? { ...realRun(dir)(argv), isStdoutTruncated: true } : null)
+    const p = await paneOf(dir, cut)
+    assert.ok(p.rows.includes('No note: change too large'), `the cut file has no too-large row: ${show(p.rows)}`)
+    assert.ok(!p.sent.includes('cut.txt') && !p.sent.includes('CUT-MARK'), 'the cut file was sent to the model')
+  }))
+
+await test('untracked: a new file git cannot read does not blank the pane', () =>
+  inRepo(repoWith(seed, { 'locked.txt': 'l\n', 'plain.txt': 'plain line\n' }), async dir => {
+    // What git 2.43 gives for a file with no read permission. A chmod cannot build this state for root or on Windows.
+    const denied = { exitCode: 128, stdout: '', stderr: 'error: open("locked.txt"): Permission denied\nfatal: cannot hash locked.txt\n' }
+    const p = await paneOf(dir, argv => (diffOf('locked.txt')(argv) ? denied : null))
+    assert.ok(p.codes.includes('+plain line'), `the readable file lost its diff: ${show(p.rows)}`)
+    assert.ok(p.rows.includes('locked.txt'), `the unreadable file has no row: ${show(p.rows)}`)
+  }))
+
+await test('untracked: a symlink to a folder is not followed', () =>
+  inRepo(mkdtempSync(join(tmpdir(), 'plain-diff-outside-')), outside => {
+    // git pairs /dev/null with <folder>/null, so a file of that name is the one a followed link reads.
+    writeFileSync(join(outside, 'null'), 'OUTSIDE-MARK\n')
+    return inRepo(repoWith(seed, { 'plain.txt': 'plain\n' }), async dir => {
+      symlinkSync(outside, join(dir, 'linked'), 'junction')
+      const p = await paneOf(dir)
+      assert.ok(p.rows.includes('plain.txt'), `the plain new file has no row: ${show(p.rows)}`)
+      assert.ok(!p.shown.includes('OUTSIDE-MARK'), 'a file behind the link is shown in the pane')
+      assert.ok(!p.sent.includes('OUTSIDE-MARK'), 'a file behind the link was sent to the model')
+    })
+  }))
 
 const r1Failed = r1.filter(r => r.startsWith('FAIL')).length
 console.log(r1.join('\n'))
