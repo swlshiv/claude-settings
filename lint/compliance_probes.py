@@ -3621,7 +3621,7 @@ def ci_group_clash(rel, text):
         # Expressions in the same places are equal, so the fixed texts alone decide.
         if not matrix and [not t for t in parts[0]] == [not t for t in whole[0]]:
             if parts[0] == whole[0]:
-                found.append(("gap", "job %s: its group `%s` is the workflow's group, so GitHub fails the job at its start" % (job, value), rel))
+                found.append(("gap", "job %s: its group `%s` is the workflow's own group, so GitHub fails the job at its start" % (job, value), rel))
         elif ci_group_could_match(parts[0], whole[0]):
             found.append(("unknown", "job %s: its group `%s` could read as the workflow's group `%s`" % (job, value, own), rel))
     return found
