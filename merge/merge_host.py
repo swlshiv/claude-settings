@@ -43,28 +43,35 @@ class Host:
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
 
-    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False):
+    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False, instead=None):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `once`: no retry at all, a rate limit included.
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        raw = []
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner.
+        `instead()`: asked on a rate limit, before the wait. True means another identity takes the read, so the failed reply returns at once."""
+        raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
         def call():
             c, out = _m.sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
             out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
-            raw[:] = [out]
+            raw[:] = [out, c]
             return c, out
 
         def app_refused():
             return app and bool(_m.APP_REFUSED.match(raw[0]))
-        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, app_refused)
+
+        def final():
+            body = _m.split_headers(raw[0])[1]
+            if instead and _m.is_net(raw[1], body) and _m.RATE_LIMIT.search(body) and instead():
+                left.append(True)
+            return app_refused() or bool(left)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, final)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
-        if _m.is_net(c, out) and not app_refused():
+        if _m.is_net(c, out) and not (app_refused() or left):
             raise _m.NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
         return c, raw[0] if "-i" in args else out
 
@@ -144,8 +151,8 @@ class Host:
         A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
         reads fresh. A write is never refused.
-        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
-        a 401 also drops the token (drop_app_token)."""
+        A GET of an App route with no `token` goes with an App's token (app_token). A 401, 403, 404 or 429 to it is sent again as the owner, with one line;
+        a 401 also drops the token (drop_app_token). Any GET with no `token` that meets the owner's rate limit goes to an App in place of the wait."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -162,18 +169,31 @@ class Host:
         app = _m.app_token(self, rel) if keep and token is None and _m.net_method([*args, *extra]) == "GET" else None
         if keep and bulk:
             self.refuse_bulk(rel or "(repo)", app=bool(app))
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
-        if body is None:
-            c, out = self.gh([*args, *extra], self.cwd, **opts)
-        else:
+        spare = []  # the App token that takes over a read the owner's rate limit stopped
+
+        def instead():
+            spare[:] = filter(None, [_m.app_token(self, rel, rate_limited=True)])
+            return bool(spare)
+
+        def send():
+            takes_over = instead if keep and not app and token is None and _m.net_method([*args, *extra]) == "GET" else None
+            opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once), ("instead", takes_over)) if v}
+            if body is None:
+                return self.gh([*args, *extra], self.cwd, **opts)
             fd, tmp = _m.tempfile.mkstemp(prefix="merge-body-", suffix=".json")
             try:
                 with _m.os.fdopen(fd, "w", encoding="utf-8") as f:
                     _m.json.dump(body, f)
-                c, out = self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
+                return self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
             finally:
                 with _m.contextlib.suppress(OSError):
                     _m.os.unlink(tmp)
+
+        c, out = send()
+        if spare:
+            app = spare[0]
+            print(f"merge: the owner's login hit GitHub's rate limit on the read of {rel}, so an App reads it {_m.APP_CITE}.", file=_m.sys.stderr)
+            c, out = send()
         refused = _m.APP_REFUSED.match(out) if app and c else None
         if refused:
             if refused.group(1) == "401":

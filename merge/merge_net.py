@@ -115,11 +115,18 @@ def retry_net(call, pause, retries=_m.NET_RETRIES, what="the call", now=_m.time.
         _m.say(f"merge: {what} hit a GitHub rate limit; waiting {wait} s, then retry {n} of {retries}.")
         pause(wait)
 
-# The GitHub App that reads for the tool (decision gh-api-budget): its installation token has a budget of its own, so the allowlisted reads draw nothing
+# The GitHub Apps that read for the tool (decision gh-api-budget): an installation token has a budget of its own, so the allowlisted reads draw nothing
 # from the owner's.
 APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
-APP_ROUTES = _m.re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+|actions/runs")  # fullmatch of a route under the repo; never pulls/{n}
-APP_REFUSED = _m.re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
+# Each GET route the tool sends through Host.api, matched whole against the route under the repo, its query cut off. `pulls/{n}`, the read a merge acts on, is not here.
+APP_ROUTES = _m.re.compile("|".join((
+    "",  # the repo itself
+    r"pulls", r"pulls/\d+/files",
+    r"issues/comments", r"issues/events", r"issues/\d+/(?:comments|events)",
+    r"commits/[^/]+(?:/(?:check-runs|status|statuses|pulls))?", r"compare/.+", r"contents/.+", r"git/matching-refs/.+",
+    r"actions/runs(?:/\d+(?:/jobs)?)?", r"actions/jobs/\d+/logs",
+    r"rules/branches/.+", r"branches/.+/protection/required_status_checks")))
+APP_REFUSED = _m.re.compile(r"HTTP/\d(?:\.\d)? (401|403|404|429)\b")  # .match: the status line of a `-i` reply. A private repo outside an App's installation answers 404
 _APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
 _APP_LOCK = _m.threading.Lock()  # reads in threads share one mint
 
@@ -131,29 +138,37 @@ def mint_app_token(app_id, installation_id, key_path):
     """-> (token, expires epoch) of a new installation token (gh_app.mint_app_token), with openssl run through sh so its timeout holds."""
     return _m.gh_app.mint_app_token(app_id, installation_id, key_path, sign=_m.sh, agent="claude-merge")
 
-def app_token(host, rel):
-    """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
-    else ~/.config/claude-merge-app: with no key.pem or app.json there, None and no line. A failed mint prints one line."""
-    if not _m.APP_READS or _m.no_retry() or not APP_ROUTES.fullmatch(rel):
+def app_token(host, rel, rate_limited=False):
+    """-> an App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The merge tool's own App
+    (CLAUDE_MERGE_APP_DIR, else ~/.config/claude-merge-app) reads a repo that it lists; any other repo goes to the App the gh shim would pick
+    (gh_app.pick_app). With no App folder, None and no line. A failed mint prints one line.
+    `rate_limited`: the owner's login is out of calls, so a route outside APP_ROUTES goes with the App too."""
+    if not _m.APP_READS or _m.no_retry() or not (rate_limited or APP_ROUTES.fullmatch(rel.partition("?")[0])):
         return None
     folder = _m.os.environ.get("CLAUDE_MERGE_APP_DIR") or _m.os.path.join(_m.os.path.expanduser("~"), ".config", "claude-merge-app")
     files = _m.gh_app.app_files(folder)
-    if not files:
-        return None
-    key, config = files
+    if not files and not _m.os.path.isdir(_m.gh_app.apps_dir()):
+        return None  # no App at all, so the repo is not read: no git start
     with _APP_LOCK:
-        held = _APP_TOKENS.get(folder, ())
-        if held is None:
-            return None
         try:
-            app = _m.gh_app.read_app_json(config)
             repo = host.named_repo()
-            if not repo or not _m.gh_app.lists_repo(app, repo):
+            if not repo:
+                return None
+            app = files and _m.gh_app.read_app_json(files[1])
+            if app and _m.gh_app.lists_repo(app, repo):
+                key = files[0]
+            else:
+                picked = _m.gh_app.pick_app(_m.gh_app.apps_dir(), repo)
+                if not picked:
+                    return None
+                folder, key, app = picked
+            held = _APP_TOKENS.get(folder, ())
+            if held is None:
                 return None
             if not held or held[1] - _m.time.time() < _m.APP_TOKEN_FLOOR:
                 held = _APP_TOKENS[folder] = _m.mint_app_token(app["app_id"], app["installation_id"], key)
         except Exception as e:  # the App only saves budget, so no fault of it stops a read
-            _APP_TOKENS[folder] = None
+            _APP_TOKENS[folder] = None  # the folder of the App that failed
             print(f"merge: the App token could not be made ({type(e).__name__}: {' '.join(str(e).split())[:200]}), so this run reads with the owner's login {APP_CITE}.", file=_m.sys.stderr)
             return None
     return held[0]

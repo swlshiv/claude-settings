@@ -293,8 +293,8 @@ local base branch, afterMerge and the branch delete. GitHub half (`Host`): requi
 the minute read and the merge with its head guard. Every read is a `gh api` REST call but the merge queue's
 (`Host.queue_order`, GraphQL): a Claude Code cloud session answers GraphQL with HTTP 403 (route graphql-gh-api-cloud), so the queue reads as unknown there.
 A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond `api -X GET -f` is needed.
-Where the App folder (CLAUDE_MERGE_APP_DIR, else ~/.config/claude-merge-app) holds key.pem and app.json, the allowlisted GETs of a listed repo go with a
-GitHub App installation token, on the App's budget (app_token; decision gh-api-budget). Every other `Host.api` call goes with the owner's login.
+Where an App covers the repo (the merge App in CLAUDE_MERGE_APP_DIR, else one of the gh shim's Apps), the allowlisted GETs go with a GitHub App
+installation token, on the App's budget (app_token; decision gh-api-budget). Every write and GraphQL call goes with the owner's login.
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
