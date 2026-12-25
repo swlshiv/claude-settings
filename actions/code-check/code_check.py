@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """code-check: one type check and one bug lint per language, read from lint/code_check_standard.json (the one home of the table).
     python3 code_check.py [--root DIR] [--base REF] [--main REF] [--list-lines]
+Ruff runs the python lint cell's `select`, unless a tracked ruff config names select or extend-select: then the repo's own.
 Fails when a tracked file has a language with no row, when a row is malformed, when a tool finds a bug, or when the
 repo's mypy list (.code-check.json, "mypy_modules") lost a module since --base or since --main, the current default
 branch (the exclude list likewise only shrinks). A module renamed since that ref must be listed at its new path.
@@ -307,6 +308,9 @@ def load_standard():
         return json.load(f)
 
 
+RUNNER_DATA = {"ruff": "select"}  # the one key a runner's cell may hold beside `run`
+
+
 def table_problems(std, runners):
     """Every language row has every layer: a known runner or a one-line skip reason."""
     out = []
@@ -315,7 +319,8 @@ def table_problems(std, runners):
             out.append("row %s names no extension and no shebang" % name)
         for layer in std["layers"]:
             cell = row.get(layer)
-            if not isinstance(cell, dict) or len(cell) != 1:
+            extra = RUNNER_DATA.get(cell.get("run")) if isinstance(cell, dict) else None
+            if not isinstance(cell, dict) or len(set(cell) - {extra}) != 1:
                 out.append("row %s: layer %s needs one of run or skip" % (name, layer))
             elif "run" in cell and cell["run"] not in runners:
                 out.append("row %s: layer %s names unknown runner %s" % (name, layer, cell["run"]))
@@ -513,9 +518,61 @@ def per_chunk(prefix, files):
     return [prefix + c for c in chunked(prefix, files)]
 
 
+RUFF_FILES = ("ruff.toml", ".ruff.toml", "pyproject.toml")
+
+
+def ruff_choice(root, names):
+    """(chose, problem) for the ruff configs among the tracked `names`: chose says which config names its own rules
+    ("path names lint.select"), or None; problem names a config that could not be read, which is never "no choice".
+    An `extend` target counts as part of the config that extends it, since ruff takes its select from there."""
+    todo = [n for n in names if os.path.basename(n) in RUFF_FILES]
+    if not todo:
+        return None, None
+    try:
+        import tomllib  # novermin  3.11 module; the ImportError branch covers 3.9 (lint/check_python_floor.py)
+    except ImportError:
+        return None, "ruff could not start: reading %s needs Python 3.11 or newer (tomllib)" % todo[0]
+    chose, seen = None, set()
+    while todo:
+        name = todo.pop(0)
+        path = os.path.normpath(os.path.join(root, name))
+        if path in seen:
+            continue
+        seen.add(path)
+        try:
+            with open(path, "rb") as f:
+                table = tomllib.load(f)
+            if os.path.basename(path) == "pyproject.toml":
+                table = table.get("tool", {}).get("ruff", {})
+            for prefix, t in (("", table), ("lint.", table.get("lint", {}))):
+                for key in ("select", "extend-select"):
+                    if key in t:
+                        chose = chose or "%s names %s%s" % (name, prefix, key)
+            base = table.get("extend")
+            if base:
+                base = os.path.expandvars(os.path.expanduser(base))
+                todo.append(os.path.relpath(os.path.join(os.path.dirname(path), base), root))
+        except (OSError, ValueError, AttributeError, TypeError) as e:  # ValueError holds a TOML or UTF-8 error
+            return None, "ruff config %s cannot be read: %s" % (name, str(e).replace("\n", " "))
+    return chose, None
+
+
 def run_ruff(ctx):
     files = ctx["found"].get("python", [])
-    return ("ruff", per_chunk(tool(ctx["std"], "ruff") + ["check", "--force-exclude"], files)) if files else None
+    if not files:
+        return None
+    chose, problem = ruff_choice(ctx.get("root", "."), ctx["files"])
+    if problem:
+        ctx["problems"] = [problem]
+        return None
+    flags = ["check", "--force-exclude"]
+    if chose:
+        print("code-check: ruff rules: the repo's own, since %s" % chose)
+    else:
+        select = ",".join(ctx["std"]["languages"]["python"]["lint"]["select"])
+        flags += ["--select", select]
+        print("code-check: ruff rules: the shared set %s, since no tracked ruff config names select or extend-select" % select)
+    return ("ruff", per_chunk(tool(ctx["std"], "ruff") + flags, files))
 
 
 def run_mypy(ctx):
@@ -766,6 +823,11 @@ def main(argv):
                 print("code-check: %s %s: skipped, %s" % (lang, layer, cell["skip"]))
                 continue
             plan = RUNNERS[cell["run"]](ctx)
+            problems = ctx.pop("problems", [])
+            if problems:
+                print("code-check: %s %s: %s FAIL" % (lang, layer, cell["run"]))
+                failures += problems
+                continue
             if plan is None:
                 print("code-check: %s %s: nothing to run for %s" % (lang, layer, cell["run"]))
                 continue
