@@ -36,7 +36,7 @@ Tests. `janitor/test_sweep.py`, class `LeftoverTempFolderTests`, pins a case for
 
 The merge tool clears its own `merge-wt-*` and `merge-fresh-*` folders, of any repo, when it makes a tree (`sweep_dead_trees` in `merge/merge_trees.py`). The janitor step above does not read them.
 
-- The run is gone when the pid in the tree's lock is dead. With no lock, when nothing in the folder was written for one day.
+- The run is gone when the pid in the tree's lock is dead. With no lock, when nothing in the folder was written for one day (`MAX_AGE` in `lint/_test_temp.py`, decision `test-temp-standard`).
 - A dead-locked tree that the current repo's `worktree list` names is dropped with force.
 - Any other tree git knows goes when it is clean and a remote has its commit, through `git worktree remove`.
 - A tree git no longer knows goes with its files: it was a detached checkout of a commit the repo holds, and the tool writes no work there.
