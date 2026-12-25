@@ -1241,6 +1241,12 @@ class DraftReady(tm.DraftReady):
         self.assertTrue(ran, "a busy Mac with no draft run ran no ready check: %s" % out)
         self.assertEqual(rc, 0, "a busy Mac with no draft run and passing rows exited %s, not 0: %s" % (rc, out))
 
+    def test_critical_memory_pressure_leaves_the_ready_rows_to_github_as_a_busy_cpu_does(self):
+        load_stand_in(self, per_cpu=0.5, limit=4.0)
+        self.assertNotEqual(merge.ready_load_word().word, "ci", "control: a quiet Mac leaves its ready rows to GitHub")
+        load_stand_in(self, per_cpu=0.5, limit=4.0, memory_critical=True)
+        self.assertEqual(merge.ready_load_word().word, "ci", "at critical memory pressure and 0.5 per CPU the ready rows still run here")
+
     def idle_with_unfinished_checks_run(self, touched):
         """busy_wait_with_quick_checks on an idle Mac whose head has an unfinished `checks` run. open_worktree is watched, never stopped, so a run that goes on runs its row."""
         with unittest.mock.patch.object(merge, "open_worktree", wraps=merge.open_worktree) as opened:

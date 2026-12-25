@@ -70,8 +70,9 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
-# The calls that set a session's own check-in, each with the input field that holds the text its fire hands back
-# (hooks/override.py session_wrote; hooks/local_time.py capture).
+# The check-in calls whose text a later prompt is matched against, each with the input field that holds it
+# (hooks/override.py session_wrote; hooks/local_time.py capture): the desktop tools and the cloud's send_later, not
+# every CI_CHECKIN_TOOLS entry (create_trigger is not here). That a fire hands the text back unchanged is assumed.
 CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
 
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
@@ -156,8 +157,9 @@ CLOUD_EVENT_HEADS = tuple("<" + name + end
                           for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
                           for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
-# started session's seed, and a cloud event frame. The inbox skip reads it only behind an app block, so a prompt with no
-# block is saved unless MACHINE_TAGS marks it. The `typed` result of local_time.capture reads it for every prompt.
+# started session's seed, and a cloud event frame. The inbox skip of these heads reads it only behind an app block; with
+# no block that skip reads MACHINE_TAGS, and local_time.capture also skips a bash-input echo and a session's own harness
+# record. The `typed` result of local_time.capture reads it for every prompt.
 BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS + CLOUD_EVENT_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
@@ -316,11 +318,6 @@ def opens_fence(stripped: str) -> bool:
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
 
 
-def lane_title(slug: str, topic: str) -> str:
-    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
-    return "%s: %s" % (slug, topic)
-
-
 def lane_brief_line(slug: str, topic: str) -> str:
     """The line that follows the Grant line in a lane's prompt."""
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
@@ -369,6 +366,37 @@ COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
+# The page database call family (decision page-call-one-form). The methods that only read, and the ones that write.
+PAGE_DB_READS = ("get", "list", "query", "profiles", "rules_get", "usage", "whoami")
+PAGE_DB_WRITES = ("write", "write_files", "str_replace", "delete")
+# The page tools settings.json lists by exact name; a test holds the matchers equal to it.
+PAGE_HOOK_TOOLS = (DATA_TOOL,) + tuple(CLAUDE_ARTIFACTS_DB + verb for verb in PAGE_DB_WRITES)
+
+
+def _page_db_parts(name: object) -> Optional[tuple[str, str]]:
+    """(server, method) of an `mcp__<server>__db_<method>` tool name, else None."""
+    if not isinstance(name, str) or not name.startswith("mcp__"):
+        return None
+    server, _, tail = name[len("mcp__"):].rpartition("__")
+    method = tail[len("db_"):] if tail.startswith("db_") else ""
+    return (server, method) if server and method else None
+
+
+def page_db_method(name: object) -> Optional[str]:
+    """The method of an `mcp__<server>__db_<method>` tool name, else None."""
+    parts = _page_db_parts(name)
+    return parts[1] if parts else None
+
+
+def is_page_call(name: object, tool_input: object) -> bool:
+    """True for a page database call: the desktop's ArtifactData, or a db_ method of any MCP server whose input has a
+    string `slug`, or whose server is claude-artifacts. The slug decides, so another server's db_write is none."""
+    if name in (DATA_TOOL, "mcp__" + DATA_TOOL):
+        return True
+    parts = _page_db_parts(name)
+    if not parts:
+        return False
+    return parts[0] == "claude-artifacts" or (isinstance(tool_input, dict) and isinstance(tool_input.get("slug"), str))
 
 # The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
 # lint/_transcript.py store_writes, share it.

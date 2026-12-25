@@ -13,7 +13,7 @@ Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: de
 
 ## Status
 
-Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.
 
 Limits of the command:
 
@@ -80,7 +80,7 @@ His words set four conditions for a named exception:
 
 A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. No degen row exists until both refuters agree.
 
-The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
+The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
 
 | Field | Holds |
 | --- | --- |
@@ -139,7 +139,7 @@ Each lands alone.
 2. The exception list. It holds no row until one is granted.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
-5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
+5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open

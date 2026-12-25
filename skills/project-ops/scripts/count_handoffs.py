@@ -44,7 +44,7 @@ def kinds_of(use):
                     found.add("GitHub")
     if name.startswith(GITHUB_MCP):
         found.add("GitHub")
-    if name.startswith(_transcript.ARTIFACT_DATA):
+    if _transcript.is_page_call(name, use.get("input")):
         found.add("page data")
     if name == "Read":
         found.add("file reads")

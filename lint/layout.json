@@ -46,7 +46,7 @@
     },
     "debt-notes": {
       "path": "docs/debts/notes.md",
-      "set": "core"
+      "set": "optional"
     },
     "notes": {
       "path": "docs/notes",

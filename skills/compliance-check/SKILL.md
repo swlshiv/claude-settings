@@ -51,7 +51,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Copies`: copies of shared things the child holds, from the probe in `copies.md`.
 - `iOS`: drift from the iOS standard of the `ios-apps` skill. A child with no iOS app is `n/a`.
 - `Excel`: tracked workbook or VBA files graded on the declared kind `excel` and the shared hidden-starts and
-  excel-checks actions. A child with no Excel file is `n/a`; an action that does not exist yet is `unknown`.
+  excel-checks actions. A child with no Excel file, or of another kind with no
+  macro-capable file, is `n/a` (`probes.md`, Excel); an action that does not exist yet is `unknown`.
 - `Words`: each retired word that the child's change adds, read live from the glossary check (`probes.md`, Words). Name the
   parent commit whose glossary the run read.
 - `Supersede`: child text that departs from a shared rule with no known exemption named (`probes.md`,
@@ -152,15 +153,12 @@ that no probe and no mechanism covers.
 Write the scorecard to one file, the layout's `scorecard` kind (`docs/health/compliance.md`) in the checked repo. Pipe the group
 lines into `python3 <parent>/lint/compliance_probes.py scorecard <child root>`. It rewrites the file in place
 on each run. Never write a dated copy beside it. The file holds one table, with the columns
-Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`. For a child with a UI file
-(`lint/ui_suffixes.py`), the script adds a row `STE lint on UI files`, scored `partial`: the lint does not
-read UI text, and that is a known gap. A child with no UI file gets no such row.
+Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`.
 Write each item line after its group line. An indented item line, `- <item>: <grade> - <finding> (<source>)`, becomes its own row
 after the group row above it. Its grade is the one the probe prints, such as pass, gap, partial, known gap, unknown or n/a, not a group score. An indented line with no grade
 becomes a row scored `finding`. Raw probe output works too: each probe prints its group line first, then its
 item lines. The script keeps every other line, and every item line above the first group line, under
-Notes and drops none. Report the UI gap as a known
-gap. Do not build a UI linter.
+Notes and drops none.
 
 ## 5. Plan
 

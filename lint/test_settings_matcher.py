@@ -107,14 +107,18 @@ SHARED_NAMES = os.environ.get("SHARED_NAMES_UNDER_TEST") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shared_names.py")
 
 
-def remote_outward_tools():
-    """REMOTE_OUTWARD_TOOLS of hooks/shared_names.py, the one home of the claude-code-remote tools an agent may not
-    call. SHARED_NAMES_UNDER_TEST points the test at another copy (a red run on a stand-in list)."""
+def shared_names_module():
+    """hooks/shared_names.py. SHARED_NAMES_UNDER_TEST points the test at another copy (a red run on a stand-in list)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("shared_names_under_test", SHARED_NAMES)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return tuple(module.REMOTE_OUTWARD_TOOLS)
+    return module
+
+
+def remote_outward_tools():
+    """REMOTE_OUTWARD_TOOLS, the one home of the claude-code-remote tools an agent may not call."""
+    return tuple(shared_names_module().REMOTE_OUTWARD_TOOLS)
 
 
 class RemoteOutwardMatcher(unittest.TestCase):
@@ -336,11 +340,15 @@ class Matcher(unittest.TestCase):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
         # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # A cloud session publishes the page with publish_files or publish_version, which page-stale judges too.
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
-                     "mcp__claude-artifacts__db_str_replace", "mcp__claude-artifacts__db_delete"):
+        # The names have one home, shared_names.PAGE_HOOK_TOOLS (ruling own-tool-name-translator).
+        listed = {name for m in matchers for name in m.split("|") if name == "ArtifactData" or "__db_" in name}
+        self.assertEqual(listed, set(getattr(shared_names_module(), "PAGE_HOOK_TOOLS", ())),
+                         "the guard matchers' page tools differ from PAGE_HOOK_TOOLS")
+        for tool in ("mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))

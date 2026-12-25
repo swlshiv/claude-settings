@@ -83,6 +83,7 @@ from _test_standin import program_named, write_standin  # noqa: E402  the one ho
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
+import tracked_tree  # noqa: E402  the one home of a fixture's copy of a tool and its imports (testing/tracked_tree.py)
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
@@ -1190,12 +1191,7 @@ class LintBase(Job):
                      **{"if": PR}, env={"BASE_REF": "${{ github.base_ref }}"})
 
     def lane_adds_narration(self, origin=True):
-        for rel in ("lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                    "hooks/_nowindow.py", "lint/code_check_standard.json"):
-            os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
-            shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
-        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # the narration check switches its streams through hooks/utf8_streams.py
-        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
+        tracked_tree.copy_closure(self.root, ["lint/check_comment_narration.py"], data=("lint/layout.json", "lint/code_check_standard.json"))
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         if origin:
