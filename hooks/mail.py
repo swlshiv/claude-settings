@@ -5,7 +5,8 @@ calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAIL
 plumbing touches it, never a working tree. No log is written.
 
 A turn start also reads the repo's page address, repo/<owner>-<repo>, on the same grep and log, and lists none of that mail:
-page mail past the row page-mail-overdue-seconds gives one line, its count and oldest age (decision session-messages).
+page mail that the previous turn start's saved listing already held, and is still open, gives one line, its count and oldest
+age (decision session-messages). First sight is silent, and no time limit is set.
 
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
@@ -363,24 +364,17 @@ def render(messages, now):
     return lines
 
 
-def page_overdue(messages, addr, now):
-    """The one line for page mail at `addr` past the row page-mail-overdue-seconds, else none. It names no message, since only
-    the holder of lease/triage takes one. A message of unknown age counts: it is not known to be fresh. The row is read
-    only when page mail is open."""
-    sent = [m["sent"] for m in messages if m["addr"] == addr and m["from"].startswith(PAGE_SENDER)]
+def page_still_open(messages, before, addr, now):
+    """The one line for page mail at `addr` that is open in `messages` and was in `before`, the listing of the previous turn
+    start, else none. It names no message, since only the holder of lease/triage takes one."""
+    seen = {(m["addr"], m["id"]) for m in before}
+    sent = [m["sent"] for m in messages
+            if m["addr"] == addr and m["from"].startswith(PAGE_SENDER) and (addr, m["id"]) in seen]
     if not sent:
         return []
-    limit = limits.limit("page-mail-overdue-seconds")
-    late = [at for at in sent if at is None or now - at > limit]
-    if not late:
-        return []
-    past = "over %s" % age(0, limit)
-    if None in late:
-        past, oldest = past + " or of unknown age", "unknown"
-    else:
-        oldest = age(min(late), now)
-    return ["mail: %d page message(s) to this repo waiting %s, oldest %s. Tell the triage holder, or take `lease/triage` "
-            "if it is free." % (len(late), past, oldest)]
+    oldest = "unknown" if None in sent else age(min(sent), now)
+    return ["mail: %d page message(s) to this repo still open since the last turn, oldest %s. Tell the triage holder, or "
+            "take `lease/triage` if it is free." % (len(sent), oldest)]
 
 
 def listing_path(env, addrs):
@@ -413,7 +407,8 @@ def held(env):
 
 
 def turn_start_lines(payload, env):
-    """The lines a UserPromptSubmit hook prints: one per open message and the late page mail line (page_overdue), or one
+    """The lines a UserPromptSubmit hook prints: one per open message and the line for page mail still open
+    (page_still_open), or one
     "mail unknown: <reason>". Nothing when MAILBOX_REPO is unset, the session has no address, or the platform is held
     (`held`)."""
     if not env.get("MAILBOX_REPO") or held(env):
@@ -430,13 +425,14 @@ def turn_start_lines(payload, env):
         read = addrs + [page] if page else addrs
         path = listing_path(env, read)
         saved = read_listing(path)
+        before = saved.get("messages", [])
         if saved.get("tip") != tip:
             fetch(env, FETCH_BOUND)
             saved = {"tip": tip, "messages": open_messages(env, tip, read, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
             write_json(path, saved)
         now = time.time()
         own = [m for m in saved["messages"] if m["addr"] in addrs]
-        return render(own, now) + page_overdue(saved["messages"], page, now)
+        return render(own, now) + page_still_open(saved["messages"], before, page, now)
     except Exception as error:  # a MailError, or a bug: advisory, so it never blocks the prompt
         return ["mail unknown: %s" % error]
 

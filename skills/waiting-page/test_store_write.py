@@ -635,6 +635,40 @@ class MailSide(StoreCase):
         self.assertOpen(mid, addr)
         return said
 
+    def page_undo_lands_before_the_move(self, mid):
+        """The page deletes the open mail `mid` as soon as the store push of its take lands."""
+        hook = os.path.join(self.bare, "hooks", "post-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write('#!/bin/sh\ngit --git-dir="%s" update-ref %s %s %s 2>/dev/null\nexit 0\n'
+                         % (self.mailbox.path.replace(os.sep, "/"), test_mail.REFUSED,
+                            self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
+        os.chmod(hook, 0o755)
+
+    def take_undone(self, mid, rerun=False, between=None):
+        """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
+        push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
+        if rerun:
+            hook = self.refuse_pushes(self.mailbox.path)
+            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
+            os.remove(hook)
+            self.mailbox.drop(PAGE_ADDR, mid)
+        else:
+            self.page_undo_lands_before_the_move(mid)
+            done = self.take(mid)
+            self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
+        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
+        self.assertTrue(captured, "setup: the capture did not land before the undo")
+        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
+                         "setup: the undone mail is still in the mailbox")
+        if not rerun:
+            return captured[-1]
+        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
+        if between:
+            between()
+        done = self.undone = self.take(mid)  # the uncapturing take, for what it printed
+        self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
+        return captured[-1]
+
 
 LANE = "cloud/session_L"
 GIVEN = "2026-12-10T00:00:00.000Z"  # after stale_pages.DELIVERY_CUTOFF, so a send of it can be recorded
@@ -688,6 +722,12 @@ class PassOn(MailSide):
         self.assertEqual(sorted(judged(done)), ["answer-needs-reply item-0004 (item 4, owner shiv, answered %s)" % GIVEN,
                                                 "notify-step-lane %s (item 4, item-0004, step s-lane)" % LANE],
                          "the capture did not print what to pass on for its answer alone")
+        lines = judged(done)
+        later = answer(4, "2026-12-10T00:05:00.000Z", choice="b")
+        self.take_undone(self.mail("ans-undone", "answer", later, re="item-0004"), rerun=True)
+        self.assertEqual(self.doc("answers/item-0004"), body, "setup: the earlier answer did not come back")
+        self.assertEqual(sorted(judged(self.undone)), sorted(lines),
+                         "the take of a mail the page took back did not print what to pass on")
 
     def test_a_step_file_that_cannot_be_read_prints_unknown_and_the_write_stands(self):
         done = self.store(closing(7))
@@ -1206,40 +1246,6 @@ class UndoCapture(MailSide):
         self.assertTaken(self.take(mid), mid)
         self.assertEqual(self.tip(), again, "the rerun committed again")
         self.assertEqual(self.doc("answers/item-0001"), held)
-
-    def page_undo_lands_before_the_move(self, mid):
-        """The page deletes the open mail `mid` as soon as the store push of its take lands."""
-        hook = os.path.join(self.bare, "hooks", "post-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write('#!/bin/sh\ngit --git-dir="%s" update-ref %s %s %s 2>/dev/null\nexit 0\n'
-                         % (self.mailbox.path.replace(os.sep, "/"), test_mail.REFUSED,
-                            self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
-        os.chmod(hook, 0o755)
-
-    def take_undone(self, mid, rerun=False, between=None):
-        """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
-        push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
-        if rerun:
-            hook = self.refuse_pushes(self.mailbox.path)
-            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
-            os.remove(hook)
-            self.mailbox.drop(PAGE_ADDR, mid)
-        else:
-            self.page_undo_lands_before_the_move(mid)
-            done = self.take(mid)
-            self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
-        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
-        self.assertTrue(captured, "setup: the capture did not land before the undo")
-        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
-                         "setup: the undone mail is still in the mailbox")
-        if not rerun:
-            return captured[-1]
-        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
-        if between:
-            between()
-        done = self.take(mid)
-        self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
-        return captured[-1]
 
     def test_take_undone_after_capture_takes_the_record_back(self):
         with self.subTest("first-answer"):
