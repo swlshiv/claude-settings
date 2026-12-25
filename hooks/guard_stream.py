@@ -15,7 +15,7 @@ from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, plain_cmd_flag, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
     wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
 )
 from guard_env import _substitutions
@@ -1776,7 +1776,7 @@ def _inner_scripts(tokens, at: int):
     word = basename(tokens[at])
     if word in PLAYWRIGHT_PS_SHELLS:
         return _pwsh_script(tokens)
-    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and tokens[at + 1].lower() in ("/c", "/k"):
+    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and plain_cmd_flag(tokens[at + 1:at + 2])[0] in ("/c", "/k"):
         return PowerShellScript(" ".join(tokens[at + 2:]))
     return ""
 

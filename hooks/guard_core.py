@@ -2857,6 +2857,15 @@ def _pwsh_script(tokens) -> str:
 CMD_EXE_NAMES = {"cmd", "cmd.exe"}
 
 
+def plain_cmd_flag(args) -> list:
+    """`args`, the words given to cmd, with the first run flag written `/c` or `/k`: the one reader of that flag.
+    Quirk: Git Bash needs its slash doubled (`cmd //c`), and cmd takes either case."""
+    for at, arg in enumerate(args):
+        if arg.lower() in ("/c", "/k", "//c", "//k"):
+            return [*args[:at], arg.lower()[-2:], *args[at + 1:]]
+    return list(args)
+
+
 def _env_split_string(tokens) -> str:
     """The command string `env -S STRING` (or `--split-string`, `-iS STRING`) runs, else ''. Only
     an `env` the segment runs as a wrapper counts, at its start or after a `(` or `$(`:
@@ -2878,7 +2887,8 @@ def nested_script(tokens) -> str:
         return script
     word, rest = basename(tokens[at]), tokens[at + 1:]
     if word in CMD_EXE_NAMES:
-        flag = next((i for i, t in enumerate(rest) if t.lower() in ("/c", "/k")), None)
+        rest = plain_cmd_flag(rest)
+        flag = next((i for i, t in enumerate(rest) if t in ("/c", "/k")), None)
         return "" if flag is None else PowerShellScript(" ".join(rest[flag + 1:]))
     if word in ("iex", "invoke-expression"):   # PowerShell text, whatever shell holds the call
         spent = _spent_by_bash(tokens)
