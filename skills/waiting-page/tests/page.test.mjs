@@ -19977,44 +19977,15 @@ for (const viewport of SIZES_REPO) {
     await send(page);
     assert.ok(await store.until(() => store.writes.some((w) => w.input.addr === addr && w.status === 200)), "Send did not reach the Worker, or the Worker refused it");
   };
-  // The address wrangler.toml holds sends to.
+  // The SEND_ONLY_ADDRS wrangler.toml deploys.
   const committed = () => /^SEND_ONLY_ADDRS = "([^"]*)"/m.exec(fs.readFileSync(path.join(HERE, "..", "host", "wrangler.toml"), "utf8"))[1];
 
-  test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
-    const on = await openRepo(t, make(), { viewport }); if (!on) return;
-    await choose(on, DECISION, "b");
-    await openWaiting(on);
-    const offered = await shown(on);
-    for (const id of ["send", "reply", "keptclose", "add"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
-    const page = await openRepo(t, make({ viewMarked: false, marked: false }), { viewport }); if (!page) return;
-    await noControls(page);
-  });
-
-  test("not hosted: no words point at sending, with no ask open, lines parked and an option picked" + at, async (t) => {
-    const POINTERS = [/A new ask and its reply show here/, /Each waits for Send/, /ready to send/];
-    const pointing = async (opts) => {
-      const page = await openRepo(t, make({ asks: {}, parked: [PARK_A], ...opts }), { viewport }); if (!page) return null;
-      await choose(page, DECISION, "b");
-      assert.ok((await said(page)).includes(PARK_A.ref) && (await said(page)).includes("No ask is open"), "setup: the parked line or the empty Ask area is not drawn");
-      const words = await said(page);
-      return POINTERS.filter((re) => re.test(words)).map(String);
-    };
-    const on = await pointing(); if (!on) return;
-    assert.deepEqual(on, POINTERS.map(String), "setup: a repo that takes sends does not say all of these, so this case proves nothing");
-    assert.deepEqual(await pointing({ viewMarked: false, marked: false }), [], "a repo that takes no sends says these words, which point at sending");
-  });
-
-  test("not hosted: a marked repo whose address the committed SEND_ONLY_ADDRS does not name shows its questions and no Send" + at, async (t) => {
-    assert.ok(!committed().split(",").includes(HERE_ADDR) && committed() !== "*", "setup: wrangler.toml now opens sends to the real address");
-    const page = await openRepo(t, make({ sendOnly: committed() }), { viewport }); if (!page) return;
-    await noControls(page);
-  });
-
-  test("takes sends: the test address the committed SEND_ONLY_ADDRS names offers Send and sends, with no hosted mark on its store" + at, async (t) => {
-    const addr = committed();
-    const store = make({ addr, sendOnly: addr, viewMarked: false, marked: false });
-    const page = await openRepo(t, store, { viewport }); if (!page) return;
-    await takesAnswer(page, store, addr);
+  test("under the committed SEND_ONLY_ADDRS his real page shows no Send before the hosted mark is set, and offers Send and sends after" + at, async (t) => {
+    const before = await openRepo(t, make({ sendOnly: committed(), viewMarked: false, marked: false }), { viewport }); if (!before) return;
+    await noControls(before);
+    const store = make({ sendOnly: committed() });
+    const after = await openRepo(t, store, { viewport }); if (!after) return;
+    await takesAnswer(after, store, HERE_ADDR);
   });
 
   test("takes sends: a /state reply with no takesSends leaves the controls, and the Worker decides" + at, async (t) => {

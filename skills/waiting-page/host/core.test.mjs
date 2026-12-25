@@ -3016,21 +3016,55 @@ for (const [path, ask] of Object.entries(HELD_ROUTES)) {
   }
 }
 
-test("the committed wrangler.toml holds POST /send and POST /undo to the test address alone", async () => {
-  const toml = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
-  // Each `NAME = "value"` line, comments left out.
-  const vars = Object.fromEntries([...toml.matchAll(/^([A-Z_]+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
-  const listedTo = (vars.SEND_ONLY_ADDRS || "").split(",").filter(Boolean);
-  assert.equal(listedTo.length, 1, "wrangler.toml: the number of addresses SEND_ONLY_ADDRS holds sends to");
-  assert.match(listedTo[0], /-page-test$/, "wrangler.toml: SEND_ONLY_ADDRS holds sends to an address that is no test address");
+/* The committed settings file: its text, and each `NAME = "value"` line, comments left out. */
+const committedToml = () => readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+const committedVars = () => Object.fromEntries([...committedToml().matchAll(/^([A-Z_]+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
+
+test("the committed wrangler.toml lets a repo marked hosted send and undo, and no other, so the deploy alone opens nothing", async () => {
+  const vars = committedVars();
+  const SELF_REPO = "swlshiv/claude-settings";
+  /* claude-settings as `mark` marks it, under the three committed address vars. The store of the test address is unmarked. */
+  const committedWorld = (mark) => {
+    const w = world();
+    w.state.meta = undefined;
+    w.state.repos[SELF_REPO] = repoFiles({ meta: mark });
+    for (const addr of [ADDR, HELD_TO]) w.store.set(mailUrl(addr), GOOD_TEXT);
+    for (const name of ["SEND_ONLY_ADDRS", "ALLOWED_ADDRS", "STORE_REPOS"]) {
+      delete w.env[name];
+      if (name in vars) w.env[name] = vars[name];
+    }
+    return w;
+  };
+  const marked = metaFile("claude-settings", "#123456");
   for (const [path, ask] of Object.entries(HELD_ROUTES)) {
-    for (const addr of [ADDR, ORG_ADDR]) {
-      const w = heldWorld();
-      const res = await run(w, ask(addr), { ...w.env, SEND_ONLY_ADDRS: vars.SEND_ONLY_ADDRS });
-      assert.equal(res.status, 400, `POST ${path} to ${addr} under the committed var: status`);
-      assert.equal(writesOf(w).length, 0, `POST ${path} to ${addr} under the committed var: write count`);
+    const w = committedWorld(marked);
+    const res = await run(w, ask(ADDR));
+    assert.equal(res.status, 200, `POST ${path} for claude-settings marked hosted: status`);
+    assert.equal(writesOf(w).length, 1, `POST ${path} for claude-settings marked hosted: write count`);
+    const refused = {
+      "claude-settings with no mark file": [ADDR, undefined],
+      "claude-settings marked hosted false": [ADDR, metaFile("claude-settings", "#123456", { hosted: false })],
+      "the test address, claude-settings marked hosted": [HELD_TO, marked],
+      "the test address, claude-settings unmarked": [HELD_TO, undefined],
+    };
+    for (const [what, [addr, mark]] of Object.entries(refused)) {
+      const w = committedWorld(mark);
+      const res = await run(w, ask(addr));
+      assert.equal(res.status, 403, `POST ${path}, ${what}: status`);
+      assert.equal(writesOf(w).length, 0, `POST ${path}, ${what}: write count`);
     }
   }
+  const { text } = await getPage(committedWorld(marked), "/");
+  assert.deepEqual(JSON.parse((CONFIG_BLOCK.exec(text) || [])[1] || "null"), { addr: ADDR }, "GET / with no addr: the address the page opens with");
+});
+
+test("the committed wrangler.toml sets no READ_ name as a var, and its comment lists all three as secrets", () => {
+  const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY"];
+  const vars = committedVars();
+  assert.deepEqual(names.filter((name) => name in vars), [], "wrangler.toml: a var that clashes with the secret of the same name");
+  const comments = [...committedToml().matchAll(/^# ?(.*)$/gm)].map((m) => m[1]).join(" ");
+  const secrets = (/Secrets are never listed here:([^.]*)\./.exec(comments) || [])[1] || "";
+  assert.deepEqual(names.filter((name) => !new RegExp(`\\b${name}\\b`).test(secrets)), [], "wrangler.toml: READ_ names its list of secrets leaves out");
 });
 
 /* ---------- GET /state: takesSends, the answer POST /send and POST /undo act on ---------- */
