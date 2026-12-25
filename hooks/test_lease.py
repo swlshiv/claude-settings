@@ -35,6 +35,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
+import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
+import own_session  # noqa: E402  the one reader of a lease record's send id
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -1418,6 +1421,28 @@ class LeaseCommandTest(LeaseCase):
                       "the refused give back did not name the not-holder outcome")
         given = self.command("give", NAME, "--holder", ALPHA)
         self.assertEqual(given.returncode, 0, "the holder's give back did not exit 0: " + given.stdout + given.stderr)
+        # A desktop session that another session's take recorded by its local_ id gives back with no --holder.
+        other_local = "local_" + OTHER_UUID
+        for name, holder in (("by-local", HOST_LOCAL_ID), ("by-other", other_local)):
+            self.assertEqual(self.command("take", name, "--holder", holder).returncode, 0, "control: the take did not exit 0")
+        self.put_record("lease %s\ntaken: 2026-11-24T00:00:00Z" % NAME)
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        with self.subTest("a caller with no local_ id and a record with no holder line"):
+            run = self.command("give", "back", NAME)
+            self.assertEqual(run.returncode, 1, "an empty id matched an empty holder: " + run.stdout + run.stderr)
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        with self.subTest("another session's local_ id"):
+            run = self.command("give", "back", "by-other")
+            self.assertEqual(run.returncode, 1, "another local_ id gave the lease back: " + run.stdout + run.stderr)
+        with self.subTest("an explicit --holder"):
+            run = self.command("give", "back", "by-local", "--holder", CLI_UUID)
+            self.assertEqual(run.returncode, 1, "an explicit --holder also matched the local_ id: " + run.stdout + run.stderr)
+        with self.subTest("a take on the same lease"):
+            run = self.command("take", "by-local")
+            self.assertEqual(run.returncode, 1, "a take under the other id no longer reads held: " + run.stdout + run.stderr)
+        run = self.command("give", "back", "by-local")
+        self.assertEqual(run.returncode, 0, "the session recorded by its local_ id could not give its lease back: " + run.stdout + run.stderr)
+        self.assertTrue(lease.read(self.repo, "origin", "by-local").released, "the give back did not release the record")
 
     def test_give_back_as_two_words_releases_the_lease_as_give_does(self):
         self.need()
@@ -1450,6 +1475,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
         self.assertIn(ALPHA, run.stdout + run.stderr, "control: show did not name the holder of the planted record")
         self.assertIn("fix the guard", run.stdout + run.stderr, "show did not print the topic of the lease")
+        self.assertNotIn(", local ", run.stdout, "show named a local id for a record with no local line")
+        self.put_record("lease %s\nholder: %s\nlocal: %s" % (NAME, ALPHA, HOST_LOCAL_ID))
+        sent = own_session.record_send_id(lease.read(self.repo, "origin", NAME).fields)
+        self.assertEqual(sent, HOST_LOCAL_ID, "control: the planted record's send id is not its local line")
+        self.assertIn(", local " + sent, self.command("show", NAME).stdout, "show did not print the local id of the lease")
 
     def test_a_take_by_the_holder_with_a_different_topic_exits_1_and_names_both_topics(self):
         self.need()
@@ -1507,9 +1537,7 @@ QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
-COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
-                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM")
+COMPILE_VARS = cpu_wait.QUEUE_VARS + ("CLAUDE_CODE_SESSION_ID", "COMPILE_QUEUE_HOME")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
@@ -1649,7 +1677,7 @@ CLOCK_NOTE_BODY = ("_note_inner_sleep = _time.sleep\n"
 # SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
 # (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
 # order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
-SCRIPTED_STORE_BODY = r'''import json
+SCRIPTED_CELLS_BODY = r'''import json
 import os
 _events = []
 _inner_sleep = _time.sleep
@@ -1685,7 +1713,9 @@ class _Store:
         _events.append(["give", name])
         self.cells[name] = None
 
-
+'''
+# The acquire() run on that scripted store, after SCRIPTED_CELLS_BODY's _Store, HOST, _me and _rival.
+SCRIPTED_STORE_BODY = SCRIPTED_CELLS_BODY + r'''
 names = [q.cell_name(HOST, str(n)) for n in range(1, SLOTS + 1)]
 names += [q.cell_name(HOST, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)]
 out = {}
@@ -1809,6 +1839,7 @@ class CompileCase(LeaseCase):
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
         os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = "0.5"
+        os.environ["COMPILE_QUEUE_MEMORY_CRITICAL"] = "0"  # nor the host's memory pressure
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
@@ -2220,6 +2251,151 @@ class CompileLostTakeTest(CompileCase):
                          "after its lost take the run did not file its ticket first: next events %s" % after[:2])
         self.assertEqual(after[1:2], [["sleep", module.GitStore.poll_s]],
                          "after its ticket the run did not wait one poll before reading again: next events %s" % after[1:3])
+
+
+# QUEUED_MEMORY_BODY runs q.queued() on the scripted store with critical memory pressure as `_critical` says, after CLOCK_BODY and
+# SCRIPTED_CELLS_BODY (LOSE_N empty). HELD_UNTIL: the one slot reads held by the rival before that fake second. TICKET: the rival
+# also holds an earlier waiter ticket. LIFTED: queued()'s own flag, a run the owner's grant lifted. The owner's grant is spent by
+# the first ask and gone after it, as a one-time grant is. It prints the exit code, the fake second and the asks.
+QUEUED_MEMORY_BODY = r'''import argparse, sys
+import guard_load_brake
+guard_load_brake.read_load_per_cpu = lambda: 0.5
+guard_load_brake._read_memory_critical = lambda: CRITICAL
+_asks = []
+def _grant_once():
+    _asks.append(_clock[0])
+    return len(_asks) == 1
+guard_load_brake._owner_lift = _grant_once
+host = q.host_hash()
+slot = q.cell_name(host, "1")
+ticket = q.cell_name(host, "w1")
+
+
+class _Held(_Store):
+    def read(self, host):
+        if HELD_UNTIL:
+            self.cells[slot] = dict(_rival) if _clock[0] < HELD_UNTIL else None
+        return _Store.read(self, host)
+
+
+store = _Held([slot] + [q.cell_name(host, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)])
+if TICKET:
+    store.cells[ticket] = dict(_rival)
+q.default_store = lambda: store
+code = q.queued(argparse.Namespace(repo_dir=None, remote=None, work="compile"), CMD, WAIT_S, lifted=LIFTED)
+print(json.dumps({"code": code, "clock": _clock[0], "asks": len(_asks)}))
+'''
+
+
+# GIT_LIFT_BODY runs two lifted runs on a real GitStore over the case's bare repo, at critical memory pressure. A rival holds the one
+# slot, so the earlier run files its ticket unlifted; the owner's grant lifts it at its next ask. At its second sleep its ticket is
+# read through a fresh GitStore, the slot is freed, and a later lifted run asks for it. The earlier run then goes on.
+GIT_LIFT_BODY = r'''import json, os, sys, types
+import guard_load_brake
+_asks, _sleeps, out = [], [], {}
+def _grant_at_second_ask():
+    _asks.append(1)
+    return len(_asks) > 1
+guard_load_brake._owner_lift = _grant_at_second_ask
+host = q.host_hash()
+slot, ticket = q.cell_name(host, "1"), q.cell_name(host, "w1")
+def fresh():
+    return q.GitStore(REMOTE, ".")
+def entry(holder):
+    return {"holder": holder, "pid": os.getpid(), "start": q.start_time(os.getpid()), "at": "fixture"}
+rival = fresh()
+assert rival.take(slot, entry("run-rival"), None), "fixture: the rival took no slot"
+
+
+class _Done(Exception):
+    pass
+
+
+def _sleep(seconds):
+    _sleeps.append(1)
+    if len(_sleeps) == 2:
+        cell = fresh().read(host).get(ticket)
+        out["ticket"] = cell.entry if cell else None
+        rival.give(slot, "run-rival")
+        try:
+            out["later"] = q.acquire(fresh(), host, 1, entry("run-later"), 0, lifted=True).slot
+        except q.Timeout:
+            out["later"] = "waits"
+    elif len(_sleeps) > 2:
+        raise _Done
+
+
+q.time = types.SimpleNamespace(monotonic=q.time.monotonic, time=q.time.time, time_ns=q.time.time_ns, sleep=_sleep)
+try:
+    out["earlier"] = q.acquire(fresh(), host, 1, entry("run-earlier"), 600).slot
+except _Done:
+    out["earlier"] = "waits"
+out["slot"] = slot
+print(json.dumps(out))
+'''
+
+
+class CompileMemoryTest(CompileCase):
+    """The slot line holds at critical memory pressure (owner, 16:46 CST Dec 24 2026, "approved"; decision machine-load-brake).
+    Each case runs in a child with the pressure read patched or stood in, so no case reads this Mac's memory or load. The cases
+    use the synthetic clock and a scripted store, save the one that reads what GitStore keeps."""
+
+    def queued_at_pressure(self, critical=True, held_until=0, ticket=False, lifted=False, wait_s=30):
+        """One queued() run on one slot. -> (the child's result, whether its command ran)."""
+        self.need_queue()
+        head = ("SLOTS = 1\nLOSE_N = []\nWAIT_S = %r\nCRITICAL = %r\nHELD_UNTIL = %r\nTICKET = %r\nLIFTED = %r\nCMD = %r\n"
+                % (float(wait_s), critical, held_until, ticket, lifted, self.touch_cmd("Q")))
+        proc = self.child(CLOCK_BODY + head + SCRIPTED_CELLS_BODY + QUEUED_MEMORY_BODY, "",
+                          COMPILE_QUEUE_LOAD_PER_CPU="", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_PLATFORM="darwin",
+                          **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the queued run printed no result: %s" % proc.stderr.strip()[-600:])
+        return json.loads(proc.stdout.strip().splitlines()[-1]), os.path.exists(self.mark("Q"))
+
+    def test_the_first_run_in_line_takes_no_free_slot_while_pressure_is_critical_keeps_its_ticket_then_takes_it(self):
+        module = self.queue_module()
+        slot = module.cell_name("host-fixture", "1")
+        ticket = module.cell_name("host-fixture", "w1")
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
+                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n") + SCRIPTED_STORE_BODY
+        proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        events = result["events"]
+        self.assertEqual(result.get("grant"), [slot, "taken"], "the run did not get the slot once the pressure cleared: %s" % result)
+        before = events[:events.index(["take", slot, True])]
+        slept = sum(event[1] for event in before if event[0] == "sleep")
+        self.assertGreaterEqual(slept, 30, "the run took the free slot after %s fake seconds, while the pressure was critical until "
+                                "30: %s" % (slept, events))
+        self.assertIn(["take", ticket, True], before, "the held run filed no ticket, so it keeps no place in line: %s" % events)
+        self.assertNotIn(["give", ticket], before, "the held run gave its ticket back while it waited: %s" % events)
+
+    def test_a_run_lifted_in_the_first_wait_still_takes_its_slot_more_than_ten_minutes_later(self):
+        result, ran = self.queued_at_pressure(held_until=700, wait_s=1200)
+        self.assertGreaterEqual(result["asks"], 1, "the run spent no grant in the first wait, so it did not hold at critical "
+                                "pressure there: %s" % result)
+        self.assertEqual((result["code"], ran), (0, True), "a run the owner's grant lifted did not run once its slot freed at fake "
+                         "second 700, after the one-time grant had ended: %s" % result)
+
+    def test_a_lifted_run_passes_an_earlier_run_that_memory_holds_when_a_slot_is_free(self):
+        result, ran = self.queued_at_pressure(ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (0, True), "a lifted run stayed behind a run that critical memory holds, with a "
+                         "free slot: %s" % result)
+
+    def test_control_a_lifted_run_keeps_its_place_in_line_when_pressure_is_not_critical(self):
+        result, ran = self.queued_at_pressure(critical=False, ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (1, False), "a lifted run passed an earlier waiter that nothing holds: %s" % result)
+
+    def test_a_late_lift_is_kept_by_the_git_store_so_a_later_lifted_run_does_not_pass_the_earlier(self):
+        self.need_queue()
+        proc = self.child("REMOTE = %r\n" % self.remote + GIT_LIFT_BODY, "", COMPILE_QUEUE_MEMORY_CRITICAL="1", **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the two runs printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual((result["ticket"] or {}).get("holder"), "run-earlier", "scope: the earlier run filed no ticket: %s" % result)
+        self.assertEqual(result["ticket"].get("free"), 1, "a ticket marked as lifted did not read back as lifted from a fresh "
+                         "GitStore: %s" % result)
+        self.assertEqual(result["later"], "waits", "a later lifted run passed an earlier lifted one: %s" % result)
+        self.assertEqual(result["earlier"], result["slot"], "control: the earlier lifted run did not take the freed slot: %s" % result)
 
 
 class CompileTakeoverTest(CompileCase):

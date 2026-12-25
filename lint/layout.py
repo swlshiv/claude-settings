@@ -9,6 +9,7 @@ extras file with no mark does not roll a repo out. Its keys that are not about f
 "devices", "shared-resources", "roadmap", "record-branch", "artifacts") read whenever the file exists (`has_extras()`). The
 "artifacts" key is the registry of the claude.ai artifacts the repo holds (`artifacts()`, decision waiting-data-in-repo).
 The registry entry whose role is "waiting-page" holds the repo's waiting page: its links, one per account (`waiting_page(root, account)`, skill waiting-page).
+A repo marked for the hosted page reads as its address there instead (`hosted_page()`).
 With no account, `waiting_page` reads this session's own (`session_account()`: the UUID in CLAUDE_CODE_ACCOUNT_UUID, mapped to a label in account-labels.json under the config folder).
 The old "waiting-page" key holds the URL of that page for a repo with no such entry, or an entry with no links;
 "waiting-page-colour" (#rrggbb) and "waiting-page-icon" (an .svg or .png path in the repo) are its
@@ -26,7 +27,7 @@ Cause: each repo moves its own files in its own roll-out (owner, Oct 17). The la
 "legacy", "legacy-repos", `legacy()`, `legacy_repos()`, `unmoved()`, `candidates()` and the branches in `path()`.
 
 Safe to import: it reads files only when a function is called. It needs the standard library and
-hooks/git_reads.py, which `repo_name` imports on first use, and hooks/mail.py for a hosted-shaped link.
+hooks/git_reads.py, which `repo_name` imports on first use, and hooks/mail.py for the hosted page.
 """
 import contextlib
 import importlib
@@ -56,9 +57,10 @@ _LAYOUT_TEXT = None  # ((path, st_mtime_ns, st_size), text) of the last read of 
 
 
 def _reset():
-    """Forget the memo of the layout file's text, so the next read opens the file."""
+    """Forget the memos of the layout file's text and of the page marks, so the next read reads again."""
     global _LAYOUT_TEXT
     _LAYOUT_TEXT = None
+    _MARKS.clear()
 
 
 def _layout_key(path):
@@ -117,6 +119,7 @@ def _extras(root):
     return os.path.join(root, *layout().get("extras", "").split("/"))
 
 
+DUO_FOLDED, DUO_UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # the device ids of the two iPhone Duo poses
 ROLLED_OUT = "rolled-out"  # the extras key that marks a repo as rolled out to the layout
 
 
@@ -384,23 +387,70 @@ def is_waiting_page_url(root, url, any_form=False):
 
 
 def _names_hosted_page(root, url):
-    """True when `url` is https at the exact origin in the waiting entry's "hosted-origin" key, with path "/" and one
-    `addr` of repo/<owner>-<repo>, the page mail address of `root`. Other query fields and the fragment are ignored.
-    With no key, no URL matches. The URL is tested first, so only a hosted-shaped one reads the repo."""
+    """True when `url` is at the hosted origin, with path "/" and the one `addr` of `root`'s hosted page
+    (hosted_page). Other query fields and the fragment are ignored. A repo with no hosted page matches no URL. The URL is
+    tested first, so only one at the hosted origin reads the repo."""
     try:
         parts = urllib.parse.urlsplit(url)
         addr = urllib.parse.parse_qs(parts.query).get("addr")
     except ValueError:
         return False
-    if parts.scheme != "https" or parts.path != "/" or not addr:
+    if not addr or parts.path != "/" or not is_hosted_address(url):
         return False
+    page = hosted_page(root)
+    return page is not None and addr == urllib.parse.parse_qs(urllib.parse.urlsplit(page).query)["addr"]
+
+
+HOSTED_ORIGIN = "hosted-origin"  # the layout key: the one origin, as https://<host>, that serves the hosted page
+# A named copy of `const ORG` in skills/waiting-page/host/core.mjs, whose ORG_ADDR serves no other account; Python
+# cannot import the Worker.
+HOSTED_OWNER = "swlshiv"
+PAGE_MARK = "waiting/meta/page.json"  # on the record branch; `"hosted": true` says the repo has switched to the hosted page
+_MARKS = {}  # root -> the mark, so a process that asks twice starts git once
+ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
+
+
+def _hosted_origin():
+    """The layout's hosted origin when it has the form https://<host> (a lower-case host with a dot, nothing else),
+    else None."""
+    origin = layout().get(HOSTED_ORIGIN)
+    return origin if isinstance(origin, str) and ORIGIN.fullmatch(origin) else None
+
+
+def is_hosted_address(url):
+    """True when `url` is at the hosted origin. A string test: it says nothing about which repo's page it is."""
+    origin = _hosted_origin()
+    return bool(origin) and isinstance(url, str) and url.startswith(origin + "/")
+
+
+def hosted_page(root):
+    """The hosted address of `root`'s page, <origin>/?addr=repo/<owner>-<repo>, else None. It needs an origin of the
+    HOSTED_OWNER account, the default record branch (the Worker reads no other) and the mark read as exactly true. An
+    unread mark is never a hosted address."""
+    origin = _hosted_origin()
     try:
-        slug = _hooks_module("mail").repo_slug(root)
-    except (OSError, ValueError, ImportError):
-        return False
-    if not slug or addr != ["repo/" + slug]:
-        return False
-    return hosted_origin(root) == "https://" + parts.netloc
+        parts = _hooks_module("mail").repo_parts(root)
+        if not origin or not parts or parts[0].lower() != HOSTED_OWNER or record_branch(root) != DEFAULT_RECORD_BRANCH:
+            return None
+    except (OSError, ValueError, ImportError, LayoutError):
+        return None
+    if not _marked(root):
+        return None
+    return "%s/?addr=repo/%s-%s" % (origin, HOSTED_OWNER, parts[1])
+
+
+def _marked(root):
+    """True when PAGE_MARK on origin's record branch, as last fetched, holds `"hosted": true`. Cost: one `git show` per
+    root per process, stopped only on a hang (which writes its own temp files); no fetch, no other file written."""
+    if root not in _MARKS:
+        try:
+            done = _nowindow_run(["git", "-C", root, "show", "refs/remotes/origin/%s:%s" % (DEFAULT_RECORD_BRANCH, PAGE_MARK)],
+                                 capture_output=True, stdin=subprocess.DEVNULL)
+            found = json.loads(done.stdout.decode("utf-8")) if done.returncode == 0 else None
+            _MARKS[root] = isinstance(found, dict) and found.get("hosted") is True
+        except (OSError, ValueError, subprocess.SubprocessError, ImportError):
+            _MARKS[root] = False
+    return _MARKS[root]
 
 
 def names_a_registered_artifact(root, artifact):
@@ -416,8 +466,6 @@ def names_a_registered_artifact(root, artifact):
 
 ARTIFACTS = "artifacts"  # the extras key: the registry, a list of {id, role, links, collections, export}
 WAITING_ROLE = "waiting-page"  # the role of the registry entry that is the repo's waiting page
-HOSTED_ORIGIN = "hosted-origin"  # the waiting entry's optional key: the one origin, as https://<host>, that serves the page
-ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")  # the one form of a "hosted-origin" value
 ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")  # a slug of 32 characters or fewer, as a record slug is (git-slug-then-claim-number)
 ROLE = re.compile(r"[a-z0-9][a-z0-9-]*")
 COLLECTION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -458,23 +506,6 @@ def _links(found, where):
         seen.add(account)
         out.append({"account": account, "url": url})
     return out
-
-
-def _bad_origin(entry):
-    """True when `entry` holds a "hosted-origin" that is neither null nor https://<host>."""
-    origin = entry.get(HOSTED_ORIGIN)
-    return origin is not None and not (isinstance(origin, str) and ORIGIN.fullmatch(origin))
-
-
-def hosted_origin_errors(root):
-    """One line for the waiting entry of `root`'s extras file whose "hosted-origin" is not https://<host>, else [].
-    Every other reader takes such a value as unset, so the registry lint is where a person learns of it.
-    LayoutError as artifacts(root)."""
-    artifacts(root)  # the entries are objects with an id once this passes
-    return ["%s: %s entry %d (id %s) hosted-origin %r is not https://<host> (a lowercase host, no port, path or"
-            " trailing slash)" % (_extras(root), ARTIFACTS, number, item["id"], item[HOSTED_ORIGIN])
-            for number, item in enumerate(_repo_keys(root).get(ARTIFACTS) or [], 1)
-            if item["role"] == WAITING_ROLE and _bad_origin(item)]
 
 
 def _registry(root, found, where):
@@ -528,8 +559,6 @@ def _registry(root, found, where):
                 raise LayoutError("%s: %s (id %s) export is not a path" % (where, label, entry_id))
             target = _safe(target, "%s: %s (id %s) export" % (where, label, entry_id)).strip("/")
         entry = dict(item, links=links, collections=list(names), export=target)
-        if role == WAITING_ROLE and _bad_origin(item):  # read as unset, so a typo never stops a hook's read
-            del entry[HOSTED_ORIGIN]
         out.append(entry)
     if sum(1 for e in out if e["role"] == WAITING_ROLE) > 1:
         raise LayoutError("%s: %s holds more than one entry with the role %s" % (where, ARTIFACTS, WAITING_ROLE))
@@ -596,17 +625,6 @@ def _page_in(root, keys, where):
             return entry["links"]
     found = keys.get(WAITING_PAGE)
     return [] if found is None else [{"account": "", "url": _artifact_link(found, where)}]
-
-
-def _hosted_origin_in(root, keys, where):
-    """The "hosted-origin" value of the waiting-page registry entry in the extras dict `keys`, else None."""
-    return next((entry.get(HOSTED_ORIGIN) for entry in _registry(root, keys.get(ARTIFACTS), where)
-                 if entry["role"] == WAITING_ROLE), None)
-
-
-def hosted_origin(root):
-    """The "hosted-origin" value of `root`'s waiting page, None when it has none or a malformed one."""
-    return _from_page_extras(root, _hosted_origin_in, None)
 
 
 def _from_page_extras(root, read, none):
@@ -697,12 +715,16 @@ def link_for_account(links, account):
     return next((link["url"] for link in links if link["account"] == account), None)
 
 
-def waiting_page(root, account=None):
-    """The URL of the waiting page of `root` (skill waiting-page): the link of `account` in the registry entry whose
-    role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
+def waiting_page(root, account=None, hosted=True):
+    """The URL of the waiting page of `root` (skill waiting-page): its hosted address when it has one (hosted_page),
+    else the link of `account` in the registry entry whose role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
     `account` it is the link of this session's account (session_account()), else the first link. Read from the extras file,
     mark or not; see _page_links for a checkout with none.
-    "unknown" when the repo has no page: a repo with no page is not an error."""
+    "unknown" when the repo has no page: a repo with no page is not an error. `hosted=False` leaves the hosted address
+    out and reads no page mark, for a caller that asks hosted_page only once it has something to say."""
+    address = hosted_page(root) if hosted else None
+    if address:
+        return address
     links = _page_links(root)
     if not links:
         return "unknown"
@@ -861,6 +883,18 @@ def devices(root):
     return [dict(table[item], id=item) for item in listed]
 
 
+PRIVACY_SLOT = "{privacy-stance}"  # an act that is this slot reads as the "privacy-stance" line, so each level holds no copy
+
+
+def privacy_stance():
+    """The owner's stance on what is private, one line: the "privacy-stance" key of lint/layout.json, its one home (decision
+    public-paths-no-scrub). Each caution level prints it, and hooks/privacy_stance.py judges by it."""
+    line = layout().get("privacy-stance")
+    if not isinstance(line, str) or not line.strip():
+        raise LayoutError("%s: no privacy-stance line" % LAYOUT_FILE)
+    return line
+
+
 def caution(root):
     """{level, facts, acts} for the repo at `root`: its "caution" key, else the level its "visibility"
     key maps to. A missing, non-string, "default" or unmapped visibility resolves to the layout's default,
@@ -872,7 +906,8 @@ def caution(root):
         if level not in layout().get("cautions", {}):
             raise LayoutError("%s: visibility-caution maps to no caution level" % LAYOUT_FILE)
     found = layout()["cautions"][level]
-    return {"level": level, "facts": list(found["facts"]), "acts": list(found["acts"])}
+    acts = [privacy_stance() if act == PRIVACY_SLOT else act for act in found["acts"]]
+    return {"level": level, "facts": list(found["facts"]), "acts": acts}
 
 
 def describe_devices(root):

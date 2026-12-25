@@ -66,7 +66,6 @@ import os
 import re
 import inspect
 import shutil
-import subprocess
 import sys
 from unittest import mock
 
@@ -81,6 +80,7 @@ RUN_FOLDER = tcj.ROOT
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(RUN_FOLDER, "config")
 check, FAILED = tcj.check, tcj.FAILED
 
+import _nowindow  # noqa: E402
 import guard  # noqa: E402
 # The pointer is patched by name, not imported: an import line here lists this suite for hooks/guard_pointer.py.
 POINTER_CHECKOUT = "guard_pointer.pointer_checkout"  # the ruled-store cases' patch target
@@ -124,6 +124,10 @@ OLD_WIDENS_CARD = "uniform ruling (t18)"
 # Waiting item 92 as the writer sent it (Oct 30): a decision with a Goal line and no Problem line, no Based
 # on line, and a widening option 'b' not marked widens. It holds no personal data.
 ITEM92 = json.loads(r'''{"added":"2026-11-01T09:00:00-06:00","n":928,"kind":"decision","title":"Let the batch runner merge each batch on its own?","context":"Goal: the batch runner merges each batch with no help from the coordinator or you. Today auto mode refuses the runner's `merge --role batch-runner` (03:04 CDT, main d545baf4): the cloud allow rules from #841 cover only `merge N --confirm`. The lane that would widen them was refused as a change to the sessions' own rules, so it needs your word. Asked in chat 03:05 CDT, no answer. Task home: docs/todo.md line fb-0303-1 (#845).","options":[{"gain":"No new form on the shared allow list.","how":"The coordinator merges each batch the runner builds.","key":"a","label":"Keep it as is","lose":"Each batch waits until the coordinator wakes."},{"gain":"The runner merges alone, so batches land sooner.","how":"Lane merge-role-allow adds `merge --role` to the auto-mode allow list, for the coordinator and batch-runner tiers only.","key":"b","label":"Allow merge --role","lose":"A second merge form on the shared allow list, against your one-form ruling (t18)."}],"pick":"a","why":"Your 16:54 CDT ruling (no owner step per merge) holds either way; a keeps the allow list to one form.","status":"open"}''')
+
+# Item 92 predates the loss source rule; each option gets a source, so only the rule a case names judges it.
+for _option in ITEM92["options"]:
+    _option["source"] = tcj.LOSS_SOURCE
 
 # The form lines of the rewrite. Item 92's subject, in the owner's terms; no web marker, no press verb.
 GOAL = "Goal: the batch runner merges each batch with no help from the coordinator or you."
@@ -186,6 +190,13 @@ def chat_box(options=None, recommended=True, **over):
         options = [dict(o) for o in options]
         options[0]["label"] = options[0]["label"] + " (Recommended)"
     return tcj.good_box(options=options, **{k: v for k, v in over.items() if k in LINE_KEYS})
+
+
+def add_to_description(option, text="https://github.com/shivinate7/home/pull/374"):
+    """Put `text` (a URL by default) in a chat option's description, ahead of its Source, which stays last."""
+    desc = option["description"]
+    assert tcj.SOURCE_TAIL in desc, desc
+    option["description"] = desc.replace(tcj.SOURCE_TAIL, " " + text + tcj.SOURCE_TAIL)
 
 
 def entry_of(data, **extra):
@@ -362,8 +373,8 @@ for _stake in OWNER_STAKES:
 
 # An option's Gain and Lose text, on the page (its how, gain and lose) or in a chat description. A row gives both
 # surfaces, and None where a surface has no such text. page_pair edits ITEM92's two options; chat_pair makes two chat options.
-GAIN_LOSE_A = "Gain: the change lands today. Lose: nobody reads it first."
-GAIN_LOSE_B = "Gain: a reviewer reads it first. Lose: the change lands a day later."
+GAIN_LOSE_A = "Gain: the change lands today. Lose: nobody reads it first." + tcj.SOURCE_TAIL
+GAIN_LOSE_B = "Gain: a reviewer reads it first. Lose: the change lands a day later." + tcj.SOURCE_TAIL
 
 
 def page_pair(first=None, second=None):
@@ -382,13 +393,13 @@ OPTION_VARIANTS = [
     ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
      chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
     ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),
-     chat_pair("Gain: the change lands today. It lands first. Lose: nobody reads it first.", GAIN_LOSE_B),
+     chat_pair("Gain: the change lands today. It lands first. Lose: nobody reads it first." + tcj.SOURCE_TAIL, GAIN_LOSE_B),
      (FORM_RULE, "gain")),
     ("an option's lose with two sentences", page_pair(second={"lose": "The change lands a day later. Nobody sees it."}),
-     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. Nobody sees it."),
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. Nobody sees it." + tcj.SOURCE_TAIL),
      (FORM_RULE, "lose")),
     ("a chat option's widening mark sentence after its Lose text passes", None,
-     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. " + WIDE + "."), None),
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. " + WIDE + "." + tcj.SOURCE_TAIL), None),
 ]
 
 # Page item rows that set one field or the lines of the context (page_item keywords).
@@ -515,14 +526,105 @@ def case_options_state_gain_and_loss():
     def chat_empty_lose(options):
         options[1]["description"] = "Gain: a reviewer reads it first. Lose:"
 
+    def chat_source_for_loss(options):
+        options[1]["description"] = "Gain: a reviewer reads it first. Lose:" + tcj.SOURCE_TAIL
+
     for name, page_edit, chat_edit, fragment in (
             ("an option with no loss", no_lose, chat_no_lose, "lose"),
             ("an option with no gain", no_gain, chat_no_gain, "gain"),
             ("an option with an empty loss", empty_lose, chat_empty_lose, "lose")):
         page(name + " is refused, naming it", "set", entry_of(page_options(page_edit)), (FORM_RULE, fragment))
         chat(name + " is refused, naming it", chat_options(chat_edit), (FORM_RULE, fragment))
+    chat("a Source right after an empty Lose: is no loss, and the box is refused, naming it",
+         chat_options(chat_source_for_loss), (FORM_RULE, "has no lose"))
     page("every option with a gain and a loss passes", "set", entry_of(page_item()), None)
     chat("every option with a gain and a loss passes", tcj.good_box(), None)
+
+
+# ------------------------------------------------------------------ each loss names its source
+
+# Decision question-form: each loss names its source (a file, test or dated
+# measurement), or says unmeasured plus what was checked and why that gave no answer. Gains stay unchecked. A page
+# option holds it in `source`; a chat description holds `Source: <source>` after its `Lose:`.
+SOURCE_FORMS = [
+    ("a path:line", tcj.LOSS_SOURCE),
+    ("a file path with no line", "hooks/question_form.py"),
+    ("a test name", "hooks/test_question_form.py::case_item_92"),
+    ("a dated measurement", "(measured 2026-12-24, a script over the open items found 55 losses)"),
+    ("unmeasured with what was checked and why", "unmeasured: checked the open items for a time; none records one"),
+]
+# (name, source). None is no source at all.
+NOT_SOURCES = [
+    ("no source", None),
+    ("an empty source", ""),
+    ("a bare unmeasured", "unmeasured"),
+    ("unmeasured with no why", "unmeasured: checked the open items"),
+    ("unmeasured with an empty why", "unmeasured: checked the open items;"),
+    ("unmeasured with nothing named as checked", "unmeasured: checked ; no record holds a time"),
+    ("unmeasured that checked nothing", "unmeasured: checked nothing; no record holds a time"),
+    ("a measurement with no date", "(measured, a script over the open items)"),
+    ("a measurement with a date that is no date", "(measured 2026-13-40, a script over the open items)"),
+    ("a placeholder", "<source>"),
+    ("the unmeasured template copied", "unmeasured: checked <what>; <why no answer>"),
+    ("an opinion", "I am fairly sure of it"),
+]
+CHAT_LOSS = "Gain: a reviewer reads it first. Lose: the change lands a day later."
+
+
+def sourced_options(source):
+    """Item 92's two page options, the second one's loss with `source`, or with none when `source` is None."""
+    options = copy.deepcopy(ITEM92["options"])
+    if source is None:
+        options[1].pop("source", None)
+    else:
+        options[1]["source"] = source
+    return options
+
+
+def sourced_box(source, after=""):
+    """A chat box whose second option's loss has `source` (no Source at all when None), then `after`."""
+    options = tcj.good_options()
+    options[1]["description"] = CHAT_LOSS + ("" if source is None else " Source: " + source) + after
+    return chat_box(options=options)
+
+
+def case_loss_names_its_source():
+    for name, source in SOURCE_FORMS:
+        sentence_page("a loss with %s passes" % name, sentence_item(options=sourced_options(source)), None)
+        chat("a loss with %s passes" % name, sourced_box(source), None)
+    for name, source in NOT_SOURCES:
+        sentence_page("a loss with %s is refused, naming the source" % name,
+                      sentence_item(options=sourced_options(source)), (FORM_RULE, "source"))
+        chat("a loss with %s is refused, naming the source" % name, sourced_box(source), (FORM_RULE, "source"))
+    reason = str(getattr(question_form, "FORM_REASON", ""))
+    check("the form refusal's reason says how to write a loss's source", all(
+        word in reason for word in ("Source:", "unmeasured: checked", "(measured")), reason)
+
+
+def case_loss_source_where_it_is_judged():
+    bare = sourced_options(None)
+    page("a closed item with a loss that names no source passes", "set",
+         entry_of(sentence_item(options=bare, status="closed")), None)
+    page("a set added before the source cutoff with a loss that names no source passes", "set",
+         entry_of(page_item(options=bare)), None)
+    unadded = sentence_item(options=bare)
+    unadded.pop("added")
+    sentence_page("a set with no added and a loss that names no source is refused", unadded, (FORM_RULE, "source"))
+    for name, extra in (("of kind decision", {"kind": "decision"}), ("with no kind", {})):
+        page("an update %s that carries options with a loss that names no source is refused" % name, "update",
+             entry_of(tcj.with_frozen_fields(dict(extra, options=sourced_options(None)))), (FORM_RULE, "source"))
+
+
+def case_loss_source_is_not_judged_as_prose():
+    # The source is a citation, not text the owner reads as a sentence or presses, so no prose check reads it.
+    pointer = "unmeasured: checked item 1014 for a count; it holds none"
+    sentence_page("a source that names item 1014 with no gloss passes",
+                  sentence_item(options=sourced_options(pointer)), None)
+    chat("a source that names item 1014 with no gloss passes", sourced_box(pointer), None)
+    chat("a source that says how to press Merge in GitHub is no press on the owner",
+         sourced_box("unmeasured: checked how long to press Merge in GitHub; the page shows no time"), None)
+    chat("a widening mark after a source passes, on an option that is not recommended",
+         sourced_box("unmeasured: checked the open items; none records a time", after=". " + WIDE + "."), None)
 
 
 # ------------------------------------------------------------------ older rules, one home
@@ -958,29 +1060,29 @@ def case_chat_boxes():
     wide = WIDE + "."
     options = tcj.good_options()
     options[0] = {"label": "Allow the second form (Recommended)",
-                  "description": "Gain: it lands today. Lose: two forms stay. " + wide}
+                  "description": "Gain: it lands today. Lose: two forms stay. " + wide + tcj.SOURCE_TAIL}
     chat("a t18-marked option in the description, labelled Recommended, is refused as uniform-pick",
          tcj.good_box(options=options), ("uniform-pick", None))
     options[0] = {"label": "Allow the second form, " + wide.rstrip(".") + " (Recommended)",
-                  "description": "Gain: it lands today. Lose: two forms stay."}
+                  "description": "Gain: it lands today. Lose: two forms stay." + tcj.SOURCE_TAIL}
     chat("a t18-marked option in the label, labelled Recommended, is refused as uniform-pick",
          tcj.good_box(options=options), ("uniform-pick", None))
     options = [{"label": "Allow the second form",
-                "description": "Gain: it lands today. Lose: two forms stay. " + wide},
-               {"label": "Keep one form (Recommended)", "description": "Gain: one form stays. Lose: it waits."}]
+                "description": "Gain: it lands today. Lose: two forms stay. " + wide + tcj.SOURCE_TAIL},
+               {"label": "Keep one form (Recommended)", "description": "Gain: one form stays. Lose: it waits." + tcj.SOURCE_TAIL}]
     chat("a t18-marked option that is not Recommended passes beside a Recommended one",
          tcj.good_box(options=options), None)
 
     options = tcj.good_options()
-    options[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first."}
+    options[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first." + tcj.SOURCE_TAIL}
     chat("a press in GitHub with no url in the option's description is refused as press-link",
          tcj.good_box(options=options), ("press-link", None))
-    options[1]["description"] += " https://github.com/shivinate7/home/pull/374"
+    add_to_description(options[1])
     chat("a press in GitHub with an https url in the option's description passes",
          tcj.good_box(options=options), None)
     options = tcj.good_options()
-    options[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first."}
-    options[0]["description"] += " https://github.com/shivinate7/home/pull/374"
+    options[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first." + tcj.SOURCE_TAIL}
+    add_to_description(options[0])
     chat("a url on another option does not stand in for the one that presses", tcj.good_box(options=options),
          ("press-link", None))
 
@@ -1122,19 +1224,19 @@ def case_session_press_needs_no_link():
          entry_of(page_item(options=[dict(session, how="After the pick, the session merges PR #374."), keep])), None)
     chat("a press the session makes after the pick, with no url, passes",
          chat_box(options=[{"label": "Merge PR #374", "description": "The session merges PR #374 after your pick. "
-                                                                    "Gain: it lands at once. Lose: nobody reads it first."},
-                           {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]),
+                                                                    "Gain: it lands at once. Lose: nobody reads it first." + tcj.SOURCE_TAIL},
+                           {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + tcj.SOURCE_TAIL}]),
          None)
     chat("an owner press of Merge PR #374 in GitHub, with no url, is refused as press-link",
          chat_box(options=[{"label": "Merge PR #374", "description": "Press Merge in GitHub. Gain: it lands at once. "
-                                                                    "Lose: nobody reads it first."},
-                           {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]),
+                                                                    "Lose: nobody reads it first." + tcj.SOURCE_TAIL},
+                           {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + tcj.SOURCE_TAIL}]),
          ("press-link", None))
     # Decision act-in-place: a session clause that names the owner, or a press set off by a colon, dash,
     # parenthesis, `but` or `so`, is no session act. The press in it is the owner's and needs a link.
     def chat_of(option):
         return {"label": option["label"],
-                "description": "%s Gain: %s Lose: %s" % (option["how"], option["gain"], option["lose"])}
+                "description": "%s Gain: %s Lose: %s" % (option["how"], option["gain"], option["lose"]) + tcj.SOURCE_TAIL}
 
     for how in HIDDEN_OWNER_PRESS:
         page("a session clause that hides an owner press, %r, with no link, is refused as press-link" % how, "set",
@@ -1203,13 +1305,13 @@ def case_claude_own_merge_needs_no_link():
               "gain": "One batch lands at once.", "lose": "A second CI run."}
     keep = {"key": "b", "label": "Hold it", "how": "Do nothing yet.", "gain": "A reviewer reads it first.",
             "lose": "The change lands a day later."}
-    hold = {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}
+    hold = {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + tcj.SOURCE_TAIL}
     page("Claude's own merge after the pick, with no link, passes", "set",
          entry_of(page_item(options=[claude, keep])), None)
     chat("Claude's own merge after the pick, with no url, passes",
          chat_box(options=[{"label": "Merge the lane PRs into one batch.",
                             "description": "Claude merges them after your pick. Gain: one batch lands at once. "
-                                           "Lose: a second CI run."}, hold]),
+                                           "Lose: a second CI run." + tcj.SOURCE_TAIL}, hold]),
          None)
     # Claude asking the owner to press is the owner's press, however the clause starts with Claude, and however
     # an adverb, "to", "please" or "for a click" stands between the owner's name and the act.
@@ -1226,7 +1328,7 @@ def case_claude_own_merge_needs_no_link():
              entry_of(page_item(options=[dict(claude, how=how), keep])), ("press-link", None))
         chat("%r, with no url, is refused as press-link" % how,
              chat_box(options=[{"label": claude["label"],
-                                "description": "%s Gain: one batch lands at once. Lose: a second CI run." % how},
+                                "description": "%s Gain: one batch lands at once. Lose: a second CI run." % how + tcj.SOURCE_TAIL},
                                hold]),
              ("press-link", None))
     page("a label that clicks Merge on GitHub, with Claude's merge as the how, is refused as press-link", "set",
@@ -1234,7 +1336,7 @@ def case_claude_own_merge_needs_no_link():
     chat("a label that clicks Merge on GitHub, with Claude's merge in the description, is refused as press-link",
          chat_box(options=[{"label": "Click Merge on GitHub.",
                             "description": "Claude merges them after your pick. Gain: one batch lands at once. "
-                                           "Lose: a second CI run."}, hold]),
+                                           "Lose: a second CI run." + tcj.SOURCE_TAIL}, hold]),
          ("press-link", None))
 
 
@@ -1244,15 +1346,15 @@ def case_chat_press_scan_skips_gain_and_lose():
     # The page scans an option's label and how; the chat scan reads the label and the description without
     # its Gain and Lose text, which says what the pick does to the owner and is no instruction to press.
     keep = tcj.good_options()[1]
-    options = [{"label": "Go ahead (Recommended)", "description": "Gain: merge the pull request today. Lose: nothing."},
+    options = [{"label": "Go ahead (Recommended)", "description": "Gain: merge the pull request today. Lose: nothing." + tcj.SOURCE_TAIL},
                keep]
     chat("a Gain that says merge the pull request is no press", tcj.good_box(options=options), None)
-    options[0]["description"] = "Gain: it lands today. Lose: click the button once more on GitHub."
+    options[0]["description"] = "Gain: it lands today. Lose: click the button once more on GitHub." + tcj.SOURCE_TAIL
     chat("a Lose that says click on GitHub is no press", tcj.good_box(options=options), None)
-    options[0]["description"] = "Press Merge on the pull request in GitHub. Gain: it lands today. Lose: nothing."
+    options[0]["description"] = "Press Merge on the pull request in GitHub. Gain: it lands today. Lose: nothing." + tcj.SOURCE_TAIL
     chat("a press in the how-text with no url still refuses as press-link", tcj.good_box(options=options),
          ("press-link", None))
-    options[0]["description"] += " https://github.com/shivinate7/home/pull/374"
+    add_to_description(options[0])
     chat("a press in the how-text with an https url passes", tcj.good_box(options=options), None)
 
 
@@ -1277,9 +1379,9 @@ def case_chat_reasons_name_a_remedy_and_no_page_field():
         check("chat reasons: the %s reason names its remedy" % rule, not missing, missing)
     options = tcj.good_options()
     options[0] = {"label": "Allow the second form (Recommended)",
-                  "description": "Gain: it lands today. Lose: two forms stay. " + WIDE + "."}
+                  "description": "Gain: it lands today. Lose: two forms stay. " + WIDE + "." + tcj.SOURCE_TAIL}
     press = tcj.good_options()
-    press[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first."}
+    press[1] = {"label": "Press Merge in GitHub", "description": "Gain: it lands at once. Lose: nobody reads it first." + tcj.SOURCE_TAIL}
     for name, box in (("a missing Problem line", tcj.good_box(problem=None)),
                       ("a stake outside the set", tcj.good_box(problem="Problem (internals): which job runs it")),
                       ("a Recommended widening option", tcj.good_box(options=options)),
@@ -1949,7 +2051,7 @@ def case_departs_missing():
     page("an update that carries kind decision and a context with the line passes", "update",
          entry_of({"kind": "decision", "context": form_text()}), None)
     options = tcj.good_options()
-    options[0]["description"] += " " + DEPARTS
+    add_to_description(options[0], DEPARTS)
     chat("a Departs from line in an option's description, not the question, is refused",
          chat_box(options=options, departs=None), DEPARTS_REFUSAL)
 
@@ -2011,12 +2113,12 @@ def case_departs_str_replace():
 def case_departs_ids_and_order():
     # The older rules and the form keep their ids: the question-departs check runs after them.
     wide = [dict(tcj.good_options()[0], label="Allow the second form (Recommended)",
-                 description="Gain: it lands today. Lose: two forms stay. " + WIDE + "."),
+                 description="Gain: it lands today. Lose: two forms stay. " + WIDE + "." + tcj.SOURCE_TAIL),
             tcj.good_options()[1]]
     chat("a widening recommended option with no Departs from line is refused as uniform-pick",
          chat_box(options=wide, departs=None), ("uniform-pick", None))
     options = tcj.good_options()
-    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later."}
+    options[1] = {"label": "Hold it", "description": "Lose: the change lands a day later." + tcj.SOURCE_TAIL}
     chat("a box with no Departs from line and an option with no gain is refused as question-form",
          chat_box(options=options, departs=None), (FORM_RULE, "gain"))
     page("a decision with no Goal and no Departs from line is refused as question-form", "set",
@@ -2179,7 +2281,7 @@ def case_call_judge():
           tcj.detail(r))
     options = tcj.good_options()
     options[0] = {"label": "Allow the second form (Recommended)",
-                  "description": "Gain: it lands today. Lose: two forms stay. " + WIDE + "."}
+                  "description": "Gain: it lands today. Lose: two forms stay. " + WIDE + "." + tcj.SOURCE_TAIL}
     r = tcj.run_hook(tcj.question_input(box=tcj.good_box(options=options)), answer=tcj.ALLOW)
     check("call_judge: a Recommended option that goes against the uniform ruling is refused as uniform-pick",
           r.code == 0 and "uniform-pick" in r.reason() and r.log.count("\tdeny\tuniform-pick\t") == 1
@@ -4598,19 +4700,20 @@ def case_cross_repo_writer_guard_path():
                    guard_refusal(writer_input(owner="coordinator"), CLOUD_LANE), refused=True)
 
 
-HOSTED_ORIGIN_VALUE = "https://waiting.made-up.workers.dev"
-
-
-def hosted_origin_repo(label, origin):
-    """A page checkout with a registry whose waiting entry holds "hosted-origin" `origin` (None writes no key), and
-    whose lease/triage another session holds."""
-    repo = tcj.make_repo("page-hosted-" + label)
-    entry = {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": PAGE_URL}]}
-    if origin is not None:
-        entry["hosted-origin"] = origin
-    with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"kinds": {}, "artifacts": [entry]}, handle)
+def mark_repo(label, hosted):
+    """A page checkout with origin tcj.PAGE_ORIGIN_URL whose lease/triage another session holds. With `hosted`, its
+    origin/roadmap holds `hosted: true` in waiting/meta/page.json."""
+    repo = tcj.make_repo("page-mark-" + label)
     tcj.hold_page_lease(repo, OTHER_SESSION, origin=tcj.PAGE_ORIGIN_URL)
+    if hosted:
+        tcj.git(repo, "checkout", "-q", "-b", "roadmap")
+        os.makedirs(os.path.join(repo, "waiting", "meta"))
+        with open(os.path.join(repo, "waiting", "meta", "page.json"), "w", encoding="utf-8") as handle:
+            json.dump({"hosted": True}, handle)
+        tcj.git(repo, "add", "waiting")
+        tcj.git(repo, "commit", "-q", "-m", "page mark")
+        tcj.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")
+        tcj.git(repo, "checkout", "-q", "-")
     return repo
 
 
@@ -4621,31 +4724,38 @@ def guard_process(repo, tool_name, tool_input):
                "tool_input": tool_input}
     env = dict(os.environ, CLAUDE_CONFIG_DIR=repo + "-config")
     env.pop(LANE_ENV, None)
-    done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
-                          input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=repo, timeout=120)
-    text = done.stdout.strip()
+    with _nowindow.temp_file(json.dumps(payload).encode("utf-8")) as feed:
+        _, out, stopped = _nowindow.run_until_hang(
+            [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
+            env=env, cwd=repo, stdin=feed)
+    check("guard.py ends with no hang on a %s call" % tool_name, not stopped, stopped)
+    text = out.strip()
     if not text:
         return None
     found = json.loads(text.splitlines()[-1]).get("hookSpecificOutput", {})
     return found.get("permissionDecisionReason") if found.get("permissionDecision") == "deny" else None
 
 
-def case_malformed_hosted_origin_keeps_the_page_guards():
-    """A "hosted-origin" that is not https://<host> switches no guard off: a page write by a session without
-    lease/triage and a thread reply on the page are both refused, as with no key and with the good value. Control: a
-    write to another artifact passes."""
+def case_a_marked_repo_keeps_the_page_guards():
+    """The hosted mark switches no guard off: a page write by a session without lease/triage and a thread reply on the
+    page's claude.ai link are refused with the mark as without it. A marked repo's hosted address is the page too.
+    Control: a write to another artifact passes."""
+    import layout  # lint/layout.py, the one home of the hosted origin
+    hosted = layout.layout()["hosted-origin"] + "/?addr=repo/swlshiv-claude-settings"
     write = {"action": "set", "url": PAGE_URL, "collection": "items", "doc_id": DOC, "data": {"n": 1, "title": "t"}}
     reply = {"action": "reply", "url": PAGE_URL, "thread_id": "th1", "text": "ok"}
-    for label, origin in (("none", None), ("good", HOSTED_ORIGIN_VALUE), ("slash", HOSTED_ORIGIN_VALUE + "/"),
-                          ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED_ORIGIN_VALUE + ":8443")):
-        repo = hosted_origin_repo(label, origin)
+    for label, marked in (("unmarked", False), ("marked", True)):
+        repo = mark_repo(label, marked)
         for tool, tool_input, rule in (("ArtifactData", write, "page-writer-only"),
                                        ("ArtifactComments", reply, "page-thread-reply")):
             got = guard_process(repo, tool, tool_input)
-            check("hosted-origin %s: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
+            check("%s repo: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
                   "got %r" % (got,))
+        got = guard_process(repo, "ArtifactData", dict(write, url=hosted))
+        check("%s repo: a write at the hosted address is a page write only when marked" % label,
+              (got is not None and "page-writer-only" in got) == marked, "got %r" % (got,))
         got = guard_process(repo, "ArtifactData", dict(write, url="https://claude.ai/artifact/unlisted9"))
-        check("control, hosted-origin %s: a write to another artifact passes" % label, got is None, "got %r" % (got,))
+        check("control, %s repo: a write to another artifact passes" % label, got is None, "got %r" % (got,))
 
 
 def case_cross_repo_writer_page_item_hit():
@@ -4701,24 +4811,39 @@ def case_cross_repo_update_checked_with_needs_repo():
           {"repo": PAGE_REPO_NAME, "checked_with": CHECKED}, PAGE_REPO_NAME)
 
 
-# ------------------------------------------------------- checked_with is a session id, never a local desktop id
+# ------------------------------------------------------- checked_with may be the other repo's local desktop session
 #
-# A local desktop writer's id is `local_<uuid>`. The cross-repo check reads `checked_with` by the session shape only
-# (own_session's session id pattern, one home), so a bare local id is refused as main refuses it. The controls pass a
-# session-shaped id at both surfaces, so the refusal is the id's shape and not the decision.
+# The decision names that repo's owner's-computer session as a checker, and a local desktop session's id is
+# `local_<uuid>` (own_session's one home of the shapes). The full id passes. A short or wordy `local_` value, the
+# writer's own local id (env CLAUDE_CODE_HOST_SESSION_ID) and the id in the item's `owner` are refused.
 LOCAL_CHECKED = "local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # a made-up local desktop id, bare: no prefix, no suffix
+LOCAL_WRITER = "local_9f8e7d6c-5b4a-4938-8271-605f4e3d2c1b"  # another one: the session that files the item
+LOCAL_NOT_IDS = (("short", "local_0a1b2c3d"), ("prefix alone", "local_"), ("a word", "local_triage"),
+                 ("one digit short", LOCAL_CHECKED[:-1]), ("a file name", LOCAL_CHECKED + ".json"),
+                 ("words around it", "triage " + LOCAL_CHECKED), ("empty", ""))
+HOST_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop app's own id of a local session
 
 
-def case_cross_repo_checked_with_local_id_refused():
-    """(xxii) A bare local desktop id as `checked_with` is refused, and the reason names `checked_with`. The two
-    session-shaped controls pass on both surfaces, so the refusal comes from the id's shape alone."""
-    cross("(xxii) bare local id as checked_with", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME,
-          ("checked_with",))
-    at_page("(xxii) bare local id as checked_with", "set", ma144_write(checked=LOCAL_CHECKED),
-            tcj.origin_page_repo(), ("checked_with",))
-    cross("(xxii control) session-shaped checked_with passes", "set", ma144(checked=CHECKED), PAGE_REPO_NAME)
-    at_page("(xxii control) session-shaped checked_with passes", "set", ma144_write(checked=CHECKED),
+def case_cross_repo_checked_with_local_id():
+    """(xxii) A full local desktop id as `checked_with` passes on another repo's decision. Every other `local_` value,
+    the id in the item's `owner` and the writer's own local id are refused, naming `checked_with`."""
+    cross("(xxii) full local id as checked_with passes", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME)
+    at_page("(xxii) full local id as checked_with passes", "set", ma144_write(checked=LOCAL_CHECKED),
             tcj.origin_page_repo())
+    for label, value in LOCAL_NOT_IDS:
+        cross("(xxii) checked_with %s is refused" % label, "set", ma144(checked=value), PAGE_REPO_NAME,
+              ("checked_with",))
+    at_page("(xxii) short local id is refused", "set", ma144_write(checked="local_0a1b2c3d"),
+            tcj.origin_page_repo(), ("checked_with",))
+    cross("(xxii) checked_with is the local id in owner", "set",
+          ma144(checked=LOCAL_CHECKED, owner="triage (%s)" % LOCAL_CHECKED), PAGE_REPO_NAME, ("checked_with",))
+    cross_as_writer("(xxii) checked_with is the local writer's own id", ma144(checked=LOCAL_WRITER, owner="coordinator"),
+                    LOCAL_WRITER, ("checked_with",))
+    with mock.patch.dict(os.environ, {HOST_ENV: LOCAL_WRITER}):
+        writer_verdict("(xxii) guard: checked_with is this local session's own id",
+                       guard_refusal(writer_input(checked=LOCAL_WRITER, owner="coordinator"), None), refused=True)
+        writer_verdict("(xxii control) guard: a local session, checked_with another local id",
+                       guard_refusal(writer_input(checked=LOCAL_CHECKED, owner="coordinator"), None), refused=False)
 
 
 # ------------------------------------------------------- judged_item_writes reads a file_path at the payload cwd
@@ -6192,8 +6317,8 @@ PAST_CUTOFF = "2026-12-13T00:01:00-06:00"  # 00:01 CST Dec 13, after POINTER_FRO
 BEFORE_CUTOFF = "2026-12-12T23:59:00-06:00"  # 23:59 CST Dec 12, before it
 BARE_LINE = "See item 92 for the ruling it rests on."
 GLOSSED_LINE = "See item 92 (the form ruling) for the ruling it rests on."
-CHAT_PLAIN_OPTIONS = [{"label": "Ship it", "description": "Gain: the change lands today. Lose: nobody reads it first."},
-                      {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+CHAT_PLAIN_OPTIONS = [{"label": "Ship it", "description": "Gain: the change lands today. Lose: nobody reads it first." + tcj.SOURCE_TAIL},
+                      {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later." + tcj.SOURCE_TAIL}]
 
 
 def placed_page(tail="", **over):
@@ -6260,7 +6385,9 @@ def case_sentence_opening_pointer_with_plain_words_passes():
 def main():
     names = sys.argv[1:]
     ran = 0
-    for case in (case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
+    for case in (case_loss_names_its_source, case_loss_source_where_it_is_judged,
+                 case_loss_source_is_not_judged_as_prose,
+                 case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
                  case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused,
                  case_page_pointer_exemptions_and_fields_read, case_sentence_opening_pointer_with_plain_words_passes,
                  case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
@@ -6385,9 +6512,9 @@ def main():
                  case_cross_repo_str_replace_on_repo_and_checked_with, case_cross_repo_required_when_page_repo_unknown,
                  case_cross_repo_malformed_repo_is_a_format_refusal, case_cross_repo_malformed_repo_controls,
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
-                 case_cross_repo_writer_guard_path, case_malformed_hosted_origin_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
+                 case_cross_repo_writer_guard_path, case_a_marked_repo_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
-                 case_cross_repo_checked_with_local_id_refused,
+                 case_cross_repo_checked_with_local_id,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
                  case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
                  case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,

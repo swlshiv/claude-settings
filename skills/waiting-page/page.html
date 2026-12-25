@@ -468,6 +468,14 @@ mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: u
 .receipt .line .changebtn { grid-column: 3; grid-row: 1; }
 .receipt .line:has(.read) .changebtn { grid-row: 1 / span 2; }
 .receipt .line b { overflow-wrap: anywhere; color: var(--good); }
+/* On a phone the age words run under Change, so the longer words of a failed read do not wrap onto another line. */
+@media (max-width: 520px) {
+  .receipt .line .read[data-age] { grid-column: 2 / -1; }
+  /* Change keeps its 44px tap height and gives it up in the layout, so the words sit under the choice. */
+  .receipt .line:has([data-age]) .changebtn { grid-row: 1; margin-block: -11px; }
+  .receipt .line:has([data-age]) .changebtn:focus-visible { outline-offset: -9px; }
+  .astate:has([data-age]), .msgrow.await:has([data-age]) > span { min-height: 2lh; }
+}
 .receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
 /* A multi answer lists each pick with its letter and title, in order. */
 .receipt .picks { margin: 0; padding: 0 0 0 20px; list-style: none; display: grid; gap: 6px; counter-reset: pk; }
@@ -1419,6 +1427,7 @@ body.sheet-open { overflow: hidden; }
 .rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
 .rs-lead { font-size: 15px; }
 .rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-lead .uns b { color: var(--due); font-weight: 600; }
 .rs-when { font-size: 14px; white-space: nowrap; }
 .rs-chev { font-size: 13px; }
 .rs-chev::before { content: "\25B8"; }
@@ -1485,6 +1494,50 @@ body.sheet-open { overflow: hidden; }
 .rrepo .rn { min-width: 0; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .rrepo { min-height: 44px; } }
 @media (min-width: 961px) { .rrepo { min-height: 26px; margin-top: 4px; } .chips-n > .rrun:first-child .rrepo { margin-top: 0; } .rrepo .rn { max-width: none; } }
+/* The hosted page's device key form (docs/design/page-device-key-box.html). The claude.ai page draws none of it. */
+/* No key, no repo name yet: no empty tile either. */
+.nokey .mark:empty { display: none; }
+/* Until a key has loaded the list once, the form is the page's only content. */
+.nokey :is(#tabs, #qView, #sPanel, #asks, #bar) { display: none; }
+/* Its field and button take the Ask box's look (.askform). */
+.keywrap { padding-top: 18px; container-type: inline-size; }
+.keybox { margin: 0; min-width: 0; display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 12px; position: relative; }
+.kwords, .kfield { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.kfield { gap: 4px; }
+.keybox h2 { font: 700 19px/1.25 var(--body); }
+.keybox p, .keybox ol { margin: 0; font-size: 15px; line-height: 1.45; max-width: 60ch; color: var(--muted); text-wrap: pretty; }
+.keybox ol { padding-inline-start: 1.4em; display: grid; gap: 4px; color: var(--ink); }
+.keybox p.kbad { color: var(--due); font-weight: 600; }
+.keybox label { font-size: 14px; font-weight: 600; }
+/* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
+.keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
+.keybox input:focus-visible { border-color: var(--acc); }
+.keybox input[aria-invalid="true"] { border-color: var(--due); }
+.keybox .btn { min-height: 48px; white-space: nowrap; }
+.keybox .btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+.keybox .kclose { position: absolute; top: 4px; right: 4px; min-height: 44px; }
+.keybox:has(.kclose:not([hidden])) h2 { padding-inline-end: 72px; }
+/* Alone on the page: one narrow column. */
+.nokey .keybox { max-width: 35rem; margin-inline: auto; }
+/* Above the list: as wide as the list area, and where that is wide enough the words stand beside the field, so the box is low and the list moves less. */
+@media (min-width: 961px) { .keybox { max-width: calc(240px + 28px + 50rem); } }
+@media (max-width: 960px) { .keybox { max-width: 50rem; margin-inline: auto; } }
+@container (min-width: 640px) {
+  /* Top-aligned, so a result line under the field grows the box downward and moves nothing. */
+  html:not(.nokey) .keybox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 16px; align-items: start; }
+  html:not(.nokey) .keybox .kclose { position: static; }
+  html:not(.nokey) .keybox h2 { padding-inline-end: 0; }
+}
+@media (max-height: 500px) {
+  .keywrap { padding-top: 8px; } .keybox { padding-block: 12px; }
+  /* The Ask button would stand on the open form's corner here. It is back when the form closes. */
+  .keywrap:not([hidden]) ~ .bar > .fab { display: none; }
+}
+@media (forced-colors: active) { .keybox { border-color: CanvasText; } }
+/* The bar while the key is refused. Paste new key stands where Send stood, at the right edge. */
+.bar .brow:has(.keybad) .send { margin-inline-start: auto; }
+.bar .st .keybad { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
 </style>
 
 <header class="hdr"><div class="in">
@@ -1493,6 +1546,17 @@ body.sheet-open { overflow: hidden; }
 </div></header>
 
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
+<section class="in keywrap" id="keyWrap" aria-labelledby="keyTitle" hidden><form class="keybox" id="keyForm" novalidate>
+  <div class="kwords"><h2 id="keyTitle"></h2>
+    <p id="keyIntro" role="status"></p>
+    <ol id="keySteps" hidden><li>In Safari, open Share and choose <b>Add to Home Screen</b>.</li><li>Open the page from its new icon and paste the key there.</li></ol></div>
+  <div class="kfield"><label for="keyInput" id="keyLabel">Device key</label>
+    <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyIntro keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div>
+    <p id="keyWhy" role="status"></p></div>
+  <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
+</form></section>
+<p class="sr" id="keySays" role="status"></p>
+
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
   <div class="replies unread" id="unread" role="status"></div>
   <div class="replies" id="replies"></div>
@@ -1571,6 +1635,10 @@ body.sheet-open { overflow: hidden; }
 
 <script>
 const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
+// The hosted page's device key. `refused` is the bar's words while the server refuses the stored key, "" while it does not.
+const KEY_NAME = "waiting.key", heldKey = () => localStorage.getItem(KEY_NAME) || "";
+const keyState = { open: false, intro: "first", msg: "", busy: false, refused: "", saved: false, back: 0 };
+const KEY_FIRST = "Paste a new key first.";
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -1727,6 +1795,9 @@ function fmt(iso, withDay = true) {
   const g = (t) => (p.find((x) => x.type === t) || {}).value;
   return (withDay ? g("month") + " " + g("day") + ", " : "") + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
 }
+// Days and times are US Central. The later scripts read these too.
+const CT = "America/Chicago";
+const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const span = (ms) => { const hrs = Math.round(Math.abs(ms) / 36e5); if (hrs < 1) return "under an hour"; if (hrs < 24) return hrs + (hrs === 1 ? " hour" : " hours"); const d = Math.round(hrs / 24); return d + (d === 1 ? " day" : " days"); };
 const validT = (iso) => !isNaN(Date.parse(iso));
 const waited = (iso) => (validT(iso) ? "waited " + span(Date.now() - Date.parse(iso)) : "");
@@ -2116,8 +2187,9 @@ const keptBack = (it) => !!keptOf(it) && !savedOf(it) && !answeredByWait(it);
 // Change on a kept pick: its options are open again, until Send or Keep my pick.
 const keptChange = (it) => (state.changing[it.id] ? keptOf(it) : null);
 // An item he closed with That answers it is drawn nowhere, as a closed one is, before the writer sets it closed (owner, 13:05 CST Dec 13, 2026).
-const closedByAnswer = (it) => { const a = state.answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
-const settleItems = () => { state.items = feed.all.filter((i) => i.status !== "closed" && !closedByAnswer(i)); };
+const closedByAnswer = (it, answers) => { const a = answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
+const openOf = (items, answers) => items.filter((i) => i.status !== "closed" && !closedByAnswer(i, answers));
+const settleItems = () => { state.items = openOf(feed.all, state.answers); };
 // Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed question stays, since triage still owes the reply.
 // An item that waits on a run or a PR, a routed answer (a busy lane holds it) and a ruling never join.
 const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && (a.followup === true || !routedTo(it, a)) && asksBack(it, a) && !repliedSince(it, a); };
@@ -2173,25 +2245,29 @@ function draftReady(it) {
 // Whether a mockup holds an element for the selector, read as a page, never as text.
 // DOMParser's document is inert (no script, handler or load runs) and only a boolean leaves it. Escaped, the mockup would hold no elements.
 const finds = (html, sel) => { try { return !!new DOMParser().parseFromString(html, "text/html").querySelector(sel); } catch (e) { return false; } };
+// The key a design's mockup is held under: its slug. On the hosted page it is the file at its commit, so an old and a new drawing never mix, and "" where
+// the entry lacks either. drawnAs adds whether the mockup is held, so a redraw follows both.
+const designKey = (d) => (!hostConfig() ? d.slug : typeof d.file === "string" && typeof d.commit === "string" ? d.file + "@" + d.commit : "");
+const drawnAs = (d) => designKey(d) + (DESIGN_HTML[designKey(d)] != null ? "+" : "");
 // A mockup marks made-up data with data-sample. Its question's card says so, in one badge.
 const SAMPLES = {};
-const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : (SAMPLES[slug] = DESIGN_HTML[slug] != null && finds(DESIGN_HTML[slug], "[data-sample]")));
+const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : DESIGN_HTML[slug] != null && (SAMPLES[slug] = finds(DESIGN_HTML[slug], "[data-sample]")));
 // An option's picture must show that option's own difference. Two options whose card pictures are one slug, or one mockup, with one focus, show the same thing.
 // A focus that finds nothing in its mockup shows nothing of what is being decided. A missing mockup is warned in the frame, so it is not flagged here.
 function pictureProblem(it) {
   const withPic = (it.options || []).map((o) => ({ o, ds: optionDesigns(it, o) })).filter((x) => x.ds.length);
   for (let i = 0; i < withPic.length; i++) for (let j = i + 1; j < withPic.length; j++) {
-    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[a.slug], hb = DESIGN_HTML[b.slug];
+    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[designKey(a)], hb = DESIGN_HTML[designKey(b)];
     if ((a.focus || "") === (b.focus || "") && stateOf(a) === stateOf(b) && (a.slug === b.slug || (ha != null && ha === hb)))
       return "Options " + letterOf(it, withPic[i].o.key) + " and " + letterOf(it, withPic[j].o.key) + " share one picture, so neither shows its own difference.";
   }
-  const drawsState = (d) => finds(DESIGN_HTML[d.slug], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
+  const drawsState = (d) => finds(DESIGN_HTML[designKey(d)], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
   for (const { o, ds } of withPic) for (const d of ds) {
-    if (DESIGN_HTML[d.slug] == null) continue;
-    if (d.focus && !finds(DESIGN_HTML[d.slug], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
+    if (DESIGN_HTML[designKey(d)] == null) continue;
+    if (d.focus && !finds(DESIGN_HTML[designKey(d)], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
     if (stateOf(d) && !drawsState(d)) return "The picture of option " + letterOf(it, o.key) + " names a state its mockup does not draw.";
   }
-  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[d.slug] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
+  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[designKey(d)] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
   return null;
 }
 // What is wrong with an item, as { text, blocks }, or null. One home for every check.
@@ -2361,6 +2437,7 @@ function readyText(it) {
 }
 // Why a card's own Send has nothing to send, or "" when it has.
 function noSendWhy(it) {
+  if (keyState.refused) return KEY_FIRST;
   if (draftReady(it)) return "";
   const d = eff(it) || {};
   if (keptChange(it) && !blocked(it)) return it.kind === "task" ? "Turn Mark done off to send a change." : "Pick a different option to send a change.";
@@ -2443,7 +2520,7 @@ function optPic(it, o, dif) {
   if (!has && !it.look) return h("span", { class: "opic" });
   if (!has) return h("p", { class: "stake due dwarn", role: "status" }, glyph("due"), h("span", {}, "No picture for this option. Ask the session for one design per option."));
   const open = (e) => { e.preventDefault(); e.stopPropagation(); openViewer(it, o); };
-  const pic = fitFrame(mine[0].slug, o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
+  const pic = fitFrame(designKey(mine[0]), o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
   // A press on the scrollbar is no press on the picture. The click that follows it, wherever a drag ends, opens nothing and picks nothing.
   const onBar = (e) => {
     const r = pic.getBoundingClientRect();
@@ -2519,13 +2596,51 @@ function ruledOf(it) {
   const ks = pickKeys(it) || [], lab = (k) => String(((it.options || []).find((o) => o.key === k) || {}).label || k);
   return { letters: ks.map((k) => letterOf(it, k)).join(", "), label: ks.length ? ks.map(lab).join(" and ") : "an option" };
 }
+// The hosted page says how long a sent answer or ask has waited. One sent before this time shows no age. The switch to the new page sets
+// it to its own date.
+const AGE_FROM = Date.parse("2026-12-25T06:00:00Z");
+// The words for `id`, last sent at `at` (ms). "" when a receipt says it was handled, and on a page with no page mail. After a failed read the
+// age is the one at the last good read, which the words name, with its date when that was an earlier day. A send after that read has no age.
+// A no-break space keeps each number with its unit.
+function notReadWords(id, at, handled) {
+  const mail = state.db && state.db.pageMail;
+  if (!mail || handled || !(at >= AGE_FROM) || at === Infinity) return "";
+  const asOf = mail.asOf();
+  if (asOf !== null && at > asOf) return "";
+  const ms = (asOf === null ? Date.now() : asOf) - at;
+  const min = Math.floor(ms / 6e4), hrs = Math.floor(ms / 36e5);
+  const age = min < 1 ? "just sent" : min < 60 ? min + "\u00a0min" : hrs <= 48 ? hrs + "\u00a0h" : Math.floor(hrs / 24) + "\u00a0days";
+  const read = asOf === null ? "" : ", " + ("as of " + fmt(asOf, dayKey(new Date(asOf)) !== dayKey(new Date()))).replace(/(?<!,) /g, "\u00a0");
+  return (mail.open().has(id) ? "not received yet, " : "received, not read yet, ") + age + read;
+}
+// The age words sit in a span of their own, so an age that moves sets its text and rebuilds nothing.
+function ageSpan(words, cls) {
+  const el = h("span", { class: cls, "data-age": true }, words());
+  el.ageWords = words;
+  return el;
+}
+const drawAges = (root) => root.querySelectorAll("[data-age]").forEach((el) => { const w = el.ageWords(); if (w && el.textContent !== w) el.textContent = w; });
+// Which records show age words, as last drawn. A read's end draws again when that moved, so words a Send drew count too.
+const drawnAges = { items: "", asks: "" };
+const agedIds = (list, words) => (state.db && state.db.pageMail ? String(list.filter(words).map((r) => r.id)) : "");
+const agedItems = () => agedIds([...state.items, ...state.rulings], itemNotReadWords);
+const agedAsks = () => agedIds(askAll(), askNotReadWords);
+function itemNotReadWords(it) {
+  const a = savedOf(it);
+  if (!a || a.act === "park") return "";
+  // A closed item shows none, save an overturned ruling that nobody has received.
+  const mail = state.db && state.db.pageMail;
+  if (it.status === "closed" && !(isRuling(it) && a.choice === OVERTURN && mail && mail.open().has(it.id))) return "";
+  const at = askedAt(a), r = state.receipts[it.id] || {};
+  return notReadWords(it.id, at, ["read", "answered", "filed"].some((k) => Date.parse(r[k]) >= at));
+}
 // Saved answers from before the page stopped preselecting carry this as their note. It is no note of the owner's, so no receipt shows it.
 const LEGACY_NOTE = "accepted pick";
 // A saved note as the owner's own: the old placeholder reads as no note. The Copy line and Change take their saved note through it.
 const ownNote = (n) => n === LEGACY_NOTE ? "" : n;
 // noNote: the owner's note is held by the fold of a card in the Answered section, so the answer line shows without it.
 function receipt(it, noNote) {
-  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {};
+  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {}, waiting = itemNotReadWords(it);
   let what, picks = null;
   if (sv.act === "park") what = ACT_DONE.park;
   else if (isRuling(it) && sv.choice === OVERTURN) { const r = ruledOf(it); what = "You overturned " + (r.letters ? r.letters + ": " : "") + r.label; }
@@ -2538,7 +2653,7 @@ function receipt(it, noNote) {
   else { const o = (it.options || []).find((x) => x.key === sv.choice); what = "You chose " + (o ? letterOf(it, o.key) + ": " + o.label : "an option"); }
   return h("div", { class: "receipt" },
     h("div", { class: "line" }, glyph("done"), h("b", {}, picks ? what : what + "."),
-      rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
+      waiting ? ageSpan(() => itemNotReadWords(it), "read") : rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
       h("button", { class: "btn quiet changebtn", type: "button", onclick: () => { state.changing[it.id] = true; edited(); setDraft(it, sv.act === "park" ? { act: "park", note: ownNote(sv.note) || "" } : { choice: sv.commentOnly === true ? null : Array.isArray(sv.choice) ? sv.choice.slice() : sv.choice, note: ownNote(sv.note) || "", done: !!sv.done }); repaint(it); } }, "Change")),
     picks,
     !noNote && sv.note && sv.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + sv.note) : null);
@@ -2654,7 +2769,7 @@ function placementProblem(it) {
 }
 const unknownFields = (it) => (ITEM_FIELDS ? Object.keys(it).filter((k) => !ITEM_FIELDS.includes(k) && !PAGE_ADDED.includes(k)) : []);
 function designPreview(it) {
-  const list = looseDesigns(it), box = h("div", { class: "dprev" }); let i = 0;
+  const list = looseDesigns(it), box = h("div", { class: "dprev", "data-d": hostConfig() ? list.map(drawnAs).join() : null }); let i = 0;
   const draw = () => {
     const d = list[i];
     const bar = h("div", { class: "dbar" }, h("span", {}, d.label));
@@ -2664,7 +2779,7 @@ function designPreview(it) {
         h("button", { class: "btn quiet", type: "button", "aria-label": "Next design", onclick: () => { i = (i + 1) % list.length; draw(); } }, "Next"));
     }
     bar.append(h("span", { class: "sp" }), h("button", { class: "btn quiet", type: "button", "aria-label": stateOf(d) ? "Open the " + stateWords(stateOf(d)) + " state in the viewer" : null, onclick: () => openShown(it, d) }, stateOf(d) ? "Open this state" : "Open full size"));
-    box.replaceChildren(bar, fitFrame(d.slug, designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
+    box.replaceChildren(bar, fitFrame(designKey(d), designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
   };
   draw(); return box;
 }
@@ -2844,18 +2959,18 @@ async function closeKept(it) {
 function keptBackEls(it, rec) {
   const asking = !!state.replying[it.id] || !!typedAdd(it);
   const ta = asking ? h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) }) : null;
-  const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const reply = asking
     ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, onclick: () => addToQuestion(it) }, "Send reply")
     : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
   if (ta) {
     ta.value = state.add[it.id] || "";
-    reply.disabled = idle();
+    reply.idle = idle; reply.disabled = idle();
     ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); reply.disabled = idle(); renderRail(); renderBar(); });
   }
   return [threadEl(it, false, [], ta ? [h("div", { class: "msgrow msgbox" }, ta)] : [], rec),
     h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply,
-      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
+      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
@@ -2877,7 +2992,7 @@ function buildLine(it) {
     h("span", { class: "num" }, h("span", { class: "sr" }, "No. "), String(it.n)),
     h("span", { class: "wt", id: "t-" + it.id }, it.title),
     h("span", { class: "wlast" }, kept ? h("span", { class: "kp" }, standsShort(it, kept) + " ") : null, h("span", { class: "you" }, h("b", {}, "You:"), " " + last.text)),
-    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
+    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) && !(open && itemNotReadWords(it)) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
     h("span", { class: "chev", "aria-hidden": "true" })));
   const fw = whyEl(it); if (fw) el.append(fw);
   if (open) el.append(lineBody(it, a, msgs, kept));
@@ -2885,16 +3000,20 @@ function buildLine(it) {
 }
 function lineBody(it, a, msgs, kept) {
   const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
+  const age = itemNotReadWords(it) ? ageSpan(() => itemNotReadWords(it)) : null;
   // A last answer the writer copied from this same record is the message below, so the thread of the exchange before leaves it out.
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
   ta.value = state.add[it.id] || "";
-  const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
+  go.idle = idle;
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
-  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (lane ? "." : "") : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
+  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {},
+    kept ? "Waiting for " + ownerName(it) + (age ? ": " : lane || (state.db && state.db.pageMail) ? "." : "") : age ? "Waiting for triage to reply: " : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake."),
+    age, age ? "." : null, lane ? " It waits on lane " + lane + "." : null));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
@@ -2911,8 +3030,10 @@ const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = 
 // the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
 const rowNote = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowNote") || "{}"); } catch (e) { return {}; } })();
 const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem("waiting.rowNote", JSON.stringify(rowNote)); } catch (e) {} };
+// A route is sure once the feeds are read and no write or Undo is under way.
+function routeSure() { return !!(feed.items && feed.answers && feed.receipts) && !holdingForMeta() && !state.sending && !state.sentPanels.some((p) => p.busy); }
 function carryWords() {
-  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sending || state.sentPanels.some((p) => p.busy)) return false;
+  if (!routeSure()) return false;
   let carried = false;
   state.items.forEach((it) => {
     if (state.adding[it.id]) return;
@@ -2976,7 +3097,7 @@ async function writeAdd(it, text) {
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
   const text = typedAdd(it);
-  if (!text || !state.db || state.adding[it.id]) return;
+  if (!text || !state.db || keyState.refused || state.adding[it.id]) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
@@ -2984,7 +3105,7 @@ async function addToQuestion(it) {
     render();
     const told = await notifyClaude(noticeText([addedEntry(it, text)], "Added on the page."), can);
     if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
-  } catch (e) { state.notice[it.id] = notAdded(e); }
+  } catch (e) { state.notice[it.id] = notAdded(e); refusedSend([it], []); }
   finally { delete state.adding[it.id]; render(); }
 }
 // The card a card's own Send just sent, while its Undo window is open.
@@ -3057,7 +3178,7 @@ function buildCard(it) {
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
-  if (!saved && designsOf(it).some((d) => isSample(d.slug))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
+  if (!saved && designsOf(it).some((d) => isSample(designKey(d)))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
   if (!saved) top.append(h("span", { class: "hline" }, ...[...top.childNodes].slice(1)));
   card.append(top, h("h3", { class: "title", id: "t-" + it.id, tabindex: "-1" }, it.title), whyEl(it) || "", ...warnEls(it));
   // The reason the item sits where it does is a fact behind Details. What is missing stays in sight. It blocks nothing, so the box is no alert and
@@ -3089,6 +3210,7 @@ function buildCard(it) {
     departs ? h("p", { class: "departs" }, h("b", {}, "Departs from:"), " " + departs) : null,
     it.ref ? h("p", { class: "about" }, h("b", {}, "Goes to:"), " ", it.ref) : null,
     why,
+    ...(Array.isArray(it.options) ? it.options : []).map((o) => (typeof o.source === "string" && o.source.trim() ? h("p", { class: "about" }, h("b", {}, "Option " + letterOf(it, o.key) + "'s loss:"), " " + o.source) : null)),
     typeof it.home === "string" && it.home.trim() ? h("p", { class: "dest" }, "Lands in " + it.home + ".") : null,
   ].filter(Boolean);
   // The required form (decision question-form) shows its Goal and Problem lines in full. Any other context shows its first paragraph, and a long one
@@ -3126,7 +3248,7 @@ function buildCard(it) {
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
-    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "")).join("+")).join() : null });
+    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "") + (hostConfig() ? "=" + drawnAs(d) : "")).join("+")).join() : null });
     (it.options || []).forEach((o) => opts.append(optCard(it, o, d.choice)));
     const rec = recLine(it);
     if (rec) put(rec);
@@ -3247,7 +3369,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), !!itemNotReadWords(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3270,10 +3392,12 @@ function syncOpts(old, nu) {
 }
 function patch(old, nu) {
   const active = document.activeElement, focusId = active && old.contains(active) ? active.id : "";
+  const caret = focusId && hostConfig() && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const keeps = [];
-  for (const [sel, sync, same] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts, (a, b) => a.dataset.d === b.dataset.d]]) {
+  const same = (a, b) => a.dataset.d === b.dataset.d;
+  for (const [sel, sync] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts]]) {
     const k = old.querySelector(sel), n = nu.querySelector(sel);
-    if (k && n && (!same || same(k, n))) keeps.push([k, n, sync]);
+    if (k && n && same(k, n)) keeps.push([k, n, sync]);
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
@@ -3284,11 +3408,11 @@ function patch(old, nu) {
   if (keeps.length) graft(old, keeps, nu); else old.replaceChildren(...nu.childNodes);
   old.style.minHeight = minH;
   if (minH && !wasReceipt) heldWatch.observe(old);
-  if (focusId) { const f = $(focusId); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+  if (focusId) { const f = $(focusId); if (f && !f.disabled) { f.focus({ preventScroll: true }); if (caret) f.setSelectionRange(...caret); } }
 }
 function cardFor(it) {
   const sig = signature(it), rec = cards[it.id];
-  if (rec && rec.sig === sig) return rec.el;
+  if (rec && rec.sig === sig) { drawAges(rec.el); return rec.el; } // a card off the page missed the reads since it was drawn
   const nu = buildCard(it);
   if (!rec) { cards[it.id] = { el: nu, sig }; return nu; }
   patch(rec.el, nu); rec.sig = sig; return rec.el;
@@ -3741,8 +3865,8 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
   if (above) window.scrollBy(0, document.documentElement.scrollHeight - before);
 }));
 
-/* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
-// kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
+/* ---------- Replies strip: each reply he has not read or answered since, one row, above the tiers ---------- */
+// kept: rows opened this visit, each drawn until Close or until he answers its question. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
 // box: each row's reply box, by row key: { open, err, note }.
 const strip = { kept: {}, open: {}, box: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
@@ -3757,7 +3881,7 @@ const stripAll = h("button", { class: "btn alt rs-all", type: "button", id: "rs-
   if (li) li.firstElementChild.focus({ preventScroll: true });
 } });
 const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList, stripAll, stripRoom);
-// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none, and an open or focused row is never hidden.
+// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none. An open or focused row, or one with words not sent, is never hidden.
 // A hidden tab has no layout, so nothing is hidden there; the list's size observer fits it once it shows.
 function fitStrip() {
   const rows = [...stripList.children];
@@ -3768,7 +3892,7 @@ function fitStrip() {
     let used = 0;
     const past = rows.findIndex((li, i) => (used += li.firstElementChild.offsetHeight) > room && i > 0);
     if (past >= 0) cut = past;
-    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body") || li.contains(document.activeElement))) cut = i + 1; });
+    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body, .uns") || li.contains(document.activeElement))) cut = i + 1; });
   }
   rows.forEach((li, i) => { li.hidden = i >= cut; });
   stripAll.hidden = cut >= rows.length;
@@ -3785,10 +3909,43 @@ function focusRow(id) {
 }
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
+// The row keys he typed in from the strip, in this browser. Such a row stays while its box holds words, so words typed on a card or in the Ask area bring none back.
+const rowTyped = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowTyped") || "{}"); } catch (e) { return {}; } })();
+const setRowTyped = (key, on) => { if (!!rowTyped[key] === on) return; if (on) rowTyped[key] = 1; else delete rowTyped[key]; try { localStorage.setItem("waiting.rowTyped", JSON.stringify(rowTyped)); } catch (e) {} };
+// The words a row holds and has not sent, from the draft its route sends.
+function unsentWords(r) {
+  if (!rowTyped[r.key]) return "";
+  const route = r.it ? stripRoute(r.it) : "about";
+  const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
+  return String(raw || "").trim();
+}
+// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+function actedAt(r) {
+  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
+  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+}
+// True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
+function rowReceipt(key) {
+  const s = askState, a = s.sent, where = "@" + key;
+  return (s.busy && s.busyAt === where) || (!!a && a.where === where && (a.busy || undoLeft(a) > 0));
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
-  return [...items, ...asks].filter((r) => r.unread || strip.kept[r.key]).sort((a, b) => b.at - a.at);
+  const all = [...items, ...asks];
+  // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
+  if (routeSure() && !askState.busy)
+    all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
+  const shown = all.filter((r) => {
+    if (unsentWords(r)) return true;
+    // A reply he has since answered leaves, read or not. One with no time cannot be compared, so it stays.
+    if (!r.at || actedAt(r) <= r.at) return r.unread || strip.kept[r.key];
+    if (strip.kept[r.key] && rowReceipt(r.key)) return true;
+    // A later reply brings the row back folded and new.
+    delete strip.open[r.key]; delete strip.kept[r.key]; delete strip.box[r.key];
+    return false;
+  });
+  return shown.sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3837,9 +3994,16 @@ function stripTarget(r) {
       box.err = ""; box.note = "";
       await sendAll([it], it, true);
       const a = document.activeElement;
-      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
+      // A sent reply takes its row away, so focus then goes to the strip, or to the tab above it.
+      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key) || (stripEl.isConnected ? stripEl : $("tabQ")); b.focus({ preventScroll: true }); }
     },
   };
+}
+// What is typed in a row's box marks the row, and an emptied box unmarks it.
+function markTyped(t) {
+  const input = t.input;
+  t.input = (v) => { setRowTyped(t.k, !!v.trim()); input(v); };
+  return t;
 }
 function openStripBox(r) {
   const s = askState, a = s.sent, box = stripBox(r.key);
@@ -3877,7 +4041,7 @@ function paintStripLines(sp = lineSpec()) {
 // `named` puts the sender on the row: the first row of each run from one sender. A sender that every row shares is named in the strip's head instead.
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
-  const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
+  const unsent = unsentWords(r), pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
   const kept = !!it && !!keptOf(it);
   // Before the filing receipt a kept pick is only on its way: the row says what the card says.
@@ -3904,7 +4068,8 @@ function replyRow(r, named) {
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
+        h("span", { class: "rs-lead" }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
+          : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       pick ? h("p", { class: "rs-you" }, pick) : null,
@@ -3915,7 +4080,7 @@ function replyRow(r, named) {
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(stripTarget(r)) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
@@ -3932,8 +4097,9 @@ function renderStrip() {
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
   const caret = focusId && a0.tagName === "TEXTAREA" ? [a0.selectionStart, a0.selectionEnd] : null;
   const shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
-  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || replyFrom(list[i - 1]) !== replyFrom(r))));
-  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
+  // A row that reads "Not sent" names no sender, so the next row from that sender names it.
+  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || !!unsentWords(list[i - 1]) || replyFrom(list[i - 1]) !== replyFrom(r))));
+  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it" + (rows.some(unsentWords) ? ", unless a reply is not sent." : ".")));
   stripList.replaceChildren(...run(rows));
   stripAll.textContent = "Show all " + rows.length + " replies";
   if (!stripEl.isConnected) $("replies").append(stripEl);
@@ -4079,6 +4245,14 @@ function renderBar() {
   sa.disabled = !state.db || state.sending || holdingForMeta() || !(ready || wd);
   sa.textContent = !ready && wd ? (wd === 1 ? "Withdraw answer" : "Withdraw " + wd + " answers") : ready > 1 ? "Send all " + ready : ready ? "Send 1" : "Send";
   $("copy").hidden = !(state.db === false || state.copyOffer);
+  if (keyState.refused) {
+    $("barStatus").replaceChildren(h("span", { class: "keybad" }, glyph("due"), h("span", {}, keyState.refused)));
+    sa.disabled = false; sa.textContent = "Paste new key";
+  } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
+  // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
+  const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
+  if ($("keySays").textContent !== says) $("keySays").textContent = says;
+  sa.classList.toggle("alt", !!keyState.refused && keyState.open); // with the form open, Save key is the one filled button
   fitBarNote();
 }
 // On a screen 500px high or less, a note's full words can push the Send row off the bar, or squeeze the ask receipt's first line (decision page-ask-sheet-bar). Only then does the bar take
@@ -4169,14 +4343,15 @@ async function notifyClaude(text, can) {
 // `solo` is the card whose own Send this is: unless its answer asks something back, it folds in its slot instead of moving to Answered at once.
 // `words` is a strip row's Send: it takes what he typed on that one item and nothing staged beside it.
 async function sendAll(list, solo, words) {
-  if (!state.db || state.sending) return;
+  if (!state.db || state.sending || keyState.refused) return;
   const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
   const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
   const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
-  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
+  const meant = [...st, ...adds, ...off];
+  if (!st.length && !adds.length) { refusedSend(meant, gone); if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); focusRefused(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
   // The rows whose box this Send closes, so its Undo opens them again.
@@ -4214,7 +4389,7 @@ async function sendAll(list, solo, words) {
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
       // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
       const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
-      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      wrote.push({ it, prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
       state.answers[it.id] = body; delete state.notice[it.id];
       if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
       delete state.changing[it.id];
@@ -4228,7 +4403,7 @@ async function sendAll(list, solo, words) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), changing: done.changing, added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
@@ -4252,7 +4427,20 @@ async function sendAll(list, solo, words) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); } // a route that changed during the write moves its words now
+  } finally { refusedSend(meant, wrote); idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); focusRefused(); } // a route that changed during the write moves its words now
+}
+
+// The bar's words for a Send the server refused: it names the one item left unsent, else says how much of the Send was not sent.
+function refusedSend(meant, wrote) {
+  if (!keyState.refused) return;
+  const left = meant.filter((it) => !wrote.some((w) => w.it.id === it.id));
+  if (left.length) keyState.refused = "Key refused, " + (left.length === 1 ? nList([left[0].n]) + " not sent" : wrote.length ? "the rest not sent" : "nothing sent");
+}
+
+// After a refused Send, focus goes to Send, which now reads Paste new key, unless he has moved on.
+function focusRefused() {
+  const at = document.activeElement;
+  if (keyState.refused && (!at || at === document.body || at === $("send"))) $("send").focus({ preventScroll: true });
 }
 
 // Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
@@ -4550,11 +4738,13 @@ async function undoSend(p) {
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
     if (w.added) state.add[w.it.id] = w.added;
+    if (w.typed) setRowTyped("i-" + w.it.id, true);
     if (w.boxed) { const k = "i-" + w.it.id; stripBox(k).open = true; strip.open[k] = strip.kept[k] = true; }
     undone.push(w);
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
     if (!w.prior && !w.added && w.act !== "close" && state.receipts[w.it.id]) { try { await state.db.collection("receipts").doc(w.it.id).delete(); } catch (e) {} delete state.receipts[w.it.id]; }
   }
+  if (failed.length && keyState.refused) keyState.refused = "Key refused, still sent";
   if (late.length) { late.sort((x, y) => x - y); state.barNote = "Too late to undo " + nList(late) + "."; }
   undone.forEach(unsinkSent);
   if (p.solo && undone.some((w) => w.it.id === p.solo.id)) p.solo = null;
@@ -4610,7 +4800,7 @@ $("copy").addEventListener("click", async () => {
   else { box.hidden = false; box.value = text; box.select(); state.barNote = "Select and copy the text in the box."; }
   renderBar();
 });
-$("send").addEventListener("click", () => sendAll());
+$("send").addEventListener("click", () => (keyState.refused ? openKeyForm() : sendAll()));
 
 /* ---------- Ask box: the owner's free text; a session answers under it (asks/<id>). Never mixed with Send answers. ---------- */
 // The page writes id, text and at once, at Send, and `re` with them when the ask is a reply to an answer. `about`, the item number, goes with an ask about an item. Later, when the owner opens an answered ask, it writes `dismissed` on the thread's root ask with update (an ISO time; Mark unread: null). Sessions write only owner, read, reply, answered, home, filed (SKILL.md, "The database").
@@ -4755,6 +4945,7 @@ function syncReplyForm(form) {
   const words = (w) => [h("span", {}, w, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   let cls = "askhint", kids;
   if (s.note) kids = [s.note];
+  else if (keyState.refused) kids = [KEY_FIRST];
   else if (s.err) { cls += " bad"; kids = ["Not saved (" + s.err + "). Your reply is still in the box: copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your reply is " + typed.length + " characters. The limit is " + s.max + ". Shorten it, then send. Nothing was cut."]; }
   else if (s.hold) kids = words(s.hold);
@@ -4764,7 +4955,7 @@ function syncReplyForm(form) {
   if (hint.dataset.sig !== sig) { hint.dataset.sig = sig; hint.className = cls; hint.replaceChildren(...kids); }
   const copy = s.err ? [slot.firstElementChild || h("button", { class: "btn alt", type: "button", id: t.p + "c-" + t.k, onclick: () => copyReply(form) }, "Copy reply")] : [];
   if (copy.length !== slot.children.length || copy[0] !== slot.firstElementChild) slot.replaceChildren(...copy);
-  form.querySelector(".askgo").disabled = !state.db || s.busy || !!s.hold || !!s.why || !typed || over;
+  form.querySelector(".askgo").disabled = !state.db || !!keyState.refused || s.busy || !!s.hold || !!s.why || !typed || over;
 }
 const syncReplyForms = () => document.querySelectorAll(".replyform").forEach(syncReplyForm);
 function replyForm(t) {
@@ -4806,7 +4997,8 @@ function renderAskForm() {
   const { counting, holding } = askHold(), rows = stackLive().filter((r) => !r.state), failed = rows.filter((r) => r.err).length;
   const n = rows.length + (typed ? 1 : 0), over = typed.length > ASK_MAX;
   const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
-  if (s.note) kids = [s.note];
+  if (keyState.refused) kids = ["Paste a new key to send. Your words stay here."];
+  else if (s.note) kids = [s.note];
   else if (state.db === false) { cls += " bad"; kids = ["This view cannot reach the page's store, so an ask cannot be saved here. Copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your ask is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
   else if (s.keepFail) { cls += " bad"; kids = ["This browser would not keep your list, so a reload would lose it. Send it, or copy it and paste it in chat."]; }
@@ -4824,7 +5016,7 @@ function renderAskForm() {
   // A button already there stays, so a press that is under way is not lost to a repaint each second.
   if (slotKids.length !== slot.children.length || slotKids[0] !== slot.firstElementChild) slot.replaceChildren(...slotKids);
   $("askAdd").disabled = state.db === false || !typed || over;
-  $("askSend").disabled = !state.db || s.busy || holding || !n || over;
+  $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over;
   const lbl = $("askSendLbl"), want = n > 1 ? "Send " + n + " asks" : "Send ask";
   if (lbl.textContent !== want) lbl.textContent = want;
   syncReplyForms();
@@ -5040,6 +5232,7 @@ function renderAskList() {
   ct.hidden = !n; ct.textContent = n ? String(n) : ""; ct.setAttribute("aria-label", n + (n === 1 ? " ask waiting" : " asks waiting") + " for an answer");
   // The cards were rebuilt, so each thread's forms and result line are set again before focus returns.
   syncReplyForms(); renderLine(); watchNewAsks(); paintAskLines(); paintFab();
+  drawnAges.asks = agedAsks();
   if (keep) {
     const f = root.querySelector('[data-ask="' + CSS.escape(keep) + '"]') || $(keep);
     if (f) { f.focus({ preventScroll: true }); if (caret && f.tagName === "TEXTAREA") f.setSelectionRange(caret[0], caret[1]); }
@@ -5070,9 +5263,13 @@ function openAsk(k) {
   markAskRead(k);
 }
 // What a record that waits says: not read yet, or read by the session that holds it.
-const askWaitWords = (a) => (typeof a.owner === "string" && a.owner.trim() && validT(a.read)
-  ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
-  : ["Waiting for " + askWriter() + " to read it."]);
+const askNotReadWords = (a) => notReadWords(a.id, ts(a.at), Date.parse(a.read) >= ts(a.at));
+const askWaitWords = (a) => {
+  if (askNotReadWords(a)) return ["Waiting for " + askWriter() + ": ", ageSpan(() => askNotReadWords(a)), "."];
+  return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
+    ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
+    : ["Waiting for " + askWriter() + " to read it."];
+};
 // A session's answer to a record: who, when, the words, and where it was filed.
 function askAnswer(a) {
   const when = fmt(a.answered) || "", fl = typeof a.home === "string" && a.home.trim() ? a.home.trim() : "";
@@ -5083,7 +5280,7 @@ function askAnswer(a) {
 function askMine(r) {
   const answered = askReply(r);
   return [h("div", { class: "myreply", id: r.id },
-    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) ? null : h("span", {}, waited(r.at))),
+    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) || askNotReadWords(r) ? null : h("span", {}, waited(r.at))),
     h("p", { class: "reply" }, r.text), answered ? null : h("p", { class: "astate" }, ...askWaitWords(r))), ...(answered ? askAnswer(r) : [])];
 }
 // A reply that waits, or has a new answer, shows under its folded thread, outside the fold.
@@ -5166,7 +5363,7 @@ function askItem(t) {
     return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), askRowLine(t));
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
-    answered ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
+    answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
     answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
@@ -5265,7 +5462,7 @@ function addAsk() {
 // `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
 async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
-  if (!state.db || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
+  if (!state.db || keyState.refused || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
   let batch;
   if (rp && row && row.about != null) {
     const text = rp.text.trim();
@@ -5300,12 +5497,17 @@ async function sendAsk(rk, row) {
     (s.map = s.map || {})[id] = body;
     r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
   }
+  if (keyState.refused && wrote.length < batch.length) keyState.refused = "Key refused, " + (wrote.length ? "the rest not sent" : "nothing sent");
   s.stack = s.stack.filter((r) => r.state !== "saved");
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
   const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
   if (sent) {
+    // The strip row he typed these words in, if any, so Undo marks it again.
+    const marked = row ? row.key : rp ? "a-" + rk : "";
+    if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
-    askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
+    // A strip row he answered stays only for its Undo, so the strip is drawn again when the count ends.
+    askTimer = setInterval(() => { const over = !s.sent || undoLeft(s.sent) <= 0; if (over) clearInterval(askTimer); renderAskForm(); if (over) renderStrip(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
@@ -5349,11 +5551,13 @@ async function undoAsk() {
     saveAskStack();
   }
   a.busy = false;
+  if (code && keyState.refused) keyState.refused = "Key refused, still sent";
   a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length); if (!rk) a.abouts = a.abouts.slice(gone.length);
   if (!rk) { s.note = ""; s.copyBox = ""; }
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
     clearInterval(askTimer); s.sent = null; s.line = { kind: "undone", n: gone.length, where: a.where };
+    if (a.typed) setRowTyped(a.typed, true);
     if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; if (row) { stripBox(row).open = true; strip.open[row] = strip.kept[row] = true; } else rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
     else $("askText").focus({ preventScroll: true });
   }
@@ -5385,12 +5589,104 @@ const stateWords = (s) => s.replace(/-/g, " ");
 const designTitle = (d) => d.label + (stateOf(d) ? ", " + stateWords(stateOf(d)) : "");
 const stateHash = (s) => "s=" + encodeURIComponent(s);
 // The script goes after the doctype, never before it, so the mockup keeps standards mode.
-function withState(html, state) {
+function withState(html, state, own = (text) => text) {
   if (!state) return html;
-  const sc = "<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>", m = /^\s*<!doctype[^>]*>/i.exec(html);
+  const sc = own("<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>"), m = /^\s*<!doctype[^>]*>/i.exec(html);
   return m ? m[0] + sc + html.slice(m[0].length) : sc + html;
 }
 const allDesigns = () => state.items.filter((it) => !isAnswered(it)).flatMap((it) => designsOf(it).map((d) => ({ ...d, it })));
+/* The hosted page's mockups: a design entry names a git file at a commit, and GET /design gives its text, which goes into DESIGN_HTML for the
+   readers of designData. The claude.ai page calls none of this. */
+// The served page's policy runs only a script that carries this load's nonce, in a srcdoc frame too.
+const NONCE = (document.currentScript && document.currentScript.nonce) || "";
+// One attribute of a start tag, from after the tag's name or the attribute before.
+const TAG_ATTR = /[\s\/]*([^\s\/>][^\s\/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?/y;
+// `doc` with the nonce on each script tag, in place of any it had, and no other change. The browser's parser says which "<script" is a tag: each one is marked in a
+// copy, and only a mark that parses as a script element's attribute counts.
+function withNonce(doc) {
+  if (!NONCE) return doc;
+  const ends = [...doc.matchAll(/<script(?=[\s\/>])/gi)].map((m) => m.index + m[0].length);
+  const insert = (at, text) => at.reduceRight((out, i, n) => out.slice(0, i) + text(n) + out.slice(i), doc);
+  const tags = new Set(), look = (root) => {
+    root.querySelectorAll("script").forEach((e) => [...e.attributes].forEach((a) => { if (a.name.startsWith("data-wpn-")) tags.add(+a.name.slice(9)); }));
+    root.querySelectorAll("template").forEach((t) => look(t.content));
+  };
+  look(new DOMParser().parseFromString(insert(ends, (n) => " data-wpn-" + n), "text/html"));
+  // A tag that keeps a nonce of its own beside the page's has two, and the browser then takes neither: its own goes.
+  return ends.filter((end, n) => tags.has(n)).reduceRight((out, i) => {
+    const rest = out.slice(i);
+    let kept = "", to = 0, a;
+    TAG_ATTR.lastIndex = 0;
+    while ((a = TAG_ATTR.exec(rest))) { if (a[1].toLowerCase() !== "nonce") kept += a[0]; to = TAG_ATTR.lastIndex; }
+    return out.slice(0, i) + ' nonce="' + NONCE + '"' + kept + rest.slice(to);
+  }, doc);
+}
+// One of this page's own scripts, with the nonce. Each one starts with "<script>".
+const ownScript = (text) => (NONCE && hostConfig() ? '<script nonce="' + NONCE + '"' + text.slice("<script".length) : text);
+// Each mockup held, as a card frame draws it: with the nonce, put on once, when it is read.
+const FRAMED = {};
+/* The hosted page's mockups go into DESIGN_HTML under designKey. MOCKS holds each one asked for and not held: `read` is its read in flight, or null
+   once it failed, and `first` says it is the first try. */
+const MOCKS = new Map(), MOCK_READS = 4, FIRST_TRY_MS = 5000, MOCK_MISSING = "This design is missing from the page.";
+let mockBusy = 0;
+const mockQueue = [];
+// What a frame says in place of a mockup not held.
+const noteOf = (key) => (MOCKS.has(key) ? "This design was not read" : MOCK_MISSING);
+const noteDoc = (text) => "<p style='font:15px system-ui;padding:20px'>" + text + "</p>";
+/* On the hosted page a "#" link in a srcdoc frame resolves against the hosting page and would load it into the frame. It sets the frame's own
+   hash instead, unless the mockup's own handler keeps the click. */
+const LINK_SCRIPT = '<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href^=\'#\'],area[href^=\'#\']");if(!a)return;var own=e.defaultPrevented;e.preventDefault();e.preventDefault=function(){own=true};setTimeout(function(){if(!own)location.hash=a.getAttribute("href").slice(1)},0)},true)<\/script>';
+/* The full-size windows still to fill: each GET /frame window this page opened, with the design it shows. A window is sent only the mockup's
+   HTML with its state, or the words that stand in for it, and is forgotten once it has the mockup. */
+let FULL = [];
+function fillFull() {
+  FULL = FULL.filter((x) => {
+    if (x.win.closed) return false;
+    if (!x.ready) return true;
+    const html = DESIGN_HTML[x.key];
+    x.win.postMessage(html != null ? { wframe: "mockup", html: withState(html, x.state) } : { wframe: "note", note: noteOf(x.key) }, location.origin);
+    return html == null;
+  });
+}
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.wframe !== "ready") return;
+  const x = FULL.find((f) => f.win === e.source);
+  if (x) { x.ready = true; fillFull(); }
+});
+// One read, four at a time. Anything but a 200 in time is a failed read.
+async function readMock(m, item, d, key) {
+  if (mockBusy < MOCK_READS) mockBusy++; else await new Promise((go) => mockQueue.push(go));
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), m.first ? FIRST_TRY_MS : HOST_POLL_MS);
+  let html = null;
+  try {
+    const q = new URLSearchParams({ addr: hostConfig().addr, item, design: d.slug, commit: d.commit });
+    const res = await keyFetch("/design?" + q, { cache: "no-store", signal: stop.signal });
+    const text = await res.text(); // read on every status: an unread body leaves the request open
+    if (res.status === 200) html = text;
+  } catch (e) {}
+  clearTimeout(timer);
+  const next = mockQueue.shift(); if (next) next(); else mockBusy--;
+  if (html === null) { m.read = null; return; }
+  FRAMED[key] = withNonce(html); DESIGN_HTML[key] = html; MOCKS.delete(key);
+  if (state.loaded) { render(); fillFull(); }
+}
+// Reads each mockup the items name that is not held, and shares a read in flight. Resolves once the first tries have ended: a retry is not waited for.
+function holdDesigns(items) {
+  const wait = [];
+  for (const it of items) {
+    const seen = new Set(); // GET /design answers with the item's first design of a slug
+    for (const d of Array.isArray(it.designs) ? it.designs : []) {
+      if (!d || seen.has(d.slug)) continue;
+      seen.add(d.slug);
+      const key = designKey(d);
+      if (!key || DESIGN_HTML[key] != null) continue;
+      const was = MOCKS.get(key), m = was && was.read ? was : { first: !was };
+      if (m !== was) { MOCKS.set(key, m); m.read = readMock(m, it.id, d, key); }
+      if (m.first) wait.push(m.read);
+    }
+  }
+  return Promise.all(wait);
+}
 // A mockup is drawn FIT_W wide, as a phone is, and scaled to the width it has. It reports its own height, so none of it is cut.
 const MIN_PIC = 120; // a capped picture is never narrower than this, however tall the mockup
 const PHONE_H = 844; // a picture that scrolls draws as wide as a FIT_W x PHONE_H phone picture gets in its box
@@ -5417,8 +5713,11 @@ const fitScript = (focus) => '<script>(function(){var F=' + JSON.stringify(focus
 // `head` (the viewer's) runs before each fit, and the same observer watches the viewer title, so a caption shown or hidden is fitted around.
 function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH, device) {
   const DW = drawn > 0 ? drawn : FIT_W, key = slug + "|" + (focus || "") + (state ? "|" + state : "");
+  // `last` is the key without its commit, so a new drawing starts at the size of the one before. A note in place of a hosted mockup takes no size.
+  const last = key.replace(/@[0-9a-f]{40}\|/, "|"), note = !!hostConfig() && DESIGN_HTML[slug] == null;
   const f = h("iframe", { class: "dframe dfit", title, sandbox: "allow-scripts" });
-  f.srcdoc = withState(DESIGN_HTML[slug] || "<p style='font:15px system-ui;padding:20px'>This design is missing from the page.</p>", state) + LIGHT_SCRIPT + fitScript(focus);
+  f.srcdoc = note ? noteDoc(noteOf(slug))
+    : withState((hostConfig() ? FRAMED : DESIGN_HTML)[slug] || noteDoc(MOCK_MISSING), state, ownScript) + ownScript(LIGHT_SCRIPT) + ownScript(fitScript(focus)) + (hostConfig() ? ownScript(LINK_SCRIPT) : "");
   f.style.width = DW + "px";
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
@@ -5428,8 +5727,8 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   let po;
   const fit = () => {
     if (head) head();
-    const c = FIT[key], ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
-    let box = focus ? (c && c.f) || (size ? { x: 0, y: 0, w: size.w, h: size.h } : null) : null;
+    const c = note ? null : FIT[key] || FIT[last], sz = note ? null : size, ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
+    let box = focus ? (c && c.f) || (sz ? { x: 0, y: 0, w: sz.w, h: sz.h } : null) : null;
     // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
     const crosses = !window.__noSlide && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
     const folded = !!maxH && crosses;
@@ -5437,7 +5736,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     // The viewer's Whole screen drops the part; a wipe gives both its pictures one box.
     if (wrap.pair) box = unionBox(wrap.pair.map((k) => FIT[k] && FIT[k].f).filter(Boolean));
     if (wrap.whole) box = null;
-    const ht = c ? c.h : (!focus && size ? size.h : 200);
+    const ht = c ? c.h : (!focus && sz ? sz.h : 200);
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
     // On a phone, a picture drawn wider than a phone keeps reading size and slides, on its card and in the view, where its width alone would take it under. Height never decides this.
@@ -5470,16 +5769,16 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     const mid = box && !maxH ? Math.max((ww - box.w * sc) / 2, 0) : 0;
     f.style.transform = (box ? "translate(" + (mid - box.x * sc) + "px," + -box.y * sc + "px) " : "") + "scale(" + sc + ")";
     if (scroll) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = maxH + "px"; }
-    else if (c || !size || slide) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + bar + "px"; }
+    else if (c || !sz || slide) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + bar + "px"; }
     else {
       // Declared size only: the height follows the width by aspect ratio, so the first paint is already the right height.
-      const dw = focus ? size.w : DW;
-      wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + size.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(size.h * (maxScale || 1))) + "px";
+      const dw = focus ? sz.w : DW;
+      wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + sz.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(sz.h * (maxScale || 1))) + "px";
     }
     if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
-  FITS.push({ f, key, fit });
+  FITS.push({ f, key, last, fit });
   if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(wrap); if (head) ro.observe($("dTitle")); }
   fit(); return wrap;
 }
@@ -5514,7 +5813,7 @@ window.addEventListener("message", (e) => {
   const d = e.data; if (!d || d.dfit !== 1 || typeof d.h !== "number") return;
   FITS = FITS.filter((x) => x.f.isConnected);
   const m = FITS.find((x) => x.f.contentWindow === e.source); if (!m) return;
-  FIT[m.key] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
+  FIT[m.key] = FIT[m.last] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
   FITS.filter((x) => x.key === m.key).forEach((x) => x.fit());
 });
 // The sheet's frames are built once and only shown or hidden, so paging never reloads a mockup and closing leaves the list where it was.
@@ -5527,7 +5826,7 @@ const openStateLabel = (d) => "Open the " + stateWords(stateOf(d)) + " state of 
 let dWhole = false, dWipe = false, wipeAt = 0.5;
 const wideView = window.matchMedia("(min-width: 961px)");
 const stageHead = () => { capFit(); requestAnimationFrame(wipeSize); };
-function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
+function stageFrame(d) { const k = drawnAs(d) + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(designKey(d), designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
 // The design a wipe compares with: the next option's, at the same width where it has one. Only the viewer of one item knows its options.
 function wipeOther(d) {
   const keys = [...new Set(dList.map((x) => x.optKey).filter(Boolean))];
@@ -5600,6 +5899,8 @@ function openViewer(it, o) {
 }
 $("dFull").onclick = () => {
   const d = dList[dAt]; if (!d) return;
+  // The hosted page's full size is the Worker's GET /frame. It asks this page for the mockup.
+  if (hostConfig()) { const win = window.open("/frame", "_blank"); if (win) FULL.push({ win, key: designKey(d), state: stateOf(d), ready: false }); return; }
   try { window.open(URL.createObjectURL(new Blob([DESIGN_HTML[d.slug] || ""], { type: "text/html" })) + (stateOf(d) ? "#" + stateHash(stateOf(d)) : ""), "_blank", "noopener"); } catch (e) {}
 };
 // A card keeps its click closures while its content is unchanged, but the items are rebuilt as new objects, so match by id, never by object.
@@ -5646,6 +5947,8 @@ $("tabs").addEventListener("keydown", (e) => {
 // Words typed in a card's box, or in the Ask area's reply box, show in a row's box for the same draft.
 document.addEventListener("input", (e) => {
   const at = e.target.id && /^(n|add|rt)-(.+)$/.exec(e.target.id); if (!at) return;
+  // A marked row reads these words on its second line. A row's own writes are not trusted events, so they rebuild no box under the typing.
+  if (e.isTrusted && rowTyped[(at[1] === "rt" ? "a-" : "i-") + at[2]]) renderStrip();
   stripList.querySelectorAll(".replyform").forEach((form) => {
     const ta = form.querySelector("textarea"), k = form.tgt.k;
     if ((at[1] === "rt" ? k === "a-" + at[2] : k === "i-" + at[2]) && ta.value !== form.tgt.state().text) { ta.value = form.tgt.state().text; syncReplyForm(form); }
@@ -5677,13 +5980,125 @@ function render() {
   $("dCount").textContent = nd || ""; $("tabD").hidden = !state.items.some((i) => designsOf(i).length);
   // The count box has a fixed width, so a count that grows moves no tab. It stays empty until the items load.
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
+  drawnAges.items = agedItems();
 }
 
 // The hosted page (marked by #hostConfig, which the Worker's GET / adds) has no artifact database. hostDb answers the calls the page makes on that
 // database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
-const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
+/* Every request that carries the device key goes through here, so each one tells a 401 from any other answer. The key goes only in the header,
+   to this page's own origin. */
+async function keyFetch(url, init = {}, key = heldKey()) {
+  const res = await fetch(url, { ...init, headers: { ...init.headers, authorization: "Bearer " + key } });
+  keyHeard(res.status, key);
+  return res;
+}
+// Only a 401 means refused, and a reply to a key no longer stored says nothing about the one that is.
+function keyHeard(status, key) {
+  if (!key || key !== heldKey()) return;
+  if (status === 401) {
+    keyState.refused = keyState.refused || "Key refused"; // a Send or an Undo then says what it did
+    if (!state.loaded && !keyState.open) { keyState.open = true; keyState.intro = "atload"; keyState.msg = ""; } // nothing is on screen yet, so nothing moves
+  } else if ((status === 200 || status === 304) && (keyState.refused || (keyState.open && !state.loaded))) {
+    // With nothing loaded the form is the whole page, and the stored key now reads: another tab may have saved it.
+    if (!state.loaded || (keyState.intro === "atload" && !keyState.msg)) { keyState.open = false; $("keyInput").value = ""; }
+    keyGood();
+  } else return;
+  setTimeout(paintKey); // after the caller has acted on the reply, so a Send's own words are the ones drawn
+}
+// The stored key reads. What a 401 wrote is no longer true, and the typed words stay.
+function keyGood() {
+  keyState.refused = ""; edited(); // edited drops the bar's note and its Copy offer
+  Object.keys(state.notice).forEach((id) => { if (state.notice[id].includes("(401)")) delete state.notice[id]; });
+  [...Object.values(strip.box), ...Object.values(askState.rep), ...askState.stack].forEach((r) => { if (r.err === "401") r.err = ""; });
+  if (askState.line && askState.line.code === "401") askState.line = null;
+  renderAsks();
+}
+// The words above the field say why the form opened (keyState.intro, true where they report a fault) and stay while it is open. What a press of
+// Save key brings (keyState.msg) stands under the field, so the field and Save key keep their place.
+const keyIntros = () => ({
+  first: [false, "It loads your questions and sends your answers. You paste it once on this device."],
+  again: [false, "The old key was refused. Your picks and typed words are still here."],
+  atload: [true, "The key on this device was refused." + (Object.keys(state.draft).length ? " Your picks and typed words are still here." : "")],
+});
+const KEY_RESULTS = {
+  refused: "That key was refused, so it was not saved. Check it, then paste it again.",
+  unreached: "Could not reach the page, so the key is not checked and not saved. Press Save key to try again.",
+};
+function paintKey() {
+  const [bad, words] = keyIntros()[keyState.intro];
+  // False only in an iOS Safari tab: a home-screen app says true, and every other browser has no such value.
+  const steps = keyState.intro === "first" && navigator.standalone === false;
+  const input = $("keyInput"), intro = $("keyIntro"), why = $("keyWhy"), save = $("keySave");
+  $("keyTitle").textContent = steps ? "Add this page to your Home Screen first" : heldKey() ? "Paste a new key" : "Paste this device's key";
+  if (intro.textContent !== words) intro.textContent = words; // a live region: rewritten only when its words change
+  intro.className = bad ? "kbad" : ""; intro.hidden = steps; $("keySteps").hidden = !steps;
+  // A check says so, so a second refusal in the same words is still a change to read out.
+  const says = keyState.busy ? "Checking the key." : KEY_RESULTS[keyState.msg] || "";
+  if (why.textContent !== says) why.textContent = says;
+  why.className = keyState.msg && !keyState.busy ? "kbad" : "";
+  $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
+  save.classList.toggle("alt", steps); // the steps are the way in, so Save key steps back to an outline
+  input.setAttribute("aria-describedby", steps ? "keySteps keyWhy" : "keyIntro keyWhy"); // the words above the field that are on screen
+  input.setAttribute("aria-invalid", String(keyState.msg === "refused")); // no answer is not the key's fault
+  input.readOnly = keyState.busy;
+  $("keySaveLbl").textContent = keyState.busy ? "Checking…" : "Save key"; save.setAttribute("aria-disabled", String(keyState.busy));
+  $("keyClose").hidden = !state.loaded; // with no list there is nothing to go back to
+  $("keyClose").setAttribute("aria-disabled", String(keyState.busy));
+  $("keyWrap").hidden = !keyState.open;
+  document.documentElement.classList.toggle("nokey", keyState.open && !state.loaded);
+  render(); renderAskForm(); syncBarH();
+  // A card is not rebuilt when only the key changes, so its own buttons are set again here.
+  state.items.forEach((it) => {
+    const own = $("b-send-" + it.id), why = $("sendwhy-" + it.id), close = $("keptclose-" + it.id);
+    if (own && why) setSend(own, why, it);
+    if (close) close.disabled = !state.db || !!keyState.refused || blocked(it);
+  });
+  document.querySelectorAll("[id^=add-send-]").forEach((b) => { if (b.idle) b.disabled = b.idle(); });
+  syncReplyForms();
+}
+function openKeyForm() {
+  if (!keyState.open) { keyState.back = scrollY; keyState.intro = "again"; keyState.msg = ""; $("keyInput").value = ""; }
+  if (!$("askSheet").hidden) closeSheet(); // his words stay in it
+  keyState.open = true; paintKey();
+  scrollTo(0, 0); $("keyInput").focus({ preventScroll: true }); // inside his press, so iOS opens the keyboard
+}
+// He goes back to the place he left.
+function shutKeyForm() {
+  keyState.open = false; paintKey();
+  if (state.loaded) scrollTo(0, keyState.back);
+  // Send takes no focus while it is off, and at a first load the bar holds nothing yet.
+  (state.loaded && !$("send").disabled ? $("send") : document.querySelector('#tabs [aria-selected="true"]')).focus({ preventScroll: true });
+}
+// One read of /state with the pasted key. Only a 200 lets it be stored.
+async function checkKey(key) {
+  if (/[^\x21-\x7e]/.test(key)) return "refused"; // a header cannot carry it, so it is no key
+  try {
+    const res = await keyFetch("/state?addr=" + encodeURIComponent(hostConfig().addr), { cache: "no-store" }, key);
+    await res.text();
+    return res.status === 200 ? "ok" : res.status === 401 ? "refused" : "unreached";
+  } catch (e) { return "unreached"; }
+}
+$("keyClose").addEventListener("click", () => { if (!keyState.busy) shutKeyForm(); });
+$("keyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("keyInput"), key = input.value.trim();
+  if (keyState.busy) return;
+  if (!key) { input.focus(); return; }
+  keyState.busy = true; paintKey();
+  const got = await checkKey(key);
+  keyState.busy = false;
+  if (got !== "ok") { keyState.msg = got; paintKey(); input.focus({ preventScroll: true }); input.select(); return; }
+  localStorage.setItem(KEY_NAME, key); input.value = ""; keyState.msg = "";
+  keyState.saved = true; keyGood(); shutKeyForm();
+  window.dispatchEvent(new Event("focus")); // hostDb reads /state again on this event
+  if (!$("sPanel").hidden) document.dispatchEvent(new Event("statusshown"));
+});
+// "Key saved." stands until the next press outside the form.
+document.addEventListener("click", (e) => { if (!e.target.closest("#keyForm")) keyState.saved = false; }, true);
+
+const MAIL_HEADER =/^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
@@ -5788,11 +6203,17 @@ function hostDb(addr) {
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
   const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
   // Whether the latest /state read to end was good (applied, or a 304). An overtaken read says nothing.
-  let asking = false, good = false, ended = 0;
-  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; } };
+  let asking = false, good = false, ended = 0, goodAt = null;
+  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; if (ok) goodAt = Date.now(); } };
+  const told = []; // each is called when a read ends
+  // The answered items and the asks whose mail no writer has received: this device's mail on the list, and a send not yet on it.
+  const unreceived = () => new Set([...(raw ? openMail().filter((m) => m.from.startsWith("page/")) : []), ...kept.sends.filter((s) => !s.captured)]
+    .flatMap((m) => (m.kind === "answer" ? [m.re] : m.kind === "ask" ? [m.body.id] : [])));
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
+  // The mockups of the items a view draws.
+  const holdOf = (view) => holdDesigns(openOf(Object.entries(view.items).map(([id, v]) => ({ ...v, id })), view.answers));
   // The view's text has sorted keys and a mail body does not, so two records are compared with their keys sorted.
   const canon = (v) => JSON.stringify(v, (k, x) => (isDoc(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
@@ -5832,7 +6253,7 @@ function hostDb(addr) {
   const unshown = (s) => good && kept.sends.includes(s) && !s.captured && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
   const askState = async (id) => {
     try {
-      const res = await fetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+      const res = await keyFetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { cache: "no-store" });
       const text = await res.text();
       return res.status === 200 ? JSON.parse(text).state : null;
     } catch (e) { return null; }
@@ -5850,27 +6271,28 @@ function hostDb(addr) {
     } finally { asking = false; }
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
-  const read = async () => {
+  const readState = async () => {
+    if (!heldKey()) return; // the key form is the page until a key is saved
     const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
     // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
     const past = new Set(kept.sends.filter((s) => s.captured).map((s) => s.id));
     const letGo = () => forget((s) => past.has(s.id));
     let got, tag;
     try {
-      const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
-      if (etag) headers["if-none-match"] = etag;
-      const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
+      const res = await keyFetch("/state?addr=" + encodeURIComponent(addr), { headers: etag ? { "if-none-match": etag } : {}, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
-      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); askGone(known); } // a good read with nothing new: an ask that failed is tried again
+      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
     } catch (e) { return readEnded(n, false); }
     const view = got && got.view, mail = got && got.mail;
-    if (n < applied) return;
     if (!isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return readEnded(n, false);
     if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return readEnded(n, false);
+    // A view is drawn with its pictures: the one on screen stays until they are read.
+    await holdOf(view);
+    if (n < applied) return;
     applied = n;
     readEnded(n, true);
     raw = { view, mail };
@@ -5884,6 +6306,7 @@ function hostDb(addr) {
     etag = writes === before ? tag : null;
     askGone(known); // not awaited: what /state gave is drawn already
   };
+  const read = async () => { await readState(); told.forEach((f) => f()); };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
     if (polling) return;
@@ -5896,7 +6319,7 @@ function hostDb(addr) {
   const post = async (path, payload) => {
     const once = async () => {
       try {
-        const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, body: JSON.stringify(payload) });
+        const res = await keyFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
         await res.text();
         return res.status;
       } catch (e) { return 0; }
@@ -6035,10 +6458,13 @@ function hostDb(addr) {
   };
   // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
   const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
-  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
+  // asOf: null while the latest read was good, else the time of the last good one.
+  const pageMail = { open: unreceived, asOf: () => (good ? null : goodAt), onRead: (f) => told.push(f) };
+  return { comments, pageMail, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
+if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
 (async () => {
   let db = null;
   const host = hostConfig();
@@ -6047,6 +6473,13 @@ render(); renderAsks();
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
+  // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when
+  // which records show words differs from what is drawn.
+  if (db.pageMail) db.pageMail.onRead(() => {
+    if (agedItems() !== drawnAges.items) render();
+    if (agedAsks() !== drawnAges.asks) renderAskList();
+    drawAges(document);
+  });
   // A failed read is named on the page until a snapshot of it arrives.
   const readFailed = (name) => () => { feed.failed.add(name); render(); };
   db.collection("items").onSnapshot((s) => {
@@ -6086,9 +6519,6 @@ const n0 = (n) => n.toLocaleString("en-US");
 const isNum = (v) => typeof v === "number" && isFinite(v);
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d : null; };
-// Days and times are US Central, as the rest of the page (fmt).
-const CT = "America/Chicago";
-const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const dayLabel = (d) => d.toLocaleDateString("en-US", { timeZone: CT, weekday: "short", month: "short", day: "numeric" });
 const hm = (d) => fmt(d.toISOString(), false).replace(/ \S+$/, "");
 const unknownRead = (r) => String(r).startsWith("unknown");
@@ -6466,14 +6896,17 @@ const host = hostConfig();
 async function readStatus() {
   reading = true;
   root.innerHTML = notRead("Status not read yet: reading it now.");
-  let got = null;
+  let got = null, refused = false;
   try {
-    const res = await fetch("/status?addr=" + encodeURIComponent(host.addr), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+    const res = await keyFetch("/status?addr=" + encodeURIComponent(host.addr), { cache: "no-store" });
+    refused = res.status === 401;
     const text = await res.text(); // read on every status: an unread body leaves the request open
     if (res.status === 200) got = JSON.parse(text);
   } catch (e) {}
   reading = false;
-  const failed = () => { root.innerHTML = notRead("Status not read. Open this tab again to retry."); };
+  const failed = () => { root.innerHTML = notRead(refused ? "Status not read: the key was refused." : "Status not read. Open this tab again to retry."); };
+  // The repo has no status file. `drawn` stays unset, so the next opening reads again.
+  if (got && got.none === true) { root.innerHTML = notRead("No status yet for this repo."); return; }
   if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
   try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
 }

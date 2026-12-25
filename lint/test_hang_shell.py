@@ -10,15 +10,18 @@ and the failure of a mid-script error, and stops a silent step with a HANG line.
 or the runner's own `bash -e` when none is declared. So the four controls also pass on the old code. Only the silent stop is red
 there.
 """
+import http.server
 import os
 import queue
 import re
+import select
 import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -281,6 +284,109 @@ class HangShellWiring(unittest.TestCase):
                                  "from a job that may run on Windows" % (folder, title, windows))
 
 
+    def test_every_workflow_that_checks_out_stops_a_silent_git_transfer(self):
+        # A `uses:` step has no hang shell, so git's own stop ends a stalled checkout fetch: 1 byte, and the hang stop's one number.
+        names = [name for name, text in self.texts.items() if re.search(r"^[ \t-]*uses:[ \t]*[\"']?actions/checkout@", text, re.M)]
+        self.assertIn("checks.yml", names, "the scan found no checkout in checks.yml, so it proves nothing")
+        want = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": str(_nowindow.HANG_SECONDS_DEFAULT)}
+        for name in names:
+            with self.subTest(workflow=name):
+                text = self.texts[name]
+                block = re.search(r"^env:[ \t]*\n((?:(?:  .*|[ \t]*#.*)?\n)*)", text, re.M)
+                lines = [ws.drop_comment(line).strip() for line in (block.group(1) if block else "").split("\n")]
+                top = {key: value.strip().strip("'\"") for key, _, value in (line.partition(":") for line in lines) if key in want}
+                self.assertEqual(top, want, "%s uses actions/checkout and its top-level env holds %r, not git's silence stop %r" % (name, top, want))
+                for key, value in re.findall(r"^[ \t]+(GIT_HTTP_LOW_SPEED_\w+)[ \t]*:(.*)$", text, re.M):
+                    self.assertEqual(ws.drop_comment(value).strip().strip("'\""), want.get(key), "%s sets %s again, to another value" % (name, key))
+
+
+class GitSilenceStop(unittest.TestCase):
+    """A pin of git's own behaviour, which the workflows' GIT_HTTP_LOW_SPEED_* lines rely on: a fetch over HTTP that gets no byte
+    for the set time ends by itself, and one that keeps getting bytes runs on past that time. No network: the server is local."""
+
+    SECONDS = 2  # the silence these cases allow
+
+    def fetch(self, trickle, stop):
+        """A `git fetch` from a server that accepts it and sends nothing, or git's 5-byte keep-alive packet each second after its headers when
+        `trickle`. `stop`: the two variables are set. Returns (the running process, its stderr file)."""
+        done = threading.Event()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if not trickle:
+                    done.wait(HANG_CAP)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-git-upload-pack-advertisement")
+                self.end_headers()
+                try:
+                    while not done.wait(1):
+                        self.wfile.write(b"0005\x01")  # one byte each second reads as 0 bytes/s to curl, and is stopped
+                        self.wfile.flush()
+                except OSError:
+                    pass  # git is gone
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(done.set)
+        folder = tempfile.mkdtemp(dir=RUN_FOLDER)
+        child = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") and not k.lower().endswith("_proxy")}
+        child["GIT_CONFIG_NOSYSTEM"] = "1"
+        child["GIT_CONFIG_GLOBAL"] = os.devnull
+        child["GIT_TERMINAL_PROMPT"] = "0"
+        if stop:
+            child["GIT_HTTP_LOW_SPEED_LIMIT"] = "1"
+            child["GIT_HTTP_LOW_SPEED_TIME"] = str(self.SECONDS)
+        subprocess.run(["git", "init", "-q", folder], env=child, check=True)
+        errors = open(os.path.join(folder, "stderr"), "w+b")
+        self.addCleanup(errors.close)
+        proc = subprocess.Popen(["git", "-C", folder, "fetch", "http://127.0.0.1:%d/x.git" % server.server_address[1]],
+                                env=child, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
+        self.addCleanup(self.end, proc)
+        return proc, errors
+
+    @staticmethod
+    def end(proc):
+        """Kill git and its HTTP helper, which is a child of its own."""
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        proc.wait()
+
+    def still_runs(self, proc, seconds):
+        try:
+            proc.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            return True
+        return False
+
+    def said(self, errors):
+        errors.seek(0)
+        return errors.read().decode("utf-8", "replace")
+
+    def test_a_silent_transfer_ends_only_with_the_stop_set(self):
+        control, _ = self.fetch(trickle=False, stop=False)
+        proc, errors = self.fetch(trickle=False, stop=True)
+        self.assertFalse(self.still_runs(proc, HANG_CAP), "a silent fetch with the stop set still ran after %d s" % HANG_CAP)
+        self.assertNotEqual(proc.returncode, 0, self.said(errors))
+        self.assertIn("Operation too slow", self.said(errors), "the fetch ended for another reason")
+        self.assertTrue(self.still_runs(control, 2 * self.SECONDS), "a silent fetch with no stop ended by itself, so the stop proves nothing")
+
+    def test_a_transfer_that_keeps_getting_keep_alive_bytes_is_not_stopped(self):
+        proc, errors = self.fetch(trickle=True, stop=True)
+        self.assertTrue(self.still_runs(proc, 6 * self.SECONDS), "a fetch that got 5 bytes each second was stopped: %s" % self.said(errors))
+
+
 class HangShellOnEveryRunner(unittest.TestCase):
     """bin/hang-shell with no shell name runs a script on the runner this runs on: bash -e on POSIX, pwsh on Windows (decision
     hang-stop). It has no skip on Windows: these are the behaviour cases the Windows leg of the draft run can run."""
@@ -315,6 +421,56 @@ class HangShellOnEveryRunner(unittest.TestCase):
         self.assertNotIn("\nEND-MARK", r.stdout, "the step ran to its end before the stop")
 
 
+# The process the case kills: it starts the waiting step as the live-output case does, reports, and waits on it.
+WAITING_OWNER = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import test_hang_shell as suite
+proc = suite.HangShellBehaviour().start_waiting(sys.argv[2], sys.argv[3])
+if proc.stdout.readline().strip() == b"first-line":
+    print("waiting", flush=True)
+proc.wait()
+"""
+
+
+def processes_in(folder):
+    """The pids whose working folder is FOLDER (a real path): /proc where it is there, else lsof."""
+    if os.name == "nt":
+        raise unittest.SkipTest(WIN_SKIP)
+    found = []
+    if os.path.isdir("/proc/self"):
+        for name in os.listdir("/proc"):
+            try:
+                if name.isdigit() and os.readlink("/proc/%s/cwd" % name) == folder:
+                    found.append(int(name))
+            except OSError:
+                continue
+        return found
+    pid = None
+    for line in subprocess.run(["lsof", "-d", "cwd", "-Fpn"], capture_output=True, text=True).stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line == "n" + folder:
+            found.append(pid)
+    return found
+
+
+def end_processes_in(folder):
+    """Kill what still runs in FOLDER, so a red run leaves no shell behind."""
+    if os.name == "nt":
+        return
+    deadline = time.monotonic() + HANG_CAP
+    while time.monotonic() < deadline:
+        pids = processes_in(folder)
+        if not pids:
+            return
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 class HangShellBehaviour(unittest.TestCase):
     """The shell line the workflow declares, run on a script. Each case runs in its own folder in the run folder."""
 
@@ -339,6 +495,13 @@ class HangShellBehaviour(unittest.TestCase):
         env.update(extra)
         return subprocess.Popen(self.shell_line(script), cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True)
+
+    def start_waiting(self, folder, release):
+        """The step that prints a line, then loops until RELEASE exists. The loop also ends when this process is gone: the
+        step has its own session, so a killed test run would otherwise leave it looping."""
+        body = ("echo first-line\nwhile [ ! -e \"$RELEASE\" ] && kill -0 \"$OWNER\" 2>/dev/null; do sleep 0.05; done\n"
+                "echo second-line\n")
+        return self.start(folder, body, {"RELEASE": release, "OWNER": str(os.getpid())})
 
     def kill(self, proc):
         try:
@@ -365,7 +528,7 @@ class HangShellBehaviour(unittest.TestCase):
         # wrapper never shows the line, so the case fails at its cap, not at the end.
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             release = os.path.join(d, "release")
-            proc = self.start(d, "echo first-line\nwhile [ ! -e \"$RELEASE\" ]; do sleep 0.05; done\necho second-line\n", {"RELEASE": release})
+            proc = self.start_waiting(d, release)
             lines = queue.Queue()
 
             def pump():
@@ -399,6 +562,32 @@ class HangShellBehaviour(unittest.TestCase):
                     self.kill(proc)
             self.assertEqual(proc.returncode, 0, "the step exited %r after its release: %r" % (proc.returncode, seen))
             self.assertIn(b"second-line", b"".join(seen), "the line after the release is missing: %r" % seen)
+
+    def test_the_waiting_step_ends_when_its_test_process_is_killed(self):
+        # SIGKILL runs no cleanup in the test process, and the step has its own session, so only the loop itself can end it.
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, tempfile.TemporaryDirectory(dir=RUN_FOLDER) as temp:
+            folder = os.path.realpath(d)
+            owner = subprocess.Popen([sys.executable, "-c", WAITING_OWNER, HERE, d, os.path.join(d, "release")],
+                                     cwd=temp, env=dict(os.environ, TMPDIR=temp), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE)
+            try:
+                ready, _, _ = select.select([owner.stdout], [], [], HANG_CAP)
+                self.assertTrue(ready, "the owner process reported no waiting step within %d s" % HANG_CAP)
+                self.assertEqual(owner.stdout.readline().strip(), b"waiting", "the owner process never saw its step's first line")
+                self.assertTrue(processes_in(folder), "no process has the case's folder while the step waits, so the check below proves nothing")
+                owner.kill()
+                owner.wait()
+                deadline = time.monotonic() + HANG_CAP
+                while processes_in(folder) and time.monotonic() < deadline:
+                    threading.Event().wait(0.05)
+                left = processes_in(folder)
+                self.assertFalse(left, "%d process(es) still run in the case's folder %d s after its test process was killed: the "
+                                       "waiting loop does not end with its owner" % (len(left), HANG_CAP))
+            finally:
+                owner.kill()
+                owner.wait()
+                owner.stdout.close()
+                end_processes_in(folder)  # while the folder exists: a deleted one no longer matches
 
     def test_a_github_env_write_reaches_the_next_step(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:

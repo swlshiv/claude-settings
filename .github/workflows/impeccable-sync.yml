@@ -10,11 +10,16 @@ on:
     paths: [skills/impeccable/SOURCE.txt]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# git ends a transfer that gets no byte: a `uses:` step, such as checkout, has no hang shell (decision hang-stop).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 
 # Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
 # shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
@@ -26,6 +31,8 @@ jobs:
   sync:
     if: startsWith(github.head_ref, 'renovate/') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the last step pushes the copy to the PR branch
     steps:
       # No credential stays in the checkout: the last step passes the token to its one push.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0

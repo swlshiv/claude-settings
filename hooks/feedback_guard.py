@@ -89,10 +89,10 @@ a turn end in these cases:
     log and cat-file, cached by time in Homes._history, shared with the filing check). Measured on the cases: the tip
     holds item n, 1 start; a deleted answer, 3; a read-back that answers first, 0. The bound is one grep plus two starts
     per distinct owner time. The transcript is already loaded. Each start waits at most ruling_home.GIT_TIMEOUT (10 s).
-    The repeat check's 90 s margin row (judge-margin-repeat-check) counts 54 s of reads; with two distinct owner times
-    every start timing out, these reads reach 1 + 2 x 2 = 5 starts, 50 s, on top of that, so the margin does not hold in
-    that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its full wait,
-    and the margin row is itself unmeasured (its row in hooks/limits.json). No new process, file, log or timer;
+    The repeat check's room after its call (one full hang stop, 80 s) holds 54 s of reads; with every start timing
+    out, the reads of one owner time (1 + 2 starts, 30 s) are enough to pass that room, so it does not hold in
+    that worst case. Accepted: it needs every start at its limit and the repeat call at its full wait,
+    and the room is itself unmeasured. No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page
@@ -187,7 +187,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
+all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left, limits.judge_seconds_left, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local `origin` record-branch ref (`git ls-tree`, then `git cat-file --batch`, each stopped only on a hang, never fetched), the layout's backlog files
@@ -242,7 +242,6 @@ KINDS = ("ruling", "task", "question", "note", "standing", "page", "repo")
 JOT = re.compile(r"\[(%s)\]\s+->\s+\S" % "|".join(KINDS))
 PAGE_HOME = re.compile(r"page:(\d+)")
 SEND_TOOLS = _transcript.SEND_TOOLS  # the send predicates live in lint/_transcript.py, one home
-ARTIFACT_DATA = _transcript.ARTIFACT_DATA  # the one home of the page db tool names
 _tool_verb = _transcript.tool_verb
 _writes_n = _transcript.writes_n
 _is_n = _transcript.is_n
@@ -1124,7 +1123,7 @@ class Pages:
             for use in _transcript.tool_uses(r):
                 use_id, sent = use.get("id"), _send_key(use)
                 if use_id in self.stored:
-                    use = {"id": use_id, "name": ARTIFACT_DATA[0], "input": dict(self.stored[use_id], url="")}
+                    use = {"id": use_id, "name": _transcript.DATA_TOOL, "input": dict(self.stored[use_id], url="")}
                 if sent is not None and sent in held and use_id not in self.delivered:
                     yield use, "resend"
                 elif sent is not None and use_id in self.queued:
@@ -1242,7 +1241,7 @@ def _proves(use, n):
     if name in SEND_TOOLS:
         msg = tool_input.get("message")
         return isinstance(msg, str) and re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % n, msg) is not None
-    return (name.startswith(ARTIFACT_DATA) and isinstance(tool_input.get("url"), str) and _read_verb(use) is None
+    return (_transcript.is_page_call(name, tool_input) and isinstance(tool_input.get("url"), str) and _read_verb(use) is None
             and _writes_n(tool_input, n, _tool_verb(name)))
 
 
@@ -1260,7 +1259,7 @@ def _reads_items(use):
     """True for an ArtifactData get, list or query of collection `items` that names a page url and no out_dir.
     A read with out_dir returns file paths, not the documents, so its result cannot show item n."""
     name, inp = use.get("name") or "", use.get("input")
-    return (name.startswith(ARTIFACT_DATA) and isinstance(inp, dict) and _read_verb(use) is not None
+    return (_transcript.is_page_call(name, inp) and isinstance(inp, dict) and _read_verb(use) is not None
             and inp.get("collection") == "items" and isinstance(inp.get("url"), str) and not inp.get("out_dir"))
 
 
@@ -1613,7 +1612,6 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 
 # ---------------------------------------------------------------------------- repeats
-REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
 HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
 REPEAT_MAX = 400  # candidates in the prompt: roadmap, backlog, inbox blocks; open steps and newest first
@@ -1866,7 +1864,7 @@ def judge(homes, inbox, blocks, new):
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
-    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(started),
                                shape=REPEAT_SHAPE, row="feedback guard", log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
@@ -1963,7 +1961,7 @@ def _scan_transcript(records, collections):
             inp, name = use.get("input"), str(use.get("name", ""))
             if not isinstance(inp, dict) or when is None:
                 continue
-            if name.startswith(ARTIFACT_DATA):
+            if _transcript.is_page_call(name, inp):
                 if _read_verb(use) is None and _exported_write(inp, collections, _tool_verb(name)) and isinstance(inp.get("url"), str):
                     writes.append((when, use.get("id"), inp["url"]))
             elif name in SHELL_TOOLS and EXPORT_RUN.search(str(inp.get("command", ""))):
@@ -2121,19 +2119,20 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
-    read, and the link is the registered one), and a write is left with no link that answers it. A write to a claude.ai
+    read, and the link is layout.waiting_page's), and a write is left with no link that answers it. A write to a claude.ai
     link is answered by a claude.ai artifact URL (either form) with its id, compared whole by layout.artifact_id; with
-    no hosted origin (layout.hosted_origin), the id of a newer claude.ai write of the turn answers it too. The hosted
+    no hosted page (layout.hosted_page), the id of a newer claude.ai write of the turn answers it too. The hosted
     address does not answer it. A write to the hosted
     address is answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered as a write
-    to the registered link, or by the hosted address. The refusal names the link of each unanswered write, newest
+    to that link, or by the hosted address. The refusal names the link of each unanswered write, newest
     first. The
     last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that answers it when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
     page write was found and a read of the repo or the layout failed: never a block. Cost: the transcript read
-    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url."""
+    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url, and in a swlshiv repo at most one `git show`
+    of the page mark per process (layout.hosted_page)."""
     try:
         records = _transcript.read_transcript(transcript_path)
         import layout
@@ -2163,7 +2162,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         if not writes:
             return None, None
         stored_ids = {use_id for _, use_id, _ in stored}
-        switching = layout.hosted_origin(root) is not None  # two addresses serve the page
+        switching = layout.hosted_page(root) is not None  # two addresses serve the page
 
         # ruling own-page-link-require-written: another account's link of the page does not answer the newest write
         def unanswered(text):
@@ -2174,7 +2173,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
             for n in reversed(range(len(writes))):
                 _, use_id, written = writes[n]
                 if ARTIFACT_URL.match(written):
-                    # Its own claude.ai link answers it, never the hosted address. With no hosted origin, a newer
+                    # Its own claude.ai link answers it, never the hosted address. With no hosted page, a newer
                     # write's claude.ai link in the text answers it too.
                     own = layout.artifact_id(written) in ids
                     claude_link = claude_link or own

@@ -77,17 +77,17 @@ JOB = "checks"
 SPLIT_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3")
 # Suites of the split jobs that run in a job outside SPLIT_JOBS, whose other steps are not of the split. Each is read with the
 # split jobs' steps, by its name, in the job that holds it.
-GUEST_JOB = "checks-merge-git-2"
-GUEST_STEPS = ("Mutation verdict fixture suite", "Mutation replay fixture suite")
+GUESTS = {"checks-merge-git-2": ("Mutation verdict fixture suite", "Mutation replay fixture suite"),
+          "checks-install-checkout": ("Waiting page view fixture suite",)}
 
 
 def split_steps(text):
-    """(job, step block) for each step of the split jobs, then each GUEST_STEPS step of GUEST_JOB."""
+    """(job, step block) for each step of the split jobs, then each guest step of each GUESTS job."""
     out = []
-    for job in (*SPLIT_JOBS, GUEST_JOB):
+    for job in (*SPLIT_JOBS, *GUESTS):
         block = ws.job_block(text, job)
         if block is not None:
-            out += [(job, st) for st in ws.step_blocks(block) if job != GUEST_JOB or identity(st) in GUEST_STEPS]
+            out += [(job, st) for st in ws.step_blocks(block) if job not in GUESTS or identity(st) in GUESTS[job]]
     return out
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
@@ -97,7 +97,7 @@ DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
 LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
-                    "checks-fixtureless", GUEST_JOB, "checks-shoot", "checks-waiting-page", "checks-page-2")
+                    "checks-fixtureless", *GUESTS, "checks-shoot", "checks-waiting-page", "checks-page-2")
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
@@ -520,6 +520,7 @@ MAIN_STEPS = [
     'Suites have main check',
     'Guard outcome claims fixture suite',
     'Verdict runner fixture suite',
+    'Screen check fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
@@ -764,8 +765,8 @@ def if_of(st):
 def suite_step_names():
     """The names of the steps of the three lint jobs that run a test suite. Each reads the records-only skip (SuiteStepsTakeTheRecordsOnlySkip)."""
     text = read_repo(WORKFLOW)
-    guests = suite_names(text, GUEST_JOB) & set(GUEST_STEPS)
-    return set().union(guests, *(suite_names(text, job) for job in SPLIT_JOBS))
+    guests = (suite_names(text, job) & set(steps) for job, steps in GUESTS.items())
+    return set().union(*guests, *(suite_names(text, job) for job in SPLIT_JOBS))
 
 
 def scope_skip_problems(name, got, scope):
@@ -1800,11 +1801,13 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
                 with self.subTest(job=job, step=name):
                     self.assertIn(RECORDS_ONLY_CONDITION, cond or "",
                                   "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, cond))
-        for name, cond in suite_steps(text, GUEST_JOB):
-            if name in GUEST_STEPS:
-                with self.subTest(job=GUEST_JOB, step=name):
-                    self.assertIn(RECORDS_ONLY_CONDITION, cond or "",
-                                  "%s / %r runs a suite and its if: %r has no records-only skip" % (GUEST_JOB, name, cond))
+        for job, guests in GUESTS.items():
+            conds = dict(suite_steps(text, job))
+            for name in guests:
+                with self.subTest(job=job, step=name):
+                    self.assertIn(name, conds, "%s holds no suite step %r" % (job, name))
+                    self.assertIn(RECORDS_ONLY_CONDITION, conds[name] or "",
+                                  "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, conds[name]))
 
 
 # The long CI steps the hang stop wraps (decision hang-stop): (job, step name, the command the

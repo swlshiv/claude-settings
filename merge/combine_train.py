@@ -108,7 +108,7 @@ def git(root, *args):
     def once():
         r = _nowindow.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")  # an OSError (no git on PATH) goes to main
         return r.returncode, r.stdout.strip(), r.stderr.strip()
-    return git_reads.retry_lock_loss(args, once)
+    return git_reads.retry_lock_loss(args, once, root)
 
 
 def read_queue(path):

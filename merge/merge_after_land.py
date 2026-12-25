@@ -92,11 +92,13 @@ def remove_held_tree(root, branch, held, merged):
     _m.say(f"merge: worktree {held} removed.")
     return True
 
-def cut_branch(root, branch, merged):
+def cut_branch(root, branch, merged, holders=()):
     """Delete the head branch on origin, and here unless it has local-only commits (its tip must be an
     ancestor of `merged`, the head that merged). A worktree that holds the branch goes first when the
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
-    line why. Never fails the merge."""
+    line why. Never fails the merge. -> the folder to run from afterwards (`cut_local`): the cut may remove `root`, the worktree this run
+    acts in. Each of `holders` (the host and the lock) whose folder the cut removed is moved there too. No path is compared: Windows spells one
+    folder several ways, and a folder that is gone cannot be resolved to one spelling."""
     c, out = _m.git(root, "push", "-q", "origin", "--delete", branch)
     # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
     # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
@@ -105,18 +107,33 @@ def cut_branch(root, branch, merged):
         rc, listed = _m.git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
         gone = rc == 0 and not listed.strip()
     _m.say(f"merge: origin/{branch}: " + ("deleted." if not c else "already deleted." if gone else "not deleted: " + (out.splitlines() or ["?"])[-1]))
-    cut_local(root, branch, merged)
+    new = cut_local(root, branch, merged)
+    if new != root:
+        for held_by in holders:
+            for attr in ("cwd", "root"):  # Host and GhLock run `gh` in cwd; GitLock runs git in root
+                folder = getattr(held_by, attr, None)
+                if isinstance(folder, str) and not _m.os.path.isdir(folder):
+                    setattr(held_by, attr, new)
+    return new
 
 def cut_local(root, branch, merged):
     """The local half of a branch's cleanup, for the PR's branch: a worktree that holds it goes
     first when the janitor sweep's fast path judges it removable (`remove_held_tree`), else the branch stays (that
     function prints why). The branch is deleted only when its tip is an ancestor of `merged`; a tip outside it holds
-    local-only commits. No --force. A branch that is not here is a no-op."""
+    local-only commits. No --force. A branch that is not here is a no-op. -> the folder to run from afterwards: `root` while it stands, else the clone's
+    main worktree (read before the cut) when that stands, else `root` again, so each later step reports what it cannot do."""
     if _m.git(root, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")[0]:
-        return
+        return root
     held = holder(root, branch)
-    if held and not remove_held_tree(root, branch, held, merged):
-        return
+    if held:
+        first = _m.git(root, "worktree", "list", "--porcelain")[1].partition("\n")[0]  # the main worktree is listed first
+        main = first.removeprefix("worktree ").strip()
+        home = main if main and _m.os.path.isdir(main) else root
+        removed = remove_held_tree(home, branch, held, merged)  # from `home`: Windows refuses a removal by a git that stands in the tree
+        if not _m.os.path.isdir(root):  # also after a removal that reported an error with the folder already gone
+            root = home
+        if not removed:
+            return root
     inside = _m.ancestor(root, f"refs/heads/{branch}", merged)
     if inside is None:
         _m.say(f"merge: {branch} kept here: git could not tell whether its tip is in the merged head {merged[:9]} "
@@ -126,6 +143,7 @@ def cut_local(root, branch, merged):
     else:
         c, out = _m.git(root, "branch", "-D", branch)
         _m.say(f"merge: {branch} here: " + ("deleted." if not c else "not deleted: " + out))
+    return root
 
 def after_merge(root, cmds):
     """Run each command. True when every one passed. A failure never undoes the merge."""
@@ -166,30 +184,40 @@ def after_merge_lock(root, wait=None):
     import agent_end_reap  # janitor/agent_end_reap.py: its module-level imports are the janitor's and the hooks' own
     path = _m.os.path.join(common.strip(), "merge-after-merge")
     with _m.contextlib.ExitStack() as stack:
-        try:
+        with _m.timed_phase("after-merge-lock"):  # the wait only: the body that holds the lock times its own steps
             try:
-                stack.enter_context(agent_end_reap._log_lock(path, _m.time.monotonic()))  # one try, no wait: a free lock says nothing
+                try:
+                    stack.enter_context(agent_end_reap._log_lock(path, _m.time.monotonic()))  # one try, no wait: a free lock says nothing
+                except agent_end_reap.LogWaitTimeout:
+                    _m.say(f"merge: another after-merge run holds this clone's local base and afterMerge. Waiting up to {wait} s for its turn.")
+                    stack.enter_context(agent_end_reap._log_lock(path, _m.time.monotonic() + wait))
+                got = True
             except agent_end_reap.LogWaitTimeout:
-                _m.say(f"merge: another after-merge run holds this clone's local base and afterMerge. Waiting up to {wait} s for its turn.")
-                stack.enter_context(agent_end_reap._log_lock(path, _m.time.monotonic() + wait))
-            got = True
-        except agent_end_reap.LogWaitTimeout:
-            got = False
-        except OSError as e:  # the lock file cannot be opened: the merge has landed, so go on with no lock, as for an unreadable git dir
-            _m.say(f"merge: the after-merge lock cannot be opened ({e}), so the after-merge steps run with no lock.")
-            got = True
+                got = False
+            except OSError as e:  # the lock file cannot be opened: the merge has landed, so go on with no lock, as for an unreadable git dir
+                _m.say(f"merge: the after-merge lock cannot be opened ({e}), so the after-merge steps run with no lock.")
+                got = True
         yield got
+
+def page_is_hosted(root):
+    """True when `root`'s page mark says it switched to the hosted page (lint/layout.py hosted_page): no one republishes its
+    frozen claude.ai page."""
+    lint = _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "lint")
+    if lint not in _m.sys.path:
+        _m.sys.path.insert(0, lint)
+    import layout
+    return layout.hosted_page(root) is not None
 
 def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan, the folder to run from: the branch cut may remove `root`). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
     _m.sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
     if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
         _m.say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {_m.PAGE_FILE} changed is unknown.")
-    elif _m.PAGE_FILE in names.split("\0"):
+    elif _m.PAGE_FILE in names.split("\0") and not page_is_hosted(root):
         _m.say(f'merge: #{n} changes {_m.PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
     wait = _m.lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
@@ -201,22 +229,27 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
         if got:
             try:
-                ff_main(root, base, commit)
+                with _m.timed_phase("local-base"):
+                    ff_main(root, base, commit)
             except _m.Stop as e:  # the merge landed: report, go on, exit non-zero at the end
                 _m.say(f"merge: the merge landed. The local {base} did not move: {e}")
                 ok = False
-            ok = after_merge(root, m.get("afterMerge", [])) and ok
+            if m.get("afterMerge"):
+                with _m.timed_phase("install"):
+                    ok = after_merge(root, m["afterMerge"]) and ok
         else:
             _m.say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
             ok = False
+    _m.give_back_pr_lease(root, n, info)  # before the branch cut, which may remove the worktree this run acts in
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
-        cut_branch(root, branch, sha)
+        with _m.timed_phase("branch-delete"):
+            root = cut_branch(root, branch, sha, (host, lock))
     judge = _m.prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
     where_else = _m.where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
     if ok:
         _m.say_title_line("fin")
-    return code, judge, where_else
+    return code, judge, where_else, root
 
 JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
 
@@ -234,11 +267,19 @@ def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=N
     confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None, the pull request's merged_at or None)."""
     if _m.is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = _m.close_members_landed(host, n, info, commit) or code
-    report = _m.prose_judge_run(judge, n) + _m.where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
+    report = []  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
+    if judge:
+        with _m.timed_phase("prose-judge"):
+            report += _m.prose_judge_run(judge, n)
+    if where_else:
+        with _m.timed_phase("where-else"):
+            report += _m.where_else_run(where_else, n)
     if report:
         _m.say(*report)
         save_judge_flags(host, n, report)
     if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        _m.say(*_m.pace_lines(root, *pace))
-    _m.run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
+        with _m.timed_phase("pace"):
+            _m.say(*_m.pace_lines(root, *pace))
+    with _m.timed_phase("safe-sweep"):
+        _m.run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code

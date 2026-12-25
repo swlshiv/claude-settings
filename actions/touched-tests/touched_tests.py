@@ -4,6 +4,7 @@
 The change is HEAD^1..HEAD. NAME is a profile of `REPLAY_PROFILES` (hooks/mutate_guard.py), which says which files
 are tests, what installs their packages and what runs one. Only the edited ones run: a green run proves no other test."""
 import argparse
+import contextlib
 import os
 import shutil
 import sys
@@ -33,7 +34,28 @@ def batch_prefix() -> str:
     return merge.BATCH_PREFIX
 
 
-def install(root: str, parts: list, deps: str):
+def real_folders():
+    """A `place` for install() that copies each install into the checkout as a real folder: a test that reads its packages through a
+    link can fail on the link. Only for a checkout the caller throws away."""
+    placed = set()
+
+    def place(root: str, folder, part: dict) -> None:
+        name = part.get("link", "node_modules")
+        if not folder or not name:
+            return
+        source = os.path.join(folder, name)
+        target = os.path.join(root, os.path.dirname(part.get("lockfile", "package-lock.json")), name)
+        if target in placed or not os.path.isdir(source):
+            return
+        if os.path.lexists(target):
+            raise OSError("%s exists, so no install can go there" % target)
+        shutil.copytree(source, target, symlinks=True)
+        placed.add(target)
+
+    return place
+
+
+def install(root: str, parts: list, deps: str, place=None):
     """Install and link the packages of every part, because a test of one part may import another's.
     Return (each part's install folder, why one failed)."""
     folders = []
@@ -41,7 +63,7 @@ def install(root: str, parts: list, deps: str):
         folder, why = mutate_shared._ensure_deps(root, "HEAD", part, deps)
         if not why:
             try:
-                mutate_shared._link_deps(root, folder, part)
+                (place or mutate_shared._link_deps)(root, folder, part)
             except OSError as error:
                 why = str(error)
         if why:
@@ -50,13 +72,40 @@ def install(root: str, parts: list, deps: str):
     return folders, ""
 
 
-def run(root: str, part: dict, suite: str, folder) -> bool:
-    """Run one test file, print all it printed (a skip of its own included) and say whether it passed."""
+def picked_suites(root: str, profile: dict, files: dict):
+    """(the profile's parts, [(part index, suite)] of the test files among `files`, {path: status}, that HEAD holds).
+    A `pick_only` part is left out: its suites cannot run here."""
+    parts = list(profile["parts"].values()) if "parts" in profile else [profile]
+    parts = [part for part in parts if not part.get("pick_only")]
+    return parts, [(index, suite) for index, part in enumerate(parts)
+                   for suite in mutate_shared.edited_suites(root, "HEAD", part, files)]
+
+
+@contextlib.contextmanager
+def installed(root: str, parts: list, place=None):
+    """install() of every part in a temporary folder, removed on the way out: yields (each part's install folder, why one failed)."""
+    deps = tempfile.mkdtemp(prefix="touched_tests_")
+    try:
+        with mutate_guard.stop_on_signals():
+            yield install(root, parts, deps, place)
+    finally:
+        # Each link goes first, as a link: a recursive delete that met one would empty the install it points at.
+        if all([unlink_dir(link) for link in mutate_shared._LINKS.pop(root, [])]):
+            shutil.rmtree(deps, ignore_errors=True)
+
+
+def execute(root: str, part: dict, suite: str, folder):
+    """Run one test file under the hang stop: (exit code, its output, True when it was stopped). OSError when it cannot start."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return mutate_shared.run_in_group(mutate_shared.suite_command(part, suite, folder),
+                                      os.path.join(root, part.get("cwd", "")), env=env)
+
+
+def run(root: str, part: dict, suite: str, folder) -> bool:
+    """Run one test file, print all it printed (a skip of its own included) and say whether it passed."""
     try:
-        code, output, stopped = mutate_shared.run_in_group(mutate_shared.suite_command(part, suite, folder),
-                                                           os.path.join(root, part.get("cwd", "")), env=env)
+        code, output, stopped = execute(root, part, suite, folder)
     except OSError as error:
         code, output, stopped = 1, "did not run: %s" % error, False
     if output:
@@ -98,10 +147,7 @@ def main(argv=None, profiles=None) -> int:
         say("a %s head picks no test file; this run proves no test" % batch_prefix(), summary=True)
         return 0
 
-    profile = profiles[name]
-    parts = list(profile["parts"].values()) if "parts" in profile else [profile]
-    picked = [(index, suite) for index, part in enumerate(parts)
-              for suite in mutate_shared.edited_suites(root, "HEAD", part, files)]
+    parts, picked = picked_suites(root, profiles[name], files)
     unrun = sorted(set(files) - {suite for _index, suite in picked})
     if unrun:
         say("not run here: %s" % ", ".join(unrun))
@@ -109,19 +155,12 @@ def main(argv=None, profiles=None) -> int:
         say("no edited test file among %d changed files; this run proves no test" % len(files), summary=True)
         return 0
 
-    deps = tempfile.mkdtemp(prefix="touched_tests_")
-    try:
-        with mutate_guard.stop_on_signals():
-            folders, why = install(root, parts, deps)
-            if why:
-                say("install failed, so no test ran: %s" % why, summary=True)
-                return 1
-            results = [run(root, parts[index], suite, folders[index]) for index, suite in picked]
-        return 0 if all(results) else 1
-    finally:
-        # Each link goes first, as a link: a recursive delete that met one would empty the install it points at.
-        if all([unlink_dir(link) for link in mutate_shared._LINKS.pop(root, [])]):
-            shutil.rmtree(deps, ignore_errors=True)
+    with installed(root, parts) as (folders, why):
+        if why:
+            say("install failed, so no test ran: %s" % why, summary=True)
+            return 1
+        results = [run(root, parts[index], suite, folders[index]) for index, suite in picked]
+    return 0 if all(results) else 1
 
 
 if __name__ == "__main__":

@@ -513,6 +513,11 @@ class TableRowTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, "the lint does not report the missing sendmessage_state.py: %r" % problems)
         self.assertIn("sendmessage_state.py", problems[0])
 
+    def test_the_call_judge_privacy_prompts_are_read(self):
+        # Decision public-paths-no-scrub: an id named in either prompt must have a home, as in every other judge prompt.
+        for name in ("PRIVACY_PROMPT", "PRIVACY_ANSWER"):
+            self.assertIn(name, lint().PROMPT_CONSTANTS["call_judge.py"])
+
     def test_every_row_of_the_real_table_resolves_on_the_real_tree(self):
         table = lint().PROMPT_CONSTANTS
         self.assertTrue(table, "scope: the table has no rows")

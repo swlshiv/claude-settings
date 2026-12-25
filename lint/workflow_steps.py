@@ -1,6 +1,6 @@
 """Read a GitHub workflow's jobs and steps by line, stdlib only: no YAML library on a fresh runner or Mac.
 
-The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
+The one home of the step parser, and of the reader of a workflow's `on:` (ci_triggers). lint/test_windows_split.py reads the Windows split with it, and
 bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
 the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags a
 picked suite needs to run, and for the flags of the steps a change to checks.yml touches. It reads the layout checks.yml keeps: jobs at 2 spaces,
@@ -9,6 +9,7 @@ picked suite needs to run, and for the flags of the steps a change to checks.yml
 import ast
 import collections
 import difflib
+import itertools
 import json
 import os
 import re
@@ -48,9 +49,25 @@ def is_wait_step(step):
     return step_key(step, "wait-all") is not None and run_body(step) is None
 
 
+JOB_LINE_END = r":(?:[ \t]+#[^\n]*)?\s*$"  # after a job key: nothing, or a comment
+
+
+def job_key_re(name):
+    """The pattern of the job key `name` (a regex), bare or quoted."""
+    return rf"""(?:{name}|"{name}"|'{name}')"""
+
+
+ANY_JOB_KEY = job_key_re(r"[\w-]+")
+
+
 def job_re(name):
     """The pattern of one job: group 1 is the text from its `  name:` line to the next job line. `name` is a regex."""
-    return re.compile(rf"^  {name}:\s*$(.*?)(?=^  [\w-]+:\s*$|\Z)", re.M | re.S)
+    return re.compile(rf"^  {job_key_re(name)}{JOB_LINE_END}(.*?)(?=^  {ANY_JOB_KEY}{JOB_LINE_END}|\Z)", re.M | re.S)
+
+
+def job_ids(text):
+    """Each job id in `text`, a workflow's text from its `jobs:` line on, in file order, without its quotes."""
+    return [key.strip("\"'") for key in re.findall(rf"^  ({ANY_JOB_KEY}){JOB_LINE_END}", text, re.M)]
 
 
 def job_block(text, name):
@@ -101,7 +118,7 @@ def job_name(text, job):
 def job_names(text):
     """{job id: its check name} for each job under `jobs:`. The one reader that maps an id (the stamp, the ready rows, `needs:`) to the name a check row carries."""
     top = re.search(r"^jobs:", text, re.M)
-    ids = re.findall(r"^  ([\w-]+):[ \t]*$", text[top.end():] if top else "", re.M)
+    ids = job_ids(text[top.end():] if top else "")
     return {job: job_name(text, job) for job in ids}
 
 
@@ -117,6 +134,19 @@ def folder_job_names(folder):
     except (OSError, UnicodeError):
         pass
     return found
+
+
+READY_JOB_PREFIX = re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
+
+
+def ready_job_groups(checks):
+    """-> {job: [(declared name, bare step name)]} of `merge.readyChecks` `checks`, jobs in first-appearance order. An entry `<job>:<step>` names its job;
+    any other entry is a step of job `checks`. The merge tool and the `lag` group of lint/compliance_probes.py read a name with it."""
+    groups = {}
+    for entry in checks:
+        m = READY_JOB_PREFIX.match(entry)
+        groups.setdefault(m.group(1) if m else "checks", []).append((entry, m.group(2) if m else entry))
+    return groups
 
 
 def step_blocks(block):
@@ -725,6 +755,180 @@ def touched_step_flags(old, new, flags, event):
         return found
     except ValueError:
         return off
+
+
+FOLDED = re.compile(r"^(\s*)(- )?[\w-]+:\s*>[+-]?\d?\s*$")
+
+
+def uncommented(text):
+    """`text` with each `#` comment cut, one pass that skips quoted strings. Backslash-continued
+    lines join, so a flag on a continuation line stays with its command."""
+    out = []
+    for line in text.replace("\\\n", " ").splitlines():
+        quote, cut = None, len(line)
+        for i, ch in enumerate(line):
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'" and not (i and line[i - 1].isalnum()):
+                quote = ch  # a quote after a letter is an apostrophe in text, as in "don't"
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                cut = i
+                break
+        out.append(line[:cut])
+    return folded(out)
+
+
+def folded(lines):
+    """A YAML folded scalar (`run: >`) is one command over several lines, so its lines join onto
+    the key's line, and the line count stays the same."""
+    out, key, indent = [], None, 0
+    for line in lines:
+        if key is not None and (not line.strip() or len(line) - len(line.lstrip()) > indent):
+            out[key] += " " + line.strip()
+            out.append("")
+            continue
+        key, match = None, FOLDED.match(line)
+        if match:
+            key, indent = len(out), len(match[1])
+        out.append(line)
+    return out
+
+
+def ci_block(text, key):
+    """(inline value, body lines) of the top-level `key:` of an uncommented workflow, or None."""
+    found = re.search(r"""^(["']?)%s\1:[ \t]*(.*?)[ \t]*$""" % key, text, re.M)
+    if not found:
+        return None
+    body = []
+    for line in text[found.end():].split("\n")[1:]:
+        if line.strip() and not line.startswith((" ", "- ")):
+            break
+        body.append(line)
+    return found.group(2), [line for line in body if line.strip()]
+
+
+def ci_list(inline, body, form=r"[\w-]+"):
+    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape, or for a name that
+    does not match `form`."""
+    if inline.startswith("[") and inline.endswith("]"):
+        words = inline[1:-1].split(",")
+    elif inline:
+        words = [inline]
+    else:
+        words = [line.strip()[2:] for line in body if line.strip().startswith("- ")]
+        if len(words) != len(body):
+            return None
+    words = [word.strip().strip("\"'") for word in words if word.strip()]
+    return words if all(re.fullmatch(form, word) for word in words) else None
+
+
+def ci_group_types(value, lines):
+    """The `types` of a `merge_group` event, from its inline `value` and its body `lines`: a list, None when it names none,
+    False when unreadable."""
+    if value:
+        if lines:
+            return False
+        if value in ("{}", "null", "~"):
+            return None
+        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
+        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
+            return False
+        types = dict(re.findall(pair, value[1:-1])).get("types")
+        if types is None:
+            return None
+        names = ci_list(types.strip(), [])
+        return False if names is None else names
+    types, at = None, 0
+    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    while at < len(lines):
+        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
+        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
+            return False
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
+                                         lines[at + 1:]))
+        if entry.group(1) == "types":
+            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
+            if types is None or (entry.group(2) and under and not flow.startswith("[")):
+                return False
+        at += 1 + len(under)
+    return types
+
+
+def ci_triggers(text, push=None):
+    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read.
+    `push`: a dict that gets the filters of the `push` event, {key: patterns} for `branches`, `branches-ignore`, `tags` and
+    `tags-ignore`, or None under "unread" when the filters have a shape this does not read."""
+    found = ci_block(text, "on")
+    if found is None:
+        return None
+    inline, body = found
+    if inline or not body or body[0].lstrip().startswith("- "):
+        names = ci_list(inline, body)
+        return None if names is None else dict.fromkeys(names)
+    indent = len(body[0]) - len(body[0].lstrip())
+    events, values, event = {}, {}, None
+    for line in body:
+        if len(line) - len(line.lstrip()) == indent:
+            entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
+            if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
+                return None
+            event = entry.group(1)
+            events[event], values[event] = [], entry.group(2)
+        elif event is None:
+            return None
+        else:
+            events[event].append(line)
+    if push is not None and "push" in events:
+        push.update(ci_push_filters(values["push"], events["push"]))
+    for name, lines in events.items():
+        if name == "merge_group":
+            events[name] = ci_group_types(values[name], lines)
+            if events[name] is False:
+                return None
+            continue
+        types = None
+        for at, line in enumerate(lines):
+            entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
+            if entry:
+                depth, items = len(entry.group(1)), []
+                for later in lines[at + 1:]:
+                    if len(later) - len(later.lstrip()) < depth or not later.lstrip().startswith("- "):
+                        break
+                    items.append(later)
+                types = ci_list(entry.group(2), items)
+                if types is None and name == "pull_request":
+                    return None
+        events[name] = types
+    return events
+
+
+def ci_push_filters(value, lines):
+    """The ref filters of a `push` event, from its inline `value` and its body `lines`, as ci_triggers gives them."""
+    unread = {"unread": None}
+    if value:
+        return {} if value in ("{}", "null", "~") and not lines else unread
+    found, at = {}, 0
+    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    while at < len(lines):
+        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
+        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
+            return unread
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
+                                         lines[at + 1:]))
+        key, inline = entry.groups()
+        if key in ("branches", "branches-ignore", "tags", "tags-ignore"):
+            flow = " ".join([inline, *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            # A YAML alias or anchor is not read: unquoted `*name` and `&name` stand for another line's value.
+            if any(word.lstrip("- [").startswith(("*", "&")) for word in [inline, *(line.strip() for line in under)]):
+                return unread
+            names = ci_list(flow, [], r"[^\s\[\]{}]+") if flow.startswith("[") else ci_list(inline, under, r"[^\s\[\]{}]+")
+            if names is None or (inline and under and not flow.startswith("[")):
+                return unread
+            found[key] = names
+        at += 1 + len(under)
+    return found
 
 
 def main_touched(argv):

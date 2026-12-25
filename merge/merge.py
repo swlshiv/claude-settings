@@ -41,7 +41,7 @@
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
                           unless HEAD is the Head of an earlier record on the PR (the newest, or an older one when the new record carries its rounds; see older_start_record), read from the PR's issue comments since the PR opened, and that record
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
-                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). --post also posts the printed review log as a PR comment by REST (exit 1 when
+                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). It also refuses (exit 2) a FAIL fix check in a log whose top round is above that of every earlier record up to the newest one naming HEAD: post the failed fix check as its own log, then the new round's log with no --fix-check. --post also posts the printed review log as a PR comment by REST (exit 1 when
                           the post fails), and skips the post when the newest review log on the PR already reads the same.
                           The fix verifier's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
                           The first round takes its row's model, or `unknown`; a first-round model
@@ -57,9 +57,10 @@
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
                           whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix verifier failed) or, after a failed fix verifier, the next round, then a new branch as the last resort.
+                          After a failed fix verifier that followed a pass past the first round, it offers only a new pull request, whose review starts over.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
-                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left), fix verifier,
-                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
+                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left, or a fix verifier that failed after a pass short of the last round, stale or not), fix verifier,
+                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
                           is a PR whose base branch is the head branch of open PR #N) and its live CI (not read for a ready PR with no record); then the PRs with no
@@ -141,9 +142,9 @@
   merge --main-run SHA    one line, `main run <sha9>: <outcome>. <detail>`: the verdict on the push run of commit SHA (7 to 40 hex) on main, judged against the push run before it
                           (main_run_verdict). Outcomes: green; no verdict (a run that ran no suite); superseded (a push run cancelled before any job started, which a newer push run replaced, when that newest run is green: exit 0; any other state of the newest run is the line's outcome); carried (red with nothing new, or a red job skipped, marked `not re-run`);
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
-                          (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
-                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          (the new name red again on the re-run: names this run's commit and pull request, or each merge of a push that held several and none as the breaker); cleared or did not clear (the run is a revert of a red main);
+                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). Every run of the commit's push is judged and the worst outcome is the line's; a commit with no push run of its own, pushed with later merges, reads the oldest push that holds it. A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for each run of the push, one compare read for a commit with no push run of its own and one for a new break, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -272,9 +273,10 @@
                           A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI rebuilds them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
-  merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
-                          Refused: a cloud session (no GraphQL), a batch integration PR (its freeze block holds its lanes), a base with no queue or a queue rule with no
-                          max_entries_to_build, a PR that is not queued, and a PR among the first max_entries_to_build entries, which are being built (take_out).
+  merge <pr> --take-out   take this session's own pull request out of its base's merge queue, under the merge lock. Merges nothing.
+                          On a computer by GraphQL dequeuePullRequest; in a cloud session by a REST DELETE (Host.cloud_dequeue), which also accepts an armed PR not yet queued; GitHub's answer for that case is unmeasured.
+                          Refused: a batch integration PR (its freeze block holds its lanes), a base with no queue, a PR that is not queued (save that armed one in the cloud), and a PR that is being built:
+                          on a computer one among the first max_entries_to_build entries (a rule with no such parameter refuses), in the cloud one with a queue branch (take_out).
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the slug of its step, proved by its lane branch. The role file records the lane
                           alone. A standing session's role is the hat lease it holds (ruling 992a):
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
@@ -283,15 +285,16 @@
                           runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and a ready pull request (lane_own_pr_refusal).
                           In claude-settings it may be any session's; on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks.
                           In another listed repo of the owner's it must be the lane's own, its head branch the one the checkout is on, in that repo. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
-                          A local session has no merge role and reads no lease: it is unjudged.
+                          A local session has no merge role and reads no hat lease: its role is unjudged.
+                          In every session, `--ready` and `--confirm` also refuse while another session holds lease/pr-<pr>, and a landed merge gives back this session's (pr_owner_refusal, decision lease). A batch integration PR's carried lanes count too.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
 local base branch, afterMerge and the branch delete. GitHub half (`Host`): required checks, the wait,
 the minute read and the merge with its head guard. Every read is a `gh api` REST call but the merge queue's
 (`Host.queue_order`, GraphQL): a Claude Code cloud session answers GraphQL with HTTP 403 (route graphql-gh-api-cloud), so the queue reads as unknown there.
 A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond `api -X GET -f` is needed.
-Where the App folder (CLAUDE_MERGE_APP_DIR, else ~/.config/claude-merge-app) holds key.pem and app.json, the allowlisted GETs of a listed repo go with a
-GitHub App installation token, on the App's budget (app_token; decision gh-api-budget). Every other `Host.api` call goes with the owner's login.
+Where an App covers the repo (the merge App in CLAUDE_MERGE_APP_DIR, else one of the gh shim's Apps), the allowlisted GETs go with a GitHub App
+installation token, on the App's budget (app_token; decision gh-api-budget). Every write and GraphQL call goes with the owner's login.
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
@@ -327,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -631,7 +634,7 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
 def git(cwd, *a, input=None):
     """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input), cwd)
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -865,11 +868,11 @@ def say_title_line(code):
     try:
         import title_status
         if title_status.rename_tool():
-            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            when, otherwise = "at the end of this turn, if this pull request is this session's work", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
-                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when, otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
     except Exception:  # the merge never fails on a title
         pass
 
@@ -1055,8 +1058,9 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
 READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane marks by `merge <pr> --ready`, which sends the mark by REST, route pr-ready-gh-api-cloud; "
                 "where that run cannot send the mark, the lane hands it to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
-DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
-                "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
+DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true, or by "
+                "`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/convert_to_draft`; on a computer by `gh pr ready --undo` "
+                "(route pr-draft-mcp-cloud, route pr-draft-gh-api-cloud, route pr-draft-gh-cli-local)")
 
 def sibling_module(name):
     """-> merge/<name>.py. Loaded when used, not at the top: it imports nothing from this file, which may be the running script."""
@@ -1616,7 +1620,8 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     lines: the FAIL or unknown lines ci-job printed, or one line saying what was read instead; on a pass, the names of the CI steps ci-job skipped (from its
     `skipped <step>: <why>` lines), so no pass hides a CI step that did not run. log: ci-job's log line, as a list of
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
-    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin); the draft step passes none and ignores them.
+    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin), each `not run: ` line (a step CI
+    runs that the lint did not) and each `::warning` line of a shared action; the draft step passes none and ignores them.
     raw: a list the caller passes to receive every stdout line, for the pre-ready run's one verdict line per step (step_verdicts).
     head_sha: the head the branch holds, given to ci-job as CI_JOB_HEAD_SHA when the HEAD of `wt` is not that head (lane_lint's merge commit). With none, ci-job
     reads HEAD, and an inherited CI_JOB_HEAD_SHA is dropped, so it never names another tree's head.
@@ -1635,7 +1640,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     log = [l for l in lines if l.startswith("log=")][-1:]
     if c == 0:
         if notes is not None:
-            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l)
+            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l or l.startswith((UNRUN_PREFIX, "::warning")))
         return "pass", [l.split(None, 1)[1].split(": ", 1)[0] for l in lines if l.startswith("skipped") and len(l.split(None, 1)) > 1], log, False
     if c == 1:
         return "fail", [l.rstrip() for l in lines if l.startswith("FAIL")] or [f"(no FAIL line read; ci-job exit {c})"], log, False
@@ -1647,6 +1652,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
 
 CARRIED_STATE = "PASS (carried)"  # the state word of a suite step whose saved pass of an earlier head carried to this one (bin/ci-job CARRY_STATE)
 
+UNRUN_PREFIX = "not run: "  # the start of bin/ci-job's line for a step CI runs that --lint did not
 LINT_JOB = "checks"  # the one job `merge --lane-lint` runs through ci_job_run
 
 MUTATE_HEARTBEAT_SECONDS = 60  # gap between the running lines of one shard run; read at call time. A shard runs many minutes and its stdout is captured, so without them the lint is silent
@@ -1665,11 +1671,13 @@ def landed_sweep():
 @outside_hook_reads
 def run_safe_sweep(root):
     """The one safe janitor sweep, run in this process on `root`: janitor/sweep.py sweep_repo in "fast" mode with confirm on and attended off. Fast
-    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree already in the default branch that no lock holds, so it asks
-    nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
+    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree that no lock holds: one already in the default branch, or an agent
+    tree idle 4 hours whose HEAD one live `ls-remote` proves pushed. It asks nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
     still reads it.
     Both triggers call it, so the sweep has one home: the lane lint's full disk floor (refuse_full_disk) and the confirm that just merged
-    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit. It starts
+    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit, and in
+    that sweep one idle read per unlocked, unmerged agent tree, one `git status` per such tree idle 4 hours, and one `ls-remote` per remote only when one of
+    those is clean. The time this adds after a merge is unmeasured. It starts
     no timer and no long-lived process. A sweep that cannot run or refuses never stops the caller: one line on stderr, and -> None.
     Otherwise -> the sweep_repo result."""
     try:
@@ -1922,6 +1930,12 @@ def extend_lock(lock, wait):
     if extend:
         extend(wait)
 
+def require_lock(lock):
+    """Before the claim push, in the fresh-base proof and before the merge or enqueue call: stop unless the merge lock is still this run's. A lock with no check_held is left alone."""
+    check = getattr(lock, "check_held", None)
+    if check:
+        check()
+
 def wait_claimed_head(host, n, sha, branch):
     """Wait, bounded, for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds. No check is waited on."""
     fresh = host.pr(n)
@@ -1982,17 +1996,21 @@ def round_three_refusal(a, earlier):
     and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
     an earlier record must hold a second round, and no record from the newest one holding it onward may read done (a passed fix verifier after a
     failed second round reads done). A failed first round and a failed fix verifier lead to the second round, never to the last: no fix verifier
-    stands in for a failed second round. A last round after an earlier last round is refused. Reads no host."""
+    stands in for a failed second round. A last round after an earlier last round is refused. With no earlier last round, both forms are refused when a fix
+    verifier failed after review had passed past its first round (failed_after_pass): that change goes into a new pull request, whose review starts over. Reads no host."""
     earlier = [e for e in earlier if e]
     rounds = [r for r in a.round if r[0] <= 2]
     if not any(r[0] == REVIEW_LAST_ROUND for r in a.round):
         return ""
     def done(rec):
         return review_state(rec, rec["head"])[0] == "done"
+    held_last = any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"])
+    if failed_after_pass(earlier, REVIEW_LAST_ROUND):
+        return "review had passed and a fix verifier then failed, so this pull request owes no further round: put the change in a new pull request, which starts at round 1."
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
         shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None}
         return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
-    if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
+    if held_last:
         return "this pull request already holds a round 3. A head that moved after a passed round 3 takes the full form: rounds 1-3 in one record, with no Fix check line."
     two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
     if not two:
@@ -2231,10 +2249,10 @@ def merge_reason(root, n, base, head, fetched, tree_out=None):
         return f"the merge with {base} is not clean (merge conflict)"
     return unknown_reason(f"git merge-tree exited {c}: {out}")
 
-_lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
+_lease_reads = None  # one run's cache of lease reads: a hat record keyed by the checkout's real path, a pull request's lease by its lease name; main() sets it for the length of a run, and a call outside a run reads afresh
 
 def hat_lease_record(repo_dir=None):
-    """The merge record that the hat leases a cloud session holds give it, the one lease reader (ruling 992a): {"role": "standing"} when the lease of a hat in
+    """The merge record that the hat leases a cloud session holds give it, the one reader of a hat lease for a role (ruling 992a): {"role": "standing"} when the lease of a hat in
     lease.STANDING_HATS, on the origin of the checkout at `repo_dir` (-C; None: the process directory's), is live and held by this session. A local session has no
     merge role and is None with no read. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>, else CLAUDE_CODE_SESSION_ID; decision lease).
     A failed read, no id and no checkout are None, which means no lease proof.
@@ -2694,6 +2712,14 @@ def run_main(argv, host=None, lock=None, hosts=None):
                                 "Its top round must be above the top round of every log already there, or equal to it at the last round. Then run this fix verifier command again. ")
                     print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, or have two parents that both descend from that Head, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + late + REVIEW_CITE, file=sys.stderr)
                     return 2
+                named = [i for i, e in enumerate(earlier) if e and e["head"] == a.fix_check[0]]
+                stood = earlier[:named[-1] + 1] if named else [last]  # the rounds as they stood at HEAD: a log with only a Fix check line rests on the rounds of the logs before it. With no log here (a replacement), its source's
+                if a.fix_check[3] == "FAIL" and new_top > top_round(stood):  # a FAIL reads as the last word, so no later fix verifier can follow it: it gets its own log
+                    print(f"merge: --fix-check: this log holds a failed fix check from {a.fix_check[0][:9]} and a newer round, so it would read the FAIL as the last word. Post two logs. "
+                          "First, the failed fix check: the earlier rounds as they stood and the same --fix-check FAIL, with --head the head that the fix check read. "
+                          "Then the new round: every round line and no Fix check line (no --fix-check), with --head the head it read. "
+                          "With the new round's log already posted, post nothing more, because that round answers the failed fix check. " + REVIEW_CITE, file=sys.stderr)
+                    return 2
             say(body.rstrip("\n"))
             if not a.post:
                 print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)
@@ -2705,6 +2731,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if not a.reviewed:
             if a.confirm and info["state"] == "MERGED" and info.get("merge_commit") and is_integration_pr(info):  # a rerun after a merge reply was lost: no merge call, only the lanes the first run never reached (a lane closed since reads closed, and gets nothing)
                 say(f"merge: #{a.pr} is already merged as {info['merge_commit'][:9]}. Closing each lane it carries that is still open.")
+                give_back_pr_lease(root, a.pr, info)
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
                 refuse_bad_pr(info)
@@ -2712,8 +2739,15 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
-        if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
-            raise Stop(HEAD_MOVED.format(n=a.pr))
+            if (a.confirm or a.ready) and not merged_by_queue:  # one holder per pull request, on a computer and in the cloud alike
+                held = pr_owner_refusal(root, a.pr, info)
+                if held:
+                    raise Stop(held + " (decision lease, a pull request has one holder)")
+        if a.confirm and a.head and not merged_by_queue:  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
+            with timed_phase("relayed-head"):
+                holds = relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config))
+            if not holds:
+                raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
             cfg = load_config(root, h.base if a.reviewed else info["base"], a.config, head=None if a.reviewed or merged_by_queue else info["head"], branch=None if a.reviewed or merged_by_queue else info["branch"])
         if a.reviewed:
@@ -2747,7 +2781,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
         if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
-            why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
+            with timed_phase("standing-refusal"):
+                why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
@@ -2759,10 +2794,12 @@ def run_main(argv, host=None, lock=None, hosts=None):
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
         if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
-            lint_check(h, a.pr, info, root, a.config)
+            with timed_phase("lint-check"):
+                lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
         if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the draft step
-            queue_hint(root, h, a.pr, info)
+            with timed_phase("queue-hint"):
+                queue_hint(root, h, a.pr, info)
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
@@ -2829,6 +2866,17 @@ TOUCHED_SELECTOR = _ll.TOUCHED_SELECTOR
 TOUCHED_RUNNERS = _ll.TOUCHED_RUNNERS
 TOUCHED_TAIL_LINES = _ll.TOUCHED_TAIL_LINES
 run_touched_tests = _ll.run_touched_tests
+SHARED_TOUCHED = _ll.SHARED_TOUCHED
+PROFILE_ACTION = _ll.PROFILE_ACTION
+UNRUN_SHOWN = _ll.UNRUN_SHOWN
+FIX_TAIL = _ll.FIX_TAIL
+OTHER_WORKFLOW_TAIL = _ll.OTHER_WORKFLOW_TAIL
+NOT_PICKED = _ll.NOT_PICKED
+capped = _ll.capped
+pass_notes = _ll.pass_notes
+touched_profile = _ll.touched_profile
+installed_by_lint = _ll.installed_by_lint
+run_shared_touched = _ll.run_shared_touched
 LINT_TREE_FILES = _ll.LINT_TREE_FILES
 refuse_incomplete_tree = _ll.refuse_incomplete_tree
 mergeable_into_branch = _ll.mergeable_into_branch
@@ -2924,7 +2972,13 @@ base_verdict = _mr.base_verdict
 failing_names = _mr.failing_names
 red_line = _mr.red_line
 base_runs = _mr.base_runs
+RUN_WORST = _mr.RUN_WORST
+first_parent = _mr.first_parent
+covering_run = _mr.covering_run
+push_messages = _mr.push_messages
+push_merges = _mr.push_merges
 main_run_verdict = _mr.main_run_verdict
+main_run_covering = _mr.main_run_covering
 main_run_ignored = _mr.main_run_ignored
 main_run_judged = _mr.main_run_judged
 red_beside = _mr.red_beside
@@ -2997,6 +3051,9 @@ write_merge_role = _ro.write_merge_role
 standing_draft_refusal = _ro.standing_draft_refusal
 draft_records_refusal = _ro.draft_records_refusal
 standing_refusal = _ro.standing_refusal
+pr_lease = _ro.pr_lease
+pr_owner_refusal = _ro.pr_owner_refusal
+give_back_pr_lease = _ro.give_back_pr_lease
 _ag = load_family("merge_args.py")  # the argument family: the command line's parser and the types of its arguments; each name stays readable as merge.<name>
 RELEASE_LINT_VERDICTS = _ag.RELEASE_LINT_VERDICTS
 iso_time = _ag.iso_time
@@ -3197,6 +3254,8 @@ unparsed_cause = _rl.unparsed_cause
 unparsed_note = _rl.unparsed_note
 last_design_line = _rl.last_design_line
 review_next_round = _rl.review_next_round
+failed_after_pass = _rl.failed_after_pass
+top_round = _rl.top_round
 
 _rr = load_family("merge_review_read.py")  # the review log readers' family: the lane-lint verdict, the review state at the live head and the carry; each name stays readable as merge.<name>
 lint_body = _rr.lint_body
@@ -3242,6 +3301,7 @@ cut_local = _al.cut_local
 after_merge = _al.after_merge
 finish_after_merge = _al.finish_after_merge
 after_merge_lock = _al.after_merge_lock
+page_is_hosted = _al.page_is_hosted
 after_landed = _al.after_landed
 JUDGE_FLAGS_MARKER = _al.JUDGE_FLAGS_MARKER
 save_judge_flags = _al.save_judge_flags

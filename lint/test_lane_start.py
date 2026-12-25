@@ -27,7 +27,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.append(os.path.join(REPO, "testing"))
 import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
-from shared_names import step_lease_name  # noqa: E402  the one home of the step lease name (decision lease); stdlib only
+import shared_names  # noqa: E402  stdlib only
+from shared_names import LANE_BRIEF_LINE, lane_brief_first_line, step_lease_name  # noqa: E402  their one home; stdlib only
 
 RUN_FOLDER = _test_temp.run_folder()
 HELPER = os.path.join(REPO, "bin", "lane-start")
@@ -58,8 +59,8 @@ LANE_SWITCH_TEXT = "git switch -c lane/%s"
 # tool's parser reads `--topic -x` as a flag with no value, so a topic that starts with a dash needs the `=` form.
 LEASE_TAKE_TEXT = "lease take %s --topic=%s"
 TITLE_FORM = re.compile(r"Lane <(?:branch )?slug>:")
-LIST_TOOL = "mcp__claude-code-remote__list_sessions"
-CARRIER_ID = "session_LANECARRIER01"  # a live lane that carries the step, in the transcript's whole list read
+CREATE_TOOL = "mcp__claude-code-remote__create_session"
+CARRIER_ID = "session_LANECARRIER01"  # a lane this session started on the step
 # A helper run reads the open pull requests of its repo through `gh` (lane-step-dup, part two). That read is live, and a
 # read that fails is a refusal, so every run puts a stand-in `gh` first on PATH. It answers the pull request list with none.
 GH_STAND_IN = os.path.join(RUN_FOLDER, "gh-stand-in")
@@ -86,15 +87,16 @@ CALLER_ENV_READS = ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAU
                     "CLAUDE_PROJECT_DIR", "GIT_DIR", "GH_REPO", "GH_HOST", "GH_TOKEN", "GITHUB_TOKEN")
 
 
-def write_list_transcript(path, rows):
-    """A transcript of one whole list_sessions read that shows `rows`, one JSON line per message, as the session writes it.
-    The guard reads it for a live lane that carries the start's step (lane-step-dup)."""
-    body = json.dumps({"ccr": {"data": rows, "has_more": False}})
+def write_start_transcript(path, step, repo):
+    """A transcript of one create_session call for `step` in `repo`, by its brief line and source_url, whose result names CARRIER_ID, one JSON line per message, as the
+    session writes it. The guard reads it for a session this one started on the step (lane-step-dup)."""
     lines = [
         {"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "list1", "name": LIST_TOOL, "input": {}}]}},
+            {"type": "tool_use", "id": "start1", "name": CREATE_TOOL, "input": {"title": "a lane session", "prompt": "Lane brief: %s. Topic: %s." % (step, TOPIC),
+                                                                  "source_url": "https://github.com/" + repo}}]}},
         {"type": "user", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "list1", "content": [{"type": "text", "text": body}]}]}},
+            {"type": "tool_result", "tool_use_id": "start1",
+             "content": [{"type": "text", "text": json.dumps({"id": CARRIER_ID})}]}]}},
     ]
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(json.dumps(line) for line in lines) + "\n")
@@ -272,23 +274,40 @@ class LaneStartHelper(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "the slow git stand-in is a POSIX script")
     def test_the_helpers_git_reads_outlast_a_hooks_silence_window(self):
-        # bin/lane-start is no hook: each git read it makes, the guard's rules included, takes the long hang stop
+        # bin/lane-start is no hook: its own read of the repo, and the guard's read of the checkout for the step lease,
+        # take the long hang stop. The second run needs a transcript, which is what makes the guard read git, and names
+        # another repo than the checkout's, so no lease is read: a lease read keeps the hook's window (hooks/lease.py).
         slow = slow_git.slow(os.path.join(self.work, "slow"))
-        env = helper_env()
-        env.pop("VERDICT_HANG_SECONDS", None)
-        env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=slow.log)
         where = self.checkout()
-        run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n")),
-                             cwd=where, capture_output=True, text=True, timeout=300, env=env)
-        self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
-        started, stopped = slow_git.reads(slow.log)
-        self.assertGreater(len(started), 1, "scope: the helper's own read and the guard's reads run git: %r" % started)
-        self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
+        free = os.path.join(self.work, "free.jsonl")
+        open(free, "w", encoding="utf-8").close()
+        for who, more in (("the helper's own read", ()),
+                          ("the guard's reads", ("--repo", "other/repo", "--transcript", free))):
+            with self.subTest(who):
+                log = os.path.join(self.work, "slow-%d.log" % len(more))
+                env = helper_env()
+                env.pop("VERDICT_HANG_SECONDS", None)
+                env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=log)
+                run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), *more),
+                                     cwd=where, capture_output=True, text=True, timeout=300, env=env)
+                self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+                started, stopped = slow_git.reads(log)
+                self.assertTrue(started, "scope: %s runs no git" % who)
+                self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
+
+    def assert_title(self, title, words):
+        """A cloud start's title (decision session-title-status): the repo with `-c`, words of the lane, 40 at most."""
+        found = re.match(r"(?:(?:bz|W8) )?\[cs-c\]: (\S.*)$", title)
+        self.assertIsNotNone(found, "the title is not the cloud form: %r" % title)
+        self.assertLessEqual(len(title), 40, "the title is over the cap: %r" % title)
+        self.assertFalse(found.group(1).startswith("Lane "), title)
+        self.assertTrue(any(w.lower() in found.group(1).lower() for w in words), "the title names nothing of the lane: %r" % title)
 
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)
-        self.assertEqual(fields["title"], "%s: %s" % (SLUG, TOPIC))
-        self.assertCountEqual(fields["tags"], ["cs-build:lane", "cs-topic:" + TOPIC, "cs-step:" + SLUG, "cs-repo:" + OWNER_REPO])
+        self.assert_title(fields["title"], ("fan", TOPIC))
+        # Ruling own-1163-tags-removed-everywhere (owner, 16:04 CST Dec 12 2026): a start writes no session tags.
+        self.assertNotIn("tags", fields, "bin/lane-start prints session tags, which are retired everywhere")
         self.assertEqual(fields["model"], LANE_MODEL_VALUE)
         self.assertEqual(fields["effort"], LANE_EFFORT_VALUE)
         self.assertEqual(fields["source_url"], ORIGIN_URL)
@@ -336,6 +355,19 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn("Input Needed", line, "the lease line does not tell the lane to put the failed take's line under Input Needed")
         self.assertIn("and stop", line, "the lease line does not tell the lane to stop after a failed take")
 
+    def test_the_line_before_the_brief_tells_the_session_to_attach_the_mailbox_and_wait_for_mail(self):
+        # A session that create_session starts holds only its source_url's repository, so its mail reads "unknown" until it attaches
+        # the mailbox itself (owner, 03:01 and 03:02 CST Dec 25, 2026: "session mailbox", in each session a session starts).
+        for repo, brief in ((OWNER_REPO, "Do the task.\n"), ("compassdc/q_max", "Do the task.\n"), (OWNER_REPO, "")):
+            with self.subTest(repo=repo, brief=brief):
+                lines = self.start("--repo", repo, brief_text=brief)["prompt"].splitlines()
+                self.assertGreater(len(lines), 4, "the prompt ends at the lease line: nothing tells the session to attach the mailbox")
+                line = lines[4]
+                for part in ("`add_repo`", "owner `swlshiv`", "repo `session-mailbox`", "access `push`"):
+                    self.assertIn(part, line, "the prompt's fifth line does not name %s" % part)
+                self.assertLess(line.index("`add_repo`"), line.index("mail wait"), "the wait for mail comes before the attach")
+                self.assertEqual(lines[5:], brief.splitlines(), "the brief does not follow the mailbox line")
+
     def test_a_topic_that_starts_with_a_dash_is_passed_as_topic_equals_so_the_lease_tool_reads_it_as_the_value(self):
         fields = self.start("--repo", OWNER_REPO, topic="-x")
         lines = fields["prompt"].splitlines()
@@ -346,23 +378,29 @@ class LaneStartHelper(unittest.TestCase):
     def test_a_full_size_32_character_slug_prints_its_title(self):
         self.assertEqual(len(FULL_SLUG), 32, "fixture setup failed: FULL_SLUG is %d characters" % len(FULL_SLUG))
         fields = self.start("--repo", OWNER_REPO, slug=FULL_SLUG)
-        self.assertEqual(fields["title"], "%s: %s" % (FULL_SLUG, TOPIC))
-        self.assertIn("cs-step:" + FULL_SLUG, fields["tags"])
+        self.assert_title(fields["title"], (FULL_SLUG[:10], TOPIC))
+        self.assertEqual(lane_brief_first_line(fields), "Lane brief: %s. Topic: %s." % (FULL_SLUG, TOPIC))
 
     def test_the_repo_defaults_to_the_origin_of_the_checkout(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), cwd=where)
         self.assertEqual(run.returncode, 0, "bin/lane-start with no --repo exits %d: %s" % (run.returncode, run.stderr))
         fields = json.loads(run.stdout)
-        self.assertIn("cs-repo:" + OWNER_REPO, fields["tags"])
         self.assertEqual(fields["source_url"], ORIGIN_URL)
+
+    def test_a_repo_flag_that_is_not_owner_name_is_refused_with_no_transcript(self):
+        # With no transcript the guard judges no step, so only the helper can stop a source_url the real call refuses.
+        for repo in ("claude-settings", ORIGIN_URL, "o/r/x"):
+            with self.subTest(repo=repo):
+                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", repo)
+                self.assert_refused(run)
+                self.assertIn("owner/name", run.stderr, "the refusal does not name the owner/name form: %s" % run.stderr)
 
     def test_the_repo_flag_wins_over_the_origin(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", "shivinate7/other-repo", cwd=where)
         self.assertEqual(run.returncode, 0, "bin/lane-start with --repo exits %d: %s" % (run.returncode, run.stderr))
         fields = json.loads(run.stdout)
-        self.assertIn("cs-repo:shivinate7/other-repo", fields["tags"])
         self.assertEqual(fields["source_url"], "https://github.com/shivinate7/other-repo")
 
     def test_the_helper_writes_no_file(self):
@@ -393,18 +431,36 @@ class LaneStartHelper(unittest.TestCase):
             with self.subTest(slug=slug):
                 run = self.run_helper(slug, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO)
                 self.assertEqual(run.returncode, 0, "the helper refuses the slug: %s" % run.stderr)
-                self.assertEqual(json.loads(run.stdout)["title"], "%s: %s" % (slug, TOPIC))
+                self.assert_title(json.loads(run.stdout)["title"], ("fan", TOPIC))
+
+    def test_a_step_or_topic_the_brief_line_does_not_read_back_is_refused(self):
+        # The brief line and source_url are a start's only carriers, so the helper prints no start whose line reads as
+        # another step or topic than its input.
+        rows = (("a topic with a space", SLUG, "t u", "topic"), ("a topic with a closing dot", SLUG, "guard.", "topic"),
+                ("a topic with a star", SLUG, "guard*", "topic"), ("a slug with a dot", "fan.settings", TOPIC, "slug|step"),
+                ("a slug with a trailing space", SLUG + " ", TOPIC, "slug"), ("a slug that starts with _", "_" + SLUG, TOPIC, "slug|step"))
+        for name, slug, topic, wrong in rows:
+            with self.subTest(name):
+                run = self.run_helper(slug, topic, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO)
+                self.assert_refused(run)
+                self.assertRegex(run.stderr, r"\b(%s)\b" % wrong, "the refusal does not name the wrong input")
+                for allowed in ("letters", "digits"):
+                    self.assertIn(allowed, run.stderr, "the refusal does not say which characters are allowed")
+                if slug.startswith("_"):
+                    self.assertIn("start no slug with `_`", run.stderr, "the refusal does not say that no slug starts with _")
+        with self.subTest("control: every allowed character"):
+            found = LANE_BRIEF_LINE.match(lane_brief_first_line(self.start("--repo", OWNER_REPO, topic="guard_a-1")))
+            self.assertIsNotNone(found, "the printed prompt has no brief line that reads")
+            self.assertEqual((found.group("step"), found.group("topic")), (SLUG, "guard_a-1"))
 
     def test_a_brief_that_names_a_bare_session_id_is_refused_under_brief_ids_in_roster(self):
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Report to session_4711 when done.\n"), "--repo", OWNER_REPO)
         self.assert_refused(run, "brief-ids-in-roster")
 
     def carrier_transcript(self, step, repo=OWNER_REPO):
-        """A transcript whose whole list read shows one live lane, CARRIER_ID, on `step` in `repo`."""
-        row = {"id": CARRIER_ID, "title": "a lane session", "session_status": "SESSION_STATUS_RUNNING",
-               "tags": ["cs-build:lane", "cs-step:" + step, "cs-repo:" + repo]}
+        """A transcript by which this session started one lane, CARRIER_ID, on `step` in `repo`."""
         path = os.path.join(self.work, "carrier-%s.jsonl" % step)
-        write_list_transcript(path, [row])
+        write_start_transcript(path, step, repo)
         return path
 
     def test_a_transcript_with_a_live_lane_on_the_step_refuses_the_start_under_lane_step_dup(self):
@@ -420,24 +476,27 @@ class LaneStartHelper(unittest.TestCase):
         for step, repo in (("other-step", OWNER_REPO), (SLUG, "other/repo")):
             with self.subTest(step=step, repo=repo):
                 fields = self.start("--repo", OWNER_REPO, "--transcript", self.carrier_transcript(step, repo))
-                self.assertIn("cs-step:" + SLUG, fields["tags"], "the printed start does not carry its own step")
+                self.assertEqual(lane_brief_first_line(fields), LANE_BRIEF, "the printed start does not carry its own step")
 
-    def test_a_transcript_with_no_whole_list_read_refuses_the_start_as_unknown(self):
+    def test_an_unreadable_transcript_refuses_the_start_as_unknown(self):
+        missing = os.path.join(self.work, "no-such-transcript.jsonl")
+        run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO,
+                              "--transcript", missing)
+        self.assert_refused(run, "lane-step-dup")
+        self.assertIn("does not prove", run.stderr, "the refusal does not say the step is unproven: %s" % run.stderr)
+
+    def test_a_readable_transcript_with_no_list_read_lets_a_free_steps_start_print(self):
         no_read = os.path.join(self.work, "no-read.jsonl")
         open(no_read, "w", encoding="utf-8").close()
-        missing = os.path.join(self.work, "no-such-transcript.jsonl")
-        for path in (no_read, missing):
-            with self.subTest(transcript=os.path.basename(path)):
-                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO,
-                                      "--transcript", path)
-                self.assert_refused(run, "lane-step-dup")
-                self.assertIn("does not prove", run.stderr, "the refusal does not say the step is unproven: %s" % run.stderr)
+        fields = self.start("--repo", OWNER_REPO, "--transcript", no_read)
+        self.assertEqual(lane_brief_first_line(fields), LANE_BRIEF, "the printed start does not carry its own step")
 
     def test_the_repo_defaults_to_the_checkout_when_a_transcript_is_given(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--transcript",
                               self.carrier_transcript(SLUG), cwd=where)
         self.assert_refused(run, "lane-step-dup")
+        self.assertIn(CARRIER_ID, run.stderr, "the refusal names no started lane, so the repo was not read: %s" % run.stderr)
 
     def test_the_helper_source_holds_no_literal_copy_of_a_lane_constant(self):
         self.assertTrue(os.path.isfile(HELPER), "bin/lane-start is missing, so its source cannot be checked")
@@ -482,6 +541,14 @@ class SharedConstants(unittest.TestCase):
             source = handle.read()
         self.assertIn(LANE_SWITCH_TEXT.split("%")[0], source,
                       "hooks/shared_names.py holds no 'git switch -c lane/' text, so the prompt's switch line has no shared home")
+
+    def test_the_mailbox_name_is_the_one_that_settings_give_every_session(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as handle:
+            address = json.load(handle)["env"]["MAILBOX_REPO"]
+        self.assertEqual("https://github.com/%s.git" % getattr(shared_names, "MAILBOX_SLUG", None), address,
+                         "a lane start names another mailbox than the one the mail tool reads")
+        with open(os.path.join(REPO, "hooks", "session_start.sh"), encoding="utf-8") as handle:
+            self.assertIn("`%s`" % shared_names.MAILBOX_SLUG, handle.read(), "the start line for mail names another mailbox")
 
     def test_the_helper_takes_the_step_lease_name_from_shared_names(self):
         self.assertIn("step_lease_name", imported_from_shared_names(HELPER),

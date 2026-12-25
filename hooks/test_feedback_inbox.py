@@ -235,8 +235,9 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 # settings.json env sets MAILBOX_REPO for every session; the hook under test would read the live mailbox and print a second
-# line. These cases check the Central line alone, so no child sees a store.
-for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
+# line. These cases check the Central line alone, so no child sees a store. A cloud or desktop session's own variables
+# would add a title line, so no child sees those either.
+for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
@@ -2721,6 +2722,7 @@ def case_page_read_back_of_a_second_account_link_proves_the_filing():
 
 
 CLAUDE_ARTIFACTS = "mcp__claude-artifacts__"  # the claude-artifacts page tools; the read verb is the tool's name
+RENAMED_SERVER = "mcp__plugin_x_claude-artifacts__"  # the same tools under a plugin-scoped server name
 
 
 def claude_artifacts_reads(action):
@@ -2790,6 +2792,60 @@ def case_page_claude_artifacts_db_write_proves_the_send():
                  [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", write, tool_id="w1"),
                   result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
     expect_silent("page send: a claude-artifacts db_write of items with n 98 proves the send", p)
+    p = page_run(new_cfg(), "page-renamed-write", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec(RENAMED_SERVER + "db_write", dict(slug=PAGE_URL, ops=[
+                     {"op": "set", "path": "items/disk-cleanup", "data": {"n": 98}}]), tool_id="w1"),
+                  result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: a renamed server's db_write of items with n 98 proves the send", p)
+
+
+def case_page_old_transcript_with_unreadable_calls_still_reads():
+    """An old transcript can hold a string `ops` and a made-up db_upsert. The Stop readers read past both: no refusal
+    of their own and no exception, so the good write after them still proves the send."""
+    good = tool_input(None, collection="items", doc_id="disk-cleanup", data={"n": 98})
+    p = page_run(new_cfg(), "page-old-calls", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL),
+                  used_rec(CLAUDE_ARTIFACTS + "db_write", {"slug": PAGE_URL, "ops": "[]"}, tool_id="w0"),
+                  result_rec("w0", "ok"),
+                  used_rec(CLAUDE_ARTIFACTS + "db_upsert", {"slug": PAGE_URL, "ops": "x"}, tool_id="w2"),
+                  result_rec("w2", "ok"),
+                  used_rec(CLAUDE_ARTIFACTS + "db_write", good, tool_id="w1"), result_rec("w1", "ok")],
+                 cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: an old transcript with unreadable page calls is read past", p)
+
+
+def files_write_sends_98(label, collection, text, **extra):
+    """The Stop result of a claude-artifacts db_write_files of one document `collection`/disk-cleanup after the owner's
+    message. The document sits in a file that holds `text` (None makes no file). `extra` goes into the file entry."""
+    path = os.path.join(new_cfg(), "disk-cleanup.json")
+    if text is not None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    write = {"slug": PAGE_URL, "files": [dict({"op": "set", "path": collection + "/disk-cleanup", "file_path": path}, **extra)]}
+    return page_run(new_cfg(), "page-ca-files-" + label, [(NEUTRAL, (PAGE_ITEM,))],
+                    [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write_files", write, tool_id="w1"),
+                     result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+
+
+def case_page_claude_artifacts_db_write_files_proves_the_send():
+    """A db_write_files of the waiting page's items whose file holds n 98 proves the send of item 98, as a db_write of
+    the same document does. The copy holds item 98, so only the send check can block."""
+    expect_silent("page send: a db_write_files whose file holds n 98 proves the send",
+                  files_write_sends_98("proves", "items", json.dumps({"n": 98})))
+
+
+def case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send():
+    """A file of another item, a file outside items, and a file that is gone or holds no JSON object prove nothing, and
+    an inline `data` sent beside the file is never read in its place."""
+    for label, collection, text, extra in (
+            ("another item", "items", json.dumps({"n": 97}), {}),
+            ("a file of answers", "answers", json.dumps({"n": 98}), {}),
+            ("a file that is gone", "items", None, {}),
+            ("a file that is not JSON", "items", "{ not json", {}),
+            ("a file that holds a list", "items", "[98]", {}),
+            ("inline data 98 beside a file of item 97", "items", json.dumps({"n": 97}), {"data": {"n": 98}})):
+        expect_send_missing("page send: a db_write_files of %s does not prove 98" % label,
+                            files_write_sends_98(label.replace(" ", "-"), collection, text, **extra), "fb-0958-7", "98")
 
 
 def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
@@ -2804,6 +2860,10 @@ def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
     found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
         None, collection="items", doc_id="disk-cleanup", data=data))])
     check("export scan: a claude-artifacts db_write of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+    found = export_writes([used_rec(RENAMED_SERVER + "db_write", dict(slug=PAGE_URL, ops=[
+        {"op": "set", "path": "items/disk-cleanup", "data": data}]))])
+    check("export scan: a renamed server's db_write of items is one export write to the page",
           len(found) == 1 and found[0][2] == PAGE_URL, found)
 
 
@@ -3112,7 +3172,7 @@ def case_send_remedy_names_every_send_tool_and_no_other():
         check("send_remedy: names %s" % tool, tool in line, line)
     outside = [t for t in re.findall(r"mcp__[A-Za-z0-9_-]+", line) if t not in _transcript.SEND_TOOLS]
     check("send_remedy: names no mcp tool outside SEND_TOOLS", not outside, " ".join(outside))
-    for prefix in _transcript.ARTIFACT_DATA:
+    for prefix in ("ArtifactData", "mcp__ArtifactData", "mcp__claude-artifacts__db_"):
         check("send_remedy: names no tool of the ArtifactData family (%s)" % prefix, prefix not in line, line)
 
 
@@ -7772,9 +7832,9 @@ def case_fixture_git_has_no_wall_clock_bound():
 
 def case_repeat_check_waits_the_time_left_of_its_row():
     """The repeat check is fail-soft: a timeout leaves a note that repeats are not checked, and its items count as judged.
-    It waits the command-hook-timeout row less its margin row judge-margin-repeat-check less the time spent (ruling 86e,
+    It waits the command-hook-timeout row less one full hang stop less the time spent (ruling 86e,
     pick 92b). Two Stops on a synthetic clock, the second with 10 s more spent before its call, show the limit falls by that
-    difference; that check reads no margin row. The margin row then gives the exact limit at no time spent."""
+    difference. The exact limit is then checked at the time spent."""
     runs = {}
     for label, step in (("fast", 0), ("slow", 10)):
         sid = "repeat-clock-" + label
@@ -7797,10 +7857,9 @@ def case_repeat_check_waits_the_time_left_of_its_row():
           "%r s after %r s spent, %r s after %r s spent" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
     if not (moved and falls):
         return
-    margin = limits.limit("judge-margin-repeat-check")
-    exact = fast[0]["timeout"] == limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast
-    check("repeat check: the limit is the 600 s row less its margin less the time spent", exact,
-          "%r s, margin %r s, spent %r s" % (fast[0]["timeout"], margin, spent_fast))
+    exact = fast[0]["timeout"] == cost_probe.judge_room() - spent_fast
+    check("repeat check: the limit is the 600 s row less one hang stop less the time spent", exact,
+          "%r s, hang stop %r s, spent %r s" % (fast[0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
 
 CASES = (
@@ -7939,6 +7998,9 @@ CASES = (
     case_page_claude_artifacts_read_back_proves_the_filing,
     case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing,
     case_page_claude_artifacts_db_write_proves_the_send,
+    case_page_old_transcript_with_unreadable_calls_still_reads,
+    case_page_claude_artifacts_db_write_files_proves_the_send,
+    case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send,
     case_export_scan_counts_a_claude_artifacts_db_write_of_items,
     case_export_scan_counts_a_claude_artifacts_db_delete_of_items,
     case_export_scan_counts_a_claude_artifacts_db_write_batch_naming_items,

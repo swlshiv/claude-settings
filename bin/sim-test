@@ -50,6 +50,9 @@
 # or 124 when S passes first. With no CMD it waits for S (exit 0) or INT, TERM, HUP (exit 130); a session runs that in
 # the background so its MCP launch can use the device the live lease of this pid holds. The crash watch runs for the
 # whole hold. It cleans up as a test run does.
+# Compile first, then hold or test: on brake light or normal a build is slower (decision machine-load-brake, Modes). A build inside
+# a hold's CMD is stopped when S passes, and a test run that still has to compile holds the device lock longer, so another run's
+# wait for that device (300 s, inside 540 s) can run out.
 # Compile slot: xcodebuild runs under `compile-queue run` (bin/compile-queue, beside this script), the one Mac-wide queue for
 # compiles, so the slot is held for the run and goes back when xcodebuild ends. The slot wait has no time limit; only a caller's own
 # COMPILE_QUEUE_WAIT_S caps it, at what is left of the budget above when that is less, and no slot in time then exits 1 with the holders named. The run carries COMPILE_QUEUE_FROM_SIM_TEST=1: the queue refuses a simulator boot or an iOS
@@ -82,7 +85,7 @@
 # has no effect, and a spawn write takes effect on a booted phone with no reboot).
 # Cost per run: child processes xcrun, sed, grep, head, mkdir, cat, rm and rmdir; after its own boot only, python3
 # (hooks/sim_boot_record.py --record: one simctl list and two ps, one line appended to sim-boots.jsonl); mv and find on a
-# takeover; one sleep per poll; one grep per new SpringBoard report; and xcodebuild. A reuse run lists the booted devices
+# takeover; one sleep per poll; one grep per new SpringBoard report; one short sh per exit (cleanup's pid read); and xcodebuild. A reuse run lists the booted devices
 # twice (before and under the device's lock). An own boot adds two sim-lease processes (take, give), one more simctl list
 # and one more rm (the PosterBoard store; no file written); one xcrun bootstatus and one xcrun spawn per label of the
 # list on an own boot, writing nothing, with one sleep per second while that step runs, for at most SIM_TEST_NOISE_WAIT s,
@@ -156,16 +159,23 @@ have_lock=
 have_boot_lock=
 child=
 
-# stop_child: TERM the child, wait up to 10 s for it, then KILL it. During the noise step it also TERMs the child's own
+# stop_child: TERM the child, wait up to 10 s for it, then KILL it. A child that has not yet reset the tool's traps can drop
+# the TERM and go on to its command, so one still alive after 1 s gets a second TERM. It goes to every child, whatever its age, so a
+# hold's CMD that traps TERM and still runs after 1 s runs its trap again: a trap that exits then cuts short the CMD's own EXIT
+# cleanup. compile-queue ignores a repeat only once its child runs; in its slot wait each TERM stops it again. During the noise step it also TERMs the child's own
 # child, the xcrun in flight; the xcrun's own children (a simctl helper) are not reached, bash 3.2 having no process group
 # for a background job.
 noise_step=
 stop_child() {
-  local kids=
+  local kids='' i
   [ -n "$noise_step" ] && kids=$(pgrep -P "$child" 2>/dev/null)
   kill "$child" 2>/dev/null
   [ -n "$kids" ] && kill $kids 2>/dev/null
-  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$child" 2>/dev/null || break; sleep 1; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$child" 2>/dev/null || break
+    sleep 1
+    [ "$i" != 1 ] || kill "$child" 2>/dev/null
+  done
   kill -KILL "$child" 2>/dev/null
   wait "$child" 2>/dev/null
 }
@@ -238,8 +248,15 @@ drop_boot_lock() {
 
 # Order: stop the child, shut down my simulator, then free the locks, so no run sees the lock free while a simulator of
 # mine is still booted. Later signals are ignored so the cleanup finishes.
+# Only the tool's own process runs it. A forked child keeps these traps until it resets them, so a TERM in that window
+# makes the child exit and run this, while the tool still holds everything. $$ is the tool's pid in the child too; the
+# sh prints the pid of the process that runs this (bash 3.2 has no BASHPID). A read that gives nothing cleans up: the tool's
+# own process must not leave its simulator booted and its lease held.
 cleanup() {
   trap '' INT TERM HUP QUIT
+  local me
+  me=$(exec /bin/sh -c 'echo $PPID')
+  [ -z "$me" ] || [ "$me" = "$$" ] || return 0
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then stop_child; fi
   if [ -n "$booted_by_me" ]; then record_boot; xcrun simctl shutdown "$booted_by_me"; fi
   [ -n "$have_lease" ] && "$self_dir/sim-lease" give --pid $$
@@ -496,7 +513,8 @@ else
     [ -z "${COMPILE_QUEUE_WAIT_S:-}" ] || queue+=(--wait "$(wait_left "$COMPILE_QUEUE_WAIT_S")")
     queue+=(--)
   fi
-  COMPILE_QUEUE_FROM_SIM_TEST=1 ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
+  # SIM_BOOTED says this run booted its phone: the lease has just judged the memory, so compile-queue waits for none.
+  COMPILE_QUEUE_FROM_SIM_TEST=1 COMPILE_QUEUE_SIM_BOOTED="$own_boot" ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
   child=$!
 fi
 timed_out=

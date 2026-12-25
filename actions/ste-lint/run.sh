@@ -5,6 +5,7 @@ set -euo pipefail
 # Needs actions/checkout with fetch-depth 0: scope 'changed' diffs against the
 # base branch, and a shallow clone would not carry that history.
 LINTER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/ste_lint.py"
+SCREEN_FILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/ui_suffixes.py"
 STALE_CITES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/stale_cites.py"
 
 cd "$(git rev-parse --show-toplevel)"  # git diff prints root-relative paths; match them from any subdirectory
@@ -36,6 +37,10 @@ while IFS= read -r p || [ -n "$p" ]; do
   EXCLUDE_PATHSPECS+=(":(exclude,glob)$p")
 done < <([ -f .ste-lint-exclude ] && cat .ste-lint-exclude; echo; printf '%s\n' "${EXCLUDE:-}" | tr ',' '\n')
 
+# A rename is paired whatever the caller's git config says, so only the lines changed with it are new. --no-renames
+# first drops a configured copy detection (-M alone does not): a copy stays a new file. -l0: no rename limit.
+RENAMES=(--no-renames -M -l0)
+
 RAW_FILES=()
 FILES=()
 NO_FROM=""  # why the start of the diff is missing, when it is
@@ -58,7 +63,7 @@ if [ "$SCOPE" = "all" ]; then
   # never matches '**/*.md' (measured).
   # -z on every list of names: git quotes a non-ASCII name ("caf\303\251.md") in a newline list.
   # Each list goes to a file first, so git's exit status is checked: inside `< <(...)` it is dropped, and a refused
-  # pathspec would look like "no markdown changed". A failed read is unknown.
+  # pathspec would look like "no file changed". A failed read is unknown.
   READ_DIR="$(new_temp -d)"
   if git ls-files -z -- ":(glob)$PATHS_GLOB" > "$READ_DIR/raw" &&
      git ls-files -z -- ":(glob)$PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/files"; then
@@ -84,7 +89,7 @@ else
     # A push to the default branch itself has no other side to diff against.
     RANGE="HEAD~1..HEAD"
     FROM="HEAD~1"
-    # A root commit, or a shallow clone, has no HEAD~1: the diff would read nothing. Unknown, not "no markdown changed".
+    # A root commit, or a shallow clone, has no HEAD~1: the diff would read nothing. Unknown, not "no file changed".
     if ! git rev-parse --verify -q "$FROM^{commit}" >/dev/null && { ! deepen_once || ! git rev-parse --verify -q "$FROM^{commit}" >/dev/null; }; then
       FROM=""
       NO_FROM="HEAD~1 does not exist (a root commit or a shallow clone), so no changed file was read. Nothing was checked. Check out with fetch-depth 0 (actions/checkout) so the history is there."
@@ -138,14 +143,24 @@ else
   else
     if [ -n "$WORK" ]; then STALE_RANGE="$FROM..$WORK"; else WORK="HEAD"; fi
     # Each git read goes to a file first, so its exit status is checked: inside `< <(...)` it is dropped, and a refused
-    # read (a pathspec outside the repository, say) would look like "no markdown changed". Any failed read is unknown.
+    # read (a pathspec outside the repository, say) would look like "no file changed". Any failed read is unknown.
     READ_DIR="$(new_temp -d)"
     READ_FAILED=""
-    git ls-files -z --others --exclude-standard -- "$CHANGED_PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/untracked" || READ_FAILED="the list of untracked files"
-    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$CHANGED_PATHS_GLOB" > "$READ_DIR/raw_diff" || READ_FAILED="the list of changed files"
-    git ls-files -z --others --exclude-standard -- "$CHANGED_PATHS_GLOB" > "$READ_DIR/raw_untracked" || READ_FAILED="the list of untracked files"
-    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$CHANGED_PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/diff" || READ_FAILED="the list of changed files"
-    if [ -n "$READ_FAILED" ]; then
+    # No changed_paths input: git lists every changed file, and ui_suffixes.py cuts each list to the Markdown and the
+    # app screen files. A caller's changed_paths is the whole selection.
+    PATHSPEC="${CHANGED_PATHS_GLOB:-.}"
+    git ls-files -z --others --exclude-standard -- "$PATHSPEC" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/untracked" || READ_FAILED="the list of untracked files"
+    git diff -z --name-only "${RENAMES[@]}" --diff-filter=AMR "$FROM" "$WORK" -- "$PATHSPEC" > "$READ_DIR/raw_diff" || READ_FAILED="the list of changed files"
+    git ls-files -z --others --exclude-standard -- "$PATHSPEC" > "$READ_DIR/raw_untracked" || READ_FAILED="the list of untracked files"
+    git diff -z --name-only "${RENAMES[@]}" --diff-filter=AMR "$FROM" "$WORK" -- "$PATHSPEC" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/diff" || READ_FAILED="the list of changed files"
+    SORT_FAILED=""
+    if [ -z "$READ_FAILED" ] && [ -z "${CHANGED_PATHS_GLOB:-}" ]; then
+      python3 "$SCREEN_FILES" . "$READ_DIR/untracked" "$READ_DIR/raw_diff" "$READ_DIR/raw_untracked" "$READ_DIR/diff" || SORT_FAILED=1
+    fi
+    if [ -n "$SORT_FAILED" ]; then
+      STALE_RANGE=""
+      UNKNOWN="the changed files could not be sorted into Markdown and app screen files, so no changed file was read. Nothing was checked. See the error above."
+    elif [ -n "$READ_FAILED" ]; then
       # Nothing was read, so stale-cites over the committed range alone would be a false PASS: it is skipped too.
       STALE_RANGE=""
       UNKNOWN="git could not read $READ_FAILED, so no changed file was read. Nothing was checked. Check the .ste-lint-exclude and EXCLUDE pathspecs, then run again."
@@ -189,6 +204,17 @@ EXCLUDED_COUNT=$((${#RAW_FILES[@]} - ${#FILES[@]}))
 # escaping: data escapes % \r \n; a property also escapes : and ,.
 EMIT_DIR="$(new_temp -d)"
 cat > "$EMIT_DIR/ste_emit.py" <<'PYEOF'
+import json, sys
+
+def load(path):
+    """The linter's JSON. Output that is not it is unknown, and red."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except ValueError:
+        sys.stderr.write("ste-lint: unknown, the linter did not print its JSON, so the files were not checked.\n")
+        sys.exit(2)
+
 def _esc(s, prop=False):
     s = str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     return s.replace(":", "%3A").replace(",", "%2C") if prop else s
@@ -213,7 +239,7 @@ LOG_OUT="$(new_temp)"
 # Stale prose (lint/stale_cites.py, decision stale-cites-at-merge): a Markdown line that names a path, or
 # a Python name bound at module level, that this range removed. The check also fails an added cite to a
 # missing Python name (STALE010, decision record-cites-live-code). Scope changed only. It runs before the
-# "no markdown changed" exit, so a code-only PR is checked. Its findings never go through the split
+# "no Markdown or screen file changed" exit, so a code-only PR is checked. Its findings never go through the split
 # script below: the split makes a finding on an untouched line report-only, and a removed name leaves its
 # stale line untouched by the range. STALE010 judges added lines and keeps its own exit too. FAIL=false
 # prints them and keeps the exit 0, as it does for the STE findings.
@@ -274,12 +300,12 @@ fi
 [ -z "$UNKNOWN" ] || [ "$STALE_EXIT" -ne 0 ] || STALE_EXIT=1
 
 if [ ${#FILES[@]} -eq 0 ]; then
-  # An unknown read already printed its own line, and "no markdown changed" would be false: none was read.
-  [ -n "$UNKNOWN" ] || echo "ste-lint: no markdown changed"
+  # An unknown read already printed its own line, and "no Markdown or screen file changed" would be false: none was read.
+  [ -n "$UNKNOWN" ] || echo "ste-lint: no Markdown or screen file changed"
   {
     echo "### STE lint"
     echo
-    if [ -n "$UNKNOWN" ]; then echo "Unknown: $UNKNOWN"; else echo "No markdown changed."; fi
+    if [ -n "$UNKNOWN" ]; then echo "Unknown: $UNKNOWN"; else echo "No Markdown or screen file changed."; fi
     if [ "$EXCLUDED_COUNT" -gt 0 ]; then
       echo
       echo "Excluded: $EXCLUDED_COUNT file(s)."
@@ -299,8 +325,13 @@ case "${DECISIONS_DIR:-}" in
   *) DECISIONS=(--decisions-dir "$DECISIONS_DIR") ;;
 esac
 JSON_OUT="$(new_temp)"
+LINT_EXIT=0
 python3 "$LINTER" --no-color --format json --fail-on never \
-  ${DECISIONS[@]+"${DECISIONS[@]}"} ${FILES[@]+"${FILES[@]}"} > "$JSON_OUT"
+  ${DECISIONS[@]+"${DECISIONS[@]}"} ${FILES[@]+"${FILES[@]}"} > "$JSON_OUT" || LINT_EXIT=$?
+if [ "$LINT_EXIT" -ne 0 ]; then
+  echo "ste-lint: unknown, the linter stopped (exit $LINT_EXIT), so the files were not checked. See the error above."
+  finish "$LINT_EXIT"
+fi
 
 if [ "$SCOPE" = "all" ]; then
   # Report-mode audit: whole-file findings, never fails the build.
@@ -308,10 +339,10 @@ if [ "$SCOPE" = "all" ]; then
   # sys.path, so a planted json.py or ste_emit.py there would run.
   AUDIT_PY="$EMIT_DIR/ste_audit.py"
   cat > "$AUDIT_PY" <<'PYEOF'
-import json, sys
-from ste_emit import emit
+import sys
+from ste_emit import emit, load
 sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
-d = json.load(open(sys.argv[1], encoding="utf-8"))
+d = load(sys.argv[1])
 s = d["summary"]
 excluded = int(sys.argv[2])
 print("### STE lint")
@@ -345,7 +376,11 @@ sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
 sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 cur = None
 out = []
-header = re.compile(r"^\+\+\+ b/(.*?)\t?$")  # git ends a name that holds a space with a tab
+# git ends a name that holds a space with a tab, and puts a name that holds '"', '\' or a control character in C quotes.
+header = re.compile(r'^\+\+\+ (?:b/(.*?)|"b/((?:[^"\\]|\\.)*)")\t?$')
+ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+def unquote(name):  # quotepath is off, so an octal escape is an ASCII control character, and other bytes are raw
+    return re.sub(r"\\([0-7]{3}|.)", lambda m: chr(int(m[1], 8)) if len(m[1]) == 3 else ESCAPES.get(m[1], m[1]), name)
 hunk = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 for path in sys.argv[1:]:  # an untracked file: every line is new
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
@@ -354,7 +389,7 @@ for line in sys.stdin:
     line = line.rstrip("\n")
     m = header.match(line)
     if m:
-        cur = m.group(1)
+        cur = m.group(1) if m.group(2) is None else unquote(m.group(2))
         continue
     m = hunk.match(line)
     if m and cur is not None:
@@ -362,28 +397,38 @@ for line in sys.stdin:
         count = int(m.group(2)) if m.group(2) is not None else 1
         for n in range(start, start + count):
             out.append("%s\t%d" % (cur, n))
-print("\n".join(out))
+sys.stdout.write("".join(entry + "\0" for entry in out))  # NUL ends an entry: a quoted name may hold a newline
 PYEOF
 
 HUNKS="$(new_temp)"
-git -c core.quotepath=off diff -U0 "$FROM" "$WORK" -- ${FILES[@]+"${FILES[@]}"} | python3 "$HUNK_MAP_PY" ${UNTRACKED[@]+"${UNTRACKED[@]}"} > "$HUNKS"
+# --text: a UTF-16 .strings file is binary to git, and a binary diff names no added line.
+# A path limit hides the old name of a renamed file, and git then reads the new name as all new. So the diff also
+# names the old name of each renamed file in FILES. Only those: another old name could pair with a copied file.
+RENAMED="$(new_temp)"
+git diff -z --name-status "${RENAMES[@]}" --diff-filter=R "$FROM" "$WORK" -- > "$RENAMED"
+OLD_NAMES=()
+while IFS= read -r -d '' _ && IFS= read -r -d '' old && IFS= read -r -d '' new; do
+  for f in "${FILES[@]}"; do
+    if [ "$f" = "$new" ]; then OLD_NAMES+=("$old"); break; fi
+  done
+done < "$RENAMED"
+git --literal-pathspecs -c core.quotepath=off diff --text "${RENAMES[@]}" -U0 "$FROM" "$WORK" -- "${FILES[@]}" ${OLD_NAMES[@]+"${OLD_NAMES[@]}"} | python3 "$HUNK_MAP_PY" ${UNTRACKED[@]+"${UNTRACKED[@]}"} > "$HUNKS"
 
 # Split findings into in-hunk (can fail the job) and out-of-hunk (pre-existing, report only).
 # A finding without a line number counts as in-hunk.
 SPLIT_PY="$(new_temp)"
 cat > "$SPLIT_PY" <<'PYEOF'
-import json, sys
-from ste_emit import emit
+import sys
+from ste_emit import emit, load
 sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 json_path, hunks_path, excluded, fail, log_path, failed_path = sys.argv[1:7]
-d = json.load(open(json_path, encoding="utf-8"))
+d = load(json_path)
 added = set()
-with open(hunks_path, encoding="utf-8", errors="surrogateescape") as f:
-    for line in f:
-        line = line.rstrip("\n")
-        if not line:
+with open(hunks_path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+    for entry in f.read().split("\0"):
+        if not entry:
             continue
-        path, n = line.rsplit("\t", 1)
+        path, n = entry.rsplit("\t", 1)
         added.add((path, int(n)))
 in_hunk, out_hunk = [], []
 for finding in d["findings"]:

@@ -22,8 +22,12 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    The script reads the newest of those lists of each collection from this session's transcript.
    `<label>` is this account's label in the registry's `links`. Without it the export prints the link's label, records
    no sightings and deletes nothing.
-   `<file>` is the page that "Keep the page on main's code" step 1 already read. Its HTML lands in the copy as
-   `page/page.html`, written only when it changed.
+   `<file>` is the file saved by this session's newest `mcp__claude-artifacts__read_file` of `paths` `["index.html"]`
+   ("Keep the page on main's code" step 1). Its HTML lands in the copy as
+   `page/page.html`, written only when it changed. A run without `--page` is refused, because git would keep old page
+   code. The script refuses a `<file>` whose sha256 is not the one that read gave, and a read older than a publish of
+   the page by this session or an agent of it: read the page again, then export.
+   If the page cannot be read, run no export at this wake, and say so in the reply.
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
    A set that is older than the last commit on the copy folder is refused, unless that commit used it: list again.
@@ -36,7 +40,8 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    as one behind the branch for this folder, writes and commits nothing (`unknown`). One that passes it on a lane
    branch, on a detached HEAD that lacks the record branch tip, or with a copy folder that is the checkout root, is
    written and not committed. `--no-commit` writes the copy and makes no commit.
-   - `same`: stop. There is nothing to push. A run that writes nothing but finds the copy uncommitted, as an earlier
+   - `same`: stop. There is nothing to push only when no `committed` line was printed: push whenever `committed` is
+     printed. A run that writes nothing but finds the copy uncommitted, as an earlier
      run left it, says `changed <n>`.
    - `changed <n>`: push the record branch. Push before the next run: a commit that is not on the branch makes the
      next run `unknown`. `changed <n> deleted <k>`: the export
@@ -50,7 +55,7 @@ never runs it. There is one path: the record branch's own worktree. Never write 
      and lists each path.
    - `checks unknown: node is not installed` (exit 2): the copy was written and nothing was committed. Once node runs,
      export again: that run checks the pictures and commits the copy. Then push.
-   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, there is nothing to push. The page would
+   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, push only when `committed` was printed. The page would
      draw that item's picture wrong. Fix the item, export again, and do not republish while one is held.
    - `refused`: nothing was written or committed. The reply names each find: the file, the JSON path and
      the kind, never the value. Fix the item on the page first, then run the steps again.
@@ -95,12 +100,12 @@ account label, such as `work`, never an email or an account UUID. A session open
 is refused, with the remedy to move it into `links`. A role other than `waiting-page` also has `collections`,
 the collections to export. An empty list (`"collections": []`) makes a page-only entry: its page and files export, and
 no database does. `id` is a slug of 32 characters or fewer. The role `waiting-page` marks the repo's waiting page.
-Its default collections are the six above. `layout.waiting_page(root, account)` reads that account's link (`layout.link_for_account`), else the
+Its default collections are the six above. A hosted repo (`layout.hosted_page`) reads as its hosted address. In any other, `layout.waiting_page(root, account)` reads that account's link (`layout.link_for_account`), else the
 first. When that entry has no link, the old `waiting-page` key is the fallback.
 
 A decision or a debt cites an artifact as `artifact:<id>`, never by its link. A link breaks when a page moves, and
 the registry then needs one edit. `python3 lint/check_artifact_cites.py` refuses a bare link and an unregistered id
-in decisions and debts, and a hosted-origin that is not `https://<host>`. A brief or a handoff is a working file, and the check does not read it. The roadmap steps
+in decisions and debts. A brief or a handoff is a working file, and the check does not read it. The roadmap steps
 of a repo may still hold links. List them for triage to move with `python3 ~/.claude/lint/check_artifact_cites.py --root <repo root> --steps list`.
 
 ## Before you switch Claude accounts

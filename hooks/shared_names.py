@@ -19,6 +19,9 @@ MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running
 # The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge_queue.py builds QUEUED_LINE from it).
 # hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
 MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
+# The line before it, which names the pull request ({n}) and its head's first nine characters ({sha}). merge/merge_queue.py
+# prints it, and hooks/stall_watch.py reads it in any tool result.
+MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
 
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
@@ -26,6 +29,10 @@ BATCH_PREFIX = "batch-"
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
+
+# The package managers' lock files. skills/ci-hygiene/pick_check.py asks no test of one, and lint/find_copies.py calls none a copy.
+LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock", "Cargo.lock",
+              "Package.resolved")
 
 # THE LIVE PIN'S NAMES (decision merge-reinstalls-from-main). The pin is `<clone>-live`, and each move leaves a stamped
 # worktree `<clone>-live-<12 hex>`. merge/install_from_main.sh builds the same name (`pin="$clone-live"`) and must stay
@@ -35,6 +42,16 @@ LIVE_PIN_SUFFIX = "-live"
 PIN_TREE = re.compile(r"(?P<clone>.+)" + re.escape(LIVE_PIN_SUFFIX) + r"(?P<stamp>-[0-9a-f]{12})?")
 # The script a clone holds that makes the pin. A folder counts as a pin only when the clone beside it holds this file.
 PIN_SCRIPT = os.path.join("merge", "install_from_main.sh")
+
+# The rule of the Stop check that asks a session to queue its own ready, green pull request that it has not queued
+# (hooks/stall_watch.py). lint/rule_audit.py lists it, so the owner's `override green-unqueued 2h` grants.
+GREEN_UNQUEUED_RULE = "green-unqueued"
+# What hooks/ci_wake.py adds to the green line of a ready pull request (%s is its number): the next step.
+# hooks/stall_watch.py reads it back.
+NEXT_STEP_SUFFIX = "; run merge %s --confirm"
+# The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a repo of any other owner is not the owner's.
+# lint/children.py and hooks/stall_watch.py read it.
+OWN_OUTSIDE_ORG = ("compassdc/q_max",)
 
 # The one home of the claude-code-remote server name (rule agent-no-remote-tools). The guard imports it by name;
 # lint/check_agent_models.py reads it from the guard.
@@ -70,6 +87,11 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
+# The check-in calls whose text a later prompt is matched against, each with the input field that holds it
+# (hooks/override.py session_wrote; hooks/local_time.py capture): the desktop tools and the cloud's send_later, not
+# every CI_CHECKIN_TOOLS entry (create_trigger is not here). That a fire hands the text back unchanged is assumed.
+CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
+
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
 # guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
 # line and the agent self-model scan read this tuple, never a copy of it.
@@ -89,7 +111,7 @@ _HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 PEER_FRAME_NAME = "cross-session-message"
 _PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
 # lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
-# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
+# repeats none of them. It spells only local-command-caveat (override.py also names it).
 SYSTEM_REMINDER_TAG = "<system-reminder>"
 MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
@@ -141,9 +163,21 @@ NOTICE_FRAMES = tuple("<" + name + end
 # two heads. It is that session's words, not the owner's.
 SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
+# The event frames a cloud session is sent, the one home (decision owner-override). The hook's payload has no `source` for one
+# (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word counts only with
+# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from
+# NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that list, and an event may ask for work
+# that a longer reply reports.
+CHILD_SESSION_EVENT_NAME = "child-session-event"
+EVENT_NAME = "event"
+CLOUD_EVENT_HEADS = tuple("<" + name + end
+                          for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
+                          for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
-# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
-BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
+# started session's seed, and a cloud event frame. The inbox skip of these heads reads it only behind an app block; with
+# no block that skip reads MACHINE_TAGS, and local_time.capture also skips a bash-input echo and a session's own harness
+# record. The `typed` result of local_time.capture reads it for every prompt.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS + CLOUD_EVENT_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
@@ -155,7 +189,8 @@ FIX_CHECK_MARKER = "Fix check"
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
 # marker: (kind, regex text, position). guard.marker_hits is the one scanner that reads it. Cost: a pure scan of the
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
-#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
+#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed. A line
+#     between paired ``` fence lines does not count; with an odd number of fence lines every line counts.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
 #     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
@@ -213,21 +248,6 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
-# the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
-REPO_TAG = "cs-repo:"
-STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
-# session carries LANE_TAG.
-TOPIC_TAG = "cs-topic:"
-BUILD_TAG = "cs-build:"
-LANE_TAG = BUILD_TAG + "lane"
-# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
-# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
-ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
-CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -256,20 +276,6 @@ _SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#]
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
-
-
-def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
-    """The `tags` of a call as a list: one string is a list of one; anything else that is not a list is empty."""
-    tags = tool_input.get("tags")
-    if isinstance(tags, str):
-        return [tags]
-    return tags if isinstance(tags, list) else []
-
-
-def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
-    reading of the lane tag; the lane checks and the floor's remedy choice share it."""
-    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
 def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
@@ -302,11 +308,13 @@ def lane_source_repo(tool_input: dict[str, Any]) -> str:
 
 
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that is a lane start: it tags a lane (is_lane_tagged), or its prompt's first
-    non-blank line after the Grant line is the Lane brief line (lane_brief_first_line)."""
-    if tool == CREATE_SESSION_TOOL and lane_brief_first_line(tool_input):
-        return True
-    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
+    """True for a create_session call that is a lane start: any line of its prompt opens the Lane brief marker
+    (LANE_BRIEF_MARKER_LINE). Tags are not read. A marker below the first line counts, so the guard can refuse its
+    place (lane_brief_first_line reads the one line that names the step)."""
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if tool != CREATE_SESSION_TOOL or not isinstance(prompt, str):
+        return False
+    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
 
 
 def grant_line_holds_words(line: str) -> bool:
@@ -325,16 +333,6 @@ def opens_fence(stripped: str) -> bool:
     itself (```git status``` first) is inline text, no fence. The one fence reader, shared by rules
     brief-destructive-git and spawn-searches-existing-builds."""
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
-
-
-def lane_title(slug: str, topic: str) -> str:
-    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
-    return "%s: %s" % (slug, topic)
-
-
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
 
 
 def lane_brief_line(slug: str, topic: str) -> str:
@@ -366,6 +364,21 @@ def lane_lease_lead(lease_name: str) -> str:
     return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
 
 
+MAILBOX_SLUG = "swlshiv/session-mailbox"  # the repository of settings.json's MAILBOX_REPO, which lint/test_lane_start.py compares
+
+
+def mailbox_attach(slug: str = MAILBOX_SLUG) -> str:
+    """The act that gives a cloud session its mail: a session reaches only the repositories attached to it, and no setup
+    script or variable can attach one (docs/decisions/session-messages.md)."""
+    return "call `add_repo` with owner `%s`, repo `%s` and access `push`" % tuple(slug.split("/"))
+
+
+def lane_mail_line() -> str:
+    """The prompt line that follows the lease line: create_session gives a session its source_url's repository only."""
+    return ("Then attach the mailbox, since this session starts with its own repository only: " + mailbox_attach() + ". No clone is needed. "
+            "Then keep `~/.claude/bin/mail wait` running in the background.")
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
@@ -378,12 +391,6 @@ def step_lease_name(slug: str) -> str:
     return "step-" + slug
 
 
-def repo_tag_names(tag: object, slug: str) -> bool:
-    """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. The one
-    reading of a repo tag: no strip, the exact prefix, so a tag one reader accepts the other accepts."""
-    return isinstance(tag, str) and tag.startswith(REPO_TAG) and tag[len(REPO_TAG):].lower() == slug.lower()
-
-
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
 DATA_TOOL = "ArtifactData"
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
@@ -391,6 +398,37 @@ COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
+# The page database call family (decision page-call-one-form). The methods that only read, and the ones that write.
+PAGE_DB_READS = ("get", "list", "query", "profiles", "rules_get", "usage", "whoami")
+PAGE_DB_WRITES = ("write", "write_files", "str_replace", "delete")
+# The page tools settings.json lists by exact name; a test holds the matchers equal to it.
+PAGE_HOOK_TOOLS = (DATA_TOOL,) + tuple(CLAUDE_ARTIFACTS_DB + verb for verb in PAGE_DB_WRITES)
+
+
+def _page_db_parts(name: object) -> Optional[tuple[str, str]]:
+    """(server, method) of an `mcp__<server>__db_<method>` tool name, else None."""
+    if not isinstance(name, str) or not name.startswith("mcp__"):
+        return None
+    server, _, tail = name[len("mcp__"):].rpartition("__")
+    method = tail[len("db_"):] if tail.startswith("db_") else ""
+    return (server, method) if server and method else None
+
+
+def page_db_method(name: object) -> Optional[str]:
+    """The method of an `mcp__<server>__db_<method>` tool name, else None."""
+    parts = _page_db_parts(name)
+    return parts[1] if parts else None
+
+
+def is_page_call(name: object, tool_input: object) -> bool:
+    """True for a page database call: the desktop's ArtifactData, or a db_ method of any MCP server whose input has a
+    string `slug`, or whose server is claude-artifacts. The slug decides, so another server's db_write is none."""
+    if name in (DATA_TOOL, "mcp__" + DATA_TOOL):
+        return True
+    parts = _page_db_parts(name)
+    if not parts:
+        return False
+    return parts[0] == "claude-artifacts" or (isinstance(tool_input, dict) and isinstance(tool_input.get("slug"), str))
 
 # The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
 # lint/_transcript.py store_writes, share it.

@@ -200,6 +200,27 @@ class ReviewFixRules(unittest.TestCase):
         self.assertIn("round 2", why, f"the why does not name round 2, the next step after a failed round 1 and a failed fix check: {why!r}")
         self.assertNotIn("new lane", why, f"the why sends the session to a new lane, though round 2 follows a failed round 1: {why!r}")
 
+    def test_a_fix_fail_after_a_passed_round_two_names_a_new_pull_request_and_no_round_three(self):
+        # owner, page item 1334 b: no further review follows, and the change goes into a new pull request
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            with self.subTest(chain=label):
+                *earlier, rec = [parse_text(self, body) for body in tm.fix_chain(steps)]
+                state, why = review_fn(self, "review_state")(rec, REVIEW_HEAD, tuple(earlier))
+                self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+                self.assertNotIn("round 3", why, f"the why names round 3, which the rule does not allow: {why!r}")
+                self.assertIn("new pull request", why, f"the why does not name a new pull request: {why!r}")
+                self.assertIn("round 1", why, f"the why does not say the new pull request starts at round 1: {why!r}")
+
+    def test_a_fix_fail_with_no_passed_round_two_keeps_its_next_round(self):
+        for label, steps in tm.NEXT_ROUND_CHAINS.items():
+            with self.subTest(chain=label):
+                rec = parse_text(self, tm.fix_chain(steps)[0])
+                want = tm.NEXT_ROUNDS[label]
+                state, why = review_fn(self, "review_state")(rec, REVIEW_HEAD)
+                self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+                self.assertIn(f"next round is round {want}" if want else "no round is left", why, f"the why names another next step: {why!r}")
+                self.assertEqual(review_fn(self, "pr_next_round")(rec), want, "pr_next_round owes another round")
+
     def test_a_fix_fail_after_round_three_with_a_positive_net_value_is_open(self):
         state, why = fix_state(self, REVIEW_FIX_FAIL, rounds=REVIEW_FAILED_THREE, net="positive")
         self.assertEqual(state, "open", "a failed fix check must not read done, even when round 3's net value is positive")

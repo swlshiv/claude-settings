@@ -1,9 +1,9 @@
-# Waiting-page Worker: send, undo and read routes
+# Waiting-page Worker: send, undo, read and chat routes
 
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
 
-Not deployed; the deploy needs the owner's grant. Nothing here has run under wrangler.
+Only the program of commit ba5bd1e47 is deployed, as the test page (decision `page-moves-off-claude-artifacts`, "The live test"). Main may hold newer code. Each later deploy needs the owner's grant.
 
 ## Files
 
@@ -11,9 +11,10 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
   page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
-- `GET /chat` and `GET /threads`: the read-only chat view (chat view rules below). `chat.html` is its page.
+- `GET /chat`, `GET /threads` and `POST /chat/send`: the chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
-- `GET /design?addr=&item=&design=` (design rules below).
+- `GET /design?addr=&item=&design=&commit=` and `GET /frame` (design rules below).
+- `GET /repos` (repo rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Page rules
@@ -21,7 +22,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. GitHub limits downloads with no token and Workers share addresses, so a page load can get a 502 from others' traffic; unmeasured. Cost: one Worker request and one subrequest per load. Cite: core.mjs `PAGE_URL` and `servePage`.
 - The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker. Cite: core.mjs `servePage`, the `cf` option of its fetch; no test covers it.
 - It takes no key, and the HTML holds none.
-- `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
+- `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not allowed (repo rules below) gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
 - The reply is a doctype, the viewport meta, the artifact host's base style, then the file, with the `hostConfig` block before its first script and a new nonce on each script tag that runs. Cite: core.mjs `addNonce`; core.test.mjs "GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment".
 - The policy starts at `default-src 'none'` and allows:
 
@@ -36,14 +37,26 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 - Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
+## Repo rules
+
+- One Worker serves every repo of the org `swlshiv`. `repo/swlshiv-<name>` is `swlshiv/<name>` at branch `roadmap`, with no list entry. A `STORE_REPOS` entry wins over that rule, and is the only way in for a repo outside the org. `ALLOWED_ADDRS` allows more addresses, and its first is the one the page opens with. Cite: core.mjs `ORG_ADDR`, `addrAllowed` and `storeTarget`.
+- `ALLOWED_ADDRS` stays: `GET /` and `GET /form` with no `?addr=` take its first entry. Cite: core.mjs `firstAddr`.
+- A repo has a page when `waiting/meta/page.json` on its record branch holds `hosted: true`.
+- `GET /repos` takes the device key and replies `{"v":1,"repos":[{addr,name,colour}]}`: each repo of the org with a page, `name` and `colour` from the mark's `identity.name` and `identity.brand`. A mark that is not JSON is not a page. A partial or failed read, or a mark file GitHub cuts short, gets 502, never a short list. A repo outside the org is not listed. It needs the read App, since the mail App would give a short list: with no `READ_` name set it gets 500 naming them. Cite: core.mjs `listRepos` and `repoEntry`; core.test.mjs "GET /repos with no read App gets 500 that names the READ_ settings, never a short list".
+- Cost of one `GET /repos`: one GraphQL call for each 100 repos of the org, plus a token request while the token is cold.
+
 ## Send rules
 
 - The `kind` field is `answer` (the default), `ask`, `read` or `undo`. Any other value gets 400 before any call to GitHub. The message's
   `re` is the request's `re`. Cite: core.mjs `SEND_KINDS` and `send`; core.test.mjs "a kind other than answer, ask, read or undo gets 400 and makes no upstream call: <kind>" and "the PUT carries the message text of <what> unchanged, as kind answer". Asks are one of the writes that go to the mailbox (decision
   `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
+- `POST /send` reads the repo's `waiting/meta/page.json` through the Contents API before it writes, and writes only when it holds `hosted: true`. No file, or no `hosted: true`, gets 403. Any other failed or unreadable read gets 502. Nothing is written in either case. Cite: core.mjs `unhosted`.
+- Before that, it reads `GET /repos/{owner}/{repo}` of the address's store repo, and writes only when `full_name` is that repo exactly. A case variant, a renamed repo or a moved one gets 400 naming both. A repo the read cannot see gets 502. A 301 on this one read is fetched once by hand, on `https://api.github.com/` only. Cite: core.mjs `misnamed` and `readRepo`; core.test.mjs "a send to an address in another case than the repo's name gets 400 with the right name, and writes nothing".
+- Cost: two GitHub reads for each send, plus a token request while the read App's token is cold.
+- `POST /send` and `POST /undo` write only for an address `SEND_ONLY_ADDRS` lists, or for every address when it is `*`; any other gets 400. Unset or empty, they refuse every address. wrangler.toml sets it to the test address. Cite: core.mjs `writeAllowed`; core.test.mjs "POST /send with SEND_ONLY_ADDRS unset refuses every address and writes nothing" and "the committed wrangler.toml holds POST /send and POST /undo to the test address alone".
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
-  as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
+  as a grant: `page_grant.py --mail` never counts `choice` `none`, which a comment with no pick holds, or a park, which holds no choice.
 - `mail take` writes each body into the store. What each must hold is in decision `page-moves-off-claude-artifacts`,
   "Capture".
 - A read mark is kind `read` (decision `page-moves-off-claude-artifacts`, "Mark read"). Its `body` is the JSON text of
@@ -85,55 +98,74 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Read rules
 
-- All three routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
+- All three routes check the device key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
 - `GET /status` replies the bytes of the repo's `waiting/status.json`: the roadmap data, and under `build` what the Status tab draws, with no chat titles or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed. Cite: core.mjs `readStoreFile` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim" and "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
 - `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
+- A store read that gets 404 asks `GET /repos/{owner}/{repo}` once, since GitHub answers 404 for a repo the token cannot see too. A repo it does not see, or a failed repo read, gets 502 "the repo cannot be read". A hit makes no such call. Cite: core.mjs `readRaw`; core.test.mjs "a missing status file whose repo read fails is 502, never none yet".
+- For a repo it sees, a status file that answers 404 gets 200 `{"none":true}`: the repo has none yet. Cite: core.mjs `readStatusFile`.
+- No GitHub file read follows a redirect (`redirect: "manual"`), so a renamed or moved repo gets 502. Cite: core.mjs `readRaw` and `readMailFile`.
+- A read App set in part, or a PKCS#1 read key, gets 500 on `/status` and `/state` alike.
 - `GET /mail?addr=<addr>&id=<id>` replies `{"state":"open"}` for a file in `mail/<addr>/`, `taken` for one in `done/<addr>/` and `gone` for neither. A failed read gets 502 "mail read failed", never `gone`. The hosted page asks it about a kept send that is off the open mail (`askGone` in `skills/waiting-page/page.html`). Cite: core.mjs `readMailState`; core.test.mjs "GET /mail of a mail <where> answers 200 state <state>" and "GET /mail whose <place> read <what> gets 502 that names the mail read, and no state".
 - `/state`, `/status` and `/mail` replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
   `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. The `/mail` ETag hashes the reply body. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
-- `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). These store reads do not use the raw host: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
+- `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the read App's installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). These store reads do not use the raw host: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
-- Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not run under wrangler.
+- Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not checked on the live Worker.
 
 ## Design rules
 
-`GET /design?addr=<addr>&item=<item id>&design=<design id>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
+`GET /design?addr=<addr>&item=<item id>&design=<design id>&commit=<40 hex>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
 
 - The device key, then the address, are checked before any read, as on the other read routes. Cite: core.mjs `readRoute`; core.test.mjs "GET /design with no key makes no upstream call or read".
 - Both ids match `DOC_ID`. The design is the entry of the `designs` list of the view's `items[<item id>]` whose `slug` is the design id. The request holds no path. Cite: core.mjs `findDesign`.
 - The entry's `file` is a relative path that ends in `.html`, each segment of `[A-Za-z0-9._-]` and not `.` or `..`. Its `commit` is 40 lowercase hex. Anything else gets 404 with a reason, and no file is read. Cite: core.mjs `isMockupPath`; core.test.mjs "GET /design on <entry> gets 404 and reads no file".
-- The file is read at `commit`, from the repo that `STORE_REPOS` maps the address to, through the Contents API with the raw media type. At most 3 subrequests: the token, the view and the file. Cite: core.mjs `designRoute` and `readRaw`; core.test.mjs "GET /design makes three subrequests: the token, the view and the file".
+- The file is read at `commit`, from the address's store repo (repo rules above), through the Contents API with the raw media type. At most 3 subrequests: the token, the view and the file. A file that answers 404 makes a fourth, the repo read of `readRaw`. Cite: core.mjs `designRoute` and `readRaw`; core.test.mjs "GET /design makes three subrequests: the token, the view and the file".
 - A 200 is `text/plain; charset=utf-8` with `nosniff` and `Cache-Control: private, no-cache`, so a mockup never opens as a page on this origin. The ETag hashes the commit and file. A match gets 304 after the view read, with no file read. Cite: core.mjs `designRoute` and `bytesReply`.
 - A failed or unreadable view or file read, a file missing at its commit included, gets 502. Cite: core.test.mjs "GET /design on <failure> gets 502 with a reason".
+- A `commit` that the view's entry does not have gets 404 with `"moved": true` and no file read: the view lags the page. The page treats every reply but 200 as a failed read and asks again after its next good `/state` read. Cite: core.mjs `designRoute`; core.test.mjs "GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too".
+- `GET /frame` is the window "Open full size" opens: one fixed page, no key, no data, no upstream call, on this origin. It takes the mockup's HTML by `postMessage` from its opener only, on this origin only, once, drops the opener and shows the mockup in a sandboxed frame from a `data:` URL. Never `srcdoc` or `blob:` there: either would get the origin that holds the device key. Cite: core.mjs `FRAME_PAGE` and `framePage`; core.test.mjs "GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere".
+- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB. Cite: measured by hand for pull request #5665; no test pins it. The largest file is `docs/design/page-device-key.html`.
 
 ## Chat view rules
 
-The chat view shows the git mailbox as threads by address. It reads all mail and writes nothing. Design: decision `page-moves-off-claude-artifacts`, "Chat view".
+The chat view shows the git mailbox as threads by address, and sends a message to a session. It reads all mail. A send is a message, never a grant. Design: decision `page-moves-off-claude-artifacts`, "Chat view".
 
-- Its key is its own. `GET /threads` takes a key listed in `CHAT_KEY_HASHES` and no other; no other route takes that key. An unset list gets 401. Cite: core.mjs `threadsRoute`; core.test.mjs "GET /threads with the page key gets 401 and makes no upstream call".
+- It has two keys of its own: one reads and one sends. `GET /threads` takes a key listed in `CHAT_KEY_HASHES`, `POST /chat/send` takes a key listed in `CHAT_SEND_KEY_HASHES`, and no other route takes either. An unset list gets 401. Cite: core.mjs `threadsRoute` and `chatSend`; core.test.mjs "GET /threads with the page key gets 401 and makes no upstream call", "POST /chat/send with the chat read key gets 401 and makes no upstream call" and "the send key sends on /chat/send and gets 401 on GET /threads, with no upstream call".
+- One hash in both lists defeats the split: that one key then reads and sends. The Worker does not check this, and no test covers it.
 - `GET /chat` serves `chat.html` from `stable` as `GET /` serves the page: no key, no data, a nonce on each script that runs.
 - `GET /threads[?before=<commit>]` reads one page of up to 100 commits of the `mail` branch and lists the sends in it, newest first, open (`mail/`) and taken (`done/`). `older` names the commit for the next page, or is `null`. Cite: core.mjs `readThreads`.
 - A message's time is the commit date of its `mail <id>` or `page send <id>` commit. A file with no such commit is not listed.
 - At most 4 subrequests: the token, the history, the file list and the file texts. A failed or partial read gets 502, never a short list.
+- `POST /chat/send` takes JSON `{to, id, body, kind, re}` and writes `mail/<to>/<id>.md`. A success gets 200 `{id}`, or `{id, already: true}`.
+- `to` is a session address: `cloud/<id>`, `pc/<host>/<owner>-<repo>` or `pc/<host>/<owner>-<repo>/<session id>`. A `repo/` address is page mail and is refused. Cite: core.mjs `isSessionAddr`; core.test.mjs "POST /chat/send with a repo address, which is page mail gets 400 \"address not allowed\" and makes no upstream call".
+- `kind` is `request` (the default) or `reply`. `re` is `null` or one file name. `body` is not blank, and at most 64 KB (413). Each bad field gets 400 before any call to GitHub. Cite: core.mjs `CHAT_SEND_KINDS` and `chatSend`; core.test.mjs "POST /chat/send with <what> gets <status> \"<error>\" and makes no upstream call".
+- The sender is `chat/<label>` of the send key, so capture, `POST /undo` and `page_grant.py` never read it as page mail. A session answers with `mail send --to chat/<label>`, which shows as a thread. Cite: core.mjs `chatSend`; core.test.mjs "POST /chat/send to <what> writes one request from chat/<label> on branch mail".
+- Before its write it reads `done/<to>/<id>.md`, so a retry after a `mail take` does not deliver twice. The sent text with a `Taken-by:` line gets `already: true`. Other text gets 502 "the id is taken". Any other status but 404, or a thrown read, gets 502 "may have gone through", and nothing is written. Cite: core.mjs `takenReply`; core.test.mjs "POST /chat/send of a message already taken answers already:true and writes nothing".
+- The write and its replies are those of `POST /send` (send rules above). Cite: core.mjs `writeMail`.
+- The page keeps the send key apart from the chat key, and asks for it at the first send. It keeps each unsent message with its id in the browser's storage until a 200, so a retry reuses the id. Changed text gets a new id, and so does an id the Worker says is taken. "Forget both keys" deletes the keys and the unsent messages. Cite: chat.html `keep`, `post` and `forget`; no test covers the page's script.
 
 ## Environment names
 
 | Name | Kind | Holds |
 | --- | --- | --- |
 | `MAILBOX_REPO` | var | `owner/repo` of the mailbox |
-| `ALLOWED_ADDRS` | var | comma-joined page addresses a send may target |
-| `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
-| `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
-| `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view only; unset refuses every read |
+| `ALLOWED_ADDRS` | var (wrangler.toml) | comma-joined addresses allowed beside the org's repos; the first is the page's default |
+| `SEND_ONLY_ADDRS` | var (wrangler.toml) | comma-joined, the only addresses `POST /send` and `POST /undo` write for; `*` alone is every address; unset or empty is none |
+| `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the store repo and branch of an address outside the org, or one that reads another repo's store. Once the read App is set, a private repo outside the account cannot be read |
+| `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App that reads and writes mail, and its install on the mailbox repo |
+| `APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
+| `READ_APP_ID`, `READ_INSTALLATION_ID` | var | the read-only App for the view, status, design, page mark and repo list reads, and its install on the org |
+| `READ_APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key. With none of the three `READ_` names set, those reads use the mail App, and `GET /repos` gets 500; set in part, they get 500 |
+| `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
+| `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
 
-A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
-`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
+A PKCS#1 key (`BEGIN RSA PRIVATE KEY`), the form GitHub downloads, is refused with a 500. Convert each App's key before you put it, the read App's too:
+`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`, then `wrangler secret put READ_APP_PRIVATE_KEY < <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
 
 ## Test
 

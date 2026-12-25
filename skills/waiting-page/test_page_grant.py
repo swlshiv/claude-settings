@@ -15,6 +15,11 @@ note=<json string> when the answer has a note (exit 0).
   not counted: <reason>                                                  exit 1
   unknown: <reason>                                                      exit 2 (no readable registry, a fetched file not one JSON object)
 The rules are SKILL.md "Read the answers" ("A decision answer is clear only when") and "Route and close".
+
+`--mail` (class MailMode; decision page-moves-off-claude-artifacts, "page_grant mail mode") judges an answer that came as
+page mail: `page_grant.py --mail --root CHECKOUT --page-url URL --item ID --pick KEY [--as-lane SLUG]`. The store is the
+record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. page_grant.PAGE_BOT holds the
+App's bot name. The page's mail commit has that name as its author and `GitHub` as its committer.
 """
 import importlib.util
 import json
@@ -29,7 +34,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CMD = os.environ.get("PAGE_GRANT_UNDER_TEST") or os.path.join(HERE, "page_grant.py")
 LINT = os.path.realpath(os.path.join(HERE, "..", "..", "lint"))
 sys.path.insert(0, LINT)
+sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+import test_store_write as SW  # noqa: E402  the one home of the store, checkout and page mailbox fixture (MailSide)
 
 RUN_FOLDER = None
 EXTRAS = ".claude/layout-extras.json"  # the repo's extras file, where lint/layout.json "extras" points
@@ -52,9 +59,11 @@ PICK = "a"  # the pick every case passes unless it names another; a decision wit
 def setUpModule():
     global RUN_FOLDER
     RUN_FOLDER = _test_temp.run_folder()
+    SW.setUpModule()
 
 
 def tearDownModule():
+    SW.tearDownModule()
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
@@ -346,31 +355,41 @@ class Counted(Base):
 
 
 class Hosted(Base):
-    """Rule 1 with a hosted page address: the waiting entry's "hosted-origin", path "/" and addr repo/<owner>-<repo>."""
-    ORIGIN = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
-    URL = ORIGIN + "/?addr=repo/acme-widgets"
+    """Rule 1 with a hosted page address: lint/layout.json's "hosted-origin", path "/" and addr repo/<owner>-<repo>, in
+    a swlshiv repo whose origin/roadmap holds `hosted: true` in waiting/meta/page.json."""
+    with open(os.path.join(LINT, "layout.json"), encoding="utf-8") as handle:
+        ORIGIN = json.load(handle)["hosted-origin"]
+    URL = ORIGIN + "/?addr=repo/swlshiv-widgets"
 
     def hosted_repo(self, hosted=True):
-        entries = registry()
-        if hosted:
-            entries[1] = dict(entries[1], **{"hosted-origin": self.ORIGIN})
-        root = self.repo(artifacts=entries)
-        write_text(os.path.join(root, ".git", "config"),
-                   '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n')
+        root = self.repo()
+
+        def git(*args, text=None):
+            done = subprocess.run(["git", "-C", root, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                                  input=None if text is None else text.encode("utf-8"), capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, "setup: git %s: %r" % (" ".join(args), done.stderr))
+            return done.stdout.decode("utf-8").strip()
+
+        git("init", "-q")
+        git("remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
+        sha = git("hash-object", "-w", "--stdin", text=json.dumps({"hosted": hosted}))
+        for mode, kind, name in (("100644", "blob", "page.json"), ("040000", "tree", "meta"), ("040000", "tree", "waiting")):
+            sha = git("mktree", text="%s %s %s\t%s\n" % (mode, kind, sha, name))
+        git("update-ref", "refs/remotes/origin/roadmap", git("commit-tree", sha, "-m", "record"))
         return root
 
     def test_hosted_page_url_counted_only_at_the_repos_address(self):
         root = self.hosted_repo()
         self.assertCounted(self.check(root, self.pair(), page=self.URL), verdict("a"))
         self.assertCounted(self.check(root, self.pair(), page=PAGE_URL), verdict("a"))
-        other = self.ORIGIN + "/?addr=repo/acme-gadgets"
+        other = self.ORIGIN + "/?addr=repo/swlshiv-gadgets"
         self.assertNotCounted(self.check(root, self.pair(), page=other), "another repo's address",
                               reason="registered waiting page")
 
-    def test_hosted_page_url_with_no_hosted_origin_not_counted(self):
-        """Control: an entry with no "hosted-origin" key judges a hosted link as today."""
+    def test_hosted_page_url_in_an_unmarked_repo_not_counted(self):
+        """Control: a repo whose mark is not true judges a hosted link as today."""
         r = self.check(self.hosted_repo(hosted=False), self.pair(), page=self.URL)
-        self.assertNotCounted(r, "hosted link, no hosted origin on the entry", reason="registered waiting page")
+        self.assertNotCounted(r, "hosted link, the repo is not marked", reason="registered waiting page")
 
 
 class CountedLabel(Base):
@@ -755,6 +774,234 @@ class Unknown(Base):
     def test_fetched_answer_not_json(self):
         fetched = self.fetch(items={ITEM_ID: item()}, answers={ITEM_ID: "not json {"})
         self.assertUnknown(self.check(self.repo(), fetched), "fetched answer file is not JSON")
+
+
+BOT = "swlshiv-waiting-page[bot]"  # the author of the page's mail commit, as a live send wrote it
+SHIPPED, UNSET = "shipped", "unset"  # page_grant.PAGE_BOT as the script ships, or patched to None
+MAIL_ITEM = "item-0003"
+FIRST_AT, SECOND_AT = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z"
+# Loads the checker, patches PAGE_BOT to None when argv[2] is UNSET, and runs main.
+RUN_PATCHED = (
+    "import importlib.util, sys\n"
+    "spec = importlib.util.spec_from_file_location('page_grant_under_test', sys.argv[1])\n"
+    "module = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(module)\n"
+    "if sys.argv[2] == 'unset':\n"
+    "    module.PAGE_BOT = None\n"
+    "sys.exit(module.main(sys.argv[3:]))\n")
+
+
+def saved(choice="a", at=FIRST_AT):
+    """The answer body page.html sends for item-0003."""
+    return answer(at=at, choice=choice, item=MAIL_ITEM, n=3, label="%s: Option %s" % ((choice.upper(),) * 2))
+
+
+def mail_verdict(choice="a", at=FIRST_AT):
+    return "counted item=%s n=3 choice=%s at=%s label=%s" % (MAIL_ITEM, choice, at, json.dumps(label_of(choice)))
+
+
+class MailMode(SW.MailSide):
+    """`--mail`. `captured` runs the real `bin/mail take`; `hand_taken` builds by hand a state capture refuses to write."""
+
+    def seed(self):
+        docs = super().seed()
+        docs["items/" + MAIL_ITEM] = SW.item(3, kind="decision", options=options("ab"))
+        return docs
+
+    def setUp(self):
+        super().setUp()
+        self.by_bot = dict(self.mailbox.env, GIT_AUTHOR_NAME=BOT, GIT_COMMITTER_NAME="GitHub")
+        self.by_session = dict(self.mailbox.env)
+        self.mailbox.env = self.by_bot
+
+    def captured(self, mid, body):
+        self.assertTaken(self.take(self.mail(mid, "answer", body, re=MAIL_ITEM)), mid)
+
+    def captured_not_taken(self, mid, body):
+        """The store holds the capture and the mail is still open: the take's mail push was refused."""
+        self.mail(mid, "answer", body, re=MAIL_ITEM)
+        hook = os.path.join(self.mailbox.path, "hooks", "pre-receive")
+        write_text(hook, "#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        done = self.take(mid)
+        os.remove(hook)
+        self.assertEqual(done.returncode, 1, "setup: the take did not fail: " + done.stdout + done.stderr)
+        self.assertEqual(self.doc("answers/" + MAIL_ITEM), body, "setup: the store does not hold the capture")
+        self.assertOpen(mid)
+
+    def hand_taken(self, mid, mail_body=None, kind="answer", sender="page/phone", addr=SW.PAGE_ADDR, by=None):
+        """The store holds saved(), noted `mid`, in a commit that names `mid`, and done/ holds the mail that `by` added.
+        The mail's body is that answer with `mail_body`'s fields over it."""
+        stored = dict(saved(), note=mid)  # the note makes each call a new commit of the answer
+        self.elsewhere("answers/" + MAIL_ITEM, stored, "write waiting\n\nMail: %s" % mid)
+        self.git(self.seeder, "push", "-q", "origin", SW.STORE)
+        self.mailbox.env = by or self.by_bot
+        self.mailbox.seed(addr, mid, kind, sender, json.dumps(dict(stored, **(mail_body or {}))), re_id=MAIL_ITEM)
+        self.mailbox.env = self.by_session  # the move to done/ is a session's commit, as a take's is
+        env = dict(self.by_session, GIT_INDEX_FILE=os.path.join(self.mailbox.path, "done.index"))
+        tip, old = self.mailbox.tip(), "mail/%s/%s.md" % (addr, mid)
+        self.git_env(env, "read-tree", tip)
+        blob = self.git_env(env, "rev-parse", "%s:%s" % (tip, old))
+        self.git_env(env, "update-index", "--add", "--cacheinfo", "100644,%s,done/%s/%s.md" % (blob, addr, mid))
+        self.git_env(env, "update-index", "--index-info", text="0 %s\t%s\n" % ("0" * len(blob), old))  # mode 0 drops the path
+        tree = self.git_env(env, "write-tree")
+        new = self.git_env(env, "commit-tree", tree, "-m", "take %s" % mid, "-p", tip)
+        self.git_env(env, "update-ref", "refs/heads/mail", new, tip)
+
+    def git_env(self, env, *args, text=None):
+        done = subprocess.run(["git", *args], cwd=self.mailbox.path, env=env, input=text, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(done.returncode, 0, "setup: git %s: %s" % (" ".join(args), done.stderr))
+        return done.stdout.strip()
+
+    def check(self, pick="a", bot=SHIPPED, **env):
+        """One `--mail` run. The extras file names the fixture's store as the record branch, as after cutover, and is
+        removed again, because capture refuses the record branch."""
+        extras = os.path.join(self.clone, EXTRAS)
+        write_text(extras, json.dumps({"kinds": {}, "artifacts": registry(), "record-branch": SW.STORE}))
+        try:
+            return subprocess.run([sys.executable, "-c", RUN_PATCHED, CMD, bot, "--mail", "--root", self.clone,
+                                   "--page-url", PAGE_URL, "--item", MAIL_ITEM, "--pick", pick],
+                                  cwd=self.base, env=dict(self.env, PYTHONDONTWRITEBYTECODE="1", **env),
+                                  capture_output=True, text=True, timeout=60)
+        finally:
+            os.remove(extras)
+
+    def assertMailCounted(self, r, line=None):
+        said = "exit %d, stdout %r, stderr %r" % (r.returncode, r.stdout, r.stderr)
+        self.assertEqual(r.returncode, 0, "a clear mail answer is not counted: " + said)
+        self.assertIn(line or mail_verdict(), r.stdout, "the counted line differs from the answer: " + said)
+
+    def assertRefused(self, r, *words, codes=(1,)):
+        """A refusal with one of `codes`, whose line holds one of `words`."""
+        said = "exit %d, stdout %r, stderr %r" % (r.returncode, r.stdout, r.stderr)
+        self.assertIn(r.returncode, codes, "not refused with the expected exit: " + said)
+        head = {1: "not counted: ", 2: "unknown: ", 3: "held: "}[r.returncode]
+        self.assertTrue(r.stdout.startswith(head), "no %r verdict line: %s" % (head, said))
+        self.assertNotIn("counted item=", r.stdout, "a refusal printed a counted line: " + said)
+        self.assertNotIn("Traceback", r.stderr, "the checker crashed: " + said)
+        self.assertTrue(any(word in r.stdout.lower() for word in words), "the reason names none of %r: %s" % (words, said))
+
+    def test_mail_answer_taken_back_after_capture_not_counted(self):
+        self.captured_not_taken("ans-1", saved())
+        self.mailbox.drop(SW.PAGE_ADDR, "ans-1")
+        self.assertRefused(self.check(), "done")
+
+    def test_mail_answer_captured_and_taken_counted_and_said_to_be_no_grant_yet(self):
+        self.captured("ans-1", saved())
+        r = self.check()
+        self.assertMailCounted(r)
+        self.assertIn("no grant", r.stdout.lower(), "a counted mail answer does not say it is no grant yet")
+        self.assertIn("Relayed Grant", r.stdout, "the output does not name the entry the owner has to reword")
+
+    def test_mail_answer_with_no_done_file_not_counted(self):
+        self.captured_not_taken("ans-1", saved())
+        self.assertRefused(self.check(), "done")
+
+    def test_mail_answer_put_back_by_an_undo_mail_not_counted(self):
+        self.captured("ans-1", saved())
+        self.captured("ans-2", saved("b", SECOND_AT))
+        self.assertMailCounted(self.check(pick="b"), mail_verdict("b", SECOND_AT))  # control: the newest answer mail
+        undo = {"coll": "answers", "id": MAIL_ITEM, "of": SECOND_AT, "prior": saved(), "at": SECOND_AT}
+        self.assertTaken(self.take(self.mail("undo-1", "undo", undo)), "undo-1")
+        self.assertEqual(self.doc("answers/" + MAIL_ITEM), saved(), "setup: the undo did not put the first answer back")
+        r = self.check()
+        self.assertRefused(r, "undo", codes=(1, 3))
+        self.assertIn("words", r.stdout, "the refusal does not say that he confirms in words")
+
+    def test_mail_answer_last_written_by_a_commit_that_names_no_mail_not_counted(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check())  # control: the capture's commit wrote it last
+        self.git(self.seeder, "pull", "-q", "--ff-only", "origin", SW.STORE)
+        for choice in ("b", "a"):  # the second write puts back the text that mail ans-1 holds
+            self.elsewhere("answers/" + MAIL_ITEM, saved(choice), "write waiting")
+            self.git(self.seeder, "push", "-q", "origin", SW.STORE)
+        self.assertRefused(self.check(), "names no one mail")
+
+    def test_mail_answer_with_an_open_mail_naming_the_item_not_counted(self):
+        self.captured("ans-1", saved())
+        other = MAIL_ITEM + "1"  # holds the item's id as a prefix
+        self.mail("other-ans", "answer", dict(saved(), item=other), re=other)
+        self.mail("other-undo", "undo", {"coll": "answers", "id": other, "of": FIRST_AT, "prior": None, "at": FIRST_AT})
+        self.assertMailCounted(self.check())  # control: open mail names another item only
+        undo = {"coll": "answers", "id": MAIL_ITEM, "of": FIRST_AT, "prior": None, "at": SECOND_AT}
+        for mid, kind, body, re_id in (("open-ans", "answer", saved("b", SECOND_AT), MAIL_ITEM),
+                                       ("open-undo", "undo", undo, "-")):
+            with self.subTest(kind):
+                self.mail(mid, kind, body, re=re_id)
+                self.assertRefused(self.check(), "open")
+                self.mailbox.drop(SW.PAGE_ADDR, mid)
+
+    def traced(self, name):
+        """The argv of each git process of one counted check, after one untraced check has filled the mail cache."""
+        self.assertMailCounted(self.check())
+        log = os.path.join(self.base, name)
+        self.assertMailCounted(self.check(GIT_TRACE2_EVENT=log))
+        with open(log, encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        return [event["argv"] for event in events if event.get("event") == "start"]
+
+    def test_mail_check_fetches_the_mailbox_before_the_record_branch(self):
+        self.captured("ans-1", saved())
+        fetches = [any("refs/heads/mail" in word for word in argv) for argv in self.traced("trace") if "fetch" in argv]
+        self.assertIn(True, fetches, "the check did not fetch the mailbox")
+        self.assertIn(False, fetches, "the check did not fetch the record branch")
+        self.assertTrue(fetches[0], "the record branch was fetched before the mailbox")
+
+    def test_mail_check_starts_no_git_process_per_open_mail(self):
+        self.captured("ans-1", saved())
+        few = len(self.traced("trace-none"))
+        for n in range(20):
+            self.mail("open-%02d" % n, "answer", dict(saved(), item="item-0002"), re="item-0002")
+        self.assertEqual(len(self.traced("trace-many")), few, "20 open mails changed the number of git processes")
+
+    def test_mail_header_from_or_kind_wrong_not_counted(self):
+        for name, fields, word in (("from", {"sender": "cloud/session_x"}, "page/"), ("kind", {"kind": "inform"}, "kind")):
+            with self.subTest(name):
+                self.hand_taken("mail-" + name, **fields)
+                self.assertRefused(self.check(), word)
+        self.hand_taken("mail-good")
+        self.assertMailCounted(self.check())  # control: the same hand-built state with the page's header
+
+    def test_mail_added_by_a_session_identity_not_counted(self):
+        self.hand_taken("mail-bot")
+        self.assertMailCounted(self.check())  # control: the bot is the author, GitHub the committer
+        others = (("a person", "Pat Person", "GitHub"), ("claude", "Claude", "Claude"),
+                  ("another app", "github-actions[bot]", "GitHub"), ("no suffix", BOT[:-len("[bot]")], "GitHub"),
+                  ("committer only", "Pat Person", BOT))
+        for n, (name, author, committer) in enumerate(others):
+            with self.subTest(name):
+                self.hand_taken("mail-other-%d" % n,
+                                by=dict(self.by_session, GIT_AUTHOR_NAME=author, GIT_COMMITTER_NAME=committer))
+                self.assertRefused(self.check(), "bot")
+
+    def test_mail_answer_unknown_while_the_bot_name_is_unset(self):
+        self.captured("ans-1", saved())
+        self.assertRefused(self.check(bot=UNSET), "bot", codes=(2,))
+        self.assertMailCounted(self.check())  # control: the same state with the shipped name
+
+    def test_mail_read_that_fails_is_unknown_though_an_earlier_run_holds_a_copy(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check())  # fills the mail cache and the record branch's tracking ref
+        missing = os.path.join(self.base, "no-such-repo.git")
+        with self.subTest("mailbox"):
+            self.assertRefused(self.check(MAILBOX_REPO=missing), "mail", codes=(2,))
+        with self.subTest("record branch"):
+            self.git(self.clone, "remote", "set-url", "origin", os.path.join(self.base, "gone", "acme", "widgets.git")
+                     .replace(os.sep, "/"))
+            self.assertRefused(self.check(), "fetch", SW.STORE, "record", codes=(2,))
+
+    def test_mail_at_another_repos_address_not_counted(self):
+        self.hand_taken("ans-1", addr="repo/acme-gadgets")
+        self.assertRefused(self.check(), "done", "address")
+
+    def test_mail_body_that_differs_from_the_stored_answer_not_counted(self):
+        self.hand_taken("ans-1", mail_body={"choice": "b", "label": "B: Option B"})
+        self.assertRefused(self.check(), "body")
+
+    def test_mail_answer_is_judged_by_the_answer_rules(self):
+        self.captured("ans-1", saved())
+        self.assertRefused(self.check(pick="b"), "pick")
 
 
 if __name__ == "__main__":

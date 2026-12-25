@@ -10,6 +10,12 @@ An Agent spawn gets a model call only when it is an Explore spawn whose model fi
 brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
 call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
+A privacy limit (decision public-paths-no-scrub, hooks/privacy_stance.py, the rule's one home): a brief whose sentences may
+set one (`limits`) is judged for it, whatever its role, and a Workflow call whose script, script file or args may set
+one gets a call of its own, on the spawn row. A judged box or item write that uses a privacy word carries the clause in its
+one call. A finding refuses under the decision's slug, and an override lifts it. Cost: one model call for such a brief or
+script, none for any other; no new call for a question; one read of the script file for a Workflow call that names one.
+
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
 names, through the same refuse(), and makes no model call; the model sees only a box that passes.
 Each call that passes gets one model verdict through decision_watch.invoke_model, the one model caller.
@@ -95,6 +101,7 @@ if HERE not in sys.path:
 # The audit marker comes from shared_names, the home guard.py also imports it from (rule
 # building-allow-list-is-the-constant). Cost: importing guard.py for it measured about 120 ms per Agent spawn;
 # shared_names is standard library only and adds about 2 ms.
+import privacy_stance  # noqa: E402  stdlib only: the one home of the privacy check (decision public-paths-no-scrub)
 import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
 from shared_names import DATA_TOOL, MODEL_FAMILIES  # noqa: E402  stdlib only: the one home of the tool name and the model list
@@ -105,6 +112,7 @@ SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
+PRIVACY_CITE = "(decision public-paths-no-scrub, only secrets are private)"
 REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
 # The anchors of output-styles/shiv-stylisms.md the reply judge reads. Without REPLY_ANCHOR no reply is judged; a
@@ -112,15 +120,13 @@ REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in prop
 REPLY_ANCHOR = "style-simple-answer-short"
 REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", "style-correct-over-brief")
 # THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
-# command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
+# command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less one full hang stop less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
 # refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
 # Each judge's model and effort are its row of the model table (decision agent-model-cap), read when the call runs. SPAWN_ROW and QUESTION_ROW
 # key the JUDGES table, and judge_call below is the one place that passes each. The plain asks use the `local_time` row.
 SPAWN_ROW = "agent spawn judge"
 QUESTION_ROW = "question reviewer"
-QUESTION_MARGIN_ROW = "judge-margin-question"
-SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 600 (limits row
 # `local-time-hook-timeout`), so OPUS_ASK_TIMEOUT plus start-up fits. The owner's text follows the last line of each prompt.
@@ -176,6 +182,17 @@ SPAWN_PROMPT = (
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
+# A Workflow call, and an Agent brief that only a privacy limit brings here, are judged for that limit alone, so the prompt
+# holds no Explore row.
+PRIVACY_PROMPT = (
+    "Read this text, a brief for an agent or a workflow script that holds such briefs: %s\nJudge it against the one rule below and "
+    "nothing else. Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<the fix, one line>\"}."
+)
+# How a judge here marks a privacy finding. It follows privacy_stance.CLAUSE.
+PRIVACY_ANSWER = (
+    "Judge this rule too. On a breach answer {\"ok\": false, \"privacy\": true, \"reason\": \"<quote the wrong limit and say to "
+    "drop it, one line>\"} with no item. Otherwise this rule changes nothing in your answer."
+)
 # Item 8, the past-ruling check: the one text, for the chat box, the page and lint/report_guard.py (a relayed
 # question). The candidate rulings follow the reply line, built by question_form.candidates_block.
 PAST_RULING_ITEM = (
@@ -189,9 +206,8 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the row's
-# time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
-PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the hook's
+# time left (limits.judge_seconds_left, called there).
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
     "1. The Goal is in the owner's terms.\n"
@@ -304,6 +320,8 @@ JUDGES = {
               "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
               "(an audit Explore: `" + EXPLORE_AUDIT_MARKER + "` on the brief's first non-blank line and no model field, "
               "which the spawn hook fills)."),
+    "Workflow": (PRIVACY_PROMPT, SPAWN_ROW, None, privacy_stance.RULE,
+                 "the brief calls something private that is no secret; drop that limit."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
     DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
@@ -314,28 +332,32 @@ ASK_UNREAD = (
     "this session has not read ask %s, so the owner's words there are unknown. Run ArtifactData get on collection "
     "`asks` with each doc_id named and no out_dir, then send this write again. Never write `text`: it is the owner's."
 )
+UNREAD_FILE = (
+    "no document can be read from %s, so the write cannot be judged. Make each file_path name a readable file that "
+    "holds one JSON object, then send the write again."
+)
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
 
 
 def spawn_timeout(started):
-    """The spawn call's limit: the row's time left after its margin row and the seconds since `started`. Read inside main's
+    """The spawn call's limit: the time left of its hook since `started` (limits.judge_seconds_left). Read inside main's
     try, so an unimportable limits module fails the spawn judge open with one stderr line and touches no question call."""
     import limits
-    return limits.judge_seconds_left(SPAWN_MARGIN_ROW, started)
+    return limits.judge_seconds_left(started)
 
 
 def call_timeout(tool, started):
-    """The limit of tool `tool`'s one model call: the row's time left after its margin row and the seconds since `started`,
+    """The limit of tool `tool`'s one model call: the time left of its hook (limits.judge_seconds_left) since `started`,
     the hook's time.monotonic reading at the start of main(). A question or page call whose limits module cannot be imported
     has no time to wait: 0, so the call ends at once and the question is refused as Unvetted, never passed."""
-    if tool == "Agent":
+    if tool in ("Agent", "Workflow"):
         return spawn_timeout(started)
     try:
         import limits
     except Exception:
         return 0.0
-    return limits.judge_seconds_left(QUESTION_MARGIN_ROW, started)
+    return limits.judge_seconds_left(started)
 
 
 def writes_an_item(args):
@@ -433,6 +455,13 @@ def ask_words(payload, doc_id):
     return read
 
 
+def with_ask(entry, words):
+    """The reply `entry` with the owner's words on its ask, where REPLY_PROMPT reads them."""
+    if "data" in entry:
+        return dict(entry, data=dict(entry["data"], ask=words))
+    return dict(entry, ask=words)
+
+
 def ask_replies(payload, entries):
     """(entries to judge, ids of the asks the session never read) for the reply `entries` of collection `asks`. Each
     judged entry holds the owner's words in `ask`, only as a read of the ask showed them: a `text` in the write is the
@@ -447,10 +476,7 @@ def ask_replies(payload, entries):
         if not words:
             unread.append(str(entry.get("doc_id")))
             continue
-        if "data" in entry:
-            judged.append(dict(entry, data=dict(entry["data"], ask=words)))
-        else:
-            judged.append(dict(entry, ask=words))
+        judged.append(with_ask(entry, words))
     return judged, unread
 
 
@@ -619,6 +645,23 @@ def spawn_judged(args):
     return not model or "haiku" in model
 
 
+def workflow_text(args, cwd):
+    """The text of a Workflow call that can hold a brief: its script, or the file `scriptPath` names (from `cwd`), and its args. A file that
+    cannot be read raises, so main allows the call with one stderr line. A saved workflow named by `name` is not read."""
+    script = args.get("script")
+    if args.get("scriptPath"):  # it takes precedence over `script`, as the tool reads it
+        with open(os.path.join(cwd or "", args["scriptPath"]), encoding="utf-8", errors="replace") as handle:
+            script = handle.read()
+    given = args.get("args")
+    parts = [script, given if isinstance(given, str) or given is None else json.dumps(given, ensure_ascii=False)]
+    return "\n".join(part for part in parts if isinstance(part, str))
+
+
+def cite_of(rule):
+    """The record a refusal under `rule` cites."""
+    return {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE, privacy_stance.RULE: PRIVACY_CITE}.get(rule, QUESTION_CITE)
+
+
 def explore_off_model(tool, args):
     """True for an Explore spawn whose model field is neither sonnet nor opus, and not left to the fill (filled_audit): a
     model guard."""
@@ -637,8 +680,7 @@ def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
     vetoed = explore_off_model(tool, args)
-    cite = {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE}.get(rule, QUESTION_CITE)
-    text = reason + " " + cite  # the text both paths below carry
+    text = reason + " " + cite_of(rule)  # the text both paths below carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
@@ -752,11 +794,12 @@ def past_ruling_context(payload, units):
             question_form.unreadable_sources(unknown), candidates)
 
 
-def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=False, widening=False, page_named=False):
+def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=False, widening=False, page_named=False,
+            private_only=False):
     """The one model review of a judged call, a Review: the past rulings of `units`, the prompt, the one model call and the
-    reading of its answer. It prints nothing on stdout, never calls refuse() and never exits."""
+    reading of its answer. `private_only` judges a brief for a privacy limit alone. It prints nothing on stdout, never calls refuse() and never exits."""
     try:
-        prompt, row, timeout, rule, fallback = JUDGES[tool]
+        prompt, row, timeout, rule, fallback = JUDGES["Workflow" if private_only else tool]
         if units:
             import question_form
         tail, ids, candidates = "", [], []
@@ -771,6 +814,11 @@ def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=Fa
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
             full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
+        private = privacy_stance.clause(PRIVACY_ANSWER) if privacy_stance.mentions(shown) else ""
+        if private:
+            full += "\n" + private
+        elif private_only:
+            return passed()  # the stance could not be read, and this call has no other rule
         full += tail  # the past rulings stay right after the judge items' reply line
         if replies:
             check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
@@ -804,6 +852,9 @@ def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=Fa
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
         if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
             return Review(REPLY_RULE, reason, "", verdict)
+        # The mark alone names a privacy finding. An item-8 answer may name the same record as a past ruling, and stays one.
+        if private and verdict.get("privacy") is True and not past_ruling_item(verdict, reason):
+            return Review(privacy_stance.RULE, reason, "", verdict)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
             return unvetted(rule, "the review cited a record that was not in the list", units, verdict)
@@ -851,6 +902,16 @@ def _artifact_data(tool, args):
     return _transcript.as_artifact_data(tool, args)
 
 
+def _unread_files(args, cwd):
+    """The `file_path` of each write of a db_write_files call whose document does not read as a JSON object. Every check
+    reads such a document from the file, so one that does not read would pass them all."""
+    import question_form
+    return [str(w.get("file_path")) for w in args.get("writes") or []
+            if w.get("op") != "delete"
+            and (w.get("collection") in ("items", "asks") or (w.get("collection"), w.get("doc_id")) == ("meta", "page"))
+            and not isinstance(question_form._write_data(w, cwd), dict)]
+
+
 def _box_route_refusal(payload):
     """lint/report_guard.py box_problem for this box, or "" (step question-reaches-writer). A transcript that cannot be
     read or judged passes: the model judge below still reviews the question."""
@@ -889,19 +950,26 @@ def main():
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
-        if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
-            if isinstance(tool, str) and tool.startswith(shared_names.CLAUDE_ARTIFACTS_DB):
+        if tool not in JUDGES:  # a db_write reads as the ArtifactData write it stands for
+            if shared_names.is_page_call(tool, args):
                 tool, args = _artifact_data(tool, args)
             if tool not in JUDGES:
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         page_named = tool == "Agent" and names_page(args)
+        private_only = tool == "Workflow"
         if tool == "Agent" and not (page_named or spawn_judged(args)):
-            return 0
+            if not privacy_stance.limits(args.get("prompt")):
+                return 0
+            private_only = True
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         shown = ""
-        if tool == "AskUserQuestion":
+        if private_only:
+            shown = workflow_text(args, payload.get("cwd")) if tool == "Workflow" else args["prompt"]
+            if not privacy_stance.limits(shown):
+                return 0
+        elif tool == "AskUserQuestion":
             import question_form
             code_rule, matched = question_form.chat_hit(args)
             if code_rule:
@@ -915,7 +983,8 @@ def main():
             units = question_form.chat_units(args)
             if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused
                 import guard_search_claim  # the send-side family: one reader of a Sheet check line, shared with Stop
-                why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
+                claimed = "\n".join(words for _, words in question_form.chat_units(args, sources=True))
+                why = guard_search_claim.box_refusal(claimed, payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.RULE, why)
                 why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))
@@ -927,6 +996,10 @@ def main():
                     if why:
                         return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
+            if shared_names.page_db_method(payload.get("tool_name")) == "write_files":
+                unread_files = _unread_files(args, payload.get("cwd") or "")
+                if unread_files:
+                    return refuse(payload, tool, args, QUESTION_RULE, UNREAD_FILE % ", ".join(unread_files))
             if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
                 return 0
             import question_form
@@ -953,7 +1026,7 @@ def main():
     if tool == DATA_TOOL:
         got = review_page_writes(payload, judged, replies, ruled, started)
     else:
-        got = _review(payload, tool, shown, units, started, page_named=page_named)
+        got = _review(payload, tool, shown, units, started, page_named=page_named, private_only=private_only)
     if got.rule:
         return refuse(payload, tool, args, got.rule, got.reason, got.verdict, got.context)
     return allow(got.context)

@@ -19,7 +19,7 @@
 #     doc_decisions (docs/decisions/), doc_rules (CLAUDE.md, .claude/CLAUDE.md, output-styles/), doc_skills (skills/), doc_agents (agents/*.md),
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
-#   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3, -5, -6 and -7 read it in their suite steps; checks-windows-rest, -4, -8 and -9 read checks_windows_rest; the merge jobs read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
+#   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3, -5, -6 and -7 read it in their suite steps; checks-windows-rest, -4, -8 and -9 read checks_windows_rest, as do two steps of -7; the merge jobs read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
 #   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to that list, green-head.sh, actions/queue-scope/queue-scope.sh or .gitattributes, or to this script or the workflow outside a narrowed run; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
@@ -133,19 +133,26 @@ if [ -n "$files" ]; then
       # Hook modules and suites that run on the rest and macOS jobs.
       # guard_log_report.py: decision_watch imports it at run time, as it does _transcript.py.
       # _clause.py and search_claims.py: report_guard.py imports them, and test_clause.py is _clause.py's suite.
-      hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_notification.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
+      hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/swift_scan.py|lint/ui_suffixes.py|lint/label_once.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_notification.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
         on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; esac ;;
+      # hooks/ci_wake.py imports the workflow reader, so the guard suite reads it.
+      lint/workflow_steps.py) on="$on code guard " ;;
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
       janitor/*) on="$on $R $Z $X code sweep " ;;
-      bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
+      # bin/verdict: the guard suite's copied tree holds it (hooks/mutate_shared.py guard_tree).
+      bin/verdict) on="$on $R $Z $X code guard " ;;
+      bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
-      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py and hooks/test_guard.py import it.
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py, hooks/test_guard.py and hooks/test_session_start.py import it.
       testing/shards.py) on="$on $M $R $Z $X code guard sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
+      # The forked-child harness that both lint/test_ios_ship.sh and lint/test_sim_test.sh source, so it takes the flags of both suites
+      # (one line: the two arms below set the same ones).
+      lint/_test_forked.sh) on="$on $S code " ;;
       # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
       # bin/sim-test: the script is macOS only, like bin/ios-ship, but its suite fakes every macOS tool. The suite runs in the shell-macos and
@@ -160,7 +167,7 @@ if [ -n "$files" ]; then
       bin/compile-queue) on="$on $S code " ;;
       # bin/shoot: its suite installs Playwright and Chromium, so only these paths run it.
       bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/shards.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
-      # actions/playwright-setup has eight callers: checks-shoot and the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
+      # actions/playwright-setup has eight callers: checks-shoot (shoot or checks_guard), the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
       # install the Playwright that .github/shoot pins (package-dir), so that dir takes this arm too. Set checks_guard
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;
@@ -243,7 +250,7 @@ if [ -n "$files" ]; then
     # are. An explicit list, not a folder glob: those folders hold files the suite never reads. The walk fails on a file missing here.
     case "$f" in
       skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $S " ;;
-      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/stale_cites.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/stale_cites.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/swift_scan.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py|lint/workflow_steps.py) on="$on $S " ;;
     esac
     # Bandaid: the long row's flags in its own case, because an edit in or beside that row clashes with other open PRs.
     case "$f" in
@@ -256,7 +263,7 @@ if [ -n "$files" ]; then
       .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
-    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
+    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, which lazy-imports lint/workflow_steps.py; lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
     # the suite's run folder is lint/_test_temp.py; layout.artifacts reads lint/layout.json at run time; SKILL.md and every file in reference/ hold the steps it and the page suite read. This is a second case, so the
     # flags each path sets above stay as they are, and guard_test_* (not imported) stays out. Chosen over one arm
     # (hooks/*.py, lint/*.py): that would start the browser job on every hook and lint edit, 88 + 94 files, most of
@@ -270,7 +277,7 @@ if [ -n "$files" ]; then
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/swift_scan.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/privacy_stance.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py|lint/workflow_steps.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -326,7 +333,7 @@ if [ -n "$files" ]; then
       # The guard suite reads the real agents folder (hooks/guard.py role_agent_keys): a top-level agents file turns the guard on, so a new one needs no edit here. The empty nested arm comes first because bash's `*` matches `/`.
       agents/*/*.md) ;;
       agents/*.md) on="$on guard checks_guard " ;;
-      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/pace_numbers.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
+      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/swift_scan.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/pace_numbers.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
     esac
     # The selector (hooks/mutate_guard.py, which the suites output below runs) and the files it loads at import time, at any depth. A change to one can change
     # what the selector picks, so the run trusts none of its picks (suites=all). A sixth case: the flags each path sets above stay as they are.
@@ -614,7 +621,7 @@ if [ -z "${SCOPE_FILES:-}" ] && { [ "$whole_read" = 1 ] || [ "${EVENT:-}" = push
   set --
   while IFS= read -r f; do
     case "$f" in
-      .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|lint/comment_only.py|lint/check_comment_narration.py|hooks/_nowindow.py) delta_ok=false ;;
+      .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|lint/comment_only.py|lint/check_comment_narration.py|lint/swift_scan.py|hooks/_nowindow.py) delta_ok=false ;;
       *.py|*.sh) set -- "$@" "$f"; skip_comment=true ;;
       *) delta_ok=false ;;
     esac

@@ -33,6 +33,10 @@ def call_judge_judges():
     return dict(call_judge_module().JUDGES)
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import cost_probe  # noqa: E402  the shared judge time (testing/cost_probe.py)
+
+
 def hooks_module(name):
     """A module of hooks/, found beside CALL_JUDGE, so a red-run copy imports its own copy of it."""
     import importlib
@@ -107,14 +111,18 @@ SHARED_NAMES = os.environ.get("SHARED_NAMES_UNDER_TEST") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shared_names.py")
 
 
-def remote_outward_tools():
-    """REMOTE_OUTWARD_TOOLS of hooks/shared_names.py, the one home of the claude-code-remote tools an agent may not
-    call. SHARED_NAMES_UNDER_TEST points the test at another copy (a red run on a stand-in list)."""
+def shared_names_module():
+    """hooks/shared_names.py. SHARED_NAMES_UNDER_TEST points the test at another copy (a red run on a stand-in list)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("shared_names_under_test", SHARED_NAMES)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return tuple(module.REMOTE_OUTWARD_TOOLS)
+    return module
+
+
+def remote_outward_tools():
+    """REMOTE_OUTWARD_TOOLS, the one home of the claude-code-remote tools an agent may not call."""
+    return tuple(shared_names_module().REMOTE_OUTWARD_TOOLS)
 
 
 class RemoteOutwardMatcher(unittest.TestCase):
@@ -335,12 +343,16 @@ class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
-        # their writes too (db_write, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # A cloud session publishes the page with publish_files or publish_version, which page-stale judges too.
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
-                     "mcp__claude-artifacts__db_delete"):
+        # The names have one home, shared_names.PAGE_HOOK_TOOLS (ruling own-tool-name-translator).
+        listed = {name for m in matchers for name in m.split("|") if name == "ArtifactData" or "__db_" in name}
+        self.assertEqual(listed, set(getattr(shared_names_module(), "PAGE_HOOK_TOOLS", ())),
+                         "the guard matchers' page tools differ from PAGE_HOOK_TOOLS")
+        for tool in ("mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))
@@ -812,7 +824,8 @@ class QuestionReviewer(unittest.TestCase):
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
         # The page writer's db tools write the same items, so the same hook reviews their writes.
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace"):
             with self.subTest(tool=tool):
                 self.assertTrue(covers(entry, tool),
                                 "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))
@@ -836,22 +849,16 @@ class QuestionReviewer(unittest.TestCase):
 
     def test_a_judge_with_no_limit_of_its_own_reads_the_command_hook_row(self):
         # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s row. A judge with no limit of its
-        # own reads that row less its margin row, the time its work after the call takes (ruling 92): the spawn check through
-        # spawn_timeout(started), the prose judge through model_timeout(started). The spy names each row id asked, since two
-        # rows can share a value, and the clock is pinned so no time has elapsed.
-        limits, module, prose = hooks_module("limits"), call_judge_module(), hooks_module("prose_judge")
+        # own reads that row less one full hang stop, the room kept for its work after the call (ruling 92): the spawn check
+        # through spawn_timeout(started), the prose judge through model_timeout(started). The clock is pinned, so no time has
+        # elapsed.
+        module, prose = call_judge_module(), hooks_module("prose_judge")
         started = 1000.0
-        for name, judge, margin in (("spawn_timeout", module.spawn_timeout, module.SPAWN_MARGIN_ROW),
-                                    ("model_timeout", prose.model_timeout, prose.MARGIN_ROW)):
-            expected = float(limits.limit(COMMAND_HOOK_ROW)) - float(limits.limit(margin))
+        for name, judge in (("spawn_timeout", module.spawn_timeout), ("model_timeout", prose.model_timeout)):
             with self.subTest(judge=name), mock.patch("time.monotonic", return_value=started):
-                with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
-                    value = judge(started)
-            self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,), (margin,)],
-                             "%s asked limits for %r, want the %s row, then the %s row"
-                             % (name, [c.args for c in spy.call_args_list], COMMAND_HOOK_ROW, margin))
-            self.assertEqual(value, expected, "%s is %r, the %s row less the %s row is %r"
-                             % (name, value, COMMAND_HOOK_ROW, margin, expected))
+                value = judge(started)
+                self.assertEqual(value, cost_probe.judge_room(), "%s is %r, the %s row less one hang stop is %r"
+                                 % (name, value, COMMAND_HOOK_ROW, cost_probe.judge_room()))
 
     def test_the_hook_limit_covers_every_inner_limit(self):
         # Ruling 86e: the hook's limit is at least each limit inside it (>=, not >). The spawn judge's limit equals the hook's.
@@ -864,29 +871,47 @@ class QuestionReviewer(unittest.TestCase):
 
     def test_each_fail_closed_limit_sits_strictly_below_the_hook_limit(self):
         # A timeout in a question judge refuses the question (call_judge.unvetted), and that refusal must run before the app
-        # kills the hook. A question or page judge waits the row's time left (call_timeout): the row less its margin row
-        # less the time already spent. At every moment of the hook's run, the time spent plus that wait must end strictly
-        # before the hook's limit. The spawn judge fails open and is not checked here.
+        # kills the hook. A question or page judge waits the time left (call_timeout): the row less one full hang stop less
+        # the time already spent. So at every moment a call that may still start ends with one hang stop of room before the
+        # hook's limit. The spawn judge fails open and is not checked here.
         (_, hook), = call_judge_entries()
         hook_limit = hook.get("timeout", 0)
-        module, limits = call_judge_module(), hooks_module("limits")
         tools = fail_closed_tools()
         self.assertTrue(tools, "no fail-closed judge found: the check would pass on nothing")
         started = 1000.0
+        reserve = cost_probe.hang_reserve()
+        self.assertGreater(reserve, 0, "one hang stop is %r s, so the %s refusal has no room to print" % (reserve, tools))
         for tool in tools:
-            if module.JUDGES[tool][2] is None:
-                margin = limits.limit(module.QUESTION_MARGIN_ROW)
-                self.assertGreater(margin, 0, "the margin row %s is %r, not above 0: the %s refusal has no room to print"
-                                   % (module.QUESTION_MARGIN_ROW, margin, tool))
             for spent in sorted({0, 1, hook_limit // 2, hook_limit - 1}):
                 with self.subTest(tool=tool, spent=spent):
                     wait = fail_closed_limit_at(tool, started, started + spent)
                     self.assertLess(spent + wait, hook_limit,
                                     "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
                                     % (tool, wait, spent, spent + wait, hook_limit))
+                    if wait > 0:
+                        self.assertLessEqual(spent + wait, hook_limit - reserve,
+                                             "%s ends at %r s, so less than one hang stop (%r s) is left before the hook's "
+                                             "%r s" % (tool, spent + wait, reserve, hook_limit))
         silence = hooks_module("limits").limit("hook-read-silence-seconds")
         self.assertLess(silence, hook_limit,
                         "a silent past-ruling git read ends after %r s, not below the hook's %r s" % (silence, hook_limit))
+
+    def test_a_fail_closed_judge_with_no_reserve_to_work_out_waits_no_time(self):
+        # The room kept after the call comes from bin/verdict's tick and grace. With no bin/verdict, or one that will not
+        # load, it cannot be worked out: the question and page judges wait 0 s, so each refuses as Unvetted, never passes
+        # and never waits into the app's cut.
+        module, nowindow = call_judge_module(), hooks_module("_nowindow")
+        tools = fail_closed_tools()
+        self.assertTrue(tools, "no fail-closed judge found: the check would pass on nothing")
+        missing = os.path.join(os.path.dirname(nowindow.VERDICT_PATH), "no-such-verdict")
+        faults = (("no bin/verdict", mock.patch.object(nowindow, "VERDICT_PATH", missing)),
+                  ("a bin/verdict that will not load",
+                   mock.patch.object(nowindow, "load_verdict", side_effect=SyntaxError("broken"))))
+        for name, fault in faults:
+            for tool in tools:
+                with self.subTest(fault=name, tool=tool), fault, mock.patch("time.monotonic", return_value=1000.0):
+                    wait = module.call_timeout(tool, 1000.0)
+                    self.assertEqual(wait, 0, "with %s the %s judge waits %r s, want 0" % (name, tool, wait))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())
@@ -948,19 +973,17 @@ class RepeatCheckMargin(unittest.TestCase):
     def test_the_repeat_check_margin_covers_the_reads_after_its_call(self):
         # The Stop runs judge_stop, then problems(), and problems() prefetches git: the fast read, the for-each-ref and the
         # slow read, each at its own limit (ruling_home.GIT_TIMEOUT, and the slow read's cap SLOW_BATCH_TIMEOUT_CAP). The
-        # Stop then writes its log lines, each waiting at most guard_core.LOG_LOCK_WAIT. The margin must hold all of it, or
-        # the app's cut lands before the Stop's blocks. One repo root only: the prefetch loops over each root, and this pin
-        # does not bound a second root's reads.
-        ruling_home, guard_core, limits = hooks_module("ruling_home"), hooks_module("guard_core"), hooks_module("limits")
+        # Stop then writes its log lines, each waiting at most guard_core.LOG_LOCK_WAIT. The room kept after the call, one
+        # full hang stop, must hold all of it, or the app's cut lands before the Stop's blocks. One repo root only: the
+        # prefetch loops over each root, and this pin does not bound a second root's reads.
+        ruling_home, guard_core = hooks_module("ruling_home"), hooks_module("guard_core")
         after_call = ruling_home.GIT_TIMEOUT + ruling_home.GIT_TIMEOUT + ruling_home.SLOW_BATCH_TIMEOUT_CAP
         need = after_call + 2 * guard_core.LOG_LOCK_WAIT
-        self.assertIn("judge-margin-repeat-check", [row["id"] for row in limits.rows()],
-                      "limits.json has no row judge-margin-repeat-check")
-        margin = limits.limit("judge-margin-repeat-check")
-        self.assertGreaterEqual(margin, need,
-                                "judge-margin-repeat-check is %r s, but the Stop reads git for up to %r s after the call and "
-                                "writes its log lines (%r s of lock wait): the app's cut can come before the Stop's blocks"
-                                % (margin, after_call, 2 * guard_core.LOG_LOCK_WAIT))
+        reserve = cost_probe.hang_reserve()
+        self.assertGreaterEqual(reserve, need,
+                                "one hang stop is %r s, but the Stop reads git for up to %r s after the call and writes its "
+                                "log lines (%r s of lock wait): the app's cut can come before the Stop's blocks"
+                                % (reserve, after_call, 2 * guard_core.LOG_LOCK_WAIT))
 
 
 # The STE write guard and the markdown sweep are not wired in settings.json.
@@ -1024,7 +1047,7 @@ class SendFillRow(unittest.TestCase):
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
-ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
+ROW_NAMES = {"Agent": "Agent spawn judge", "Workflow": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
 
 
@@ -1063,7 +1086,9 @@ class JudgeModelRows(unittest.TestCase):
         key = judges["Agent"][1].lower()
         self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
         mutated = {k: v for k, v in self.rows.items() if k != key}
-        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+        # The Workflow judge shares the Agent judge's row, so it loses its row too.
+        self.assertEqual(table_gaps(mutated, judges), ["%s: no model-table row for key %r" % (tool, judges["Agent"][1])
+                                                       for tool in judges if tool in ("Agent", "Workflow")])
 
     def test_check_goes_red_when_the_row_key_is_unknown(self):
         # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.
@@ -1709,7 +1734,7 @@ class GuardCodeNamesListed(unittest.TestCase):
 OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
-    "mcp__start-lane__*",
+    "mcp__start-lane__*", "mcp__Cloudflare__*",
 )
 # The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
 # (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.

@@ -1,7 +1,7 @@
 Grant: "<exact words>" (owner, <time>) covers <act>
 Lane brief: {{slug}}. Topic: {{topic}}.
 
-The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
+The coordinator starts the lane. Base: <branch and commit>.
 Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
 [lane] {{lease_take}}
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
@@ -19,6 +19,8 @@ Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an
 Why: {{why}}
 Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
+[lane] Push to: lane/{{slug}}
+[agent] Push to: <coordinator names the branch, or none>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 For test or merge changes, locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
@@ -50,7 +52,7 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
 Before you merge, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never merges. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there. A cloud session runs no lane lint where CI can prove the head: it reports its PR's CI run instead.
 When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
-[lane] Before you mark the PR ready, run `~/.claude/bin/merge <pr> --fast-checks` (repos with `merge.readyChecks` in `.github/stamp.json`, the one list of ready checks).
+[lane] Mark the PR ready with `~/.claude/bin/merge <pr> --ready`, which runs the repo's ready checks. When it is ready, reviewed and green, run `~/.claude/bin/merge <pr> --confirm` at once. Add no check of your own.
 [lane] A ready PR takes no push: return it to draft, push, then run `~/.claude/bin/merge <pr> --ready` (a cloud lane sends `--role lane --step <step>` in that call; decision `standing-merge-grant`).
 [lane] After an amend, or a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
 A coordinator-started lane merges its own PR (decision `session-tiers`, merge path). Where the merge tool refuses its confirm, a local session or the repo's coordinator, triage or consultant merges it. Decision `standing-merge-grant` names the repos where a cloud lane cannot merge.
@@ -62,6 +64,7 @@ A coordinator-started lane merges its own PR (decision `session-tiers`, merge pa
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 [lane] When your step is done, give its lease back: `~/.claude/bin/lease give back {{lease}}` (decision `lease`).
+[lane] To pass a pull request to another session, do the steps under "To pass a pull request" in decision `lease` first, in order: they move its `pr-<N>` lease to the taker. Then send the mail.
 End archive-ready (operating model, Lane bullet).
 
 Agent spawn brief head

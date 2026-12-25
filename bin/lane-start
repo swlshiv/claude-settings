@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # lane-start <slug> <topic> <grant-line> <brief-file> [--repo owner/name] [--transcript <file>]: print the create_session fields of one lane start
 # as one JSON object. The values come from hooks/shared_names.py, and the start is checked with the guard's own lane-start
-# rules (guard.lane_start_hits) before it prints, so a printed start is one the guard lets through. The start tags its
-# step, so the guard also reads this session's transcript for a live lane on the step (lane-step-dup). --transcript names
-# that file; with none, the helper cannot read the list and judges the other rules only, and the guard judges the step on
+# rules (guard.lane_start_hits) before it prints, so a printed start is one the guard lets through. The guard reads the step
+# from the prompt's Lane brief line, and reads this session's transcript for a live lane on it (lane-step-dup). --transcript names
+# that file; with none, the helper cannot read what this session started and judges the other rules only, and the guard judges the step on
 # the real call.
-# Exit 2: a wrong argument count, a brief file that cannot be read, no repo, or a broken rule (the refusal is on stderr, and
-# nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
+# Exit 2: a wrong argument count, a brief file that cannot be read, no repo in the owner/name form, a broken rule, or a slug or topic that the
+# printed Lane brief line does not read back (the refusal is on stderr, and nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import git_reads  # noqa: E402
+import title_status  # noqa: E402  the one home of the title form
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
-    CREATE_SESSION_TOOL, LANE_BRIEF_MARKER, LANE_EFFORT, LANE_GRANT_MARKER, LANE_MODEL, LANE_SOURCE_HOST,
-    lane_brief_line, lane_lease_line, lane_lease_lead, lane_start_tags, lane_switch_line, lane_title, step_lease_name,
+    CREATE_SESSION_TOOL, LANE_BRIEF_LINE, LANE_BRIEF_MARKER, LANE_EFFORT, LANE_GRANT_MARKER, LANE_MODEL, LANE_SOURCE_HOST,
+    lane_brief_first_line, lane_brief_line, lane_lease_line, lane_lease_lead, lane_mail_line, lane_source_repo, lane_switch_line,
+    step_lease_name,
 )
 USAGE = "usage: lane-start <slug> <topic> <grant-line> <brief-file> [--repo owner/name] [--transcript <file>]"
 
@@ -44,6 +46,16 @@ def brief_body(text, slug):
     return "\n".join(line for line in lines if not line.startswith(lead)).strip("\n")
 
 
+def misread_input(fields, slug, topic):
+    """The input ("slug" or "topic") that the printed Lane brief line does not read back, or None. That line carries a start's step
+    and topic, so a line that reads as another value names another lane."""
+    line = lane_brief_first_line(fields)
+    found = LANE_BRIEF_LINE.match(line)
+    if not found or found.group("step") != slug:
+        return "slug"
+    return None if found.group("topic") == topic and line[found.end():] == "." else "topic"
+
+
 def main(argv):
     utf8_streams.force_utf8_streams()
     parsed = parse(argv)
@@ -57,26 +69,30 @@ def main(argv):
     except OSError as err:
         print("lane-start: cannot read the brief file: %s\n%s" % (err, USAGE), file=sys.stderr)
         return 2
-    explicit = repo is not None
     repo = repo or git_reads.github_repo(os.getcwd())
     if not repo:
         print("lane-start: no repo: pass --repo owner/name, or run it in a checkout with a GitHub origin\n" + USAGE, file=sys.stderr)
         return 2
     fields = {
-        "title": lane_title(slug, topic),
-        "tags": lane_start_tags(slug, topic, repo),
+        "title": title_status.cloud_title(repo, slug),
         "model": LANE_MODEL,
         "effort": LANE_EFFORT,
         "source_url": LANE_SOURCE_HOST + repo,
         "prompt": "\n".join([grant, lane_brief_line(slug, topic), lane_switch_line(slug),
-                             lane_lease_line(step_lease_name(slug), topic)] + ([body] if body else [])),
+                             lane_lease_line(step_lease_name(slug), topic), lane_mail_line()] + ([body] if body else [])),
     }
-    # An explicit --repo may name a repo other than the checkout's, which the repo-tag rule compares to; the guard judges
-    # that on the real call. The checkout is passed only when the repo came from it, where the tag matches by build.
-    hits = guard.lane_start_hits(CREATE_SESSION_TOOL, fields, "" if explicit else os.getcwd(), transcript or "",
+    if lane_source_repo(fields).lower() != repo.lower():  # the real call refuses a source_url that names no repo
+        print("lane-start: %s names no repo: pass --repo owner/name" % repo, file=sys.stderr)
+        return 2
+    hits = guard.lane_start_hits(CREATE_SESSION_TOOL, fields, os.getcwd(), transcript or "",
                                  judge_step=transcript is not None)
     if hits:
         print(hits[0][0] + ": " + guard.lane_start_text(hits), file=sys.stderr)
+        return 2
+    wrong = misread_input(fields, slug, topic)
+    if wrong:
+        print("lane-start: the Lane brief line does not read the %s back: use only letters, digits, `_` and `-`, and start no slug with `_`" % wrong,
+              file=sys.stderr)
         return 2
     print(json.dumps(fields))
     return 0

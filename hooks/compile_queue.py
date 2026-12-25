@@ -65,11 +65,18 @@ Wait: no default wait, so a run waits as long as the CPU and the slots need (dec
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
 re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+Critical memory: while a Mac reports critical pressure the same wait holds, and the first run in line takes no slot and keeps its
+ticket (guard_load_brake.MemoryHold). A run the owner's `override load-brake` lifted, and a run on a simulator its own sim-test
+booted (COMPILE_QUEUE_SIM_BOOTED=1), is not held: its ticket records `free`, and while the pressure is critical it passes every
+earlier ticket that does not. COMPILE_QUEUE_MEMORY_CRITICAL (1 or 0) stands in for the pressure; with only the load stand-in set,
+the pressure reads as not critical.
 Busy test file: a queued run of one whole test file that the draft pull request's run takes is refused (exit 2, kind=ci, no slot) while
 the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a
 `red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
 `Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
+Gentle: on a Mac, outside CI and cloud, CMD starts as given with hooks/compile-shims first on its PATH, so each `xcodebuild` or `swift`
+it starts by name reads the brake mode then and puts its compile behind `taskpolicy` (that program; decision machine-load-brake, Modes).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|ci|stopped|error> exit=<code>
@@ -128,6 +135,9 @@ DEFAULT_WAIT_S = float("inf")  # no cap: a queued run waits as long as it needs 
 GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
+TASKPOLICY = "/usr/sbin/taskpolicy"
+BUILD_PRIORITY = {"light": ("-b",), "normal": ("-c", "utility"), "turbo": ()}  # brake mode -> taskpolicy's words; () is none
+SHIM_DIR = os.path.join(HERE, "compile-shims")  # holds `xcodebuild` and `swift`; on PATH only inside a queued run
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
 
 Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None when free; token: what a take must still find
@@ -444,7 +454,11 @@ def _prog_one(guard_core, words):
     elif program in ("npm", "pnpm", "yarn", "bun"):
         operand = _prog_package(args)
     elif program in ("xcodebuild", "swift", "cargo", "go"):
-        operand = _prog_action(args, XCODEBUILD_VALUE_FLAGS if program == "xcodebuild" else frozenset())
+        value_flags = frozenset()
+        if program == "xcodebuild":
+            import guard_simulator
+            value_flags = guard_simulator.SIM_ROUTE_VALUE_FLAGS
+        operand = _prog_action(args, value_flags)
     else:
         operand = ""
     return _prog_clean(program) + (":" + operand if operand else "")
@@ -703,13 +717,15 @@ class GitStore:
                     entry = {"holder": fields["holder"], "pid": fields.get("pid"), "start": fields.get("start"),
                              "at": fields.get("at"), "seq": int(fields.get("seq") or 0)}
                     entry["pid"] = int(entry["pid"]) if re.fullmatch(r"[0-9]+", entry["pid"] or "") else None
+                    if fields.get("free"):
+                        entry["free"] = 1
                 cells[name] = Cell(entry, record.sha)
             return cells
         except lease.Unknown as err:
             raise StoreUnread(str(err)) from None
 
     def take(self, name, entry, token):
-        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq") if key in entry]
+        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq", "free") if key in entry]
         while True:
             try:
                 sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
@@ -762,15 +778,33 @@ def push_offer():
         return ""
 
 
-def acquire(store, host, nslots, entry, wait_s):
-    """Take a slot for `entry`, strictly in the order runs arrived. -> Grant. Raises Timeout past wait_s, Refused, StoreUnread, Stopped."""
+def memory_hold(free):
+    """The brake's hold at the slot line (hooks/guard_load_brake.py MemoryHold), or None when the brake faults: it holds nothing."""
+    try:
+        import guard_load_brake
+        return guard_load_brake.MemoryHold("compile-queue", read=read_memory_critical, free=free)
+    except Exception:
+        return None
+
+
+def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False):
+    """Take a slot for `entry`, in the order runs arrived, save that a run memory does not hold (`lifted`: the owner's grant;
+    `booted`: its own sim-test booted the simulator) passes the runs that critical memory holds. -> Grant. Raises Timeout past
+    wait_s, Refused, StoreUnread, Stopped."""
     deadline = time.monotonic() + wait_s
     slot_names = [cell_name(host, str(n)) for n in range(1, nslots + 1)]
     waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
-    ticket, my_key, told = None, None, False
+    ticket, my_key, told, marked = None, None, False, False
+    hold = memory_hold(lifted or booted)
     try:
         while True:
             cells = store.read(host)
+            critical, held = hold.poll() if hold else (False, False)
+            free = bool(hold and hold.free)
+            # A lift that came after the ticket was filed goes onto it, so that other lifted runs see it is not held.
+            cell = cells.get(ticket) if ticket else None
+            if free and cell and not marked:
+                marked = store.take(ticket, dict(entry, seq=my_key[0], free=1), cell.token)
             ahead = False  # a live ticket of an earlier run: it, not this run, takes the next free slot
             slot_holders = {cells[n].entry.get("holder") for n in slot_names if n in cells and cells[n].entry}
             for name in waiter_names:
@@ -779,10 +813,12 @@ def acquire(store, host, nslots, entry, wait_s):
                 if not cell or not cell.entry or cell.entry.get("holder") == entry["holder"] or cell.entry.get("holder") in slot_holders:
                     continue
                 theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
+                if critical and free and not cell.entry.get("free"):
+                    continue  # memory holds that run, not this one
                 if (my_key is None or theirs < my_key) and alive(cell.entry):
                     ahead = True
                     break
-            if not ahead:
+            if not ahead and not held:
                 for name in slot_names:
                     cell = cells.get(name, Cell(None, None))
                     dead = cell.entry is not None and not alive(cell.entry)
@@ -793,15 +829,16 @@ def acquire(store, host, nslots, entry, wait_s):
                     # Lost: another run took this cell first. Try the next free or dead cell of the same read; when every one is lost,
                     # fall through to the ticket and the wait as any waiter does, and read again after the store's poll.
             if time.monotonic() >= deadline:
-                raise Timeout(holders_text(cells, slot_names))
+                raise Timeout(("memory pressure is critical; " if held else "") + holders_text(cells, slot_names))
             if ticket is None:
                 seq = time.time_ns()
                 for name in waiter_names:
                     cell = cells.get(name, Cell(None, None))
-                    if (cell.entry is None or not alive(cell.entry)) and store.take(name, dict(entry, seq=seq), cell.token):
-                        ticket, my_key = name, (seq, entry["holder"])
+                    mine = dict(entry, seq=seq, **({"free": 1} if free else {}))
+                    if (cell.entry is None or not alive(cell.entry)) and store.take(name, mine, cell.token):
+                        ticket, my_key, marked = name, (seq, entry["holder"]), free
                         break
-            if not told:
+            if not told and not held:  # a held run has said its own line
                 told = True
                 free = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
                 why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
@@ -1211,6 +1248,30 @@ class HangWatch:
         _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
+def gentle_tool():
+    """The taskpolicy that a compile on this host may be put behind, else None: not a Mac, CI, a cloud session, or no such tool.
+    COMPILE_QUEUE_TASKPOLICY stands in for the tool. A fault gives None."""
+    try:
+        tool = os.environ.get("COMPILE_QUEUE_TASKPOLICY") or TASKPOLICY
+        if (cpu_stand_ins()[1] or sys.platform) != "darwin" or not (os.path.isfile(tool) and os.access(tool, os.X_OK)):
+            return None
+        import guard_core
+        if guard_core.is_cloud() or "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+            return None
+        return tool
+    except Exception:  # the brake's rule: a fault in the brake never stops a build
+        return None
+
+
+def shim_first(env):
+    """Put SHIM_DIR first on env's PATH when this host slows compiles. A nested run whose PATH holds it later adds it again."""
+    if gentle_tool() is None:
+        return
+    path = env.get("PATH", os.defpath)
+    if path.split(os.pathsep)[0] != SHIM_DIR:
+        env["PATH"] = SHIM_DIR + os.pathsep + path
+
+
 def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
     `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
@@ -1222,6 +1283,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
+    shim_first(env)
     quiet = HangWatch.open(hang, verdict)
     out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
@@ -1301,21 +1363,40 @@ def cpu_stand_ins():
     return (lambda: float(stand_in)) if stand_in else None, os.environ.get("COMPILE_QUEUE_PLATFORM") or None
 
 
+def read_memory_critical():
+    """The memory pressure as the queue reads it: True critical, False not, None unknown. The env stand-in replaces the reading;
+    a run that stands in only the load reads not critical, so it never reads this machine."""
+    stand_in = os.environ.get("COMPILE_QUEUE_MEMORY_CRITICAL")
+    if stand_in:
+        return {"1": True, "0": False}.get(stand_in)
+    if os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU"):
+        return False
+    import guard_load_brake
+    return guard_load_brake._read_memory_critical()
+
+
+def sim_booted():
+    """True on a run whose own sim-test booted its simulator."""
+    return os.environ.get(SIM_BOOTED_MARKER) == "1"
+
+
 def wait_for_cpu(wait_s):
-    """Waits while the CPU is over. -> the seconds of `wait_s` left. Raises Timeout past `wait_s`. The wait is the brake's one
-    (hooks/guard_load_brake.py wait_for_cpu), here as the caller compile-queue; the two env stand-ins replace the reading and the
-    platform. A fault in the reading or the limits file waits for nothing, as the brake's rule says."""
+    """Waits while the CPU is over or the memory pressure is critical. -> (the seconds of `wait_s` left, True when the owner's grant
+    lifted the wait). Raises Timeout past `wait_s`. The wait is the brake's one (hooks/guard_load_brake.py wait_for_cpu), here as
+    the caller compile-queue; the env stand-ins replace the readings and the platform. A run on a simulator it booted waits for no
+    memory. A fault in the reading or the limits file waits for nothing, as the brake's rule says."""
     deadline = time.monotonic() + wait_s
     try:
         import guard_load_brake
     except Exception:  # the brake's rule: a fault in the brake judges the CPU ok
-        return wait_s
+        return wait_s, False
     read, platform = cpu_stand_ins()
     try:
-        guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=platform, poll=GIT_POLL_S, limit_s=wait_s)
+        lifted = guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=platform, poll=GIT_POLL_S, limit_s=wait_s,
+                                               read_critical=(lambda: False) if sim_booted() else read_memory_critical)
     except guard_load_brake.CpuWaitTimeout as late:
         raise Timeout(str(late))
-    return max(0.0, deadline - time.monotonic())
+    return max(0.0, deadline - time.monotonic()), bool(lifted)
 
 
 def disk_refusal(watch=None):
@@ -1329,9 +1410,7 @@ def disk_refusal(watch=None):
 
 
 SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"  # set by bin/sim-test on its own `compile-queue run`, which holds the Mac lock and the sim lease
-XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -configuration -derivedDataPath -sdk -testPlan -only-testing "
-                                   "-skip-testing -resultBundlePath -xctestrun -arch -toolchain -jobs -test-iterations "
-                                   "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
+SIM_BOOTED_MARKER = "COMPILE_QUEUE_SIM_BOOTED"  # bin/sim-test sets it to 1 when it booted the simulator itself
 
 
 def sim_commands(cmd):
@@ -1348,6 +1427,7 @@ def sim_commands(cmd):
 def tests_on_a_simulator(args):
     """True when the arguments of an `xcodebuild` run a `test` or `test-without-building` action against an iOS Simulator destination.
     A generic destination only builds, so it does not count."""
+    import guard_simulator
     action, destinations = False, []
     for at, word in enumerate(args):
         before = args[at - 1] if at else ""
@@ -1355,7 +1435,7 @@ def tests_on_a_simulator(args):
             destinations.append(word)
         elif word.startswith("-destination="):
             destinations.append(word.split("=", 1)[1])
-        elif before not in XCODEBUILD_VALUE_FLAGS and word in ("test", "test-without-building"):
+        elif before not in guard_simulator.SIM_ROUTE_VALUE_FLAGS and word in ("test", "test-without-building"):
             action = True
     # a shell operator glued after a closing quote reads into the value (`'id=X'&`): cut it, as the guard's `_xcodebuild_boot_names` does
     destinations = [re.split(r"[&<>|;]", value, maxsplit=1)[0] for value in destinations]
@@ -1661,7 +1741,7 @@ def cmd_run(args):
 
 
 def queued(args, cmd, wait_s, watch=None, lifted=False):
-    """Run CMD in a slot. `lifted`: the owner's grant lifted the CPU's hold on this run, so it waits for no CPU."""
+    """Run CMD in a slot. `lifted`: the owner's grant lifted the brake's hold on this run, so it waits for no CPU and no memory."""
     try:
         host = host_hash()
         nslots = slot_count(os.environ, cpu_count(os.environ))
@@ -1682,10 +1762,12 @@ def queued(args, cmd, wait_s, watch=None, lifted=False):
     try:
         hang, verdict = HangWatch.early()
         try:
-            left = wait_s if lifted else wait_for_cpu(wait_s)  # the CPU wait does not depend on the slot: an unread store waits too
+            left = wait_s
+            if not lifted:
+                left, lifted = wait_for_cpu(wait_s)  # this wait does not depend on the slot: an unread store waits too
             if unread:
                 raise unread
-            grant = acquire(store, host, nslots, entry, left)
+            grant = acquire(store, host, nslots, entry, left, lifted=lifted, booted=sim_booted())
             slot, kind = grant.slot, grant.kind
             owned = kind in ("taken", "takeover")
         except StoreUnread as err:

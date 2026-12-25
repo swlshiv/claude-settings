@@ -24,7 +24,8 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
         file and starts no process. A read that fails prints no bullet and the take still exits 0.
         A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
-give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
+give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there. With no --holder, a desktop session
+        recorded by its `local_` id is the holder too.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
 run     takes the lease with this process's pid, records the `child:` pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
@@ -495,13 +496,13 @@ def release(repo, remote, name, expected, how="give"):
     return put(repo, remote, name, expected, _released_message(name, how)) is not None
 
 
-def give_result(repo, remote, name, holder):
-    """The holder gives the lease back. -> Given(status, output): `given`, `not-holder` or `free` (no live lease); the output is the push's.
+def give_result(repo, remote, name, holder, also=None):
+    """The holder gives the lease back; `also` is a second id the caller's own session is recorded by. -> Given(status, output): `given`, `not-holder` or `free` (no live lease); the output is the push's.
     A push that reports failure after its release landed still reads `given`. A released or dead act lease reads `free`. Raises Unknown."""
     record = read(repo, remote, name)
     if record is None or not live(record, name):  # a dead act lease reads free, as `take` reads it: nothing to give back
         return Given("free", "")
-    if not holder or record.fields.get("holder") != holder:
+    if record.fields.get("holder") not in {holder, also} - {None, ""}:
         return Given("not-holder", "")
     code, out, sent = _push_record(repo, remote, name, record.sha, _released_message(name, "give"))
     if not code:
@@ -712,7 +713,7 @@ def _show(record, name):
     if not live(record, name):
         return "lease %s is free (its act ended)" % name
     f = record.fields
-    extra = "".join(", %s %s" % (key, f[key]) for key in ("roster", "topic") if key in f)
+    extra = "".join(", %s %s" % (key, f[key]) for key in ("local", "roster", "topic") if key in f)
     return "lease %s is held by %s (taken %s, repo %s%s)" % (name, f.get("holder", "unknown"), f.get("taken", "?"), f.get("repo", "?"), extra)
 
 
@@ -766,7 +767,9 @@ def main(argv=None):
                 print(note, file=sys.stderr)
             return code
         if args.verb == "give":
-            got = _then_refresh(give_result, args.repo_dir, args.remote, args.name, holder)
+            # With no --holder, a desktop session recorded by its local_ id is the holder too.
+            local = None if args.holder else own_session.own_body_id()
+            got = _then_refresh(give_result, args.repo_dir, args.remote, args.name, holder, local)
             if got.output:
                 print(got.output, file=sys.stderr)
             print("lease %s: %s" % (args.name, got.status))

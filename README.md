@@ -21,6 +21,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `skills/` | The shipped skills, one folder each. |
 | `output-styles/` | The `shiv-stylisms` output style. |
 | `docs/design/` | The house UX rules. |
+| `rules/` | The warning for the store-style Claude app. `install.sh` adds it to `~/.claude/rules/` only on a Windows PC that has that app. |
 | `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line, and `session-setup`, which sets up a checkout's untracked state from the steps the repo names in `.session-setup.json`. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
@@ -91,15 +92,20 @@ rm -f "$f"
 exit 0
 ```
 
-Also paste these two as environment variables in the same cloud environment menu. They are
-the `env` keys of `settings.json` (decision `agent-model-cap`), but a session can start
-without them. Measured in another session: the SessionStart refresh rewrites `settings.json`
-after Claude Code reads it.
+These two environment variables are optional. The cloud host ignores them in `settings.json`, so a
+session has them only from the cloud environment menu. Without them, each
+agent file still names its model, and the guard refuses an agent spawn that names none (measured in a cloud
+session with neither variable, Dec 24 2026; decision `agent-model-cap`). With them, such a spawn runs on
+Sonnet instead of being refused. A Workflow agent with no role and no model is untested without them.
 
 ```text
 CLAUDE_CODE_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
 ```
+
+`install.sh` adds two more `env` keys to the cloud `settings.json`, with no menu entry:
+`CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`. They make a new
+session load the mods before its first turn (decision `cloud-mods-before-launch`).
 
 The other four `settings.json` `env` keys need no menu entry. They are
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, `PLAYWRIGHT_SKIP_BROWSER_GC=1`,
@@ -108,8 +114,7 @@ The other four `settings.json` `env` keys need no menu entry. They are
 cloud session, Dec 23 2026: `settings.json` delivers `MAILBOX_REPO`, `PLAYWRIGHT_SKIP_BROWSER_GC`
 and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. The autocompact value 85 won over the cloud's own 92.
 The compaction came at 558,379 tokens, against 556,750 predicted. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
-is 1 with no menu entry. A start from an old snapshot is untested. Whether `settings.json`
-delivers the two `SUBAGENT_MODEL` keys is unknown, so keep their menu entries above.
+is 1 with no menu entry. A start from an old snapshot is untested.
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -194,7 +199,7 @@ merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process sta
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
                         --post posts it as a PR comment by REST, unless the PR's newest review log already matches it.
                         Without --post it posts nothing.
-merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch or batch run over its limit, is red.
+merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch over its limit, is red.
                         Then the PRs with no record. Then two number lines: the longest wait from a done record, and the count of open PRs with no next act.
 merge --reviewed --root DIR [--root DIR ...]
                         the same list for each repo checkout DIR, one block each. A failed root prints unknown.
@@ -310,7 +315,7 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
   installers back up the old file as `*.bak.<timestamp>` before writing. Fold anything you want
   into the repo's own `CLAUDE.md` or `settings.json`, then commit.
-* **A cloud session looks stale.** Anthropic snapshots the VM for about 7 days and reuses it.
+* **A cloud session looks stale.** Anthropic snapshots the VM for about two days and reuses it.
   The `SessionStart` hook the setup script installs re-fetches on every session, so this should
   self-heal. When it does not, check the environment's network access is not blocking the three
   hosts above.
@@ -397,6 +402,8 @@ record and the Tailscale OAuth client. The action's inputs and the tailnet grant
 ```
 
 ## Simulator tests
+
+`bin/screen-check`, run in a repo on a Mac, pictures each iPhone screen at every size and theme, from the repo's `.claude/screens-ios.json`; its header and decision `shared-screen-check` hold the rules.
 
 `bin/sim-test` runs `xcodebuild test` on one phone simulator. It runs on macOS only, under `/bin/bash` 3.2.
 Run it from the folder that holds the project: `sim-test <xcodebuild test args without -destination>`.

@@ -187,21 +187,17 @@ def case_p12_link_refusal_ends_with_the_correction_tail():
               "tail=%r reason=%r" % (tail, reason))
 
 
-HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
-HOSTED_URL = HOSTED + "/?addr=repo/acme-widgets"
+HOSTED = layout.layout()["hosted-origin"]  # the one hosted origin, from lint/layout.json
+HOSTED_URL = HOSTED + "/?addr=repo/swlshiv-widgets"
 
 
-# values of "hosted-origin" that are not https://<host>
-BAD_ORIGINS = (("slash", HOSTED + "/"), ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED + ":8443"))
-
-
-def hosted_repo(name, hosted=True, origin=HOSTED):
-    """page_repo with a GitHub origin, and the waiting entry's "hosted-origin" key, `origin`, unless `hosted` is False."""
-    data = json.loads(twe.registry())
-    if hosted:
-        next(a for a in data["artifacts"] if a["role"] == layout.WAITING_ROLE)["hosted-origin"] = origin
-    root = page_repo(name, extras=json.dumps(data))
-    twe.git(root, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+def marked_repo(name, mark='{"hosted": true}', links=None):
+    """A swlshiv repo whose origin/roadmap holds the page mark `mark` (None writes none). `links` are the page's
+    registry links, else twe's one link."""
+    files = dict(twe.item(twe.FOLDER, 2), **({} if mark is None else {twe.FOLDER + "/meta/page.json": mark}))
+    root = twe.roadmap_repo(name, [(twe.at(17), twe.item(twe.FOLDER, 1)), (twe.at(20), files)],
+                            extras=None if links is None else twe.registry(links=links))
+    twe.git(root, "remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
     return root
 
 
@@ -242,38 +238,28 @@ BOTH_LINKS = "Pages: %s and %s" % (twe.PAGE_URL, HOSTED_URL)
 
 
 def mixed_stop(label, records):
-    return twe.run_stop(label, hosted_repo(label), records)
+    return twe.run_stop(label, marked_repo(label), records)
 
 
 def case_h01_write_to_the_hosted_address_is_a_page_write():
     """The match is layout's: a write at the hosted address owes a link, and the hosted link in the reply pays it.
-    Controls: with no "hosted-origin" key, or another repo's addr, the write is no page write. The hosted link does not
-    pay a write to the claude.ai link. In a turn with both kinds of write, each needs its own link, in either order.
-    A "hosted-origin" that is not https://<host> acts as no key: a claude.ai write still blocks, its link still pays
-    it, and a write at the hosted address is no page write."""
-    expect_link_block("H01", twe.run_stop("h01", hosted_repo("h01"), page_turn("Done.", url=HOSTED_URL)), named=HOSTED)
-    twe.expect_pass("H01 linked", twe.run_stop("h01l", hosted_repo("h01l"),
+    Controls: in a repo with no mark, or at another repo's addr, the write is no page write. The hosted link does not
+    pay a write to the claude.ai link. In a turn with both kinds of write, each needs its own link, in either order."""
+    expect_link_block("H01", twe.run_stop("h01", marked_repo("h01"), page_turn("Done.", url=HOSTED_URL)), named=HOSTED)
+    twe.expect_pass("H01 linked", twe.run_stop("h01l", marked_repo("h01l"),
                                                page_turn("Page: " + HOSTED_URL, url=HOSTED_URL)))
-    other = HOSTED + "/?addr=repo/acme-gadgets"
-    twe.expect_pass("H01 other addr", twe.run_stop("h01a", hosted_repo("h01a"), page_turn("Done.", url=other)))
-    twe.expect_pass("H01 no origin key", twe.run_stop("h01n", hosted_repo("h01n", hosted=False),
+    other = HOSTED + "/?addr=repo/swlshiv-gadgets"
+    twe.expect_pass("H01 other addr", twe.run_stop("h01a", marked_repo("h01a"), page_turn("Done.", url=other)))
+    twe.expect_pass("H01 no mark", twe.run_stop("h01n", marked_repo("h01n", mark=None),
                                                       page_turn("Done.", url=HOSTED_URL)))
     expect_link_block("H01 hosted link for a claude.ai write",
-                      twe.run_stop("h01c", hosted_repo("h01c"), page_turn("Page: " + HOSTED_URL)), LINK + twe.PAGE_ID)
+                      twe.run_stop("h01c", marked_repo("h01c"), page_turn("Page: " + HOSTED_URL)), LINK + twe.PAGE_ID)
     expect_link_block("H01 claude.ai then hosted, hosted reply",
                       mixed_stop("h01-ch", claude_then_hosted("Page: " + HOSTED_URL)), LINK + twe.PAGE_ID)
     expect_link_block("H01 hosted then claude.ai, claude.ai reply",
                       mixed_stop("h01-hc", hosted_then_claude("Page: " + twe.PAGE_URL)), HOSTED_URL)
     twe.expect_pass("H01 claude.ai then hosted, both links", mixed_stop("h01-chb", claude_then_hosted(BOTH_LINKS)))
     twe.expect_pass("H01 hosted then claude.ai, both links", mixed_stop("h01-hcb", hosted_then_claude(BOTH_LINKS)))
-    for label, bad in BAD_ORIGINS:
-        root = hosted_repo("h01-bad-" + label, origin=bad)
-        expect_link_block("H01 malformed origin (%s): a claude.ai write blocks as with no key" % label,
-                          twe.run_stop("h01-b-" + label, root, page_turn("Done.")), LINK + twe.PAGE_ID)
-        twe.expect_pass("H01 malformed origin (%s): the claude.ai link pays" % label,
-                        twe.run_stop("h01-bl-" + label, root, page_turn("Page: " + twe.PAGE_URL)))
-        twe.expect_pass("H01 malformed origin (%s): a hosted write is no page write" % label,
-                        twe.run_stop("h01-bh-" + label, root, page_turn("Done.", url=HOSTED_URL)))
 
 
 def case_p13_store_write_reply_lacks_link_blocks():
@@ -295,12 +281,12 @@ def case_p13_store_write_reply_lacks_link_blocks():
     twe.expect_pass("p13 control: an errored run", stop("p13-errored", is_error=True))
     twe.expect_pass("p13 control: a meta write alone",
                     stop("p13-meta", lines=[store_proof_test.line("meta/page", None, "update")]))
-    hosted = hosted_repo("p13h")
+    hosted = marked_repo("p13h")
     twe.expect_pass("p13 control: the reply names the hosted address",
                     twe.run_stop("p13-hosted", hosted, store_turn("Page: " + HOSTED_URL), writer=None))
-    other = "Page: " + HOSTED + "/?addr=repo/acme-gadgets"
+    other = "Page: " + HOSTED + "/?addr=repo/swlshiv-gadgets"
     expect_link_block("p13 another repo's addr",
-                      twe.run_stop("p13-other", hosted, store_turn(other), writer=None), LINK + twe.PAGE_ID)
+                      twe.run_stop("p13-other", hosted, store_turn(other), writer=None), HOSTED_URL)
     for label, records in (("claude.ai then store", claude_then_store("Page: " + HOSTED_URL)),
                            ("store then claude.ai", store_then_claude("Page: " + HOSTED_URL)),
                            ("sealed", claude_then_store("Page: " + HOSTED_URL, after=later_wake()))):
@@ -309,6 +295,22 @@ def case_p13_store_write_reply_lacks_link_blocks():
     for label, records in (("p13-cs-both", claude_then_store(BOTH_LINKS)), ("p13-sc-both", store_then_claude(BOTH_LINKS)),
                            ("p13-wake-both", claude_then_store(BOTH_LINKS, after=later_wake()))):
         twe.expect_pass(label, mixed_stop(label, records))
+
+
+def case_h02_a_marked_repos_hosted_link_pays_and_no_other():
+    """A store write in a repo marked `hosted: true`: the reply's hosted address, at lint/layout.json's "hosted-origin",
+    answers it. Another repo's addr or another origin does not. A repo marked false refuses the same hosted link."""
+    own = "Page: " + HOSTED_URL
+
+    def stop(label, reply, mark='{"hosted": true}'):
+        return twe.run_stop(label, marked_repo(label, mark), store_turn(reply), writer=None)
+
+    twe.expect_pass("H02 the marked repo's hosted link pays", stop("h02", own))
+    for label, reply in (("another repo's addr", "Page: %s/?addr=repo/swlshiv-gadgets" % HOSTED),
+                         ("another origin", "Page: https://other.made-up.workers.dev/?addr=repo/swlshiv-widgets")):
+        twe.expect_block("H02 %s" % label, stop("h02-" + label.split()[1], reply), ())
+    expect_link_block("H02 unmarked repo, hosted link", stop("h02-off", own, mark='{"hosted": false}'),
+                      LINK + twe.PAGE_ID)
 
 
 # --------------------------------------------------------------------------- pass cases (green on the old code)
@@ -467,11 +469,13 @@ UUID_A = "00000000-0000-4000-8000-00000000000a"  # a fake account UUID; the labe
 UUID_B = "00000000-0000-4000-8000-00000000000b"  # a fake account UUID; the labels file maps it to acct-b
 
 
+TWO_LINKS = [{"account": "acct-a", "url": LINK_A}, {"account": "acct-b", "url": LINK_B}]
+
+
 def two_link_repo(name):
     """A repo whose page has two account links: acct-a holds LINK_A and acct-b holds LINK_B."""
-    links = [{"account": "acct-a", "url": LINK_A}, {"account": "acct-b", "url": LINK_B}]
     return twe.roadmap_repo(name, [(twe.at(17), twe.item(twe.FOLDER, 1)), (twe.at(20), twe.item(twe.FOLDER, 2))],
-                            extras=twe.registry(links=links))
+                            extras=twe.registry(links=TWO_LINKS))
 
 
 def two_link_env():
@@ -558,6 +562,21 @@ def case_m06_reply_in_the_other_url_form_of_the_written_link_passes():
                                         extra_env=two_link_env()))
 
 
+def case_m07_in_a_marked_repo_a_newer_link_answers_no_older_write():
+    """The turn writes to LINK_A, then to LINK_B, and the reply names LINK_B alone. While a hosted address also serves
+    the page, each claude.ai write needs its own link, so the refusal names LINK_A. Control: in a repo with no mark,
+    the newer write's link answers both writes."""
+    writes = (twe.page_write(twe.at(19), tid="w1", url=LINK_A)
+              + twe.page_write(twe.at(19, 3), tid="w2", url=LINK_B, doc_id="fb-2"))
+    records = [twe.owner(twe.at(18, 50))] + writes + [twe.say(twe.at(19, 5), "Link: " + LINK_B)]
+    root = marked_repo("m07", links=TWO_LINKS)
+    twe.check("M07 scope: the repo is hosted, and both links are the page's",
+              layout.hosted_page(root) == HOSTED_URL and layout.is_waiting_page_url(root, LINK_A)
+              and layout.is_waiting_page_url(root, LINK_B), layout.hosted_page(root))
+    expect_link_block("M07", twe.run_stop("m07", root, records, extra_env=two_link_env()), named=LINK_A)
+    twe.expect_pass("M07 no mark", twe.run_stop("m07n", two_link_repo("m07n"), records, extra_env=two_link_env()))
+
+
 CASES = (
     case_p01_writes_page_reply_lacks_id_blocks,
     case_p02_update_of_the_page_blocks,
@@ -573,6 +592,7 @@ CASES = (
     case_p12_link_refusal_ends_with_the_correction_tail,
     case_h01_write_to_the_hosted_address_is_a_page_write,
     case_p13_store_write_reply_lacks_link_blocks,
+    case_h02_a_marked_repos_hosted_link_pays_and_no_other,
     case_g01_reply_with_the_link_passes,
     case_g02_code_form_link_passes,
     case_g03_queue_page_reply_with_its_own_link_passes,
@@ -599,6 +619,7 @@ CASES = (
     case_m04_reply_naming_another_accounts_link_blocks,
     case_m05_two_unanswered_writes_name_both_links_newest_first,
     case_m06_reply_in_the_other_url_form_of_the_written_link_passes,
+    case_m07_in_a_marked_repo_a_newer_link_answers_no_older_write,
 )
 
 

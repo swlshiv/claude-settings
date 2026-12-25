@@ -452,7 +452,7 @@ class DerivedFlags(unittest.TestCase):
         self.assertEqual(run(["hooks/guard.py"], base="0" * 40)["checks_guard"], "true")
 
 
-# The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, which runs only on `shoot`. The walk below
+# The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, in a step that runs only on `shoot`. The walk below
 # lists the repo files the suite reaches. Each of them must set `shoot` alone.
 EXPORT_SUITE = "skills/waiting-page/test_export_page.py"
 # The four folders the suite's modules put on sys.path. A bare module name resolves to a file in one of them, and any other
@@ -1102,8 +1102,10 @@ class Scope(FlagAsserts, unittest.TestCase):
     # bin/ios-ship and its suite run in the shell-macos job only (macOS /bin/bash 3.2). An edit to either turns on that
     # job and `code`, and no other flag. Without the arm, an unmapped path turns every flag on, so this goes red.
     # Only the edit is exact: a new file under bin/ also sets the install-suite flags (the landed-dirs rule).
+    # lint/_test_forked.sh is the harness this suite and lint/test_sim_test.sh source, so its edit sets the same two flags.
+    # Without its arm it falls to the lint/* arm, which sets `code` only, and neither suite runs.
     def test_ios_ship_edit_turns_on_only_the_macos_shell_job(self):
-        for p in ("bin/ios-ship", "lint/test_ios_ship.sh"):
+        for p in ("bin/ios-ship", "lint/test_ios_ship.sh", "lint/_test_forked.sh"):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
@@ -1222,7 +1224,7 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"code", "shoot"})
         self.assertFlags(run(["lint/test_verdict.py"], existing=["lint/test_verdict.py"]), want_false=["shoot"])
 
-    # The waiting page export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, which runs only on `shoot`.
+    # The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, in a step that runs only on `shoot`.
     # It reads these paths: hooks/question_form.py and hooks/_nowindow.py (through page_check.py), lint/_test_temp.py
     # (its run folder), and the steps it reads, in SKILL.md and in reference/copies-and-accounts.md and reference/repo-pages.md.
     # Every reference/*.md is read by the page suite (skills/waiting-page/tests/page.test.mjs), whose job is conditioned on `shoot` too.
@@ -1295,9 +1297,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(closure_misses, [], "a module the closure of a row's folder reaches sets no flag the row sets:\n  "
                          + "\n  ".join(closure_misses))
 
-    # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
-    # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
-    # checks_guard directly, with `shoot` for the two shoot jobs.
+    # actions/playwright-setup is called (checks.yml) by the guard shard jobs and checks-fixtureless, on checks_guard alone, by the
+    # two page suite jobs, on shoot alone, and by checks-shoot, on either. An edit to the action must set checks_guard directly,
+    # with `shoot` for the shoot suites.
     # Named failure: the action arm sets code and shoot only, so checks-guard skips its install and guard suite.
     def test_playwright_action_edit_turns_on_the_checks_guard_job(self):
         p = "actions/playwright-setup/action.yml"
@@ -3397,12 +3399,12 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         self.assertNarrow(workflow_run(base, head), on=("shoot",), off=("checks_windows_merge",))
 
     def test_a_narrowed_run_keeps_the_flags_its_picked_suites_need(self):
-        # The stub selector picks a suite that only a `shoot` step runs. The scope script and the deriver both change.
+        # The stub selector picks a suite that only a `shoot` step runs. Only the scope script changes: no guard suite reads it, so
+        # the guard flags stay off. lint/workflow_steps.py would turn them on, since hooks/ci_wake.py imports it.
         script = successor_tree("narrow_pick_shoot", "print('lint/test_shoot.mjs')\n")
-        paths = [SCOPE_REL, "lint/workflow_steps.py"]
-        got = run(paths, event="merge_group", existing=paths, script=script)
-        # windows_guard is not read: lint/workflow_steps.py is a guard input (.github/guard-inputs.txt), so it stays on.
+        got = run([SCOPE_REL], event="merge_group", existing=[SCOPE_REL], script=script)
         self.assertFlags(got, want_true=["code", "shoot"], want_false=["guard", "checks_guard"])
+        self.assertEqual(got.get("windows_guard"), "false", f"the narrowed diff starts the Windows guard shards: {got}")
         self.assertSuitesAll(got)
 
     def test_every_other_workflow_change_keeps_every_flag(self):

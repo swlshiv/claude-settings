@@ -17,10 +17,12 @@ The contract the cases hold.
     at it) and page-item-design (check_designs.mjs on a copy of page.html that holds each mockup's bytes at its commit, once
     per item, on the item as the batch leaves it). An unreadable transcript, and a picture check that cannot run, allow the
     write and print a line.
-  Then the item-question review, call_judge.review_page_writes on the items the batch writes, never the reply review: one
-    model call for a batch with a question, none for another, once however often the push is retried, after the lease
-    check. A refusal carries the review's rule name (question-judge) and reason, and an owner override lifts it once. A
-    judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it through.
+  Then the model review, call_judge.review_page_writes on the item questions the batch writes and its replies to items
+    and asks: one model call for a batch with either, none for another, once however often the push is retried, after the
+    lease check. An ask's reply is judged beside the ask's `text` as the store holds it at --tip. A refusal carries the
+    review's rule name (question-judge, or page-reply-in-proportion for a reply) and reason, and an owner override lifts
+    it once. A judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it
+    through.
 
 Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
@@ -34,6 +36,9 @@ Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, ru
     address is not `repo/` plus mail.repo_slug of the checkout's top, so the mail is not this repo's), store-branch (the
     flag is missing), sender (not from page/), body (not JSON), and the writer's missing, private, lease, push, live-branch.
   Any other kind is taken as without the flag, and writes nothing to the store.
+  A captured answer's note goes to the inbox of the session CLAUDE_CODE_SESSION_ID names, once per message, in the form
+    hooks/local_time.py `--page-note` writes (decision owner-feedback-inbox). A save that cannot run prints a stderr line
+    and never undoes the take. No parked answer, "accepted pick" or empty note is saved, and no ask, read or undo.
 
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
 """
@@ -64,6 +69,8 @@ import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
 import page_check  # noqa: E402  the one home of the picture check and its hung code
 import question_form  # noqa: E402  the one home of a page block's read
+import ruled_store  # noqa: E402  the one home of the step folder's path
+import stale_pages  # noqa: E402  the one home of the judge of what to pass on
 import store_proof_test as SP  # noqa: E402  the printed lines' contract (hooks/store_proof_test.py)
 import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
@@ -128,7 +135,8 @@ class StoreCase(unittest.TestCase):
         self.seeder = os.path.join(self.base, "seeder")
         os.makedirs(self.base)
         drop = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_LANE_SESSION_ID", "GH_REPO",
-                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "HOOK_API_KEY")
+                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "HOOK_API_KEY",
+                ruled_store.STEP_FOLDER_ENV)
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(CLAUDE_CODE_SESSION_ID=ME, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                         GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@localhost", GIT_COMMITTER_NAME="t",
@@ -146,6 +154,8 @@ class StoreCase(unittest.TestCase):
         for path, data in self.seed().items():
             self.put(self.seeder, "waiting/%s.json" % path, export_page.canonical(data))
         self.put(self.seeder, "KEEP", "outside waiting\n")
+        for path, text in self.beside().items():
+            self.put(self.seeder, path, text)
         self.commit(self.seeder, "seed")
         self.git(self.seeder, "push", "-q", "origin", STORE, "%s:%s" % (STORE, LIVE))
         self.git(self.base, "clone", "-q", self.bare.replace(os.sep, "/"), self.clone)  # repo_slug splits on / only
@@ -157,6 +167,10 @@ class StoreCase(unittest.TestCase):
 
     def seed(self):
         return seed_docs()
+
+    def beside(self):
+        """{path: text} of the files the store branch holds outside waiting/."""
+        return {}
 
     def stub_model(self):
         """A `claude` on PATH that records each prompt and answers as answer_model says, and this case's config folder."""
@@ -620,6 +634,142 @@ class MailSide(StoreCase):
         self.assertEqual(self.mailbox.tip(), mail_at, "a refused capture moved the mail ref")
         self.assertOpen(mid, addr)
         return said
+
+    def page_undo_lands_before_the_move(self, mid):
+        """The page deletes the open mail `mid` as soon as the store push of its take lands."""
+        hook = os.path.join(self.bare, "hooks", "post-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write('#!/bin/sh\ngit --git-dir="%s" update-ref %s %s %s 2>/dev/null\nexit 0\n'
+                         % (self.mailbox.path.replace(os.sep, "/"), test_mail.REFUSED,
+                            self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
+        os.chmod(hook, 0o755)
+
+    def take_undone(self, mid, rerun=False, between=None):
+        """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
+        push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
+        if rerun:
+            hook = self.refuse_pushes(self.mailbox.path)
+            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
+            os.remove(hook)
+            self.mailbox.drop(PAGE_ADDR, mid)
+        else:
+            self.page_undo_lands_before_the_move(mid)
+            done = self.take(mid)
+            self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
+        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
+        self.assertTrue(captured, "setup: the capture did not land before the undo")
+        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
+                         "setup: the undone mail is still in the mailbox")
+        if not rerun:
+            return captured[-1]
+        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
+        if between:
+            between()
+        done = self.undone = self.take(mid)  # the uncapturing take, for what it printed
+        self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
+        return captured[-1]
+
+
+LANE = "cloud/session_L"
+GIVEN = "2026-12-10T00:00:00.000Z"  # after stale_pages.DELIVERY_CUTOFF, so a send of it can be recorded
+JUDGED = ("notify-step-lane ", "answer-undelivered ", "answer-needs-reply ")
+
+
+def homed(n, step="s-lane", **changes):
+    return item(n, home="step " + step, owner="shiv", **changes)
+
+
+def closing(n):
+    """The writes that close item `n` on an answer."""
+    return [write("update", "items/item-%04d" % n, {"status": "closed", "lastAnswer": answer(n, GIVEN, done=True)})]
+
+
+def judged(done):
+    return [line for line in (done.stdout + done.stderr).splitlines() if line.startswith(JUDGED)]
+
+
+class PassOn(MailSide):
+    """After a push, the writer is told what to pass on, for the docs the write touched alone."""
+
+    def seed(self):
+        docs = super().seed()
+        for n in (4, 6):
+            docs["items/item-%04d" % n] = homed(n)
+        # item-0005 already owes a send and a reply; no case below touches it
+        docs["items/item-0005"] = homed(5, status="closed", lastAnswer=answer(5, GIVEN, done=True))
+        docs["answers/item-0005"] = answer(5, GIVEN, note="and why?", choice="none", commentOnly=True)
+        docs["items/item-0007"] = homed(7, step="s-bad")
+        return docs
+
+    def beside(self):
+        return {ruled_store.STEP_DIR + "s-lane.json": json.dumps({"id": "s-lane", "status": "open", "lane": LANE}),
+                ruled_store.STEP_DIR + "s-bad.json": "{ not json"}
+
+    def test_a_close_with_no_recorded_send_prints_answer_undelivered_for_its_doc_alone(self):
+        first = self.store(closing(4))
+        new = self.assertWrote(first)
+        self.assertEqual(judged(first), ["answer-undelivered item-0004 (item 4, step s-lane, lane %s)" % LANE],
+                         "the close did not name the lane that has no send, for its doc alone")
+        sent = write("set", "receipts/item-0006", {"delivered": [{"addr": LANE, "at": "2026-12-10T00:01:00.000Z"}]})
+        second = self.store([*closing(6), sent], tip=new)
+        self.assertWrote(second, parent=new)
+        self.assertEqual(judged(second), [], "a close with a recorded send printed a line")
+
+    def test_a_captured_answer_prints_the_lane_to_tell_and_the_reply_owed(self):
+        body = answer(4, GIVEN, note="why this one?", choice="none", label="comment", commentOnly=True)
+        done = self.take(self.mail("ans-pass", "answer", body, re="item-0004"))
+        self.assertTaken(done, "ans-pass")
+        self.assertEqual(sorted(judged(done)), ["answer-needs-reply item-0004 (item 4, owner shiv, answered %s)" % GIVEN,
+                                                "notify-step-lane %s (item 4, item-0004, step s-lane)" % LANE],
+                         "the capture did not print what to pass on for its answer alone")
+        lines = judged(done)
+        later = answer(4, "2026-12-10T00:05:00.000Z", choice="b")
+        self.take_undone(self.mail("ans-undone", "answer", later, re="item-0004"), rerun=True)
+        self.assertEqual(self.doc("answers/item-0004"), body, "setup: the earlier answer did not come back")
+        self.assertEqual(sorted(judged(self.undone)), sorted(lines),
+                         "the take of a mail the page took back did not print what to pass on")
+
+    def test_a_step_file_that_cannot_be_read_prints_unknown_and_the_write_stands(self):
+        done = self.store(closing(7))
+        self.assertWrote(done)
+        said = (done.stdout + done.stderr).splitlines()
+        self.assertTrue([line for line in said if line.startswith("unknown: ") and "s-bad" in line],
+                        "an unreadable step file printed no unknown line: %r" % said)
+
+    def test_a_judge_that_fails_prints_unknown_and_the_write_stands(self):
+        payload = os.path.join(self.base, "writes.json")
+        with open(payload, "w", encoding="utf-8") as handle:
+            json.dump({"writes": closing(4)}, handle)
+        out, here = io.StringIO(), os.getcwd()
+        os.chdir(self.clone)
+        try:
+            with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(out), \
+                    mock.patch.object(stale_pages, "home_lanes", side_effect=RuntimeError("judge broke")) as broke:
+                code = store_write.main(["--branch", STORE, "--tip", self.start, "--writes", payload])
+        finally:
+            os.chdir(here)
+        said = out.getvalue()
+        self.assertEqual(code, 0, "the write failed: " + said)
+        self.assertNotEqual(self.tip(), self.start, "the write did not land: " + said)
+        self.assertTrue([line for line in said.splitlines() if line.startswith("unknown:")],
+                        "a failed judge printed no unknown line (home_lanes called: %s): %r" % (broke.called, said))
+
+
+class PassOnNoSteps(MailSide):
+    """A store commit that holds no step folder."""
+
+    def seed(self):
+        docs = super().seed()
+        docs["items/item-0004"] = homed(4)
+        return docs
+
+    def test_a_store_with_no_steps_says_no_step_lane_was_checked(self):
+        done = self.store(closing(4))
+        self.assertWrote(done)
+        said = (done.stdout + done.stderr).splitlines()
+        self.assertTrue([line for line in said if line.startswith("note: ") and "no step lane was checked" in line],
+                        "nothing says the step lanes went unchecked: %r" % said)
 
 
 class Capture(MailSide):
@@ -1097,40 +1247,6 @@ class UndoCapture(MailSide):
         self.assertEqual(self.tip(), again, "the rerun committed again")
         self.assertEqual(self.doc("answers/item-0001"), held)
 
-    def page_undo_lands_before_the_move(self, mid):
-        """The page deletes the open mail `mid` as soon as the store push of its take lands."""
-        hook = os.path.join(self.bare, "hooks", "post-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write('#!/bin/sh\ngit --git-dir="%s" update-ref %s %s %s 2>/dev/null\nexit 0\n'
-                         % (self.mailbox.path.replace(os.sep, "/"), test_mail.REFUSED,
-                            self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
-        os.chmod(hook, 0o755)
-
-    def take_undone(self, mid, rerun=False, between=None):
-        """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
-        push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
-        if rerun:
-            hook = self.refuse_pushes(self.mailbox.path)
-            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
-            os.remove(hook)
-            self.mailbox.drop(PAGE_ADDR, mid)
-        else:
-            self.page_undo_lands_before_the_move(mid)
-            done = self.take(mid)
-            self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
-        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
-        self.assertTrue(captured, "setup: the capture did not land before the undo")
-        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
-                         "setup: the undone mail is still in the mailbox")
-        if not rerun:
-            return captured[-1]
-        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
-        if between:
-            between()
-        done = self.take(mid)
-        self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
-        return captured[-1]
-
     def test_take_undone_after_capture_takes_the_record_back(self):
         with self.subTest("first-answer"):
             self.take_undone(self.mail("und-first", "answer", answer(3, T1, done=True), re="item-0003"))
@@ -1245,6 +1361,123 @@ class UndoCapture(MailSide):
             self.assertEqual(self.doc("answers/item-0003"), held, "an unrelated Withdraw kept the undone answer")
 
 
+def block(text, stamp="2026-11-30 18:00"):
+    """One inbox block of a page note; `stamp` is Central, and the default is WHEN's."""
+    return "### %s CST (UTC-06:00)\n```\n%s\n```\n" % (stamp, text)
+
+
+NOTE = block("Waiting page note, item 3 (item-0003): why this one?")
+NOTED = answer(3, note="why this one?")
+
+
+class NoteSide(MailSide):
+    def feedback_log(self):
+        return os.path.join(self.env["CLAUDE_CONFIG_DIR"], "handoffs", ME + ".inbox.md")
+
+    def inboxes(self):
+        """{file name: text} of every session inbox the take's config folder holds."""
+        folder = os.path.join(self.env["CLAUDE_CONFIG_DIR"], "handoffs")
+        found = {}
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if name.endswith(".inbox.md"):
+                with open(os.path.join(folder, name), "rb") as handle:
+                    found[name] = handle.read().decode("utf-8")
+        return found
+
+    def assertInbox(self, *blocks):
+        self.assertEqual(self.inboxes(), {ME + ".inbox.md": "".join(blocks)} if blocks else {},
+                         "the inbox of the taking session does not hold exactly these notes")
+
+    def not_saved_lines(self, done):
+        return [line for line in done.stderr.splitlines() if "not saved" in line]
+
+
+class NoteToInbox(NoteSide):
+    def test_a_captured_answer_note_reaches_the_inbox(self):
+        sent = answer(3, note="why this one?", messages=[{"text": "why this one?", "at": WHEN},
+                                                          {"text": "and when?", "at": "2026-12-01T00:05:00Z"}])
+        self.assertCaptured(self.mail("note-1", "answer", sent, re="item-0003"), "answers/item-0003", self.start)
+        self.assertInbox(NOTE, block("Waiting page note, item 3 (item-0003): and when?", "2026-11-30 18:05"))
+
+    def test_a_rerun_after_a_failed_take_saves_the_note_once(self):
+        mid = self.mail("note-once", "answer", NOTED, re="item-0003")
+        hook = self.refuse_pushes(self.mailbox.path)
+        self.assertNotEqual(self.take(mid).returncode, 0, "setup: the take did not fail")
+        self.assertOpen(mid)
+        self.assertInbox(NOTE)  # saved before the mail moves: a take stopped after its push would lose it
+        os.remove(hook)
+        self.assertTaken(self.take(mid), mid)
+        self.assertInbox(NOTE)
+
+    def test_a_rerun_saves_a_note_the_first_run_did_not_save(self):
+        mid = self.mail("note-late", "answer", NOTED, re="item-0003")
+        os.makedirs(self.feedback_log())  # a folder in the inbox's place: the first run cannot save
+        hook = self.refuse_pushes(self.mailbox.path)
+        self.assertNotEqual(self.take(mid).returncode, 0, "setup: the take did not fail")
+        stored = self.tip()
+        self.assertNotEqual(stored, self.start, "setup: the first run did not store the answer")
+        os.remove(hook)
+        os.rmdir(self.feedback_log())
+        self.assertTaken(self.take(mid), mid)
+        self.assertEqual(self.tip(), stored, "the rerun committed again")
+        self.assertInbox(NOTE)
+
+    def test_a_note_save_that_fails_leaves_the_take_done_and_says_so(self):
+        os.makedirs(self.feedback_log())
+        mid = self.mail("note-fail", "answer", NOTED, re="item-0003")
+        done = self.take(mid)
+        self.assertTaken(done, mid)
+        self.assertEqual(self.doc("answers/item-0003"), NOTED, "a failed note save undid the store write")
+        said = self.not_saved_lines(done)
+        self.assertEqual(len(said), 1, "not one stderr line says the note was not saved: %r" % done.stderr)
+        self.assertIn(ME + ".inbox.md", said[0], "the line does not name the failure")
+
+    def test_an_answer_with_nothing_typed_saves_nothing(self):
+        # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        parked = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "the entry's text", "at": WHEN}
+        for mid, target, body in (("skip-park", "park.line-1", parked),
+                                  ("skip-pick", "item-0001", answer(1, "2026-12-02T00:00:00Z", note=" accepted pick ")),
+                                  ("skip-blank", "item-0002", answer(2, note="  "))):
+            with self.subTest(mid):
+                self.assertTaken(self.take(self.mail(mid, "answer", body, re=target)), mid)
+                self.assertInbox()
+        # control: the owner's own words on the same path are saved
+        self.assertTaken(self.take(self.mail("skip-not", "answer", NOTED, re="item-0003")), "skip-not")
+        self.assertInbox(NOTE)
+
+    def test_an_ask_read_or_undo_mail_saves_no_note(self):
+        rows = (("ask", "none-ask", {"id": "ask-2", "text": "Can it wait?", "at": WHEN, "note": "an ask"}),
+                ("read", "none-read", {"coll": "asks", "id": "ask-1", "dismissed": None, "at": WHEN, "note": "a read"}),
+                ("undo", "none-undo", dict(undo("item-0001", WHEN), note="an undo")))
+        for kind, mid, body in rows:
+            with self.subTest(kind):
+                self.assertTaken(self.take(self.mail(mid, kind, body)), mid)
+                self.assertInbox()
+        # control: an answer mail after them is saved
+        self.assertTaken(self.take(self.mail("none-answer", "answer", NOTED, re="item-0003")), "none-answer")
+        self.assertInbox(NOTE)
+
+
+class NoteWithNoSessionId(NoteSide):
+    holder = "session_writer"  # the lease names the cloud id, so a take with no CLAUDE_CODE_SESSION_ID is still captured
+
+    def test_a_take_with_no_session_id_saves_no_note_and_says_so(self):
+        self.env["CLAUDE_CODE_REMOTE_SESSION_ID"] = "cse_writer"
+        del self.env["CLAUDE_CODE_SESSION_ID"]
+        mid = self.mail("note-anon", "answer", NOTED, re="item-0003")
+        done = self.take(mid)
+        self.assertTaken(done, mid)
+        self.assertEqual(self.doc("answers/item-0003"), NOTED)
+        self.assertInbox()
+        self.assertEqual(len(self.not_saved_lines(done)), 1,
+                         "not one stderr line says the note was not saved: %r" % done.stderr)
+        # control: the same take with a session id saves to that session's inbox
+        self.env["CLAUDE_CODE_SESSION_ID"] = ME
+        self.assertTaken(self.take(self.mail("note-named", "answer", answer(2, note="and this?"), re="item-0002")),
+                         "note-named")
+        self.assertInbox(block("Waiting page note, item 2 (item-0002): and this?"))
+
+
 class CaptureNoLease(MailSide):
     holder = None
 
@@ -1342,7 +1575,7 @@ sys.exit(1 if mode == "miss" else 0)
 def options(*labels, **more):
     """The `options` of a decision and the `shown` list that rule option-letters-frozen wants beside them."""
     shown = [{"key": "ab"[i], "id": "o%d" % i, "label": label} for i, label in enumerate(labels)]
-    return {"options": [dict(option, **more) for option in shown], "shown": shown}
+    return {"options": [dict(option, source="docs/plan.md:12", **more) for option in shown], "shown": shown}
 
 
 def design(commit, file=MOCKUP, slug="a"):
@@ -1597,28 +1830,37 @@ class QuestionReview(StoreCase):
         self.assertIn(REASON, done.stdout + done.stderr, "the review's reason is lost")
 
     def test_an_allowed_review_writes_after_one_call_and_a_batch_with_no_question_makes_none(self):
-        new = self.assertWrote(self.store([question(1), question(2, "Which wood is the shed door?"),
-                                           write("update", "items/item-0001", {"reply": "Painted it blue."})]))
+        note, on_item, on_ask = "Is the blue one washable?", "Yes, it washes clean.", "The shed door is next."
+        new = self.assertWrote(self.store([
+            question(1), question(2, "Which wood is the shed door?"),
+            write("update", "items/item-0001", {"reply": on_item, "lastAnswer": {"at": WHEN, "note": note}}),
+            write("update", "asks/ask-1", {"reply": on_ask, "answered": WHEN})]))
+        self.assertEqual(self.doc("items/item-0001")["reply"], on_item, "a passed reply to an item was not written")
+        self.assertEqual(self.doc("asks/ask-1")["reply"], on_ask, "a passed reply to an ask was not written")
         calls = self.model_calls()
-        self.assertEqual(len(calls), 1, "not one model call for one batch with questions")
+        self.assertEqual(len(calls), 1, "not one model call for one batch with questions and replies")
         self.assertIn(ASKED, calls[0])
         self.assertIn("Which wood is the shed door?", calls[0], "the one call did not read every question")
-        self.assertNotIn(call_judge.REPLY_PROMPT.split("%s")[0], calls[0], "the writer ran the reply review")
+        for words in (on_item, note, on_ask, "What is next"):
+            self.assertIn(words, calls[0], "the one call did not read the replies and the owner's words")
         self.answer_model(FLAG)
         rank = self.assertWrote(self.store([write("update", "items/item-0002", {"rank": 1, "rankWhy": "next"})], tip=new),
                                 parent=new)
-        self.assertWrote(self.store([write("update", "items/item-0002", {"reply": "Oak."})], tip=rank), parent=rank)
-        self.assertEqual(len(self.model_calls()), 1, "a batch with no question called the model")
+        self.assertWrote(self.store([write("update", "asks/ask-1", {"owner": ME})], tip=rank), parent=rank)
+        self.assertEqual(len(self.model_calls()), 1, "a batch with no question and no reply called the model")
+
+    def typed_override(self, rule):
+        """The owner's typed line, through the hook Claude Code runs on it: it binds only to a refusal the log holds."""
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": ME, "cwd": self.clone,
+                   "prompt": "override " + rule}
+        done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
 
     def test_an_override_lets_the_refused_write_through_once(self):
         self.answer_model(FLAG)
         self.assertRefused(self.store([question(1)]), call_judge.QUESTION_RULE)
-        # The owner's typed line, through the hook Claude Code runs on it: it binds only to a refusal the log holds.
-        payload = {"hook_event_name": "UserPromptSubmit", "session_id": ME, "cwd": self.clone,
-                   "prompt": "override " + call_judge.QUESTION_RULE}
-        done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
-                              capture_output=True, text=True, timeout=120)
-        self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
+        self.typed_override(call_judge.QUESTION_RULE)
         # A write the remote rejects did not happen: the grant is given back, and the owner types nothing again.
         hook = self.refuse_pushes(self.bare)
         self.assertRefused(self.store([question(1)]), "push")
@@ -1626,6 +1868,40 @@ class QuestionReview(StoreCase):
         new = self.assertWrote(self.store([question(1)]))
         self.assertEqual(len(self.model_calls()), 3, "the override skipped the review")
         self.assertRefused(self.store([question(2)], tip=new), call_judge.QUESTION_RULE, at=new)
+        said = [write("update", "items/item-0002", {"reply": "Oak."})]
+        self.assertRefused(self.store(said, tip=new), call_judge.REPLY_RULE, at=new)
+        self.typed_override(call_judge.REPLY_RULE)
+        lifted = self.assertWrote(self.store(said, tip=new), parent=new)
+        self.assertRefused(self.store([write("update", "items/item-0002", {"reply": "Pine."})], tip=lifted),
+                           call_judge.REPLY_RULE, at=lifted)
+
+    def assertReplyRefused(self, path, fields):
+        """The reply passes under an allowing model, and under a refusing one moves no branch."""
+        passed = self.assertWrote(self.store([write("update", path, fields)]))
+        self.answer_model(FLAG)
+        done = self.store([write("update", path, dict(fields, reply="A second, far longer answer."))], tip=passed)
+        self.assertRefused(done, call_judge.REPLY_RULE, at=passed)
+        said = done.stdout + done.stderr
+        self.assertIn(REASON, said, "the review's reason is lost")
+        self.assertIn(call_judge.REPLY_CITE, said, "the refusal does not cite the reply rule's record")
+
+    def test_a_refused_reply_to_an_item_moves_no_branch(self):
+        self.assertReplyRefused("items/item-0001", {"reply": "Painted it blue.",
+                                                    "lastAnswer": {"at": WHEN, "note": "Which colour?"}})
+
+    def test_a_refused_reply_to_an_ask_moves_no_branch(self):
+        self.assertReplyRefused("asks/ask-1", {"reply": "The shed door.", "answered": WHEN})
+
+    def test_the_review_of_an_ask_reply_reads_the_owners_words_from_the_store_at_the_tip(self):
+        # The ask lands after the clone, and this session has no transcript: only the store at --tip holds his words.
+        words = "Which roller fits the shed wall?"
+        self.elsewhere("asks/ask-2", {"id": "ask-2", "at": WHEN, "text": words})
+        self.git(self.seeder, "push", "-q", "origin", STORE)
+        held = self.tip()
+        self.assertWrote(self.store([write("update", "asks/ask-2", {"reply": "The wide one."})], tip=held), parent=held)
+        calls = self.model_calls()
+        self.assertEqual(len(calls), 1, "the reply to the ask was not reviewed")
+        self.assertIn(words, calls[0], "the review did not get the owner's words the store holds")
 
     def test_a_judge_that_fails_refuses_with_the_alert_and_an_unvetted_line_writes_with_it(self):
         self.answer_model("fail")

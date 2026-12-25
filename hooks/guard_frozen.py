@@ -3,6 +3,7 @@
 guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
+import itertools
 import os
 import re
 import shlex
@@ -12,7 +13,7 @@ from guard_core import (
     CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
-    segment_tokens, split_segments, strip_heredoc_bodies,
+    segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
 )
 from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
@@ -208,6 +209,261 @@ def is_frozen(path: str, cwd: str) -> bool:
     return False
 
 
+# The part of the frozen set the owner's typed override may open (decision owner-override,
+# "The frozen paths an override opens"). Everything else in the frozen set stays shut to every override.
+OVERRIDE_OPENS_FILES = tuple(os.path.normcase(name) for name in ("settings.json", "CLAUDE.md"))
+OVERRIDE_OPENS_DIRS = tuple(os.path.normcase(name) for name in ("hooks", "lint", "agents", "janitor", "state"))
+# The stores of the owner's grants, under `state`, and the load brake's mode that he types (override.brake_mode_path). A
+# session that could write one could grant itself an override, and a grant comes only from words the owner typed, so no
+# override opens these.
+GRANT_STORES = (("state", "override"), ("state", "relay"), ("state", "brake-mode.json"))
+
+
+# A spelling the shell still expands or unescapes. The guard cannot tell which path it names, so no override opens it.
+_UNREAD_SPELLING = re.compile(r"[*?\[{$`]" + ("" if os.sep == "\\" else r"|\\"))
+FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link, so no override opens the name. The owner's override opens the file it points at, which `readlink -f` prints."
+
+
+def _config_rel(target: str) -> str:
+    """The path of `target` below the config directory, '' for the directory itself, None when it sits outside."""
+    for root in (os.path.normcase(os.path.normpath(guard_core.config_dir())),
+                 os.path.normcase(os.path.realpath(guard_core.config_dir()))):
+        if target == root:
+            return ""
+        if target.startswith(root + os.sep):
+            return target[len(root) + 1:]
+    return None
+
+
+def _override_opens(rel: str) -> bool:
+    parts = rel.split(os.sep)
+    return parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES
+
+
+def _live_roots():
+    """The folders the installed links lead into: the live install's own, or a clone's."""
+    config = guard_core.config_dir()
+    return {os.path.normcase(root) for root in (
+        os.path.dirname(os.path.realpath(os.path.join(config, "settings.json"))),
+        os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(config, "hooks", "guard.py")))))}
+
+
+def _opened_link_target(resolved: str) -> bool:
+    """True when `resolved` is the file that an opened installed path links to. The install links each file, and the edit
+    tools refuse a link, so an edit names the target. The target's own folder gives the relative path, and the
+    installed name at that path must lead back to the same file, or be absent, as for a new file."""
+    config = guard_core.config_dir()
+    for root in _live_roots():
+        if resolved.startswith(root + os.sep):
+            rel = resolved[len(root) + 1:]
+            installed = os.path.join(config, rel)
+            if _override_opens(rel) and (os.path.normcase(os.path.realpath(installed)) == resolved
+                                         or not os.path.lexists(installed)):
+                return True
+    return False
+
+
+def is_never_opened(path: str, cwd: str) -> bool:
+    """True when the path is frozen and no override opens it. An opened path is one of OVERRIDE_OPENS by its installed
+    name, or the file such a name links to. Neither spelling may sit in a grant store."""
+    if not is_frozen(path, cwd):
+        return False
+    try:
+        if _UNREAD_SPELLING.search(path):
+            return True
+        literal, resolved = _literal_resolved(path, cwd), _resolved(path, cwd)
+        rels = [_config_rel(literal), _config_rel(resolved)]
+        for rel in rels:
+            # Lower case on every platform: a macOS disk reads `state/Override` as the store.
+            parts = tuple(rel.lower().split(os.sep)) if rel else ()
+            if any(parts[:len(store)] == store for store in GRANT_STORES):
+                return True
+        folder = _opened_folder(path, cwd)
+        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved)
+                    or folder and folder != os.path.normcase("state"))
+    except Exception:
+        return True
+
+
+def left_to_frozen(path: str, cwd: str) -> bool:
+    """True when the path is frozen and an override opens it, so a rule that runs before frozen-path leaves it to that rule."""
+    return is_frozen(path, cwd) and not is_never_opened(path, cwd)
+
+
+def is_opened_link(path: str, cwd: str) -> bool:
+    """True when the path is an installed link that an override would open, but for the edit tools' refusal of a link."""
+    try:
+        return (is_frozen(path, cwd) and os.path.islink(_literal_resolved(path, cwd))
+                and not is_never_opened(path, cwd))
+    except Exception:
+        return False
+
+
+def _opened_folder(path: str, cwd: str):
+    """'' when the path is the config directory or the live install's folder, the name when it is one of the
+    OVERRIDE_OPENS_DIRS in either, else None. A copy into such a folder, or its removal, writes the frozen files it holds."""
+    literal, resolved = _literal_resolved(path, cwd), _resolved(path, cwd)
+    rels = [_config_rel(literal)]
+    for root in _live_roots():
+        # A clone the links lead into is a work tree, and its files are not frozen.
+        if (resolved == root or resolved.startswith(root + os.sep)) and is_frozen(os.path.join(root, "hooks", "_"), cwd):
+            rels.append(resolved[len(root) + 1:])
+    return next((rel for rel in rels if rel in ("",) + OVERRIDE_OPENS_DIRS), None)
+
+
+_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:\bcp\b[^\n;|&]*\s(?:-[A-Za-z]*[ls]|--l|--sy))", re.IGNORECASE)
+
+
+_COPIES = ("cp", "mv", "rsync", "install")
+_REMOVES = ("rm", "rmdir", "shred", "mv")
+# Endings no installed file has: a `find` that removes only such names removes none of them.
+_LEFTOVER = re.compile(r"(?:.*[^\w])?(?:pyc|pyo|tmp|swp|bak|orig|DS_Store|__pycache__)")
+# The words of an inline script that copy, move or remove a whole folder.
+_WHOLE_FOLDER = re.compile(r"\b(?:copytree|rmtree|move|rename|renames|replace|cp|cpSync|rm|rmSync|rmdir|rmdirSync|renameSync)\b")
+_FIND_REMOVES = ("rm", "rmdir", "shred", "mv", "truncate", "sed", "perl", "tee")
+
+
+def _only_leftovers(words) -> bool:
+    """True when a `find` removes only names that match _LEFTOVER: such a `-name` stands before the first action, no `-o`
+    or `!` widens it, and each command it runs names no path but the one found."""
+    acts = [at for at, word in enumerate(words) if word == "-delete" or word.startswith(("-exec", "-ok"))]
+    names = [words[at + 1] for at in range(acts[0] if acts else 0) if words[at] in ("-name", "-iname")]
+    if not any(map(_LEFTOVER.fullmatch, names)) or {"-o", "-or", "!", "-not", ","}.intersection(words):
+        return False
+    for at in acts:
+        run = [] if words[at] == "-delete" else list(
+            itertools.takewhile(lambda word: word not in (";", "\\;", "+"), words[at + 2:]))
+        if any(word != "{}" and not word.startswith("-") for word in run):
+            return False
+    return True
+
+
+def _folder_write(verb: str, words, where: str, named, shut_folder) -> str:
+    """The word of one command that writes the frozen files of a folder, or a frozen file by its place as the destination,
+    else ''. `words` follow the command name `verb`. `named(path, where)` tells a frozen file, and `shut_folder(rel)`
+    whether a write into the opened folder `rel` counts. A copy out of a folder, a listing and a `chmod` of it write none of
+    its files."""
+    if verb == "dd":
+        return next((word[3:] for word in words if word.startswith("of=") and named(word[3:], where)), "")
+    if verb == "find":
+        runs = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-exec", "-execdir", "-ok", "-okdir")]
+        if "-delete" not in words and not any(basename(run) in _FIND_REMOVES for run in runs):
+            return ""
+        if _only_leftovers(words):
+            return ""
+        walked = itertools.takewhile(lambda word: not word.startswith("-"), words)
+        return next((word for word in walked if _folder_counts(word, where, shut_folder)), "")
+    if verb not in _COPIES + _REMOVES:
+        return ""
+    operands, dest = [], None
+    rest = iter(words)
+    for word in rest:
+        if verb != "rsync" and word in ("-t", "--target-directory"):
+            dest = next(rest, None)
+        elif word.startswith("--target-directory="):
+            dest = word.split("=", 1)[1]
+        elif verb == "install" and word in ("-m", "-o", "-g", "--mode", "--owner", "--group"):
+            next(rest, None)
+        elif not word.startswith("-"):
+            operands.append(word)
+    if verb in _COPIES and dest is None and len(operands) > 1:
+        dest = operands.pop()
+    if verb in _REMOVES:
+        for word in operands:
+            if _folder_counts(word, where, shut_folder):
+                return word
+    if verb not in _COPIES or dest is None or dest.startswith(("$", "`")):
+        return ""
+    rel = _opened_folder(dest, where)
+    if rel is None:
+        return dest if named(dest, where) else ""
+    # Into the config folder itself, only a source of an opened name lands on one. `dir/.` and `dir/*` may hold any name.
+    opened = OVERRIDE_OPENS_FILES + OVERRIDE_OPENS_DIRS
+    lands = bool(rel) or verb == "rsync" and any(word.endswith("/") for word in operands) or any(
+        os.path.normcase(basename(word.rstrip("/\\"))) in opened + (".", "*") for word in operands)
+    return dest if lands and shut_folder(rel) else ""
+
+
+def _folder_counts(path: str, where: str, shut_folder) -> bool:
+    rel = _opened_folder(path, where)
+    return rel is not None and shut_folder(rel)
+
+
+def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
+    """The frozen path a shell command writes, else ''. With `never_opened`, only a path no override opens.
+
+    The first read is the frozen rule's own, over the whole frozen set. The others read more write forms, for the names
+    of OVERRIDE_OPENS under the config directory alone: a relative path after a `cd`, the forms of the protected-path
+    rule, a folder as the target, `dd of=`, and an inline python or node script. settings.json once refused some of
+    these by its own entries, which no override could lift."""
+    shell_text = strip_heredoc_bodies(raw, shells_only=True, per_body=True)   # a script fed to an interpreter is data here
+    makes_link = bool(_MAKES_LINK.search(raw))
+
+    def shut(path, where):
+        # A shell write of the config settings names no result to judge, so the agent model cap could move unseen.
+        # A new link could lead a later write of the same command into a grant store.
+        mixed = os.sep == "\\" and "\\" in path and "/" in path   # Git Bash drops the backslash that Windows reads as a separator
+        return is_frozen(path, where) and (makes_link or mixed or is_never_opened(path, where)
+                                           or basename(path).lower() == "settings.json")
+    predicate = shut if never_opened else is_frozen
+    hit = shell_write_hit(raw, cwd, predicate, _holds_frozen)
+    if hit:
+        return hit
+
+    def shut_folder(rel):
+        return not never_opened or makes_link or rel in ("", os.path.normcase("state"))
+
+    def named(path, where, verb=""):
+        # `_folder_write` reads a copy: its sources are only read. The empty word stands for a `cp` source or a script.
+        # A path that starts at an unread variable may be anywhere.
+        path = _unquoted(path)
+        if verb in ("cp", "install") or not path or path.startswith(("$", "`")):
+            return False
+        try:
+            rel = _config_rel(_literal_resolved(path, where))
+        except Exception:
+            return False
+        if rel and _override_opens(rel):
+            return predicate(path, where)
+        return is_frozen(path, where) and _opened_link_target(_resolved(path, where)) and predicate(path, where)
+
+    def in_script(path, where, script):   # a script's `rmtree` or copy names a folder, with no command to read
+        try:
+            folder = _opened_folder(path, where) if path else None
+            # The config folder itself counts for a whole-folder call, or when the script says an opened name.
+            if folder == "" and not (_WHOLE_FOLDER.search(script)
+                                     or any(name in script for name in OVERRIDE_OPENS_FILES + OVERRIDE_OPENS_DIRS)):
+                folder = None
+            return folder is not None and shut_folder(folder) or named(path, where)
+        except Exception:
+            return False
+    hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,
+                           predicate_command=True, script_data=True, protected=True)
+    if hit:
+        return hit
+    try:
+        ends = []
+        segments = split_segments(_resolve_vars(shell_text), ends)
+        for segment, folder in zip(segments, segment_dirs(segments, cwd, ends)):
+            tokens = segment_tokens(segment)
+            index = resolve_command(tokens) if tokens else None
+            if index is not None:
+                where = folder or cwd
+                hit = _folder_write(basename(tokens[index]), [str(word) for word in tokens[index + 1:]], where, named, shut_folder)
+                if hit:
+                    return hit
+        for kind, script, where in interpreter_scripts(raw, cwd, follow_cd=True):
+            def judged(path, at, script=script):
+                return in_script(path, at, script)
+            hit = (_py_hit(script, where, judged, protected=True) if kind == "py"
+                   else _js_hit(_js_with_home(script), where, judged))
+            if hit:
+                return hit
+    except Exception:
+        return ""   # as interpreter_write_hit: a crash of the scan never skips the rules after it
+    return ""
+
+
 def is_project_config(path: str, cwd: str) -> bool:
     """True when the path is a project's own `.claude/settings*.json` or `.claude/hooks/*`.
 
@@ -240,7 +496,7 @@ _MUTATING_WORDS = (
 MUTATING_COMMAND = r"\b(?i:" + _MUTATING_WORDS + r")\b"
 
 # The protected-path rule reads more write forms than the other rules do. They count only when its caller passes
-# `protected=True`, so no other rule (builder-test-edit, frozen-path, other-checkout) changes its verdict by them.
+# `protected=True`: that rule, and frozen_write_hit for the installed names an override opens.
 # The extra verbs join MUTATING_COMMAND's list in PROTECTED_MUTATING_COMMAND.
 _PROTECTED_WORDS = r"touch|rsync|unlink|shred"
 PROTECTED_MUTATING_COMMAND = r"\b(?i:" + _MUTATING_WORDS + "|" + _PROTECTED_WORDS + r")\b"
@@ -319,7 +575,8 @@ def writes_to(path: str, cmd: str, command=None, words=(), protected: bool = Fal
     `protected` also reads the forms only the protected-path rule counts (decision protected-path).
     """
     target = re.escape(path)
-    if re.search(r"\d?>>?\s*['\"]?" + target, cmd):
+    # With `protected`, `> settings.json.bak` writes another file than `settings.json`.
+    if re.search(r"\d?>>?\s*['\"]?" + target + (r"(?![\w.~-])" if protected else ""), cmd):
         return True
     # `command` is the segment's resolved command name, given by a caller that reads a mutating
     # word only in command position (`grep -n install tests/x.py` reads, never writes).
@@ -1185,6 +1442,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     quiet = all(kind in ("printer", "cd") or not words for kind, words in zip(kinds, parsed))
     inner = []
     taken = _output_may_be_taken(parsed, scans)
+    folders = list(segment_dirs(segments, cwd, ends)) if follow_cd else []   # one walk, so a long command stays linear
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
@@ -1232,7 +1490,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 kept = scripts[number][index]
                 script.extend(_words_of(kept) if _has_quote(kept) else [kept])
         text = " ".join(shown)
-        at = (dir_before_segment(segments, number, cwd, ends) or cwd) if follow_cd else cwd
+        at = (folders[number] or cwd) if follow_cd else cwd
         verb = _segment_command(words)[0] if predicate_command else ""
         position = ("grep", ()) if searches else _segment_command(script) if command_position else ()
         for nested in _powershell_scripts_of(segments[number]):
@@ -1591,8 +1849,13 @@ def _py_paths(node, env, protected: bool = False):
                 if options:
                     out = [_join_path(a, b) for a in out for b in options]
             return out if out != [""] else []
+        if name == "expanduser" and len(node.args) == 1:   # `os.path.expanduser(p)`; the method form takes no argument
+            return _py_paths(node.args[0], env, protected)
         if isinstance(func, ast.Attribute) and func.attr in _PATH_PASS:
             return _py_paths(func.value, env, protected)
+        if name == "home" and isinstance(func, ast.Attribute) and not node.args and (
+                getattr(func.value, "id", "") in _PATH_CTORS or getattr(func.value, "attr", "") in _PATH_CTORS):
+            return ["~"]   # `Path.home()`; each predicate expands it
         if name in ("dirname", "abspath", "realpath", "normpath") and len(node.args) == 1:
             inner = _py_paths(node.args[0], env, protected)
             return _py_up(inner, 1) if name == "dirname" else inner
@@ -2645,9 +2908,10 @@ def _read_script(path: str):
 
 
 def _heredoc_scripts(raw: str, segments, ends, cwd: str) -> dict:
-    """{absolute path: [(segment number, body), ...]} of each file a heredoc in `raw` writes (`cat > f <<EOF`,
+    """{absolute path: [(segment number, body, replaces), ...]} of each file a heredoc in `raw` writes (`cat > f <<EOF`,
     `cat >> f <<EOF`, `tee [-a] f <<EOF`), in the order the bodies come: the script the run of that file
-    executes, when it runs after the write. Every body counts: an append adds to the file, it never hides it."""
+    executes, when it runs after the write. Every body counts: an append adds to the file, it never hides it.
+    `replaces` is True when the write surely overwrites the file (`_heredoc_replaces`)."""
     written = {}
     for reading in (False, True):
         used = set()
@@ -2662,16 +2926,49 @@ def _heredoc_scripts(raw: str, segments, ends, cwd: str) -> dict:
                 target = next(group for group in match.groups() if group)
                 at = dir_before_segment(segments, number, cwd, ends) or cwd
                 path = _script_path(target, at)
-                if path and (number, body) not in written.setdefault(path, []):
-                    written[path].append((number, body))
+                entry = (number, body, _heredoc_replaces(segments, number, ends, match.group()))
+                if path and entry not in written.setdefault(path, []):
+                    written[path].append(entry)
                 break
     return written
 
 
+def _heredoc_replaces(segments, number: int, ends, redirect: str) -> bool:
+    """True when the heredoc write of `segments[number]` surely overwrites its file: no append (`>>`, `tee -a`), not
+    after `||` or a test, in no `if`, loop, `case`, group or function, and after `&&` only behind `cd` or `mkdir`: else
+    the old file may be what runs."""
+    if redirect.lstrip().startswith(">>") or re.match(r"tee\s+(?:-\S+\s+)*(?:-\w*a|--append)\b", redirect):
+        return False
+    if number and ends[number - 1] == "||":
+        return False
+    at = number
+    while at and ends[at - 1] == "&&":
+        at -= 1
+        if segments[at].split()[:1] not in (["cd"], ["mkdir"]):
+            return False
+    if any(re.match(r"\s*(?:[({]|function\s|[\w-]+\s*\(\))", segment) for segment in segments[:number + 1]):
+        return False
+    for segment in segments[:number + 1]:
+        words = segment.split()
+        if words and words[0] in ("if", "then", "else", "elif", "for", "while", "until", "do", "case", "test", "[", "[["):
+            return False
+    return True
+
+
+def _rewritten(segments, path: str) -> bool:
+    """True when one of these segments may write `path` again: it names the file, or is a git verb that restores one."""
+    named = re.compile(r"(?<![\w.-])" + re.escape(basename(path)) + r"(?![\w.-])|\bgit\b.*\s(?:checkout|restore|stash|reset)\b")
+    return any("<<" not in segment and named.search(segment) for segment in segments)
+
+
 def _script_file_hit(raw: str, cwd: str, predicate) -> str:
     """The test path a script file run by `python3 f.py` or `node f.js` writes: the file as it stands on
-    disk, and each heredoc body of the same command that writes it before the run. A folder, a missing or an
-    unreadable file is no hit. `__file__` and `__dirname` are the script's own path and folder."""
+    disk, and each heredoc body of the same command that writes it before the run. When such a heredoc overwrites
+    the file, the text judged starts there and the disk copy is not read. The disk copy is not read either when its real
+    path is a `test_*` script that `predicate` accepts and that lies in a repository (a test script run by name):
+    a builder cannot write it. A folder, a missing or an unreadable file is no hit. `__file__` and `__dirname` are the
+    script's own path and folder."""
+    from guard_paths import repo_rel   # loads after this file
     ends = []
     segments = split_segments(_strip_heredoc_bodies_unconditionally(raw), ends)
     written = None
@@ -2693,8 +2990,14 @@ def _script_file_hit(raw: str, cwd: str, predicate) -> str:
             continue
         if written is None:
             written = _heredoc_scripts(raw, segments, ends, cwd) if "<<" in raw else {}
-        bodies = [(body, False) for made, body in written.get(path, ()) if made < number]
-        bodies.append(_read_script(path))
+        before = [(body, replaces and not _rewritten(segments[made + 1:number], path))
+                  for made, body, replaces in written.get(path, ()) if made < number]
+        last = max((i for i, (_body, replaces) in enumerate(before) if replaces), default=None)
+        bodies = [(body, False) for body, _replaces in before[last or 0:]]
+        real = os.path.realpath(path)   # a link may spell a writable file as a test of the repository
+        if last is None and not (basename(real).startswith("test_") and predicate(real, at)
+                                 and repo_rel(real, at, outside=False) is not None):
+            bodies.append(_read_script(path))
         for body, cut in bodies:
             if not body:
                 continue
@@ -2726,24 +3029,43 @@ def interpreter_write_hit(raw: str, cwd: str, predicate, script_files: bool = Fa
         return ""
 
 
-def interpreter_scripts(raw: str, cwd: str):
+def _js_with_home(script: str) -> str:
+    """The node script with each direct read of the home folder written as `~`, which the path predicates expand."""
+    from guard_mask_script import js_views
+    home = "(?:" + _js_homedir_pattern(*js_views(script)).pattern + ")"
+    script = re.sub(r"\$\{\s*" + home + r"\s*\}", "~", script)
+    script = re.sub(home + r"\s*\+\s*(?P<opens>['\"`])", lambda found: found["opens"] + "~", script)
+    return re.sub(home, "'~'", script)
+
+
+def interpreter_scripts(raw: str, cwd: str, follow_cd: bool = False):
     """Yield (kind, script, folder) for each python ("py") and node ("js") script `raw` feeds: the body of each heredoc
-    whose header names one (the folder is `cwd`), and each `python -c` and `node -e` script (the folder the shell is in
+    whose header names one (the folder is `cwd`, or with `follow_cd` the one the shell is in when it runs), and each `python -c` and `node -e` script (the folder the shell is in
     when it runs). The one reading of these scripts; `_interpreter_write_hit` and the handoff rules take it from here."""
     if "<<" in raw:
         seen = set()
+        ends = []
+        segments = split_segments(_strip_heredoc_bodies_unconditionally(raw), ends) if follow_cd else []
+        folders = list(segment_dirs(segments, cwd, ends))
         for reading in (False, True):   # bash's own walk, and the one where a contraction's `'` is text
+            used = set()
             for _quote, body, header in _split_heredocs(raw, reading)[1]:
+                number = next((n for n, segment in enumerate(segments)
+                               if n not in used and "<<" in segment and segment.strip() in header), None)
+                used.add(number)
+                where = cwd if number is None else folders[number] or cwd
                 if (header, body) in seen:
                     continue
                 seen.add((header, body))
                 if _PY_HEADER.search(header):
-                    yield "py", body, cwd
+                    yield "py", body, where
                 elif _NODE_HEADER.search(header):
-                    yield "js", body, cwd
+                    yield "js", body, where
     if any(flag in raw for flag in _INLINE_FLAG_WORDS):
+        folders = None   # every script of `raw` comes with the same segments, so one walk serves them all
         for kind, script, number, segments, ends in _inline_scripts(raw):
-            yield kind, script, dir_before_segment(segments, number, cwd, ends) or cwd
+            folders = list(segment_dirs(segments, cwd, ends)) if folders is None else folders
+            yield kind, script, folders[number] or cwd
 
 
 def _interpreter_write_hit(raw: str, cwd: str, predicate, script_files: bool = False, protected: bool = False) -> str:

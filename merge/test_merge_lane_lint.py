@@ -153,6 +153,63 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         self.assertEqual(self.host.posted, [], "a failing lint posted a PASS comment")
 
 
+    @contextlib.contextmanager
+    def ci_job_prints(self, lines):
+        """merge.CI_JOB is a stand-in that prints `lines` and exits 0, so the lint reads them through the real ci_job_run. Yields a
+        function that gives the number of its runs."""
+        script, log = os.path.join(self.run_dir, "ci-job-prints.py"), os.path.join(self.run_dir, "ci-job-runs.log")
+        if os.path.exists(log):
+            os.remove(log)
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("open(%r, 'a').write('run\\n')\nprint(%r)\n" % (log, "\n".join(lines)))
+
+        def runs():
+            with open(log, encoding="utf-8") as f:
+                return len(f.read().splitlines())
+        with unittest.mock.patch.object(merge, "CI_JOB", script), unittest.mock.patch.object(tempfile, "tempdir", self.run_dir):
+            yield runs
+
+    def unrun_in(self, text):
+        return [line.strip() for line in text.splitlines() if line.strip().startswith("not run: ")]
+
+    def test_a_pass_and_a_cached_pass_name_what_the_lint_did_not_run_and_show_its_warnings(self):
+        self.lane_head("none", [])
+        unrun = ["not run: build: Unit tests", 'not run: docs: ste-lint: add "docs" to merge.lintJobs']
+        warning = "::warning title=slugs (report only)::the added slug is too long"
+        with self.ci_job_prints([*unrun, warning]) as runs:
+            first, second = self.lane_lint_run(), self.lane_lint_run()
+        self.assertEqual(runs(), 1, "the second lint ran ci-job again, so it read no saved pass: " + second[1])
+        self.assertIn("PASS (cached)", second[1])
+        for label, (rc, text) in (("first", first), ("cached", second)):
+            with self.subTest(label):
+                self.assertEqual(rc, 0, text)
+                self.assertEqual(self.unrun_in(text), unrun[::-1], "the %s PASS does not name what did not run, the fix line first:\n%s" % (label, text))
+                self.assertIn(warning, text, "the %s PASS does not show the warning" % label)
+                self.assertGreater(text.find(unrun[1]), text.find("PASS: lint of"), "the unrun lines are not under the PASS:\n" + text)
+
+    def test_more_than_twelve_unrun_lines_print_twelve_and_the_count_of_the_rest(self):
+        """A line that names the fix, add "<job>" to merge.lintJobs, prints first and takes no place of the twelve. A line for another
+        workflow prints right after those and takes no place either."""
+        self.lane_head("none", [])
+        unrun = ["not run: build: step %02d" % n for n in range(1, 16)]
+        fixes = ['not run: %s: ste-lint: add "%s" to merge.lintJobs' % (job, job) for job in ("cites", "docs")]
+        others = ["not run: %s: another workflow %s; --lint reads none of its steps" % pair
+                  for pair in (("duo-ui.yml", "that runs on a pull request"), ("x.yml", "whose triggers cannot be read"))]
+        with self.ci_job_prints([*unrun, *fixes, *others]):  # bin/ci-job prints the other workflows last
+            rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.unrun_in(text), fixes + others + unrun[:12], text)
+        self.assertIn("and 3 more", text)
+
+    def test_a_pass_with_nothing_unrun_names_nothing(self):  # control: green on the old code
+        self.lane_head("none", [])
+        with self.ci_job_prints(["PASS            Python lint: ok"]):
+            rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.unrun_in(text), [], text)
+        self.assertNotIn(" more", text.split("PASS: lint of")[1], text)
+
+
 class RepoDirFlag(RepoDirRuns, tm.Env):
     """merge takes its checkout from -C PATH or --repo-dir PATH, not only from the process directory. Every read of the named checkout (its
     root, the host's gh calls, the lock, the stamp config) and the merge itself land there. The process stands in self.co, a checkout with its

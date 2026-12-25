@@ -208,6 +208,7 @@ class FakeHost:
         self.readies, self.ready_refuse = [], None  # readies: each n a draft confirm asked to mark ready; ready_refuse: the reason the host refuses
         self.batch_pulls, self.batch_pr_calls = {}, []  # batch_pulls: the pull requests add_pr holds, by number; batch_pr_calls: each branch batch_pr read
         self.posted = []  # (n, body) of each comment post_comment was asked to make: a lane-lint PASS
+        self.state_sets = []  # (n, state) of each set_pr_state call
         self.pulls, self.pull_list_reads = None, 0  # pulls: {number: REST row} of the other PRs a case scripts (None: the own PR only); pull_list_reads: each open_pulls call
         self.changed, self.files_error = [("README.md", "modified", 0)], None  # changed: the (path, status, additions) triples pr_files reports; files_error: raised by pr_files instead
         self.changed_files = None  # the changed_files count pr reports; None is the length of changed. The count check is the real Host's, so this fake does not check it
@@ -375,6 +376,11 @@ class FakeHost:
 
     def post_comment(self, n, body):  # the fake of Host.post_comment: a comment on pull request n, recorded for the case
         self.posted.append((n, body))
+
+    def set_pr_state(self, n, state, by=None, merged=False):  # the fake of Host.set_pr_state: each call recorded, and an add_pr entry takes the state
+        self.state_sets.append((n, state))
+        if n in self.batch_pulls:
+            self.batch_pulls[n]["state"] = state.upper()
 
     def draft_run_state(self, sha):  # the draft's touched-tests run at `sha` -> (state, lines), as Host.draft_run_state judges it
         """A case that scripts no rows (draft_rows None) reads a pass, so every other case keeps its lane. With `draft_rows`, the real judge
@@ -1184,6 +1190,7 @@ class Flow(Env):
                 if not rival_holds:
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
+                    self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
@@ -1459,6 +1466,8 @@ class ConfirmHead(Env):
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
+                    if i != 1:
+                        self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
@@ -1843,7 +1852,30 @@ class PageRepublishLine(Env):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""
         return [l for l in out.splitlines() if l.startswith("merge: #7 ") and "UNKNOWN:" in l and "page.html" in l]
 
+    def swlshiv_repo(self, mark):
+        """The merging clone's origin reads as github.com/swlshiv/widgets (insteadOf keeps the fixture bare behind it), and
+        origin's record branch holds the page mark when `mark`, else a record branch with no mark."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "roadmap", "origin/main")
+        put(os.path.join(o, "waiting/meta/page.json" if mark else "waiting/meta/other.json"), '{"hosted": true}')
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "record"); sh(o, "git", "push", "-q", "origin", "roadmap")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        bare = sh(self.co, "git", "config", "remote.origin.url").strip()
+        url = "https://github.com/swlshiv/widgets.git"
+        sh(self.co, "git", "config", "url.%s.insteadOf" % bare, url)
+        sh(self.co, "git", "config", "remote.origin.url", url)
+
+    def test_a_merge_in_a_repo_marked_hosted_asks_for_no_republish(self):
+        self.swlshiv_repo(mark=True)
+        self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
+        rc, out = self.run_merge("7", "--confirm")
+        self.assert_merged(rc, out)
+        asks = [l for l in out.splitlines() if "page writer republishes" in l or "republish only this repo" in l]
+        self.assertEqual(asks, [], "a repo whose page is hosted was asked to republish\n" + out)
+        self.assertEqual(self.page_unknowns(out), [], "the diff was readable, so no UNKNOWN line\n" + out)
+
     def test_a_merged_pr_that_changes_the_page_prints_one_republish_line_after_the_merged_as_line(self):
+        self.swlshiv_repo(mark=False)
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         rc, out = self.run_merge("7", "--confirm")
         self.assert_merged(rc, out)
@@ -2331,6 +2363,17 @@ class CutBranchTree(Env):
     def test_clean_merged_tree_is_removed_with_its_branch(self):
         self.assert_clean_tree_removed(self.merged_feat())
 
+    def test_the_cut_moves_only_a_holder_whose_folder_is_gone(self):
+        merged = self.merged_feat()
+        self.worktree()
+        gone, stands = types.SimpleNamespace(cwd=self.wt), types.SimpleNamespace(cwd=self.other)
+        with contextlib.redirect_stdout(io.StringIO()):
+            new = merge.cut_branch(self.wt, "feat", merged, (gone, stands))
+        self.assertFalse(os.path.exists(self.wt), "scope: the cut did not remove the tree it ran from")
+        self.assertTrue(os.path.samefile(new, self.co), "scope: the run did not move to the main worktree: %r" % new)
+        self.assertEqual(gone.cwd, new, "the holder whose folder the cut removed was not moved")
+        self.assertEqual(stands.cwd, self.other, "the holder whose folder still stands was moved")
+
     def record_at(self, cwd):
         """A live session record whose cwd is CWD, in this case's own config folder. -> the patch that points
         CLAUDE_CONFIG_DIR there."""
@@ -2423,6 +2466,110 @@ class CutBranchTree(Env):
             out = self.cut(merged)
         self.assertFalse(remove.called, f"the sweep removed a tree its own lock rule keeps; out: {out!r}")
         self.assertKept(out, r"feat kept here: .*locked: claude agent agent-x")
+
+class AfterCutSteps(Env):
+    """`merge N --confirm` names its checkout with -C. When that checkout is a lane worktree, the branch cut removes it, and each step after
+    the cut still has to run. The pace reader is real. One judge is stubbed to report one flag line."""
+    FLAG = "merge: #7 prose judge: one flag"
+    MERGED_AT = "2099-01-02T00:00:00Z"  # after the fixture's commits, which carry the run's date, so the pace window holds them
+
+    def setUp(self):
+        super().setUp()
+        lint_temp = os.path.join(self.t, "run-tmp")  # the run's own temp root, where the lint tree is made
+        config = os.path.join(self.t, "cfg")
+        put(os.path.join(config, "projects", "C--repo", "sid-after-cut.jsonl"),  # records around and inside any window the fixture's commits give
+            "".join(json.dumps({"type": "user", "timestamp": at, "message": {"content": "go"}}) + "\n" for at in ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00Z", "2099-06-01T00:00:00Z")))
+        put(os.path.join(config, "guard.log"), "")
+        os.makedirs(lint_temp)
+        for patch in (unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config, "CLAUDE_CODE_SESSION_ID": "sid-after-cut"}),
+                      unittest.mock.patch.object(tempfile, "tempdir", lint_temp),
+                      unittest.mock.patch.object(merge, "prose_judge_plan", return_value="plan"),
+                      unittest.mock.patch.object(merge, "prose_judge_run", return_value=[self.FLAG]),
+                      unittest.mock.patch.object(merge, "where_else_plan", return_value=None),
+                      unittest.mock.patch.object(self.host, "post_comment", self.post_from_host_folder)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+
+    def post_from_host_folder(self, n, body):
+        """Host.post_comment as it runs for real, from the folder the run's host stands in (Host.cwd): only gh is replaced, by a child
+        that starts in the same folder."""
+        real = merge.Host(repo="o/r", pause=lambda s: None, cwd=self.host.cwd)
+
+        def gh(args, cwd=None, **kwargs):
+            subprocess.run(["git", "--version"], cwd=cwd, capture_output=True, check=True)
+            self.host.posted.append((n, body))
+            return 0, "{}"
+        real.gh = gh
+        real.post_comment(n, body)
+
+    def lane_tree(self, spell=str):
+        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in,
+        each holding the folder as `spell` writes it."""
+        tree = os.path.join(self.t, "wt-feat")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        sh(self.co, "git", "branch", "feat", "origin/feat")
+        sh(self.co, "git", "worktree", "add", "-q", tree, "feat")
+        self.host.cwd = self.lock.root = spell(tree)
+        return tree
+
+    def put_merge_ready(self):
+        """feat is ready for this run's own merge call."""
+        put_base_config(self, complete_config(afterMerge=["exit 0"], deleteBranch=True))
+        head_takes_base(self)
+        self.leave_no_pending_record()
+        self.host.merged_at = self.MERGED_AT
+
+    def assert_after_merge_steps(self, out):
+        said = out.splitlines()
+        with self.subTest("four pace lines"):
+            pace = [l for l in said if l.startswith("pace: ")]
+            self.assertEqual(len(pace), 4, "the pace reader did not print its four lines: %r" % pace)
+            self.assertTrue(pace[0].startswith("pace: wall-clock: "), "the first pace line holds no wall-clock number: %r" % pace[0])
+        with self.subTest("judge flags saved"):
+            self.assertEqual([n for n, body in self.host.posted if self.FLAG in body], [7],
+                             "the judge flags comment was not posted on #7: %r" % [l for l in said if "judge flags" in l])
+        with self.subTest("no lint worktree left"):
+            left = [l for l in sh(self.co, "git", "worktree", "list").splitlines() if "merge-wt-" in l]
+            self.assertEqual(left, [], "a merge-wt- worktree is left behind: %r" % [l for l in said if "could not remove" in l])
+
+    @staticmethod
+    def another_spelling(folder):
+        """The same folder, written with a trailing separator, as Windows can hand back one folder under several spellings."""
+        return os.path.join(folder, "")
+
+    def assert_cut_lane_tree_keeps_after_merge_steps(self, spell=str):
+        tree = self.lane_tree(spell)
+        rc, out = self.run_merge_once("7", "--confirm", "-C", tree)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed and ran its steps
+        self.assertFalse(os.path.exists(tree), "subject: the branch cut did not remove the lane's worktree\n" + out)
+        self.assert_after_merge_steps(out)
+        with self.subTest("merge lock released"):
+            self.assertFalse(self.lock_ref(), "the merge lock is still held after the run\n" + out)
+
+    def test_own_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_queue_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_own_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_queue_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_merge_from_the_main_worktree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        rc, out = self.run_merge_once("7", "--confirm", "-C", self.co)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed
+        self.assert_after_merge_steps(out)
 
 # ------------------------------------------------------------------ the branches a merge keeps
 HELD = {"batch-map", "map-format-version", "map-skill-move", "claude-p-fetch-key"}  # the branches the repo's own config keeps
@@ -9060,6 +9207,18 @@ class CloudSession(Env):
             result = run()
         return len(reads), len(starts), result
 
+    def count_named_lease_reads(self, run):
+        """count_lease_reads, with the name of each lease that lease.read read. -> (names, git starts, run's result)."""
+        import lease
+        names, real_read = [], lease.read
+
+        def read(repo, remote, name):
+            names.append(name)
+            return real_read(repo, remote, name)
+        with unittest.mock.patch.object(lease, "read", read):
+            _, starts, result = self.count_lease_reads(run)
+        return names, starts, result
+
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
         with open(self.role_file, "wb") as f:
@@ -10077,6 +10236,36 @@ def fix_verifier_line(verdict="PASS", head=REVIEW_OLD_HEAD, role="reviewer", mod
     """The one literal of the fix check line: the reviewed head the fix diff starts from, the role, the model and the verdict."""
     return f"Fix check: {head}, {role}, {model}, {verdict}"
 
+FIX_CHAIN_HEADS = ("4a" * 20, "4b" * 20)  # the Heads of the records before the newest one in fix_chain
+FIX_CHAIN_FROM = "1e" * 20  # the head each fix verifier line of fix_chain starts from: no record of a chain names it as its Head
+ROUNDS_FAILED_TWO = REVIEW_FAILED_THREE[:2]
+ROUNDS_PASSED_TWO = (REVIEW_FAILED_THREE[0], "Round 2: reviewer, sonnet, PASS")
+# Chains that end on a failed fix verifier and owe a new pull request (owner, page item 1334 b). One step is a record: its
+# round lines and its fix verifier verdict, or None.
+NEW_PR_CHAINS = {
+    "passed round 2 and a failed fix verifier in one record": ((ROUNDS_PASSED_TWO, "FAIL"),),
+    "passed round 2 in an earlier record": ((ROUNDS_PASSED_TWO, None), ((), "FAIL")),
+    "a fix verifier passed on a failed round 2": ((ROUNDS_FAILED_TWO, None), ((), "PASS"), ((), "FAIL")),
+}
+# Chains that end on a failed fix verifier and owe the round NEXT_ROUNDS names, or none
+NEXT_ROUND_CHAINS = {
+    "round 1 FAIL": ((REVIEW_FAILED_THREE[:1], "FAIL"),),
+    "round 1 PASS": ((REVIEW_PASS, "FAIL"),),
+    "rounds 1 and 2 FAIL": ((ROUNDS_FAILED_TWO, "FAIL"),),
+    "rounds 1 to 3 FAIL": ((REVIEW_FAILED_THREE, "FAIL"),),
+}
+NEXT_ROUNDS = dict(zip(NEXT_ROUND_CHAINS, (2, 2, 3, None)))
+
+def fix_chain(steps, head=REVIEW_HEAD):
+    """The record bodies of pull request 7, oldest first, one per step of a chain above. The newest record's Head is `head`."""
+    heads = (*FIX_CHAIN_HEADS[:len(steps) - 1], head)
+    return [record_text(head=h, rounds=rounds, fix=(fix_verifier_line(verdict, head=FIX_CHAIN_FROM),) if verdict else ())
+            for h, (rounds, verdict) in zip(heads, steps)]
+
+def round_values(steps):
+    """The --round values that post the rounds of a chain above again."""
+    return [f"{i}:reviewer:sonnet:{line.rsplit(' ', 1)[1]}" for i, line in enumerate(steps[0][0], 1)]
+
 def review_fn(test, name):
     """The merge.py name `name` (a function or a constant), or a failed case that says it is missing."""
     fn = getattr(merge, name, None)
@@ -10524,10 +10713,10 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
-def load_stand_in(case, per_cpu=None, limit=None, reads=None):
+def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=False):
     """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
     Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
-    to `reads` when given. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    to `reads` when given. `memory_critical` is the Mac's critical memory pressure reading. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
     def read():
         if reads is not None:
             reads.append("load")
@@ -10537,7 +10726,7 @@ def load_stand_in(case, per_cpu=None, limit=None, reads=None):
         if reads is not None:
             reads.append("mode")
         return guard_load_brake.MODE_NORMAL
-    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode)]
+    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode), ("_read_memory_critical", lambda: memory_critical)]
     if limit is not None:
         stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
     for name, stand_in in stand_ins:

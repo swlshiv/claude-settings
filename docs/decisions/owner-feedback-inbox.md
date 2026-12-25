@@ -28,6 +28,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   one key `<url>|<doc_id>|<at>` per saved note, and a repeat read saves nothing. Cost: one process
   start per `ArtifactData` call (unmeasured). Files are written only when a read of `answers` returns a new note:
   the inbox and the key file. A failed save tells the session to jot the note by hand.
+  A page answer that arrives as mail is saved by `bin/mail take --store-branch`, through the same function
+  (`save_page_notes`): the same skips and block, in the inbox of the session that runs the take. Its key holds the
+  mail's address in place of the url. A failed save, or no session id, is named on stderr.
+  Cite: `bin/mail` `save_note` and `capture`; `hooks/local_time.py` `save_page_notes`; `skills/waiting-page/test_store_write.py`
+  `NoteToInbox` and `NoteWithNoSessionId`.
   A prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records,
   the trace a `!` command leaves) is not saved: it holds no word of the owner's own (owner, pick 983 a,
   saved 19:16 CST Nov 18). The pick covers bash-input turns only. A paste-only prompt is saved. A tag
@@ -146,8 +151,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `not-a-grant` when the message holds a grant word that is no grant. `standing` (a session-only process):
   the handoff's process-only section, re-read after compaction. Promote it to a ruling to keep it.
   `repo` (feedback about another repo): home `repo:<owner>/<name>`. The session sends the owner's
-  message, with its items, to that repo's triage session (tags `cs-build:triage` and
-  `cs-repo:<owner>/<name>`). The page writer writes the page: triage, while it holds `lease/triage` (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; decision `lease`). In a run with one lane, the lane wears
+  message, with its items, to that repo's triage session (`lease show triage` in a
+  checkout of that repo names it). The page writer writes the page: triage, while it holds `lease/triage` (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; decision `lease`). In a run with one lane, the lane wears
   triage's hat (owner, 2026-11-10 14:32 CST, G9, triage always writes the page; 14:33 CST, G10, roles are hats). Feedback about the
   session's own repo keeps the ruling and task homes.
   The page writer rewrites each waiting-page comment wake in claude-settings into the shared template, and never answers it in a thread (owner, 2026-11-10 09:13 CST: every page feedback goes into the shared template mechanically; ruling c164: rewrite the item, never a thread reply). The wake's inbox block needs a `task` item with home `step:<slug>` (a step whose file on the record branch names the template) or a `note` item with home `not-page-form`; the Stop guard's page-form rule (`page-form-to-template`) checks it.
@@ -273,10 +278,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `case_held_refusal_git_starts_match_the_docs` in `hooks/test_feedback_inbox.py`: the tip holds item n, 1 start; a
   deleted answer, 3; a read-back that answers first, 0. The bound, read by `case_held_refusal_git_starts_match_the_docs`
   in `hooks/test_feedback_inbox.py`, is one grep plus two starts per distinct owner time. Each waits at most 10 s
-  (`ruling_home.GIT_TIMEOUT`). The repeat check's 90 s margin (`judge-margin-repeat-check`) counts 54 s of reads; with
-  two distinct owner times and every start timing out, these reads add at most 5 starts, 50 s, on top, so the margin does
-  not hold in that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its
-  full wait, and the margin row is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
+  (`ruling_home.GIT_TIMEOUT`). The room after the repeat check's call (one full hang stop, 80 s) holds 54 s of reads; with
+  every start timing out, the reads of one owner time are enough to pass that room, and each further owner time adds
+  more, so the room does not hold in that worst case. Accepted: it needs every start at its limit and the repeat call at
+  its full wait, and the room is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
   Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
   from about 14:20 CST on Dec 11, 2026 after the page writer had answered them. Ask: owner, 16:20 CST Dec 11, 2026,
   "approved to land this right now" (typed in the coordinator chat). Cases: `hooks/test_feedback_inbox.py`, the
@@ -288,7 +293,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   items are well-formed, open items whose ids the turn state's `judged` list lacks; a state file
   from before the key counts the items already there as judged. One call per Stop covers all of
   them, through `decision_watch.invoke_model` (`haiku`, no effort; the Stop hook's
-  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less `judge-margin-repeat-check` (90 s) and less the time since the Stop started (decision `outsider-fixed-numbers`; the margin is generous under the owner's grant, question 109, 2026-12-05 00:28 CST, and its 90 s is the Sim Manager's number, not ruling 92). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
+  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less one full hang stop and less the time since the Stop started (decision `outsider-fixed-numbers`, section Judge limits). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
   source has its own share, so one cannot crowd out the rest: 200 roadmap steps, 100 backlog lines,
   100 inbox blocks. Within a source the share keeps the front: roadmap steps not marked done come
   first, todo and notes lines go newest (last) line first, and inbox blocks newest first. They are: steps at `refs/remotes/origin/roadmap` (one `git grep`,

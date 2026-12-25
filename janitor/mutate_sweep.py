@@ -92,6 +92,9 @@ SOURCES.update({
 # hooks/git_reads.py holds the reads sweep.py and session_end_sweep.py call, so it is a target too.
 GIT_READS = os.path.join(REPO_ROOT, "hooks", "git_reads.py")
 SOURCES["git_reads"] = GIT_READS
+# The same file again, for the dead-ref-lock rows: their cases live in hooks/test_git_reads.py, which drives the merge tool's callers.
+LOCK_READS = "git_reads_locks"
+SOURCES[LOCK_READS] = GIT_READS
 
 
 def is_guard_key(name: str) -> bool:
@@ -108,6 +111,7 @@ SUITE_FOR_TARGET = {
     "guard": "test_sweep.py",
     "session_end_sweep": "test_session_end_sweep.py",
     "agent_end_reap": "test_sweep.py",
+    LOCK_READS: "../hooks/test_git_reads.py",
 }
 
 # (label, target, anchor text found once in the source, its mutated replacement, the case name
@@ -119,6 +123,110 @@ SUITE_FOR_TARGET = {
 # module that holds the primitive sweep.py calls and never re-implements (see the module docstring
 # above).
 MUTATIONS = [
+    # ---- a tracked file under assume-unchanged or skip-worktree keeps its tree ----
+    ('hidden edit: the judge sends a reap on unasked',
+     'sweep',
+     'return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision',
+     'return decision',
+     'test_a_hidden_edit_beside_an_ordinary_dirty_one_keeps_the_tree'),
+    ('hidden edit: the removal does not ask again',
+     'sweep',
+     'hidden = _hidden_edit_keep(path)\n',
+     'hidden = None\n',
+     'test_a_hidden_edit_written_after_the_judge_keeps_the_tree'),
+    ('hidden edit: only skip-worktree counts',
+     'sweep',
+     '(parts[0].islower() or parts[0] == "S")',
+     '(parts[0] == "S")',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: only assume-unchanged counts',
+     'sweep',
+     '(parts[0].islower() or parts[0] == "S")',
+     'parts[0].islower()',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: the sparse setting is dropped',
+     'sweep',
+     '"-c", "sparse.expectFilesOutsideOfPatterns=true",\n',
+     '\n',
+     'test_an_edit_outside_a_sparse_cone_keeps_the_tree'),
+    ('hidden edit: a failed ls-files reads as clean',
+     'sweep',
+     'if listed is None or listed.returncode != 0:\n        return _blind(path, NO_HIDDEN)',
+     'if listed is None or listed.returncode != 0:\n        return None',
+     'test_a_failed_hidden_bit_read_keeps_the_tree'),
+    ('hidden edit: a failed hash-object reads as clean',
+     'sweep',
+     'if len(made) != len(files):\n            return _blind(path, NO_HIDDEN)',
+     'if len(made) != len(files):\n            return None',
+     'test_a_failed_hidden_bit_read_keeps_the_tree'),
+    ('hidden edit: the content is not compared',
+     'sweep',
+     'differs += [name for (name, blob), got in zip(files.items(), made) if got != blob]',
+     'differs += []',
+     'test_a_hidden_edit_keeps_a_clean_tree'),
+    ('hidden edit: a keep leaves the lifted lock off',
+     'sweep',
+     'lifted the lock before it stopped processes\n            decision["relocked"] = relock_worktree(root, path, decision)',
+     'lifted the lock before it stopped processes\n            pass',
+     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
+    # ---- a kept tree says what could not be read: each anchor is the reason phrase, one double-quoted literal in sweep.py ----
+    ('a conflicted index reads as unreadable',
+     'sweep',
+     '"the index holds an unmerged path"',
+     '""',
+     'test_an_unmerged_path_keeps_the_tree_as_dirty'),
+    ('failed read not named: git status',
+     'sweep',
+     '"git status could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the ignored read',
+     'sweep',
+     '"git status --ignored could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the idle read',
+     'sweep',
+     '"the idle time could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the pushed check',
+     'sweep',
+     '"the pushed check could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the merged check',
+     'sweep',
+     '"the merged check could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the tracking refs',
+     'sweep',
+     '"the remote-tracking refs could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the dirty files',
+     'sweep',
+     '"the dirty files could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('failed read not named: the unpushed commits',
+     'sweep',
+     '"the unpushed commits could not be read"',
+     '""',
+     'test_a_failed_read_keeps_the_tree_and_is_named'),
+    ('a failed fetch is not reported',
+     'sweep',
+     'git fetch failed:',
+     '',
+     'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
+    ('a failed fetch is added to the reason of a tree with a failed read',
+     'sweep',
+     '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
+     '        if _is_blind(decision["reason"]) and result.get("fetch_failed"):\n'
+     '            decision["reason"] += ": fetch failed"\n'
+     '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
+     'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
     ('agent end: a failed status read gives no reason',
      "sweep",
@@ -262,10 +370,10 @@ MUTATIONS = [
      "test_refusal_dirty_worktree"),
     ("refusal: a live session no longer keeps its worktree",
      "sweep",
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
      "test_refusal_live_session_worktree"),
@@ -290,9 +398,9 @@ MUTATIONS = [
     ("refusal: an unreadable branch subject reaps instead of keeping",
      "sweep",
      '    if label is None:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      '    if False:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
     # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
@@ -310,7 +418,7 @@ MUTATIONS = [
     ("refusal: no unreadable worktree subject keeps any more (all four reads)",
      "sweep",
      '    if dirty is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_STATUS)\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
      '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
@@ -335,21 +443,21 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if pushed is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
+     '        return _blind(path, NO_PUSHED)',
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_STATUS)\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
      '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
      '    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.\n'
      '    kept_ignored = _ignored_keep(where, path)\n'
-     '    if kept_ignored and kept_ignored["reason"] != "unreadable-subject":\n'
+     '    if kept_ignored and not _is_blind(kept_ignored["reason"]):\n'
      '        return kept_ignored\n'
      '    # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh\n'
      '    # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).\n'
@@ -368,13 +476,13 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
+     '        return _blind(path, NO_PUSHED)',
      "test_refusal_unreadable_subject_worktree",
      "posix"),
     # The opt-in that lets a removed record folder stand in no tree (StaleCwdRecordTests). Ignoring it leaves
@@ -774,6 +882,98 @@ MUTATIONS = [
      '            entry.get("locked_reason") or "", False) is not True):\n',
      "test_a_cut_short_finished_dead_host_tree_is_restored_by_the_next_end",
      "linux"),
+    ("cut-short restore: no marker is needed",
+     "sweep",
+     '    if not admin or not os.path.isfile(os.path.join(admin, REMOVAL_MARKER)):\n',
+     '    if not admin:\n',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: any dirty line is taken",
+     "sweep",
+     'not all(line.startswith((" D ", "??")) for line in dirty)',
+     'False',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: an untracked path stops it",
+     "sweep",
+     'line.startswith((" D ", "??"))',
+     'line.startswith(" D ")',
+     "test_a_confirmed_sweep_repairs_a_half_removed_tree_and_removes_it_with_no_archive"),
+    ("cut-short restore: no deletion is needed",
+     "sweep",
+     '\n'
+     '            or not any(line.startswith(" D ") for line in dirty)):',
+     '):',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a lock no longer stops it",
+     "sweep",
+     '    if locked is None or (locked and finish_gated_lock_verdict(\n',
+     '    if False and (locked and finish_gated_lock_verdict(\n',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: a live session no longer stops it",
+     "sweep",
+     '    if git_reads.worktree_live_session(path) is not False:\n'
+     '        return\n'
+     '    inside',
+     '    inside',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: a process inside no longer stops it",
+     "sweep",
+     '    if inside != []:\n'
+     '        return\n'
+     '    if full_sweep',
+     '    if full_sweep',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: an archive opt-out no longer stops it",
+     "sweep",
+     '_archive_opt_out(where, path)[0] or ',
+     '',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a hidden edit no longer stops it",
+     "sweep",
+     ' or _hidden_edit_keep(path)):',
+     '):',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: it runs before the other checks",
+     "sweep",
+     '    dirty_tree = bool(entry.get("archive_dirty") and dirty)\n',
+     '    dirty_tree = bool(entry.get("archive_dirty") and dirty)\n'
+     '    if dirty_tree and entry.get("restore_cut_short"):\n'
+     '        _restore_cut_short(where, entry, True)\n',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a preview writes back",
+     "sweep",
+     '    if confirm:  # `decide_worktree` uses it',
+     '    if True:  # `decide_worktree` uses it',
+     "test_a_preview_writes_nothing_back_into_a_half_removed_tree"),
+    ("cut-short restore: the second judging writes back again",
+     "sweep",
+     'dict(entry, restore_cut_short=False)',
+     'entry',
+     "test_a_write_back_that_fails_is_not_tried_again"),
+    ("cut-short restore: a refused remove keeps its marker",
+     "sweep",
+     '            _drop_marker_of_intact_tree(path, ',
+     '            (path, ',
+     "test_a_remove_git_refused_leaves_no_marker_so_a_later_deletion_is_archived"),
+    ("cut-short restore: the marker goes though files are gone",
+     "sweep",
+     ' or set(listed.stdout.split(b"\\0")) - before - {b""}:',
+     ':',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
+    ("cut-short restore: files missing before the remove count as its damage",
+     "sweep",
+     ' - before - ',
+     ' - ',
+     "test_a_remove_git_refused_leaves_no_marker_so_a_later_deletion_is_archived"),
+    ("cut-short restore: a failed after-read drops the marker",
+     "sweep",
+     '    if listed is None or listed.returncode != 0 or set(',
+     '    if listed is not None and set(',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
+    ("cut-short restore: a tree with no .git drops its marker",
+     "sweep",
+     '        return  # git would answer for the repository above this folder\n',
+     '        pass\n',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
     # `decide_listener`'s own three refusals, same shape as the branch/worktree refusals
     # above: each one is a keep this sweep must never lose, proven by mutating it out and
     # watching a REAL fixture listener (janitor/test_sweep.py's ListenerDecisionTests, a real
@@ -1106,8 +1306,8 @@ MUTATIONS = [
      'test_trash_folder_is_kept_for_uncommitted_work_beside_such_a_record'),
     ('build dirs trash failed read: a failed dirty read of a trash name reads as clean',
      'sweep',
-     '    if dirty is None or live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
-     '    if live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     '    if dirty is None:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
+     '    if False:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
      'test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none'),
 
     # The trash sweep's nested-repo walk (has_nested_git) and the status-line placement (_own_trash_lines).
@@ -1328,6 +1528,41 @@ MUTATIONS = [
      'kept = _strict_keep(where, path, float("inf") if attended else idle, batch, fast=True)',
      'kept = _strict_keep(where, path, idle, batch, fast=True)',
      "test_a_persons_run_removes_that_same_tree"),
+    ("fast push: the one push-state read is dropped",
+     "sweep",
+     'live = _live_remote_heads(root) if agents else None',
+     'live = None',
+     "test_fast_removes_an_idle_pushed_unmerged_agent_and_wf_tree"),
+    ("fast push: a failed read is treated as pushed",
+     "sweep",
+     'unpushed = None if live is None else _unpushed_among(root, [e["head"] for e in agents], live)',
+     'unpushed = set() if live is None else _unpushed_among(root, [e["head"] for e in agents], live) or set()',
+     "test_fast_keeps_and_says_unknown_when_ls_remote_fails"),
+    ("fast push: the agent-only scope widens to every linked tree",
+     "sweep",
+     'and e.get("locked_reason") is None and _is_agent_worktree(home, e["path"])]',
+     'and e.get("locked_reason") is None]',
+     "test_keeps_a_pushed_tree_whose_branch_is_not_in_main"),
+    ("fast push: the 4 hour floor is dropped",
+     "sweep",
+     'and (worktree_idle_seconds(e["path"]) or 0) >= AGENT_IDLE_SECONDS',
+     'and (worktree_idle_seconds(e["path"]) or 0) >= 0',
+     "test_fast_keeps_a_pushed_tree_idle_under_4h"),
+    ("fast push: HEAD is not compared with the commit the read proved",
+     "sweep",
+     'if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:',
+     'if False:',
+     "test_fast_keeps_a_tree_whose_head_moved_after_the_push_read"),
+    ("fast push: strays that were not scanned print as 0",
+     "sweep",
+     'result["strays_unscanned"] = True',
+     'result["strays_unscanned"] = False',
+     "test_fast_run_says_the_strays_were_not_scanned"),
+    ("fast: a fast run archives, so it pushes",
+     "sweep",
+     'archive_dirty = mode == "full" and',
+     'archive_dirty = mode in ("full", "fast") and',
+     "test_fast_keeps_a_locked_a_live_and_a_dirty_pushed_tree"),
     ("fast: a repository whose default branch is local only is swept",
      "sweep",
      '    if mode == "fast" and not base.startswith("origin/"):',
@@ -1335,7 +1570,7 @@ MUTATIONS = [
      "test_refuses_a_repository_whose_default_branch_is_local_only"),
     ("strict: an unreadable idle time reads as idle",
      "sweep",
-     '    if idle is None:\n        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n    if idle < STRICT',
+     '    if idle is None:\n        return _blind(path, NO_IDLE)\n    if idle < STRICT',
      '    if idle is None:\n        idle = 10 ** 9\n    if idle < STRICT',
      "test_strict_keeps_a_tree_whose_idle_time_cannot_be_read"),
     ("strict: the index mtime is ignored",
@@ -1609,7 +1844,7 @@ MUTATIONS = [
      "test_b_keeps_a_pushed_unmerged_tree_idle_under_4h"),
     ("agent rule: an unreadable idle time passes the 4 hour floor (idle_none_ok)",
      "sweep",
-     '    if kept["reason"] == "unreadable-subject":\n        return kept\n    if idle < AGENT_IDLE_SECONDS:',
+     '    if _is_blind(kept["reason"]):\n        return kept\n    if idle < AGENT_IDLE_SECONDS:',
      '    if idle is not None and idle < AGENT_IDLE_SECONDS:',
      "test_j_keeps_a_tree_whose_idle_time_cannot_be_read"),
     ("agent rule: an empty remote-tracking read no longer keeps (contains_empty_ok)",
@@ -1762,6 +1997,181 @@ MUTATIONS = [
      '    if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:\n',
      '    if False:\n',
      "test_commit_after_the_dirty_archive_keeps_the_detached_tree"),
+
+    # ---- the dead ref lock: each keep condition of hooks/git_reads.py, judged by hooks/test_git_reads.py ----
+    ('dead lock: a young lock is cleared',
+     'git_reads_locks',
+     ' or time.time() - info.st_mtime <= REF_LOCK_DEAD_SECONDS:',
+     ':',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: a lock that holds bytes is cleared',
+     'git_reads_locks',
+     'or info.st_size or time.time()',
+     'or time.time()',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: a link on the way is followed',
+     'git_reads_locks',
+     '            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_POINT:\n',
+     '            if False:\n',
+     'test_a_symlink_is_never_followed_to_clear_a_lock'),
+    ('dead lock: a lock outside refs/remotes is cleared',
+     'git_reads_locks',
+     'if parts[:2] != ["refs", "remotes"] or ".." in parts:',
+     'if ".." in parts:',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: an older live git of this clone does not keep it',
+     'git_reads_locks',
+     '            if _may_be_held(processes, [common, *checkouts], seen.st_mtime):\n',
+     '            if False:\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it'),
+    ('dead lock: an unread process list reads as no process',
+     'git_reads_locks',
+     '                processes = git_processes()\n',
+     '                processes = git_processes() or []\n',
+     'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ('dead lock: a bound stops the clears of one call',
+     'git_reads_locks',
+     '            if seen is None:\n',
+     '            if seen is None or len(tried) >= 8:\n',
+     'test_one_call_clears_every_dead_lock_and_tries_each_once'),
+    ('dead lock: a failed clear is tried again',
+     'git_reads_locks',
+     'None if path in tried else _dead_lock_stat(common, path)',
+     '_dead_lock_stat(common, path)',
+     'test_one_call_clears_every_dead_lock_and_tries_each_once'),
+    ("dead lock: the sweep's fetch skips the shared retry",
+     'sweep',
+     '    code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)\n',
+     '    code, said = once()\n',
+     'test_a_preview_and_a_confirm_run_clear_a_dead_ref_lock_and_name_it'),
+    ("dead lock: a lock that took the first one's place is removed",
+     'git_reads_locks',
+     ' or (now.st_ino, now.st_mtime_ns) != (seen.st_ino, seen.st_mtime_ns):',
+     ':',
+     'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ('dead lock: a git that names this clone by --git-dir does not keep it',
+     'git_reads_locks',
+     '            rows.append((named, start))\n',
+     '            pass\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it',
+     'posix'),
+    ('dead lock: a clone of another layout is cleared',
+     'git_reads_locks',
+     '        if not common or checkouts is None or os.path.basename(common) != ".git":\n'
+     '            return 0\n'
+     '        parent = _path_identity(os.path.dirname(common))\n'
+     '        if parent is None or parent not in map(_path_identity, checkouts):\n'
+     '            return 0\n',
+     '        if not common or checkouts is None:\n'
+     '            return 0\n',
+     'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ("dead lock: a clone whose .git's parent is no listed checkout is cleared",
+     'git_reads_locks',
+     '        if parent is None or parent not in map(_path_identity, checkouts):\n',
+     '        if parent is None:\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it'),
+    ('dirty tree: staged rows carry short shas, so no staged blob is found',
+     'sweep',
+     '"--raw", "--no-abbrev", "-z"',
+     '"--raw", "-z"',
+     'test_21a_staged_blob_survives_when_the_worktree_is_back_at_head',
+     'posix'),
+    ('dirty tree: the state tree starts from HEAD, not the index tree',
+     'sweep',
+     '["read-tree", index_tree]',
+     '["read-tree", "HEAD"]',
+     'test_21a_staged_blob_survives_when_the_worktree_is_back_at_head',
+     'posix'),
+    ('dirty tree: an intent-to-add path is left out of the state tree',
+     'sweep',
+     '        if omitted and _git_ok(',
+     '        if False and _git_ok(',
+     'test_21a_staged_blob_survives_when_the_worktree_is_back_at_head',
+     'posix'),
+    ("dirty tree: the pushed trees' secrets do not keep the tree",
+     'sweep',
+     '    code, why = _tree_leaks(path, head_commit, (tree, index_tree))\n',
+     '    code, why = "", ""\n',
+     'test_8_token_shaped_tracked_diff_keeps_its_tree',
+     'posix'),
+    ('dirty tree: the state tree is not scanned',
+     'sweep',
+     '    for tree in trees:\n',
+     '    for tree in trees[1:]:\n',
+     'test_8_token_shaped_tracked_diff_keeps_its_tree',
+     'posix'),
+    ('dirty tree: the index tree is not scanned',
+     'sweep',
+     '    for tree in trees:\n',
+     '    for tree in trees[:1]:\n',
+     'test_8_token_shaped_tracked_diff_keeps_its_tree',
+     'posix'),
+    ('dirty tree: a failed diff-tree reads as clean',
+     'sweep',
+     '"--no-renames", head, tree])\n        if listed is None:\n',
+     '"--no-renames", head, tree])\n        listed = listed or ""\n        if listed is None:\n',
+     'test_8_token_shaped_tracked_diff_keeps_its_tree',
+     'posix'),
+    ('old shape: the lines after a match are not compared',
+     'sweep',
+     'ARCHIVE_HELD_LINES_AFTER = 5  #',
+     'ARCHIVE_HELD_LINES_AFTER = 0  #',
+     'test_an_old_token_beside_an_edit_is_archived',
+     'posix'),
+    ('old shape: a value below its name is not new',
+     'sweep',
+     'and not ARCHIVE_VALUE_BELOW_RE.search(line)\n',
+     'and True\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
+    ('old shape: an unclosed triple quote is not new',
+     'sweep',
+     'judged[pair] = (not any(line.count(quote) % 2 for quote in (\'"""\', "\'\'\'"))\n',
+     'judged[pair] = (True\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
+    ('old shape: a private key is not always new',
+     'sweep',
+     'ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)',
+     'ARCHIVE_ALWAYS_NEW_SHAPES = ()',
+     'test_a_changed_private_key_body_keeps_the_tree',
+     'posix'),
+    ('old shape: an unread HEAD version reads as held',
+     'sweep',
+     '        return _token_kind(text, held_text(name))\n',
+     '        version = held_text(name)\n        return "" if version is None and name in in_head else _token_kind(text, version)\n',
+     'test_an_unreadable_head_version_keeps_the_tree',
+     'posix'),
+    ('old shape: the blob read follows git replace',
+     'sweep',
+     '["git", "--no-replace-objects", "-C", path, "cat-file", mode]',
+     '["git", "-C", path, "cat-file", mode]',
+     'test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree',
+     'posix'),
+    ('old shape: the HEAD listing follows git replace',
+     'sweep',
+     '["--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", head]',
+     '["ls-tree", "-r", "-z", "--full-tree", head]',
+     'test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree',
+     'posix'),
+    ('old shape: an untracked file is compared with HEAD',
+     'sweep',
+     'if not kind or not head or name in fresh:\n',
+     'if not kind or not head:\n',
+     'test_an_untracked_file_head_still_holds_keeps_the_tree',
+     'posix'),
+    ('old shape: CRLF does not read as LF',
+     'sweep',
+     'added_text, held = (text.replace("\\r\\n", "\\n") for text in (added_text, held))\n',
+     'pass\n',
+     'test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines',
+     'posix'),
+    ('old shape: a line pair is judged once a match',
+     'sweep',
+     '        if pair not in judged:\n',
+     '        if True:\n',
+     'test_old_matches_on_one_line_are_judged_once',
+     'posix'),
 ]
 
 
@@ -1818,6 +2228,17 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
         os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
         shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
 
+    # What hooks/test_git_reads.py reads beyond the above: itself, every merge module and the alarm files.
+    shutil.copy(os.path.join(REPO_ROOT, "hooks", "test_git_reads.py"), hooks_dir)
+    merge_dir = os.path.dirname(os.path.join(REPO_ROOT, "merge/merge.py"))  # the form lint/test_check_landed_dirs.py accepts
+    for name in sorted(os.listdir(merge_dir)):
+        if name.endswith(".py") and not name.startswith("test_"):
+            shutil.copy(os.path.join(merge_dir, name), os.path.join(scaffold, "merge"))
+    alarm = os.path.join(scaffold, "actions", "ci-alarm")  # merge/merge_host.py reads both on import
+    os.makedirs(alarm, exist_ok=True)
+    for rel in ("actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"):
+        shutil.copy(os.path.join(REPO_ROOT, rel), alarm)
+
     sweep_text = mutated_text if mutated_target == "sweep" else sources["sweep"]
     session_end_text = (
         mutated_text if mutated_target == "session_end_sweep" else sources["session_end_sweep"]
@@ -1825,7 +2246,8 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
 
     for name in sources:
         if is_guard_key(name):
-            text = mutated_text if mutated_target == name else sources[name]
+            mutant = mutated_target == name or (name == "git_reads" and mutated_target == LOCK_READS)
+            text = mutated_text if mutant else sources[name]
             with open(os.path.join(hooks_dir, name + ".py"), "w", encoding="utf-8",
                       newline="\n") as h:
                 h.write(text)

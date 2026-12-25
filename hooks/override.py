@@ -7,7 +7,7 @@ judge() in hooks/guard.py registers finds an act no override lifts (decision own
 
 An override is the file <config dir>/state/override/<session_id>.json, {"kind": "once"|"timed",
 "until": ISO-8601 UTC}. It covers the session that typed it, and the session that receives a relay whose quote equals one
-whole record the owner typed in the sender's chat (grant_relayed). state/ is frozen against Claude's
+whole record the owner typed in the sender's chat, carried by an open roadmap step (grant_relayed). state/ is frozen against Claude's
 writes, so a session cannot grant itself an override. It is valid only while now < until.
   once   `override`, or `override <reason>`: the next refused act, or 10 minutes. An agent's call
          never spends it. The reason, on one line, goes to guard.log.
@@ -125,6 +125,7 @@ override it was made for. The spent override file stays until a grant replaces i
 unreadable to a Windows racer mid-delete (CI, run 40303298492). grant() deletes markers older
 than CLAIM_KEEP.
 """
+import bisect
 import functools
 import glob
 import hashlib
@@ -137,15 +138,15 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 try:  # stdlib only: the one home of the machine-text tags, the model list and the config dir
-    from shared_names import (DESKTOP_CHECKIN_TOOLS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS, config_dir,
-                              relay_line_re)
-    NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES
+    from shared_names import (CHECKIN_TEXT_FIELDS, CLOUD_EVENT_HEADS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS,
+                              config_dir, relay_line_re)
+    NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES + CLOUD_EVENT_HEADS
 except ImportError:  # a missing or stale helper: the keyword grants still run, the plain ask and a relay grant nothing
     NOTICE_TAGS = ()
     PEER_FRAME_TAGS = ()
     relay_line_re = None
     MODEL_FAMILIES = ()
-    DESKTOP_CHECKIN_TOOLS = ()
+    CHECKIN_TEXT_FIELDS = {}
 
     def config_dir():  # a copy by need: an override file must stay readable while the helper lands late
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
@@ -167,14 +168,31 @@ MODEL_WORD = re.compile(r"(?<![A-Za-z])(%s)(?![A-Za-z])" % _FAMILIES, re.I)  # a
 END_WORD = re.compile(r"(?:no\s+(%s)|(%s)\s+off)\s*[.!]?" % (_FAMILIES, _FAMILIES), re.I)
 # A reply Claude wrote that he pasted back: the marker comment of a numbered reply and each line that starts with `>`.
 REPLY_QUOTES = re.compile(r"<!--\s*reply\b[^>]*-->|^[ \t]*>.*$", re.I | re.M)
-PASTED = r"<pasted_content\b[^>]*>.*?</pasted_content>|<pasted_content\b.*"  # an unclosed block runs to the end
-# One block per tag name in NOTICE_TAGS, so the lists stay the one home; an unclosed block, or a bracket line, runs
-# to the end.
-MACHINE_BLOCKS = "|".join(
-    [r"<{0}[\s>].*?(?:</{0}>|$)".format(name)
-     for name in sorted({m for tag in NOTICE_TAGS for m in re.findall(r"<([\w-]+)", tag)})]
-    + [re.escape(tag) + ".*" for tag in NOTICE_TAGS if not tag.startswith("<")])
-BLOCKS = re.compile(PASTED + "|" + MACHINE_BLOCKS, re.I | re.S)
+
+
+def _frame_heads(tags):
+    """{tag name: the pattern of what must follow it for the tag to open a frame} for the names in `tags` (NOTICE_TAGS), so the
+    lists in shared_names stay the one home: any blank or `>` for a name that a list holds bare, else each listed ending
+    (`<event source=...>` needs a blank, so `<event>` is none; `<channel source=` needs that attribute)."""
+    ends = {}
+    for name, end in (hit for tag in tags for hit in re.findall(r"<([\w-]+)([^\w-].*)", tag, re.S)):
+        ends.setdefault(name, set()).add(end)
+    return {name: r"(?=[\s>])" if ">" in found else "(?=%s)" % "|".join(sorted({re.sub(r"^\s", r"\\s", end) for end in found}))
+            for name, found in ends.items()}
+
+
+FRAME_NAMES = _frame_heads(NOTICE_TAGS)
+# Where a block may open: a pasted block's tag, a frame's tag (its group is the name), or a bracket line.
+BLOCK_OPEN = re.compile("|".join(
+    [r"(?P<pasted><pasted_content\b)",
+     r"<(?:%s)" % ("|".join("(?P<f%d>%s)%s" % (n, re.escape(name), FRAME_NAMES[name])
+                            for n, name in enumerate(sorted(FRAME_NAMES))) or "(?!)")]
+    + [re.escape(tag) for tag in NOTICE_TAGS if not tag.startswith("<")]), re.I)
+BLOCK_CLOSE = re.compile(r"</(%s)\s*>" % ("|".join(re.escape(name) for name in sorted(FRAME_NAMES)) or "(?!)"), re.I)
+PASTE, TYPED, QUOTED = "pasted_content", "typed", "quoted"  # the paste tag's name, and two readings of _strip_blocks
+PASTE_CLOSE = re.compile(r"</pasted_content>", re.I)
+LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"  # where str.splitlines, which _keyword_line reads lines with, ends a line
+ZERO_WIDTH = "\ufeff\u200b\u200c\u200d\u2060"  # characters with no width: read as blanks ahead of a tag
 OPUS_ASK_SOURCES = (None, "user")  # the payload `source` values a plain ask may carry: absent, null or the owner
 ROLE_WORDS = re.compile(r"[A-Za-z][\w\u2019'-]*")
 NEGATIONS = {"not", "no", "never", "except", "without", "dont", "don't", "don\u2019t",
@@ -254,7 +272,8 @@ HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))  # where the hook script
 SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind, and its folder under state/override/
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
 # The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
-SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+FROZEN_RULE = "frozen-path"  # its refusal is lifted only by a grant scoped to it that the owner typed in the session (_take_override)
+SERVICE_NEVER = ("frozen-path", "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
                  "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
                  "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
                  "agent-handoff-brief",
@@ -315,6 +334,9 @@ def _length_end(at, number, unit):
     return at + (timedelta(hours=number) if unit and unit.lower() == "h" else timedelta(minutes=number))
 
 
+_relaying = False  # True while the words of a relay or of a `system` source are granted: the file then says that he did not type them here
+
+
 def _write_override(session_id, path, kind, until, rule=None):
     """Write the session's override file whole: the one home of its shape, for the keyword grant and the plain ask.
     Clears old claim markers first. With `rule` the grant is scoped: the file kind is ONCE_RULE or TIMED_RULE with a `rule`
@@ -325,6 +347,8 @@ def _write_override(session_id, path, kind, until, rule=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     _sweep_claims(os.path.dirname(path))
     body = {"kind": kind, "id": uuid.uuid4().hex}  # the id gives each override its own claim marker
+    if _relaying:
+        body["untyped"] = True
     if kind == SERVICE_KIND:
         body.update(name=rule, **({"session": session_id} if session_id else {}))
         _write(path, body)
@@ -470,9 +494,80 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
     return result
 
 
-def _strip_blocks(prompt):
-    """The prompt with each pasted or machine-tag block replaced by a marker: that text is not the owner's words."""
-    return BLOCKS.sub("[pasted text]", prompt)
+def _strip_blocks(prompt, marker="[pasted text]"):
+    """The prompt with each pasted or machine-tag block replaced by `marker`: that text is not the owner's words. A body may hold
+    any tag, so one text can have several readings. The scan keeps each reading that is still possible, and hides a stretch when
+    one of them puts it inside a block.
+    A frame opens at a tag that opens a line or follows a frame's closing tag, or at a bracket line. Inside it, each closing tag of
+    its name is its end or its text; it is text only when a later one is the end. A frame with no closing tag runs to the end.
+    A paste ends at its next closing tag, or runs to the end. Only a paste tag with attributes that opens a line is surely a
+    paste. Read as text, it opens the way only for a frame that has a closing tag: a paste may quote an unclosed frame.
+    A tag inside a sentence, a bare paste tag too, is a mention: it hides the text up to the last closing tag of its name ahead of
+    the next frame or paste, and nothing when there is none.
+    Limits: a frame that lost its own closing tag, with one in its body or in a later frame's, reads as a closed frame and then
+    the owner's words. So does a frame that opens inside a line. Cost: linear in the prompt's length."""
+    opens = list(BLOCK_OPEN.finditer(prompt))
+    if not opens:
+        return prompt
+    closes, close_ends = {PASTE: [hit.span() for hit in PASTE_CLOSE.finditer(prompt)]}, set()  # per name, its closing tags
+    for hit in BLOCK_CLOSE.finditer(prompt):
+        closes.setdefault(hit.group(1).lower(), []).append(hit.span())
+        close_ends.add(hit.end())
+
+    def leads(start):
+        """True when the tag at `start` opens a line or follows a frame's closing tag, past blanks."""
+        while start and prompt[start - 1] not in LINE_BREAKS and (prompt[start - 1].isspace() or prompt[start - 1] in ZERO_WIDTH):
+            start -= 1
+        return start == 0 or prompt[start - 1] in LINE_BREAKS or start in close_ends
+
+    # The tags in order, as (start, end, kind, name). A mention's end is where the text it hides ends.
+    tags, ahead = [], len(prompt)  # `ahead` is the start of the next frame or paste
+    for hit in reversed(opens):
+        start, lead, paste = hit.start(), leads(hit.start()), bool(hit.group("pasted"))
+        attributes = prompt[hit.end():hit.end() + 1].isspace()
+        name = PASTE if paste else hit.group(hit.lastgroup).lower() if hit.lastgroup else ""  # "" is a bracket line
+        spans = closes.get(name, [])
+        if lead or (paste and attributes):
+            tags.append((start, hit.end(), "frame" if not paste else "paste" if lead and attributes else "maybe paste", name))
+            ahead = start
+        else:
+            at = bisect.bisect_left(spans, (ahead,)) - 1
+            if at >= 0 and spans[at][0] > start:
+                tags.append((start, spans[at][1], "mention", name))
+    tags += [(start, end, "close", name) for name, spans in closes.items() for start, end in spans]
+    tags.sort()
+    last_close = {name: spans[-1][0] for name, spans in closes.items() if spans}
+    # A reading is TYPED (outside every block), QUOTED (the same, had a sure paste been text), or (name, owes): inside that
+    # block, where `owes` says that it stands only while a closing tag of its name is still to come.
+    out, done, readings, mention = [], 0, {TYPED}, 0
+    for start, end, kind, name in tags:
+        if start < mention and kind == "close":  # the text of a mention, which reaches no frame and no paste
+            continue
+        inside = any(type(reading) is tuple for reading in readings)
+        if kind == "mention":
+            if not inside and start >= mention:
+                out += [prompt[done:start], marker]
+                done = mention = end
+            continue
+        if kind == "close":
+            held = {reading for reading in readings if type(reading) is tuple and reading[0] == name}
+            if not held:
+                continue
+            readings = (readings - held) | {TYPED}
+            if name != PASTE and last_close[name] > start:
+                readings.add((name, True))
+        else:
+            if TYPED in readings:
+                readings = readings - {TYPED} | {(name, False)} | (
+                    {QUOTED} if kind == "paste" else {TYPED} if kind == "maybe paste" else set())
+            if QUOTED in readings and kind == "frame" and last_close.get(name, -1) > start:
+                readings = readings - {QUOTED} | {(name, True)}
+        now_inside = any(type(reading) is tuple for reading in readings)
+        if now_inside and not inside:
+            out += [prompt[done:start], marker]
+        if inside or now_inside:
+            done = end if not now_inside else len(prompt)
+    return "".join(out) + prompt[done:]
 
 
 def model_mentions(text, family):
@@ -606,16 +701,16 @@ def _text_of(rec):
 
 
 def _typed(prompt):
-    """The prompt less the app blocks at its start (lint/_transcript.py strip_app_notes): the desktop app puts a block, or
-    a chain of blocks one newline apart, ahead of the owner's typed words, and those words are the owner's as if no app block
-    were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
+    """The prompt less the app blocks at its start (lint/_transcript.py typed_after_notes, which strips none when the rest holds a
+    block's closing tag): the desktop app puts a block, or a chain of blocks one newline apart, ahead of the owner's typed
+    words, and those words are the owner's as if no app block were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
     a peer message) is no typed word: it stays, and the callers' notice checks refuse it.
     The prompt as given when it is no string or the helper cannot load: a plain `override 15m` still grants."""
     if not isinstance(prompt, str):
         return prompt
     try:
-        return _transcript_module().strip_app_notes(prompt, FIRED_TASK)
-    except ImportError:
+        return _transcript_module().typed_after_notes(prompt, FIRED_TASK)
+    except (ImportError, AttributeError):  # a missing or older helper
         return prompt
 
 
@@ -625,11 +720,12 @@ def _tail_prompts(transcript):
     return _tail_scan(transcript)[0]
 
 
-def _tail_scan(transcript, titles=None):
+def _tail_scan(transcript, titles=None, checkins=None):
     """(_tail_prompts' list, offset of the last user or assistant record in the same tail, or None). One open and one read
     give both: a caller that must know whether a conversation record follows a prompt's record (hooks/local_time.py
     is_harness_prompt) needs no second read. Attachment, queue-operation and hook records are not conversation records.
-    A `titles` list takes each custom title of the same tail, oldest first (hooks/title_status.py)."""
+    A `titles` list takes each custom title of the same tail, oldest first (hooks/title_status.py). A `checkins` list
+    takes the text of each check-in that the same tail sets (_checkin_texts)."""
     if not isinstance(transcript, str):  # no transcript_path in the payload; an int would open a descriptor
         return [], None
     try:
@@ -651,6 +747,8 @@ def _tail_scan(transcript, titles=None):
                 last = at
             if _text_of(rec) is not None:
                 found.append((at, rec))
+            if checkins is not None:
+                checkins.extend(_checkin_texts(rec))
             if titles is not None:
                 import title_status  # the one home of the records that set a title
                 title = title_status.title_in(rec)
@@ -805,14 +903,33 @@ def _logged(judge, session_id):
     return functools.partial(judge, log_as=(JUDGE_LABEL, session_id)) if takes else judge
 
 
+def _checkin_texts(rec):
+    """The text, whitespace folded, of each check-in that the assistant record `rec` sets (CHECKIN_TEXT_FIELDS)."""
+    message = rec.get("message") if rec.get("type") == "assistant" else None
+    content = message.get("content") if isinstance(message, dict) else None
+    for block in content if isinstance(content, list) else ():
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            field = CHECKIN_TEXT_FIELDS.get(block.get("name"))
+            given = block.get("input")
+            said = given.get(field) if field and isinstance(given, dict) else None
+            if isinstance(said, str):
+                yield " ".join(said.split())
+
+
+def is_checkin_text(prompt, texts):
+    """True when the prompt, whitespace folded and at least SCHEDULED_MIN long, equals one of `texts` (_checkin_texts)."""
+    text = " ".join(_typed(prompt).split())
+    return len(text) >= SCHEDULED_MIN and text in texts
+
+
 def session_wrote(prompt, transcript):
     """True when the prompt is words a session or the harness wrote, never the owner's typed turn: it grants nothing. The
     prompt's own transcript record is not on disk when the hook runs (measured, Claude Code 2.1.345), and the payload holds
     no source, so the record's isMeta, promptSource and wakeupSource cannot decide. What is on disk is the text the session
-    scheduled: the `prompt` of an earlier CronCreate or ScheduleWakeup call (DESKTOP_CHECKIN_TOOLS), which a fire hands back
-    unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
+    scheduled: the text of an earlier CronCreate, ScheduleWakeup or send_later call (CHECKIN_TEXT_FIELDS), which a fire
+    is assumed to hand back unchanged (not measured). Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
     env is unmeasured); (2) a child session's header or the loop frame (SESSION_TEXT_FRAME); (3) a prompt, whitespace
-    folded, at least SCHEDULED_MIN long, that equals one such `prompt`. Test 3 reads the transcript backward through
+    folded, at least SCHEDULED_MIN long, that equals one such text. Test 3 reads the transcript backward through
     _records_backward, which parses only a line that names one of those tools, and stops at the first match: it reaches a
     check-in set long before (a bound of the last MiB missed 9 of 100 in a count over 250 transcripts). Unknown (no path, an
     unreadable file, no match) is False: the owner's words are not refused for a read that could not run."""
@@ -823,18 +940,10 @@ def session_wrote(prompt, transcript):
     text = " ".join(_typed(prompt).split())
     if SESSION_TEXT_FRAME.match(text):
         return True
-    if len(text) < SCHEDULED_MIN or not DESKTOP_CHECKIN_TOOLS:
+    if len(text) < SCHEDULED_MIN or not CHECKIN_TEXT_FIELDS:
         return False
-    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in DESKTOP_CHECKIN_TOOLS))
-    for rec in _records_backward(transcript, only=named):
-        content = (rec.get("message") or {}).get("content") if rec.get("type") == "assistant" else None
-        for block in content if isinstance(content, list) else ():
-            sent = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" \
-                and block.get("name") in DESKTOP_CHECKIN_TOOLS else None
-            said = sent.get("prompt") if isinstance(sent, dict) else None
-            if isinstance(said, str) and " ".join(said.split()) == text:
-                return True
-    return False
+    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in CHECKIN_TEXT_FIELDS))
+    return any(is_checkin_text(prompt, _checkin_texts(rec)) for rec in _records_backward(transcript, only=named))
 
 
 def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
@@ -980,7 +1089,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
 # `override`, `override <n>[m|h]`, `override off`, or `override: <reason>`.
 FENCED = re.compile(r"```.*?```|```.*|~~~.*?~~~|~~~.*", re.S)
 INDENTED = re.compile(r"(?: {4}|\t)")  # markdown's code block: a line that starts with 4 spaces or a tab
-KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?))?", re.I)
+KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?)|\s+[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?:\s+\d+[mh]?)?)?", re.I)
+NAMED_ASK = re.compile(r"\boverride\s+([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)(?![\w-])", re.I)  # the rule a plain ask names
 
 
 def _keyword_line(prompt, pattern=KEYWORD_LINE):
@@ -990,7 +1100,7 @@ def _keyword_line(prompt, pattern=KEYWORD_LINE):
     line, so it never grants."""
     if not isinstance(prompt, str):
         return None
-    for line in FENCED.sub("\n", BLOCKS.sub("\n", prompt)).splitlines():
+    for line in FENCED.sub("\n", _strip_blocks(prompt, "\n")).splitlines():
         if not INDENTED.match(line) and pattern.fullmatch(line.strip()):
             return line.strip()
     return None
@@ -1030,6 +1140,13 @@ def _grant_first_word(session_id, prompt, at, defer=True, source=None, transcrip
     path = _path(session_id)
     if not said or path is None or source not in FIRST_WORD_SOURCES or session_wrote(prompt, transcript):
         return None  # a check-in whose text starts with `override` is the session's own words (session_wrote)
+    global _relaying
+    if source == "system" and not _relaying:  # not known to be his typed words: the grant is marked, as a relay's is
+        _relaying = True
+        try:
+            return _grant_first_word(session_id, prompt, at, defer, source, transcript)
+        finally:
+            _relaying = False
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
     if not word and WORD.fullmatch(reason.split(" ")[0]):
@@ -1139,6 +1256,11 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
         said_yes = False
     if not said_yes or (length is None and keyword):
         return main()
+    named = NAMED_ASK.search(_outside_code(gated[0]))
+    rule = named and (_recent_refusal(session_id, at, named.group(1), None) or _known_rule(named.group(1)))
+    if rule:  # the words name one rule, so the grant is for that rule alone and never a blanket one
+        return _write_override(session_id, path, "once" if length is None else "timed",
+                               at + ONCE_WINDOW if length is None else _length_end(at, *length), rule)
     if length is None:
         done = _write_once(session_id, path, at)
         _log_reason(session_id, " ".join(gated[0].split()), at)  # the keyword once logs its reason the same way
@@ -1150,8 +1272,15 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
 #
 # A relay (decision owner-override, ruling own-relayed-override-checked-quote, owner 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17
 # pick "Whole-record quote") is a peer message that opens with a peer frame and holds one RELAY_LINE. Its words count only when
-# they equal ONE WHOLE record the owner typed in the sender's chat. Everything else fails closed: an unknown read, a cloud
-# session that receives, two chat files for one id, a record the quote only cuts, a record already used once. There is no clock or age limit.
+# they equal ONE WHOLE record the owner typed in the sender's chat, and a roadmap step carries them as a relayed yes (ruling
+# own-relayed-yes-lasts-until-step-closes, owner 01:27 CST Dec 24, 2026): the yes counts while that step and its PR are open.
+# Everything else fails closed: an unknown read, a cloud session that receives, two chat files for one id, a record the quote
+# only cuts. There is no clock or age limit.
+RELAY_NO_STEP, RELAY_CLOSED = "relay-no-step", "relay-closed"
+RELAY_FIELD = "relayed_yes"  # the step's list of {"words", "by"}, written by triage (skill roadmap, "Lane and grants")
+STEP_OPEN = ("open", "ready", "todo", "doing", "blocked")  # the step statuses a relayed yes counts under, any case
+STEP_CLOSED = ("done", "dropped", "folded")  # the ones that end it; any other status is unknown and grants nothing
+RELAY_REFUSED_KEY = "declined"  # a key file's text once a judge said no to its record; a step id is never this
 RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
 RELAY_SCHEDULED = "relay-scheduled"  # the prompt is text a session scheduled or the harness wrote (session_wrote)
@@ -1160,7 +1289,7 @@ RELAY_SELF = "relay-self"  # the sender's chats hold the receiving session's own
 RELAY_DECLINED = "relay-declined"  # the grants took the matched words and granted nothing (a judge no, an unreadable ask)
 RELAY_SOURCE = OPUS_ASK_SOURCES[1]  # the `source` the matched words carry into the grant chain: "user", what the owner's own typed turn carries
 RELAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")  # a desktop session's or a chat's id as a file name: no separator, no dot
-RELAY_KEY_FOLDER = ("state", "relay")  # the spend-once keys, one file per matched record
+RELAY_KEY_FOLDER = ("state", "relay")  # one file per matched record: the step it is bound to, or RELAY_REFUSED_KEY
 DESKTOP_PREFIX = "local_"  # a desktop session's id in a peer frame's `from`, ahead of its uuid
 
 
@@ -1223,7 +1352,7 @@ def transcript_for(chat_id):
 
 
 def _record_key(chat_id, rec):
-    """The spend-once key of one owner record: its chat id and its own uuid, else a digest of the record's text."""
+    """The key of one owner record: its chat id and its own uuid, else a digest of the record's text."""
     ident = rec.get("uuid") if isinstance(rec.get("uuid"), str) else json.dumps(rec, sort_keys=True)
     return hashlib.sha256(("%s|%s" % (chat_id, ident)).encode("utf-8", "replace")).hexdigest()[:40]
 
@@ -1247,7 +1376,7 @@ def _whole_records(chat_id, wanted):
             return None, "a chat of the sender cannot be opened"
         for rec in _records_backward(path, only=USER_LINE):
             text = _owner_text(rec, typed=True)
-            if text is None or BLOCKS.search(text) or FENCED.search(text):
+            if text is None or _strip_blocks(text) != text or FENCED.search(text):
                 continue
             key = _record_key(chat_id, rec)
             if " ".join(text.split()) == wanted and key not in seen:
@@ -1263,26 +1392,91 @@ def _relay_refused(session_id, decision, why):
     return None
 
 
-def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None):
+def _relay_pr_state(repo, number, folder=None):
+    """'open', 'merged' or 'closed' for a step's PR: stall_watch.pr_state, the one `gh api` read of it. Raises when unknown."""
+    import stall_watch  # lazy: only a relay that a step with a PR carries reads GitHub
+    return stall_watch.pr_state(repo, number, folder)
+
+
+def _relay_steps(cwd, wanted):
+    """({slug: record} of the steps whose RELAY_FIELD holds `wanted` whole (whitespace folded, case kept), None), or
+    (None, why) when the steps cannot be read. The steps are those of `cwd`'s repo at the local ref of origin's record
+    branch, never fetched (ruled_store.step_records), so a step closed since the last fetch still reads open."""
+    if not isinstance(cwd, str) or not cwd:
+        return None, "the prompt names no folder to read the roadmap steps from"
+    from guard_core import lint_dir  # lazy: only a matched relay needs the step reader
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import ruled_store
+    records, state, bad = ruled_store.step_records(cwd)
+    if state != "ok":
+        return None, "the roadmap steps cannot be read (%s)" % state
+    carry = {}
+    for slug, step in records.items():
+        entries = step.get(RELAY_FIELD)
+        if isinstance(entries, list) and any(isinstance(entry, dict) and isinstance(entry.get("words"), str)
+                                             and " ".join(entry["words"].split()) == wanted for entry in entries):
+            carry[slug] = step
+    if not carry and bad:
+        return None, "a roadmap step file cannot be read"
+    return carry, None
+
+
+def _relay_step_live(step, cwd):
+    """(None, "") while `step` and its PR are open, else (RELAY_CLOSED or RELAY_UNREAD, why). A step with no `pr` has no PR
+    to end it. A PR is read from GitHub at each use: one `gh api` call."""
+    status = step.get("status")
+    if not isinstance(status, str):
+        return RELAY_UNREAD, "the step names no status"
+    if status.lower() in STEP_CLOSED:
+        return RELAY_CLOSED, "the step that carries these words is %s" % status
+    if status.lower() not in STEP_OPEN:
+        return RELAY_UNREAD, "the step's status %s is not a known one" % status
+    number = step.get("pr")
+    if number in (None, ""):
+        return None, ""
+    try:
+        state = _relay_pr_state(step.get("repo") or None, str(number).removeprefix("#"), cwd)
+    except Exception as exc:
+        return RELAY_UNREAD, "the step's PR cannot be read (%s)" % " ".join(str(exc).split())
+    if state != "open":
+        return RELAY_CLOSED, "the PR of the step that carries these words is %s" % state
+    return None, ""
+
+
+def _is_end_word(words):
+    """True when `words`, the owner's whole record, is one plain line that ends a grant: `override off`, `no <model>` or
+    `<model> off`. Any other form (two lines, a reply marker, a quote line) takes the step route, since `grant` can read a
+    bare `override` line out of it and start one."""
+    said = words.strip()
+    return "\n" not in said and bool(END_WORD.fullmatch(said) or " ".join(said.lower().split()) == "override off")
+
+
+def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None, cwd=None):
     """A relayed override or held model (decision owner-override). The prompt opens with a peer frame and holds one RELAY_LINE
     (shared_names): `Grant: "<words>" (owner, <time>) covers <act>`, alone on its line. The act text and the time are never
     read. The sender is the frame's own `from="local_<uuid>"`, never text the relayer typed. A `from="uds:..."` frame (a
     socket peer, whose `from-session` is text the relayer chose) names no desktop record, so it is RELAY_UNREAD: no live
     desktop frame is measured to carry anything but `local_<uuid>`. The words count when they equal one whole record the
-    owner typed in the sender's chat or one of its prior chats (desktop_chats, _chat_files, _whole_records). Then they go
-    to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
+    owner typed in the sender's chat or one of its prior chats (desktop_chats, _chat_files, _whole_records), and a roadmap
+    step of `cwd`'s repo carries them in RELAY_FIELD (_relay_steps) while that step and its PR are open (_relay_step_live).
+    The first use binds the record to that step, so no other step revives it; while the step stays open the record counts
+    any number of times. An end word (_is_end_word) skips the step and the key. Then they go to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
     session id and no transcript: that is the whole route. No in service or brake line goes this way, and a refusal no
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
     Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
-    sender or chat not found, an unreadable copy of a chat, a key store that cannot be written, a grant whose write failed).
+    sender or chat not found, an unreadable copy of a chat, a step or PR that cannot be read, a key store that cannot be read
+    or written, a grant whose write failed). RELAY_NO_STEP: no step carries the words. RELAY_CLOSED: the step or its PR is closed.
     RELAY_SELF: the sender's chats hold the receiving session's own id. RELAY_UNREAD's line says which cause, one reason each.
-    RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: every matching record was used once before.
+    RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: a judge said no to every matching record.
     RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiving session's `transcript` and each chat of the
     sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
-    quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The use is
-    spent before the grant, as a file in state/relay/, and stays spent on a judge no or a judge error, so the same record
-    cannot be asked again; it is given back only when the grant itself raised (a read or write failed). Every chat of the
-    sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame."""
+    quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The binding is
+    written before the grant, as a file in state/relay/; a judge no or a judge error marks it refused, so the same record
+    cannot be asked again; a new binding is removed when the grant itself raised (a read or write failed). Every chat of the
+    sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame; for a matched
+    record, the two git starts of the step read and one `gh api` call for each step tried that has a PR."""
     if relay_line_re is None or not PEER_FRAME_TAGS or _path(session_id) is None or not isinstance(prompt, str):
         return None
     text = _typed(prompt).lstrip()
@@ -1318,33 +1512,77 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     chat_records = [(chat_id, records) for chat_id, records, _ in chat_reads]
     if any(session_wrote(prompt, path) for path in [transcript] + [path for chat_id in chats for path in _chat_files(chat_id)[0] or ()]):
         return _relay_refused(session_id, RELAY_SCHEDULED, "the prompt is text a session scheduled or the harness wrote")
-    spent = False
-    for chat_id, records in chat_records:
-        for key, words in records:
-            folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
-            keyfile = os.path.join(folder, key + ".key")
+    matched = [(key, words) for chat_id, records in chat_records for key, words in records]
+    if not matched:
+        return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
+    if _is_end_word(matched[0][1]):  # ending a grant is no yes: it needs no step, and may be relayed again
+        try:
+            return grant(session_id, matched[0][1], at, transcript=None, source=RELAY_SOURCE)  # never a judge, which could grant
+        except Exception as exc:
+            return _relay_refused(session_id, RELAY_UNREAD, "the grant could not end (%s)" % " ".join(str(exc).split()))
+    steps, why = _relay_steps(cwd, wanted)
+    if steps is None:
+        return _relay_refused(session_id, RELAY_UNREAD, why)
+    if not steps:
+        return _relay_refused(session_id, RELAY_NO_STEP, "no roadmap step carries these words as a relayed yes")
+    folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
+    refusal = (RELAY_SPENT, "a judge said no to that record of the owner already")
+    live = {}
+    for key, words in matched:
+        keyfile = os.path.join(folder, key + ".key")
+        try:
+            with open(keyfile, encoding="utf-8") as handle:
+                bound = handle.read()
+        except FileNotFoundError:
+            bound = None
+        except (OSError, ValueError):
+            return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be read")
+        if bound in ("", RELAY_REFUSED_KEY):  # an empty file is a use written before steps bound a record
+            continue
+        if bound is not None and bound not in steps:
+            refusal = (RELAY_NO_STEP, "the step this record is bound to no longer carries these words")
+            continue
+        chosen = None
+        for slug in [bound] if bound is not None else sorted(steps):
+            if slug not in live:
+                live[slug] = _relay_step_live(steps[slug], cwd)
+            if live[slug][0] is None:
+                chosen = slug
+                break
+            refusal = live[slug]
+        if chosen is None:
+            continue
+        if bound is None:
             try:
                 os.makedirs(folder, exist_ok=True)
-                os.close(os.open(keyfile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            except FileExistsError:
-                spent = True
-                continue
-            except OSError:
-                return _relay_refused(session_id, RELAY_UNREAD, "the spend-once key store cannot be written")
-            try:
-                result = _relay_chain(session_id, words, at, judge, scope_judge)
-            except Exception as exc:  # a read or write of the grant failed: nothing was granted, so the record is not used up
+                with open(keyfile, "x", encoding="utf-8") as handle:
+                    handle.write(chosen)
+            except OSError:  # a racing relay of the same record wrote it first, or the store cannot be written
+                return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be written")
+        try:
+            result = _relay_chain(session_id, words, at, judge, scope_judge)
+        except Exception as exc:  # a read or write of the grant failed: nothing was granted, so a new binding is undone
+            if bound is None:
                 try:
                     os.remove(keyfile)
                 except OSError:
                     pass
-                return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
-            if result is None:  # a judge no or error that ended no hold: the record stays spent
-                return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
-            return result
-    if spent:
-        return _relay_refused(session_id, RELAY_SPENT, "that record of the owner was used once already")
-    return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
+            return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
+        if result is None and bound is not None:  # it granted before: a later judge no or error keeps the binding
+            return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
+        if result is None:  # a judge no or error that ended no hold: the record is never asked again
+            try:
+                _write_text(keyfile, RELAY_REFUSED_KEY)
+            except OSError:
+                return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be written")
+            return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
+        return result
+    return _relay_refused(session_id, *refusal)
+
+
+def _write_text(path, text):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def _cloud():
@@ -1354,10 +1592,15 @@ def _cloud():
 
 def _relay_chain(session_id, words, at, judge, scope_judge):
     """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn. An
-    exception goes to the caller, which gives the use back."""
-    return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
-            or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
-            or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
+    exception goes to the caller, which removes a new binding."""
+    global _relaying
+    _relaying = True
+    try:
+        return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
+                or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
+                or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
+    finally:
+        _relaying = False
 
 
 def _service_folder():
@@ -1982,7 +2225,8 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
     """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
     be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
     (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
-    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant."""
+    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant.
+    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other)."""
     path = _path(session_id)
     if path is None:
         return None
@@ -1994,7 +2238,9 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
         return None
     if scope is not None and (rule is None or rule.lower() != scope.lower()):
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
-    if scoped_only and scope is None:
+    if (scoped_only or rule == FROZEN_RULE) and scope is None:
+        return None
+    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):
         return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED

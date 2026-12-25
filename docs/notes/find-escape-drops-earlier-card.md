@@ -1,0 +1,1 @@
+- find-escape-drops-earlier-card: On the waiting page, Escape in the Find box returns to the card he went to in that search. With a Step or Repo filter also on, it does not hold a card he went to before the search began. Source: review of #5676, the small page faults, round 2, read not run. Seen: 2026-12-24 x1

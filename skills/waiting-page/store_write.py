@@ -14,16 +14,19 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 page-moves-off-claude-artifacts, "Capture"). It and uncapture() are the only paths that write `answers/` or an ask, or
 delete an ask; no flag here reaches either.
 
-The command line also runs the checks that protect the owner's questions, on its item writes (judge_questions): once
-per batch, after the lease check and before the push loop, never on a captured mail. A design entry that a write of
+The command line also runs the checks that protect the owner's questions, on its item writes, and the review of its
+replies, on its item and ask writes (judge_questions): once per batch, after the lease check and before the push loop,
+never on a captured mail. A design entry that a write of
 `designs` or `options` leaves on an item names `file` and `commit`, a full id that an origin ref holds with the file in it.
 The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
 allow the write and print a note.
-Before the review, a batch that writes a question is applied to the branch tip with no push (batch_commit), so a refusal
-the tip already shows makes no model call and spends no grant.
-The last of them is the item-question review (review_questions): the question reviewer's one model call on the items the
-batch writes a question on, never the reply review. A judge that fails refuses the question with the judge alert, unless
-its text holds an `Unvetted:` line. An owner override of the rule lifts one refusal. The call can take most of a command
+Before the review, a batch that writes a question or a reply is applied to the branch tip with no push (batch_commit), so
+a refusal the tip already shows makes no model call and spends no grant.
+The last of them is the review (review_batch): one model call, by hooks/call_judge.py's review_page_writes, on the items
+the batch writes a question on and on the replies it writes to items and asks. A reply to an ask is judged with the ask's
+`text` at --tip; an ask with no text is judged without it. A reply rule that cannot be read leaves the replies unjudged,
+with a line on stderr. A judge that fails refuses a question with the judge alert, unless its text holds an `Unvetted:`
+line, and passes a batch of replies alone. An owner override of the refusing rule lifts one refusal. The call can take most of a command
 hook's time limit, so the caller gives the command a longer shell timeout. A one-act grant that lifted a refusal is
 given back when the write is then refused (a push that fails or loses, or a doc another writer changed), so it lifts the
 next try within its own window.
@@ -39,10 +42,14 @@ lease, tip, changed, missing, match, view, collision, push, and the rule name of
 item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
 refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
-rule name (question-judge, or the past-ruling rule of hooks/question_form.py).
+rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
 
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
+
+After a push, a session's write and a captured mail print what is left to pass on for the docs they touched (pass_on):
+`notify-step-lane`, `answer-undelivered` and `answer-needs-reply` as stale_pages.py --unread prints them, the step files
+read at the pushed commit. `unknown:` says what was not judged, `note:` that the commit holds no step file; the write stands.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
@@ -53,8 +60,11 @@ An item write reads one transcript when it sets options. One that sets designs o
 --tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
 at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
 that is removed.
-A batch that writes a question also costs the search of the repo's ruling records, which starts git, and at most one model
-call (one `claude` process), once however often the push is retried, with its guard.log line. A refusal or a lift adds one.
+What to pass on costs two git processes (ls-tree and cat-file of the step folder) after a push that touches an item,
+answer or receipt whose item's home could name a step, else none, and writes no file.
+A batch that writes a question or a reply also costs at most one model call (one `claude` process), once however often
+the push is retried, with its guard.log line. A refusal or a lift adds one. A question adds the search of the repo's
+ruling records, which starts git; a reply to an ask adds one ls-tree and one cat-file.
 The check before the call adds one fetch and one rev-parse; the push loop pushes the commit that check built, and builds
 again only when the tip moved.
 """
@@ -79,9 +89,10 @@ import mail  # noqa: E402  commit_tree: a commit from a temp index, no working t
 import override  # noqa: E402
 import page_check  # noqa: E402  the one home of the picture check
 import question_form  # noqa: E402  the item and parked-line rules
+import ruled_store  # noqa: E402  the one home of the step folder and its reads
 import shared_names  # noqa: E402  the head of the printed write line
 import splice  # noqa: E402  the one home of the page's designData span
-import stale_pages  # noqa: E402  parse_utc, the store's time read
+import stale_pages  # noqa: E402  parse_utc, the store's time read, and the judge of what to pass on
 import swlshiv_precompaction  # noqa: E402  find_transcript
 import view  # noqa: E402  the one home of the view's bytes
 
@@ -94,7 +105,9 @@ ASK_SESSION_FIELDS = ("owner", "read", "reply", "answered", "home", "filed")  # 
 PUSHES = 3
 PICTURE_FIELDS = {"designs", "options"}  # a write that names one may change what a picture shows
 FULL_ID = re.compile(r"[0-9a-f]{40}")
-PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
+PAGE_SENDER = mail.PAGE_SENDER  # only its mail is captured
+JUDGED_DOCS = (question_form.WAITING_ITEMS, ANSWERS, "receipts")  # one doc id names an item, its answer and its receipt
+PASSED_ON = ("notify-step-lane ", "answer-undelivered ", "answer-needs-reply ", "unknown:")
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
 RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
@@ -337,6 +350,14 @@ def write_store(top, branch, build):
     raise Refused("collision", "other writers landed first %d times" % PUSHES)
 
 
+def push_and_pass_on(top, branch, build, landed):
+    """write_store for a captured mail, then pass_on for what it pushed. `landed` is {commit: (docs, writes)}."""
+    new = write_store(top, branch, build)
+    if new in landed:
+        pass_on(top, new, *landed[new])
+    return new
+
+
 def write_lines(docs, writes, held):
     """One line per write of `writes`, for the Stop hooks; `docs` is the store after them, `held` the items before them,
     which a deleted item takes its n from."""
@@ -349,9 +370,31 @@ def write_lines(docs, writes, held):
         yield "%s n=%s" % (line, n) if str(n).isdigit() else line
 
 
-def batch_commit(top, branch, read_tip, writes, tip, lines):
+def pass_on(top, commit, docs, writes):
+    """Print what the pushed `commit` leaves to pass on, for the docs `writes` touched alone; `docs` is the store after
+    them. The write has landed, so a failure prints `unknown:` and never raises."""
+    try:
+        ids = {write["doc_id"] for write in writes if write["collection"] in JUDGED_DOCS}
+        items, answers, receipts = ([{"id": key, "data": docs[name][key]} for key in sorted(ids & set(docs[name]))]
+                                    for name in JUDGED_DOCS)
+        slugs = {name for row in items for name in stale_pages.home_step_names(row["data"].get("home"))
+                 if ruled_store.STEP_SLUG.match(name)}
+        files = ruled_store.step_files_at(top, commit, slugs) if slugs else {}
+        unknown = []
+        answered, notify, undelivered, unchecked = stale_pages.judge_answers(
+            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown)
+        for line in answered + notify + undelivered + unknown:
+            if line.startswith(PASSED_ON):
+                print(line)
+        if unchecked:
+            print("note: the store commit holds no step file, so no step lane was checked")
+    except Exception as err:  # a Refused from a git read, or a defect in the judge
+        print("unknown: what to pass on was not judged (%s: %s)" % (type(err).__name__, err))
+
+
+def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of):
     """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`. `lines` is
-    filled with the write lines of that commit."""
+    filled with the write lines of that commit, and `docs_of` takes {commit: the store after its writes}."""
     paths = sorted({doc_path(write) for write in writes})
     if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
         raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
@@ -362,6 +405,7 @@ def batch_commit(top, branch, read_tip, writes, tip, lines):
     docs = read_docs(top, tip)
     held = dict(docs[question_form.WAITING_ITEMS])
     new = commit(top, tip, docs, writes)
+    docs_of[new] = docs
     lines[:] = write_lines(docs, writes, held)
     return new
 
@@ -372,18 +416,28 @@ def note(rule, why):
 
 
 def judge_questions(top, branch, read_tip, writes, started, build):
-    """The checks that protect the owner's questions, on a session's item writes. Each calls the judge that the
-    ArtifactData hook calls. `started` is the time.monotonic reading the model call's limit counts from. `build(tip)`
-    makes the batch's commit on `tip`, or raises the refusal. Raises Refused."""
+    """The checks that protect the owner's questions, on a session's item writes, and the review of its item and ask
+    replies. Each calls the judge that the ArtifactData hook calls. `started` is the time.monotonic reading the model
+    call's limit counts from. `build(tip)` makes the batch's commit on `tip`, or raises the refusal. Raises Refused."""
     items = [write for write in writes if write["collection"] == question_form.WAITING_ITEMS]
-    if not items:
-        return
+    pairs = [(write["op"], write) for write in items]
+    ask_pairs = [(write["op"], write) for write in writes if write["collection"] == question_form.WAITING_ASKS]
+    if items:
+        check_items(top, branch, read_tip, items, pairs)
+
+    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant.
+    # `build(tip) and None`: write_store pushes nothing when its build gives no commit.
+    review_batch(top, read_tip, pairs, ask_pairs, started,
+                 lambda: write_store(top, branch, lambda tip: build(tip) and None))
+
+
+def check_items(top, branch, read_tip, items, pairs):
+    """The checks of a batch's item writes that make no model call. Raises Refused."""
     import guard_merge  # imported here, so a capture and a write of no item do not load the guard
     import guard_pages
     hit = guard_merge.written_time_hit(guard_merge.DATA_TOOL, {"action": "batch", "writes": items}, top)
     if hit:
         raise Refused("message-time-matches-clock", hit[1])
-    pairs = [(write["op"], write) for write in items]
     try:
         unhomed = question_form.design_file_problems(pairs, top)
     except Exception as err:  # a layout that cannot be read is not judged
@@ -403,30 +457,53 @@ def judge_questions(top, branch, read_tip, writes, started, build):
         note("page-item-design", why)
     check_pictures(list(zip(pictured, read_mockups(top, pictured))))
 
-    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant.
-    # `build(tip) and None`: write_store pushes nothing when its build gives no commit.
-    review_questions(top, pairs, started, lambda: write_store(top, branch, lambda tip: build(tip) and None))
 
-
-def review_questions(top, pairs, started, preflight):
-    """The item-question review on the (op, write) item `pairs`, by the hook's own review, with no reply. A batch with
-    no question makes no call; one with a question runs `preflight` first. A failed judge's alert is printed whether the
-    write is then refused or not."""
+def review_batch(top, read_tip, pairs, ask_pairs, started, preflight):
+    """The one review of the (op, write) item `pairs` and ask `ask_pairs`, by the hook's own review. A batch with no
+    question and no reply makes no call; one with either runs `preflight` first. A failed judge's alert is printed
+    whether the write is then refused or not."""
     judged = question_form.judged_item_writes(pairs, top)
-    if not judged:
+    replies = question_form.reply_item_writes(pairs, top)
+    asked = question_form.reply_item_writes(ask_pairs, top)
+    if not (judged or replies or asked):
+        return
+    import call_judge
+    ruled = call_judge.reply_rule() if replies or asked else ""  # "" comes with its own stderr line: not judged
+    if not ruled:
+        replies, asked = [], []
+    if not (judged or replies or asked):
         return
     preflight()
-    import call_judge
+    replies += with_ask_words(top, read_tip, asked)  # after preflight, which proves the checkout holds read_tip
     import decision_watch
     session = os.environ.get(lease.LOCAL_ENV)
-    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, [], "", started)
+    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, replies, ruled, started)
     alert = decision_watch.with_judge_alert(None)  # None when no judge call failed
     if alert:
         print(alert.get("hookSpecificOutput", {}).get("additionalContext") or alert["systemMessage"], file=sys.stderr)
     if got.context:
         print(got.context, file=sys.stderr)
     if got.rule and not override_lifts(session, got.rule):
-        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.QUESTION_CITE, override.offer(got.rule)))
+        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.cite_of(got.rule), override.offer(got.rule)))
+
+
+def with_ask_words(top, read_tip, entries):
+    """The ask reply `entries`, each with the `text` its ask holds in the store at `read_tip`."""
+    if not entries:
+        return []
+    import call_judge
+    paths = sorted({doc_path({"collection": question_form.WAITING_ASKS, "doc_id": e["doc_id"]}) for e in entries})
+    held = read_docs(top, read_tip, paths)[question_form.WAITING_ASKS]
+    found = []
+    for entry in entries:
+        doc = held.get(entry["doc_id"])
+        words = doc.get("text") if isinstance(doc, dict) else None
+        if isinstance(words, str) and words.strip():
+            found.append(call_judge.with_ask(entry, words))
+        else:
+            note(call_judge.REPLY_RULE, "ask %s holds no text, so its reply is judged without it" % entry["doc_id"])
+            found.append(entry)
+    return found
 
 
 def override_lifts(session, rule):
@@ -670,6 +747,8 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
     record = "withdraw" if kind == "undo" and body.get("act") == "withdraw" else kind
     trailer = line + ("\n%s%s %s" % (RECORD_LINE, record, target) if record in ("answer", "ask", "withdraw") else "")
 
+    landed = {}  # {commit: (the store after it, its writes)}
+
     def build(tip):
         said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--format=%B%x00", tip])
         if any(line in message.splitlines() for message in said.split("\0")):  # a whole line: ids prefix each other
@@ -677,13 +756,15 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
         docs = read_docs(top, tip)
         writes = captured_writes(docs, kind, target, body)
         if writes:
-            return commit(top, tip, docs, writes, trailer)
+            new = commit(top, tip, docs, writes, trailer)
+            landed[new] = docs, writes
+            return new
         # An empty commit, so an earlier mail's uncapture leaves what this later one says too.
         said_already = (record == "ask" or record == "answer" and docs[ANSWERS].get(target) == body
                         or record == "withdraw" and docs[body["coll"]].get(target) is None)
         return commit(top, tip, docs, [], "%s\n%s%s %s" % (line, HELD_LINE, record, target)) if said_already else None
 
-    return write_store(top, branch, build)
+    return push_and_pass_on(top, branch, build, landed)
 
 
 def withdraw_named(open_mail, coll, target, record):
@@ -711,6 +792,7 @@ def uncapture(branch, mid, addrs, open_mail):
         return None
     check_branch(top, branch)
     line, undone = MAIL_LINE + mid, UNDONE_LINE + mid
+    landed = {}
 
     def build(tip):
         said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--grep=" + undone,
@@ -748,9 +830,13 @@ def uncapture(branch, mid, addrs, open_mail):
             body = {"coll": coll, "prior": None if record == "ask" else parent, "of": newest_at(captured)[1]}
         docs = read_docs(top, tip)
         writes = undo_writes(docs, target, body)
-        return commit(top, tip, docs, writes, undone) if writes else None
+        if not writes:
+            return None
+        new = commit(top, tip, docs, writes, undone)
+        landed[new] = docs, writes
+        return new
 
-    return write_store(top, branch, build)
+    return push_and_pass_on(top, branch, build, landed)
 
 
 def main(argv):
@@ -771,10 +857,11 @@ def main(argv):
         check_lease(top)
         lines = []  # of the last commit built, which is the one pushed: a tip never comes back
         built = {}  # {tip: the batch's commit on it}, so the check before the review and the push build it once
+        docs_of = {}
 
         def build(tip):
             if tip not in built:
-                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines)
+                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of)
             return built[tip]
 
         judge_questions(top, args.branch, args.tip, writes, started, build)
@@ -787,6 +874,7 @@ def main(argv):
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return 1
     print("\n".join([*lines, "wrote %s on %s" % (new, args.branch)]))
+    pass_on(top, new, docs_of[new], writes)
     return 0
 
 

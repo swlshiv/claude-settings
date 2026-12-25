@@ -92,7 +92,7 @@ NAMED_FIXTURELESS = (
     'override: a refusal an override lifts ends with the main override line',
     'override: a refusal an override lifts ends with the opus override line',
     'override: a kill of pid 1 ends with the no-override line',
-    'override: a write of the config settings ends with the no-override line',
+    'override: a write of the override file ends with the no-override line',
     'override: a missing-module deny says that no override lifts it',
     'override: a call that read a one-act override before it was spent is refused',
     'override: a kill of pid 0, 1 or -1 stays refused under a one-act override',

@@ -1,11 +1,12 @@
 # section 43100
-FAMILY = "rule9"  # the family of the lane start rules, with lane-effort-pin and lane-repo-tag
+FAMILY = "rule9"  # the family of the lane start rules, with lane-effort-pin 
 
 # ---- Lane title. A lane's title is a free label (owner, 19:00 CST Dec 13 2026: "Titles for sure makes no sense it's so
 # undurable"; decision agent-model-cap, The lane title). No rule judges it. Every case builds its lane start from section
-# 29666 (LANE_TOOL, LANE_REPO, OWN_LANE_TAGS, LANE_PROMPT, LANE_EFFORT_FIELD, LANE_SOURCE_URL) and changes only its title.
-TITLE_START = dict(tool=LANE_TOOL, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt=LANE_PROMPT,
-                   effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL)
+# 29666 (LANE_TOOL, LANE_REPO, lane_start_prompt, LANE_PROMPT, LANE_EFFORT_FIELD, LANE_SOURCE_URL) and changes only its title.
+TITLE_START = dict(tool=LANE_TOOL, cwd=LANE_REPO, prompt=lane_start_prompt(LANE_PROMPT), effort=LANE_EFFORT_FIELD,
+                   model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"),
+                   env_path=LANE_START_PATH)
 
 add("lane title free: a lane start with a free title is allowed", "allow",
     title="Thermostat fan settings (Resideo)", **TITLE_START)

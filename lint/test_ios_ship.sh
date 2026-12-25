@@ -173,6 +173,8 @@ tool_exec() {
   homevar=(HOME="$home"); phone=()
   [[ -z ${no_home:-} ]] || homevar=()
   [[ -z ${PHONE_APPS_JSON+x} ]] || phone=(PHONE_APPS_JSON="$PHONE_APPS_JSON")
+  # caller_var: one NAME=value a case hands to the tool, such as CI=true.
+  [[ -z ${caller_var:-} ]] || phone+=("$caller_var")
   cd "${run_dir:-$work/elsewhere}" && exec env -i ${homevar[@]+"${homevar[@]}"} PATH="$stubs:$PATH" CALL_LOG="$calls" TMPDIR="$work/tmp" REAL_GIT="$REAL_GIT" REAL_DATE="$REAL_DATE" REAL_CP="$REAL_CP" REAL_SLEEP="$REAL_SLEEP" \
     DATE_COUNTER="$work/datecount" COPY_PROBE="${COPY_PROBE:-}" XCODEGEN_TOUCH="${XCODEGEN_TOUCH:-}" CP_PARTIAL="${CP_PARTIAL:-}" \
     XCODEBUILD_RC="${XCODEBUILD_RC:-0}" XCODEBUILD_OUT="${XCODEBUILD_OUT:-}" XCODEBUILD_SLEEP="${XCODEBUILD_SLEEP:-}" \
@@ -671,6 +673,28 @@ need "exit 0, want non-zero" test "$rc" -ne 0
 need "took ${took}s, want under 10s: a child held stdout open" test "$took" -lt 10
 need "no notice naming the build step" grep -q '^osascript .*AdBlock failed at step: build\.' "$calls"
 need "stamp written after a timed-out build" not test -e "$(stamp_of "$home" AdBlock)"
+# The total-time cap of the build step: the seconds the tool's timer gets, read by a perl stub. With no compile queue beside the
+# script the cap stays, and so it does in CI, in a cloud session and off macOS, where the queue runs CMD with no hang stop. On a
+# Mac with a queue, the queue stops a hung command itself, so the step has no cap (no timer, or 0 s).
+printf '#!/usr/bin/env bash\ncase ${2:-} in *setpgrp*) echo "${*:3}" >> "$CALL_LOG.caps" ;; esac\nexec %q "$@"\n' "$(command -v perl)" > "$stubs/perl"; chmod +x "$stubs/perl"
+: > "$calls.caps"; home=$work/i2; install_run "$home" --no-install
+need "exit $rc with no queue" test "$rc" -eq 0
+need "no queue: the build step lost its 1800 s cap: $(grep xcodebuild "$calls.caps")" grep -q '^1800 xcodebuild ' "$calls.caps"
+printf '#!/usr/bin/env bash\necho "${FAKE_UNAME:-Darwin}"\n' > "$stubs/uname"; chmod +x "$stubs/uname"
+printf '#!/usr/bin/env bash\necho compile-queue >> "$CALL_LOG.queue"\nshift 2\nexec "$@"\n' > "$work/toolrepo/bin/compile-queue"; chmod +x "$work/toolrepo/bin/compile-queue"
+: > "$calls.caps"; : > "$calls.queue"; home=$work/i3; install_run "$home" --no-install
+need "exit $rc with a queue" test "$rc" -eq 0
+need "scope: the build did not run under the queue" grep -q compile-queue "$calls.queue"
+need "queue: the build step still has a total-time cap: $(grep xcodebuild "$calls.caps" | cut -c1-60)" not grep -qE '^[1-9][0-9]* .*xcodebuild ' "$calls.caps"
+# The stub uname answers Linux where a case rewrites it.
+for skip in CI=true GITHUB_ACTIONS=true CLAUDE_CODE_REMOTE=true linux; do
+  if [[ $skip == linux ]]; then printf '#!/usr/bin/env bash\necho Linux\n' > "$stubs/uname"; caller_var=; else caller_var=$skip; fi
+  : > "$calls.caps"; home=$work/i-${skip%%=*}; install_run "$home" --no-install
+  need "$skip: exit $rc with a queue" test "$rc" -eq 0
+  need "$skip: the queue runs no hang stop, yet the build step lost its 1800 s cap: $(grep xcodebuild "$calls.caps" | cut -c1-40)" grep -q '^1800 .*xcodebuild ' "$calls.caps"
+done
+caller_var=
+rm -f "$stubs/perl" "$stubs/uname" "$work/toolrepo/bin/compile-queue"
 end_case "install: step-timeout"
 home=$work/j; LAUNCH_FAIL="ERROR: launch failed" install_run "$home"
 need "exit $rc, want 0" test "$rc" -eq 0
@@ -1127,6 +1151,52 @@ for job in testflight install; do
   need "$job: the notice names /tools/ios-ship.json" not grep -qF '/tools/ios-ship.json' "$out"
   end_case "$job: no CONFIG outside a git repo: the notice names no git toplevel and no /tools/ios-ship.json"
 done
+
+# ===================== the tool's own process cleans up (lint/_test_forked.sh) =====================
+# A child the tool has forked holds testflight's traps until it resets them, and a TERM in that gap runs tf_cleanup in the
+# child. The gap cannot be timed from outside, so the harness takes the tool's own functions and trap line and sets up what
+# a run holds: a copy_in file, a copy_in app's .ipa and the scratch dir.
+. "$root/lint/_test_forked.sh"
+forked=$work/forked
+forked_world() {
+  rm -rf "$forked"; mkdir -p "$forked/scratch" "$forked/export"
+  : > "$forked/copy"; : > "$forked/export/App.ipa"
+  forked_read "$tool" "$forked" 'trap tf_cleanup EXIT'
+  cat > "$forked/harness" <<'SH'
+. "$H"
+. "$F/functions"
+COPIED=("$F/copy") SCRUB=("$F/export") SCRATCH=$F/scratch STEP_PID=
+if [[ -n $CHILD ]]; then
+  forked_child "$F"
+  [[ ! -e $F/copy ]] || : > "$F/copy_after_child"
+  [[ ! -e $F/export/App.ipa ]] || : > "$F/ipa_after_child"
+  [[ ! -d $F/scratch ]] || : > "$F/scratch_after_child"
+fi
+eval "$(cat "$F/traps")"
+exit 0
+SH
+}
+# forked_tool CHILD: run the tool's own process. With CHILD not empty, a forked child ends by TERM first.
+forked_tool() { F=$forked H=$root/lint/_test_forked.sh CHILD=$1 /bin/bash "$forked/harness" > "$forked/out" 2>&1; }
+
+forked_world; forked_tool child
+need "scope: the tool's tf_cleanup function was read" grep -q '^tf_cleanup() {' "$forked/functions"
+need "scope: testflight's trap line was read" grep -q 'trap tf_cleanup EXIT' "$forked/traps"
+need "scope: TERM ran the inherited trap in the child, which exited 143: $(cat "$forked/out")" grep -Fxq 143 "$forked/child_rc"
+need "the forked child left the copy_in file" test -e "$forked/copy_after_child"
+need "the forked child left the .ipa" test -e "$forked/ipa_after_child"
+need "the forked child left the scratch dir" test -e "$forked/scratch_after_child"
+need "control: the tool's own exit removes the copy_in file" test ! -e "$forked/copy"
+need "control: the tool's own exit removes the .ipa" test ! -e "$forked/export/App.ipa"
+need "control: the tool's own exit removes the scratch dir" test ! -e "$forked/scratch"
+end_case "tf: a forked child that ends by TERM with the tool's traps removes no copied file, no .ipa and no scratch dir"
+
+forked_world; forked_no_pid_read "$forked"; forked_tool ''
+need "scope: the cleanup's pid read ran and printed nothing" test -e "$forked/no_pid_ran"
+need "with no pid read, the tool's own exit removes the copy_in file" test ! -e "$forked/copy"
+need "with no pid read, the tool's own exit removes the .ipa" test ! -e "$forked/export/App.ipa"
+need "with no pid read, the tool's own exit removes the scratch dir" test ! -e "$forked/scratch"
+end_case "tf: the pid read gives nothing: the tool's own exit still removes the copied file, the .ipa and the scratch dir"
 
 # ===================== run folder: sweep and teardown (decisions/test-temp-standard.md) =====================
 # The probe child sweeps the same temp root on its first request, prints its folder, and exits.

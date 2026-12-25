@@ -19,6 +19,7 @@ from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
 from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, WINDOWS_MERGE_PARTS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families, the merge part jobs and the flag evaluator
 from test_windows_split import WINDOWS_REST_JOBS  # noqa: E402  the one home of the rest job family
+from test_windows_split import PLACED_SHARDS, rest_flag  # noqa: E402  the one home of the shards placed in named jobs and of a step's flag
 from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_SHARDED_CMDS, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the sharded family steps
 from test_windows_split import PUSH_OFF_SHARDS, QUEUE_SHARDS, short_run_off  # noqa: E402  the one home of the daily-only and queue shard lists
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
@@ -32,11 +33,11 @@ HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
 # The held shards that start on the daily alone. A queue shard (QUEUE_SHARDS) is held too, and starts like its base job.
 DAILY_ONLY_SHARDS = PUSH_OFF_SHARDS
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
-# The Windows hook suites that take four minutes or more. Each runs in a rest job of its own, apart from the others.
+# The Windows hook suites that take four minutes or more. One that runs whole shares a job with no other of them; the shards of
+# one (PLACED_SHARDS) sit in different jobs, and may share a job with another suite's shard.
 # copy-of: .github/workflows/checks.yml: which suites are long is a choice the workflow does not state, and the check refuses a name that it lacks
 LONG_WINDOWS_SUITES = (
     "python lint/test_report_guard.py",
-    "python hooks/test_wrappers.py",
     "python hooks/test_session_start.py",
     "python lint/test_verdict.py",
     "python hooks/test_feedback_inbox.py",
@@ -48,6 +49,12 @@ COMPILE_QUEUE_WINDOWS_SUITES = (
     "python hooks/test_compile_queue_cpu.py",
     "python hooks/test_lease.py",
 )
+
+
+def is_placed_shard(st):
+    """True when step `st` runs a shard of a PLACED_SHARDS suite: it sets that suite's shard variable."""
+    row = PLACED_SHARDS.get(st.get("run"))
+    return row is not None and isinstance(st.get("env"), dict) and row[0] in st["env"]
 
 
 def if_with_condition(raw, value, event, flag, draft=False):
@@ -96,18 +103,25 @@ class WindowsRestSplit(unittest.TestCase):
         unlisted = sorted(set(self.rest) - set(WINDOWS_REST_JOBS))
         self.assertEqual(unlisted, [], f"these Windows rest jobs are not in WINDOWS_REST_FLAGS: {unlisted}")
 
-    # Named failure: two suites of four minutes or more share one job, so the merge queue waits for their sum.
+    # Named failure: a whole suite of four minutes or more shares a job with another long suite, or two shards of one suite share a
+    # job, so the merge queue waits for their sum.
     def test_the_long_windows_hook_suites_run_in_different_jobs(self):
-        held = {name: [st["run"] for st in self.jobs[name]["steps"] if st.get("run") in LONG_WINDOWS_SUITES] for name in self.rest}
-        absent = [cmd for cmd in LONG_WINDOWS_SUITES if not any(cmd in runs for runs in held.values())]
+        held = {name: [st for st in self.jobs[name]["steps"] if st.get("run") in LONG_WINDOWS_SUITES] for name in self.rest}
+        absent = [cmd for cmd in LONG_WINDOWS_SUITES if not any(cmd == st["run"] for steps in held.values() for st in steps)]
         self.assertEqual(absent, [], f"these long suites run in no Windows rest job: {absent}")
-        for name, runs in held.items():
+        for name, steps in held.items():
+            runs = [st["run"] for st in steps]
             with self.subTest(job=name):
-                self.assertLessEqual(len(runs), 1, f"{name} holds more than one long suite: {runs}")
+                if not all(is_placed_shard(st) for st in steps):
+                    self.assertLessEqual(len(runs), 1, f"{name} holds a whole long suite beside another long suite: {runs}")
+                self.assertEqual(len(runs), len(set(runs)), f"{name} holds two shards of one long suite: {runs}")
 
     def test_each_rest_command_runs_in_one_windows_rest_job(self):
-        runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
-        repeated = sorted({run for run in runs if runs.count(run) > 1})
+        steps = [st for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
+        runs = [st["run"] for st in steps]
+        # A repeat is a PLACED_SHARDS suite's alone, with every step of it a shard; placed_shard_problems holds its jobs and values.
+        repeated = sorted({run for run in runs if runs.count(run) > 1
+                           and not all(is_placed_shard(st) for st in steps if st["run"] == run)})
         self.assertEqual(repeated, [], f"these Windows rest commands run in more than one job: {repeated}")
 
     # The compile queue serves Windows as well as the Linux runners, so its suites must run in a Windows rest job. Named failure: a queue
@@ -267,7 +281,10 @@ class MergeAndRestScopeFlags(unittest.TestCase):
             for st in suite_steps(job):
                 label = st.get("name") or st["run"]
                 with self.subTest(job=name, step=label):
-                    runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "false"}, default="true")
+                    flag = rest_flag(name, key(st))
+                    # records_only_short_run reads "false" too: at the default "true" it shuts the job, and no step's flag is read.
+                    values = {"records_only_skip": "false", "records_only_short_run": "false", flag: "false"}
+                    runs = runs_flagged(job, st, values, default="true")
                     self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with {flag} false: if {st.get('if')}")
 
     # The Nov 24 cut (owner, 21:19 CST Nov 24 2026): a ready pull_request starts no daily-only shard (checks-windows-merge-2 to -10), so its
@@ -280,6 +297,7 @@ class MergeAndRestScopeFlags(unittest.TestCase):
             for st in suite_steps(job):
                 label = st.get("name") or st["run"]
                 with self.subTest(job=name, step=label):
+                    flag = rest_flag(name, key(st))
                     runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "true"}, default="false")
                     full_off = key(st) in FULL_OFF_READY_PR.get(name, ())
                     if shard_base(name) or key(st) in (SHARD_CMD.get(name), *WINDOWS_SHARDED_CMDS) or full_off:

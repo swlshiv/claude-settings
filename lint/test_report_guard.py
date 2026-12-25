@@ -34,7 +34,6 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)  # guard_core, loaded by path below, imports its sibling modules
 import ste_lint  # noqa: E402
 import report_guard as RG  # noqa: E402  session_wording, the one detector for an order to the session (lint/report_guard.py)
-import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
 import store_proof_test as SP  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
@@ -279,6 +278,16 @@ NO_PROCESS_CODE = (
     "sys.argv = sys.argv[1:2]\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 )
+
+
+LANE_BRANCH = "lane/report-case"  # a branch the report guard reads as a lane's
+
+
+def checkout_on(root, branch=LANE_BRANCH):
+    """Make `root` a git checkout whose HEAD names `branch`. No commit is made: the lane read asks only for the name."""
+    for argv in (["git", "init", "-q", root], ["git", "-C", root, "symbolic-ref", "HEAD", "refs/heads/" + branch]):
+        subprocess.run(argv, check=True, capture_output=True)
+    return root
 
 
 def empty_cwd():
@@ -5030,9 +5039,12 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def box(self, side=False):
         return self.call("AskUserQuestion", {}, side=side)
 
-    def lane_record(self, tags=("cs-build:lane",), parent=PARENT):
-        """This session's own get_session result. A lane tag or a parent id marks a lane."""
-        ccr = {"id": self.LANE_ID, "tags": list(tags), "parent_session_id": parent}
+    def lane_record(self, tags=None, parent=PARENT):
+        """This session's own get_session result: the parent's address. `tags` None leaves the field out, as a
+        measured cloud record does. No tag makes a lane; the checkout's branch does (lane_repo)."""
+        ccr = {"id": self.LANE_ID, "parent_session_id": parent}
+        if tags is not None:
+            ccr["tags"] = list(tags)
         return self.call("mcp__claude-code-remote__get_session", {"session_id": self.LANE_ID},
                          result=json.dumps({"ccr": ccr}))
 
@@ -5052,8 +5064,15 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
+    def lane_repo(self):
+        """This case's page repo on a lane branch. self.repo stays on none, so it reads as no lane."""
+        repo = os.path.join(self.run_dir, "lane-repo")
+        return repo if os.path.exists(repo) else checkout_on(self.make_repo("lane-repo"))
+
     def lane(self, *records, repo=None):
-        """Stop on a lane: its own record first, then `records`. A lane's input is peer messages."""
+        """Stop on a lane: its own record first, then `records`. A lane's input is peer messages. `repo`, when
+        given, is put on a lane branch."""
+        repo = self.lane_repo() if repo is None else checkout_on(repo)
         return self.stop([*self.lane_record(), *records], env_id=self.LANE_ENV, repo=repo)
 
     def assert_blocked(self, out, *phrases):
@@ -5919,23 +5938,45 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 out = self.lane(peer_msg("pick?"), assistant_text(self.reply(body)))
                 self.assert_blocked(out, "Lane pick guard", "its parent")
 
-    def test_ln_red_consultant_with_parent_is_owner_facing(self):
-        # Catches: a session tagged cs-build:consultant that has a parent id read as a lane, so its question
-        # to the owner is refused for not going to a parent.
-        record = self.lane_record(tags=("cs-build:consultant",))
-        bare = self.make_repo("bare-consultant", page=False)
-        out = self.stop([*record, human("decide"), *refuter_run_records(), *self.box(), assistant_text(self.reply(self.CITED))],
-                        env_id=self.LANE_ENV, repo=bare)
-        self.assertIsNone(out)
-        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV)
-        self.assert_blocked(out, "Pick guard")
-        self.assertNotIn("Lane pick guard", out.get("reason", ""))
+    def test_ln_red_off_a_lane_branch_no_tag_or_parent_makes_a_lane(self):
+        # Catches: a session read as a lane from its record. Off a lane/ branch an unsent pick is refused with the
+        # ordinary text, whatever tag and parent the record carries. A send to the parent the record names still
+        # counts, on any branch and by either name: a started session asks its parent (rule questions-go-to-owner).
+        def state(name, branch=None, head=None, git=True):
+            repo = self.make_repo(name)
+            if not git:
+                os.rmdir(os.path.join(repo, ".git"))
+                return repo
+            checkout_on(repo, branch or LANE_BRANCH)
+            if head is not None:
+                with open(os.path.join(repo, ".git", "HEAD"), "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(head + "\n")
+            return repo
 
-    def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
-        # Catches: the consultant exemption widened past its bug, so a record with the lane tag too passes
-        # a question that main refuses.
-        record = self.lane_record(tags=("cs-build:lane", "cs-build:consultant"))
-        out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
+        tagged, bare = self.lane_record(tags=("cs-build:lane",)), self.lane_record()
+        # With no checkout there is no page, so the consult rule is the judge there.
+        for label, repo, judge in (("main", state("on-main", "main"), "Pick guard"),
+                                   ("lanes/ near miss", state("near", "lanes/x"), "Pick guard"),
+                                   ("detached HEAD", state("detached", head="1" * 40), "Pick guard"),
+                                   ("no checkout", state("plain", git=False), "consult-before-ask"),
+                                   ("failed branch read", state("broken", head="garbage"), "Pick guard")):
+            for kind, record in (("old lane tag", tagged), ("no tags", bare)):
+                with self.subTest(checkout=label, record=kind, turn="unsent"):
+                    out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
+                                    env_id=self.LANE_ENV, repo=repo)
+                    self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
+                    self.assert_blocked(out, judge)
+                for target in (self.PARENT, "@parent"):
+                    with self.subTest(checkout=label, record=kind, turn="sent to " + target):
+                        self.assertIsNone(self.stop([*record, peer_msg("pick?"), *self.send(session_id=target),
+                                                     assistant_text(self.reply(self.PICK))],
+                                                    env_id=self.LANE_ENV, repo=repo), "the send to the parent did not count")
+
+    def test_ln_red_consultant_tag_does_not_unmake_a_lane(self):
+        # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
+        record = self.lane_record(tags=("cs-build:consultant",))
+        out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV,
+                        repo=self.lane_repo())
         self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_ln_red_box_or_items_write_blocks(self):
@@ -5991,20 +6032,64 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertIsNone(self.lane(peer_msg("pick?"), *commit, *self.send(session_id="@parent"),
                                     assistant_text(self.reply(self.PICK))))
 
-    def test_ln_red_lane_marked_by_tag_or_by_parent_blocks(self):
-        # Catches: a lane recognised by one of its two marks only.
-        for label, record in (("tag only", self.lane_record(tags=("cs-build:lane",), parent=None)),
-                              ("parent only", self.lane_record(tags=(), parent=self.PARENT))):
-            with self.subTest(mark=label):
-                out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))],
-                                env_id=self.LANE_ENV)
-                self.assert_blocked(out, "Lane pick guard")
+    def test_ln_red_parent_is_read_from_the_newest_record_with_no_tags(self):
+        # Catches: the parent kept from an older tagged record after a newer record with no tags names another.
+        records = [*self.lane_record(tags=("cs-build:lane",), parent="session_parent0"), *self.lane_record(),
+                   peer_msg("pick?")]
+        for label, target, passes in (("newest parent", self.PARENT, True), ("older parent", "session_parent0", False)):
+            with self.subTest(send=label):
+                out = self.stop([*records, *self.send(session_id=target), assistant_text(self.reply(self.PICK))],
+                                env_id=self.LANE_ENV, repo=self.lane_repo())
+                if passes:
+                    self.assertIsNone(out, "a send to the parent the newest record names was refused")
+                else:
+                    self.assert_blocked(out, "Lane pick guard", "its parent")
+
+    def test_ln_red_lane_with_no_parent_is_judged_as_an_ordinary_session(self):
+        # Catches: a lane with no parent told to send to a parent that does not exist. An owner-started cloud lane
+        # asks the page writer, as an ordinary session does.
+        repo = self.lane_repo()
+        for label, record in (("no tags", self.lane_record(parent=None)),
+                              ("old lane tag", self.lane_record(tags=("cs-build:lane",), parent=None))):
+            with self.subTest(record=label):
+                out = self.stop([*record, human("decide"), assistant_text(self.reply(self.PICK))],
+                                env_id=self.LANE_ENV, repo=repo)
+                self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "told to send to a parent it lacks")
+                self.assert_blocked(out, "Pick guard")
+                self.assertIsNone(self.stop([*record, human("decide"), *self.writer_read(self.WRITER),
+                                             *self.send(session_id=self.WRITER),
+                                             assistant_text(self.reply(self.CHAT_PICK))],
+                                            env_id=self.LANE_ENV, repo=repo), "the send to the page writer was refused")
+                self.assert_blocked(self.stop([*record, human("decide"), *self.send(session_id="@parent"),
+                                               assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=repo),
+                                    "Pick guard")
+                assert_on_the_page(self, self.stop([*record, human("decide"), *self.writer_read(self.WRITER),
+                                                    *self.send(session_id=self.WRITER),
+                                                    assistant_text(self.reply(self.PICK))],
+                                                   env_id=self.LANE_ENV, repo=repo), OPTIONS_FORM)
+
+    def test_cb_red_pick_sent_to_the_parent_of_a_record_with_no_tags_is_relayed(self):
+        # Catches: the consult rule not knowing the parent's id when the record has no tags field. The checkout is on
+        # no lane branch: the parent is an address wherever the session stands. The send elsewhere is the control.
+        bare = self.make_repo("bare-relay", page=False)
+        for label, target, judged in (("another session", "session_other9", True), ("the parent id", self.PARENT, False)):
+            with self.subTest(send=label):
+                out = self.stop([*self.lane_record(), human("decide"), *self.send(session_id=target),
+                                 assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=bare)
+                check = self.assertIn if judged else self.assertNotIn
+                check("consult-before-ask", (out or {}).get("reason", ""), out)
 
     def test_ln_red_lane_with_no_page_still_blocks(self):
         # Catches: a lane failed open because its repo has no waiting page.
         bare = self.make_repo("bare", page=False)
         self.assert_blocked(self.lane(peer_msg("pick?"), assistant_text(self.reply(self.PICK)), repo=bare),
                             "Lane pick guard")
+        turn = [*self.lane_record(), peer_msg("pick?"), *self.box(), assistant_text(self.reply(self.PICK))]
+        self.assert_blocked(self.stop(turn, env_id=self.LANE_ENV, repo=bare), "Lane pick guard")
+        # The same turn off a lane branch is no lane's: the box is its route in a repo with no page.
+        off = self.stop(turn, env_id=self.LANE_ENV, repo=self.make_repo("bare-off", page=False))
+        self.assertNotIn("Lane pick guard", (off or {}).get("reason", ""), "read as a lane off a lane branch")
+        self.assertNotIn("Pick guard:", (off or {}).get("reason", ""), "the box did not pass off a lane branch")
 
     def test_ln_red_question_mark_sentence_blocks(self):
         # Catches: a lane's "?" sentence with no send read as no question (spec v2.1).
@@ -6014,7 +6099,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_ln_green_stop_hook_active_never_blocks(self):
         # Catches: a lane's rewrite blocked again for a question the first Stop already judged.
         out = self.stop([*self.lane_record(), peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
-                        env_id=self.LANE_ENV, stop_active=True)
+                        env_id=self.LANE_ENV, repo=self.lane_repo(), stop_active=True)
         self.assertIsNone(out)
 
 
@@ -7336,6 +7421,8 @@ class UICopyLintTests(unittest.TestCase):
     def codes(self, path, text):
         return [f.code for f in self.check(path, text)]
 
+    def at(self, path, text):
+        return [(f.code, f.line) for f in self.check(path, text)]
 
     def test_87_class_name_with_long_text_passes(self):
         text = ('const x = <div className="in order to make the layout wide and prior to the '
@@ -7347,11 +7434,105 @@ class UICopyLintTests(unittest.TestCase):
         hit = [f for f in findings if f.code == "STE011"]
         self.assertTrue(hit)
         self.assertEqual((hit[0].line, hit[0].col), (2, 6))
+        for path, text, line in (
+                ("a.swift", '// In order to draw.\nText("In order to save, press it.")\n', 2),
+                ("a.astro", '---\nconst a = "in order to";\n---\n<p>In order to save, press it.</p>\n', 4),
+                ("a.strings", '/* In order to draw. */\n"in order to key" = "Save";\n"k" = "In order to go.";\n', 3),
+                ("format.swift", 'Text(String(format: "In order to see %d items\u2026", n))\n', 1),
+                ("case.swift", 'switch kind {\ncase .format: "In order to save, press it."\n}\n', 2)):
+            with self.subTest(path):
+                self.assertEqual(self.at(path, text), [("STE011", line)])
+        catalog = ('{"sourceLanguage": "en", "strings": {"greet": {"comment": "Shown prior to sign in.",\n'
+                   ' "localizations": {"en": {"stringUnit": {"state": "translated",\n'
+                   ' "value": "In order to go."}}}}}}\n')
+        with self.subTest("a.xcstrings"):
+            self.assertEqual(self.codes("a.xcstrings", catalog), ["STE011"])
 
     def test_89_bloat_in_js_string_passes(self):
         text = ('// in order to load it\nconst msg = "in order to save";\n'
                 "const re = /in order to/;\nconst t = `in order to ${a}`;\n")
         self.assertEqual(self.codes("a.tsx", text), [])
+        # Each Swift text holds one thing that is not screen text, then a screen string as the control.
+        control = 'Text("In order to go.")\n'
+        for name, line in (("line comment", '// say "in order to save"'),
+                           ("block comment", '/* say "in order to save" */'),
+                           ("print", 'print("In order to save.")'),
+                           ("NSLog", 'NSLog("In order to save.")'),
+                           ("os_log", 'os_log("In order to save.")'),
+                           ("fatalError", 'fatalError("In order to save.")'),
+                           ("Logger().error", 'Logger().error("In order to save.")'),
+                           ("Log.error", 'Log.error("In order to save.")'),
+                           ("Logger with a nested call in its arguments",
+                            'Logger(subsystem: "x", category: String(describing: Self.self)).error("In order to save.")'),
+                           ("assertionFailure", 'assertionFailure("In order to save.")'),
+                           ("translator comment", 'NSLocalizedString("Save", comment: "Shown in order to save")'),
+                           ("placeholder", 'Text("In order \\(x) to save.")')):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.swift", line + "\n" + control), [("STE011", 2)])
+
+    def test_swift_string_forms_are_read_whole(self):
+        # The bad phrase on the last line shows that the form before it did not swallow the rest of the file.
+        after = 'Text("In order to go.")\n'
+        for name, text, lines in (
+                ("line comment opener in a string", 'let a = "Open http://x in order to go." // prior to\n', [1, 2]),
+                ("block comment opener in a string", 'let a = "Type /* in order to go."\n', [1, 2]),
+                ("raw string", 'let a = #"Say "hi" in order to go."#\n', [1, 2]),
+                ("multi-line string", 'let a = """\n  Say "hi" now.\n  In order to go.\n  """\n', [3, 5]),
+                ("lone quote in a comment", '// a 5" screen, in order to fit\n', [2]),
+                ("string inside an interpolation", 'Text("Saved \\(name("in order to go")) now")\n', [1, 2])):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.swift", text + after), [("STE011", line) for line in lines])
+        with self.subTest("comment opener in a regex literal"):
+            try:
+                found = self.at("a.swift", "let slash = /\\/*/\n" + after)
+            except ValueError:
+                pass  # the file is reported unread
+            else:
+                self.assertEqual(found, [("STE011", 2)])
+
+    def test_astro_braces_and_strings_files_read_openers_and_quotes_as_text(self):
+        # The control line holds the one finding. Code or a comment read as text, or text read as a comment, changes the list.
+        control = "<p>In order to go.</p>\n"
+        for name, text, line in (
+                ("comment openers in strings in braces", '<a>{"// x" + "/* y"}</a>\n', 2),
+                ("closing brace in a string in braces", '<a>{"}" + "in order to"}</a>\n', 2),
+                ("lone quote in text in braces", "<a>{ok && <b>Don't stop</b>}</a>\n", 2),
+                ("lone quote in a comment in braces", "<a>{x /* don't } in order to */}</a>\n", 2),
+                ("multi-line template literal in braces", '<a>{`one }\nin order to\n// two /* ${"}"} `}</a>\n', 4)):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.astro", text + control), [("STE011", line)])
+        control = '"k" = "In order to go.";\n'
+        for name, text, lines in (
+                ("comment openers in a value", '"a" = "In order to type // or /* here.";\n', [1, 2]),
+                ("lone quote in a comment", '// a 5" screen\n/* don\'t */\n', [3]),
+                ("multi-line value", '"a" = "One\n// two\n/* three";\n', [4])):
+            with self.subTest(name):
+                self.assertEqual(self.at("a.strings", text + control), [("STE011", line) for line in lines])
+
+    def test_astro_front_matter_template_literal_holding_a_rule_line_is_code(self):
+        text = "---\nconst a = `\n---\nin order to go\n`;\n---\n<p>In order to go.</p>\n"
+        self.assertEqual(self.at("a.astro", text), [("STE011", 7)])
+        # A regex literal opens no comment and no template literal, so the front matter still closes at its --- line.
+        for name, code in (("comment opener in a regex literal", r"const a = /\/*$/;"),
+                           ("backtick in a regex literal", "const a = /`/g;")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", "---\n%s\n---\n<p>In order to go.</p>\n" % code)
+                except ValueError as error:  # ste-lint exits 2 on this
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 4)])
+
+    def test_astro_markup_inside_braces_reads_comment_openers_as_text(self):
+        # `/*` and `//` in the text of markup open no comment. A real comment in code stays skipped.
+        for name, braces in (("block opener in markup text", "{a && <code>src/*</code>}"),
+                             ("line opener in markup text", "{a && <b>Use // now</b>}"),
+                             ("real comment in code", "{/* in order to } */ a}")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", braces + "\n<p>In order to go.</p>\n")
+                except ValueError as error:
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 2)])
 
     def test_90_generic_and_comparison_are_not_jsx(self):
         text = ("function f<T>(a: Array<T>) { return a.length < 3 && b > 1; }\n"
@@ -7377,6 +7558,15 @@ class UICopyLintTests(unittest.TestCase):
 
     def test_93_contraction_is_skipped_for_ui(self):
         self.assertEqual(self.codes("a.tsx", "const x = <p>You can't undo it.</p>;\n"), [])
+        # "not un..." and phrasal verbs are normal on a screen. Another double negative still blocks.
+        for copy in ("Could not unlock the thread.", "This does not unlock the door.",
+                     "This name is not unique.", "Turn on alerts."):
+            for path, text in (("a.tsx", "const x = <p>%s</p>;\n" % copy), ("a.swift", 'Text("%s")\n' % copy)):
+                with self.subTest(path=path, copy=copy):
+                    self.assertEqual(self.codes(path, text), [])
+        self.assertEqual(self.codes("a.swift", 'Text("Do not fail to save.")\n'), ["STE013"])
+        markdown = ste_lint.Linter(dict(ste_lint.DEFAULT_CONFIG)).check_text("t.md", "This step is not unsafe.\n")
+        self.assertIn("STE013", [f.code for f in markdown])
 
     def test_94_disable_comment_is_honored(self):
         text = ("const x = (\n  // ste-disable-next-line STE011: quoted label\n"
@@ -7832,7 +8022,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         read = sorted(p for p in opened if p.startswith(roots) and p != allowed)
         self.assertEqual(read[:3], [], "the child opened %d records of the checkout" % len(read))
 
-    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
+    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after one hang stop and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
     # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
     def past_ruling_calls(self, step):
@@ -7848,10 +8038,9 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertEqual(fast[0]["timeout"] - slow[0]["timeout"], spent_slow - spent_fast,
                          "the past-ruling call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, "
                          "not the time left of the 600 s row" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
-        margin = limits.limit("judge-margin-past-ruling")  # the row holds what the Stop checks after the call take
-        self.assertEqual(fast[0]["timeout"], limits.limit("command-hook-timeout") - margin - spent_fast,
-                         "the past-ruling call waits %r s, want the 600 s row less the margin %r s less the time spent %r s"
-                         % (fast[0]["timeout"], margin, spent_fast))
+        self.assertEqual(fast[0]["timeout"], cost_probe.judge_room() - spent_fast,
+                         "the past-ruling call waits %r s, want the 600 s row less one hang stop %r s less the time spent %r s"
+                         % (fast[0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
     def test_the_clocked_past_ruling_refusal_still_blocks(self):
         # Control: the clocked hook run refuses as the run_guard path does, so the timing case above reads a real call.

@@ -15,7 +15,7 @@ import sys
 
 
 def _shared_names():
-    """hooks/shared_names.py beside this file, the one home of CLAUDE_ARTIFACTS_DB and `checkin_tool`; None when it cannot
+    """hooks/shared_names.py beside this file, the one home of the page tool names and `checkin_tool`; None when it cannot
     be read. Loaded by path under a private name, with no sys.path entry: a `shared_names` this import registered would win
     over the stamped guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
@@ -24,13 +24,20 @@ def _shared_names():
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
-    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call and no check-in
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no mcp db call and no check-in
         sys.stderr.write("_transcript: cannot read hooks/shared_names.py: %s\n" % error)
         return None
 
 
 _SHARED_NAMES = _shared_names()
 CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
+DATA_TOOL = getattr(_SHARED_NAMES, "DATA_TOOL", "ArtifactData")
+_PAGE_HOOK_TOOLS = getattr(_SHARED_NAMES, "PAGE_HOOK_TOOLS", ())
+_PAGE_DB_READS = getattr(_SHARED_NAMES, "PAGE_DB_READS", ())
+_PAGE_DB_WRITES = getattr(_SHARED_NAMES, "PAGE_DB_WRITES", ())
+_page_db_method = getattr(_SHARED_NAMES, "page_db_method", lambda name: None)
+# With no readable shared_names, only the desktop tool is still a page call.
+is_page_call = getattr(_SHARED_NAMES, "is_page_call", lambda name, inp: name in (DATA_TOOL, "mcp__" + DATA_TOOL))
 _checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
@@ -45,8 +52,6 @@ def send_remedy():
 DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session
 DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its session holds the message and has not run it
-# The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
-ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "write_files", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
@@ -89,59 +94,68 @@ def _is_boundary(line):
     return isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary"
 
 
-def read_transcript_tail_counted(path, max_bytes):
-    """(records, bad, cut): the records from the newest `compact_boundary` record (itself the first one) to the end of the
-    transcript, read from the end back in chunks so a long transcript is never loaded whole. With no boundary, the whole
-    file, but never more than the last `max_bytes` bytes. `bad` counts the non-blank lines that did not parse, as
-    read_transcript_counted does. `cut` is true when the bytes cap stopped the walk before a boundary or the file's
-    start: the first, partial line is then dropped, and the caller must treat what it holds as a partial read."""
+def _newest_boundary(block):
+    """The offset in `block`, whole lines, of its newest boundary line, else None."""
+    hi = len(block)
+    while True:
+        at = block.rfind(_BOUNDARY_MARK, 0, hi)
+        if at < 0:
+            return None
+        start = block.rfind(b"\n", 0, at) + 1
+        end = block.find(b"\n", at)
+        if _is_boundary(block[start:end if end >= 0 else len(block)]):
+            return start
+        hi = start
+
+
+def blocks_from_end(f):
+    """The bytes of the binary file `f` as blocks of whole lines, newest block first, read from the end back in chunks.
+    Each block is its own bytes, so no step copies what the walk already holds."""
+    head = []  # the pieces of the line whose start is not read yet, last piece of the line first
+    pos = f.seek(0, os.SEEK_END)
+    while pos > 0:
+        step = min(TAIL_CHUNK, pos)
+        pos -= step
+        f.seek(pos)
+        chunk = f.read(step)
+        first = chunk.find(b"\n") if pos else -1  # at the file's start every line is whole
+        if pos and first < 0:
+            head.append(chunk)
+            continue
+        head.append(chunk[first + 1:])
+        block = b"".join(reversed(head))
+        head = [chunk[:first + 1]]
+        yield block
+
+
+def read_transcript_tail_counted(path):
+    """(records, bad): the records from the newest `compact_boundary` record (itself the first one) to the end of the
+    transcript, or the whole file with no boundary, read from the end back in chunks. `bad` counts the non-blank lines
+    that did not parse, as read_transcript_counted does."""
+    blocks = []  # whole lines, newest block first
     with open(path, "rb") as f:
-        pos = f.seek(0, os.SEEK_END)
-        buf = b""
-        hi = 0  # buf[hi:] holds no boundary mark that still needs a look
-        start = None  # the offset in buf of the boundary line, once found
-        while pos > 0 and start is None:
-            step = min(TAIL_CHUNK, pos, max_bytes - len(buf))
-            if step <= 0:
+        for block in blocks_from_end(f):
+            start = _newest_boundary(block)
+            if start is not None:
+                blocks.append(block[start:])
                 break
-            pos -= step
-            f.seek(pos)
-            buf = f.read(step) + buf
-            hi += step
-            while start is None:
-                at = buf.rfind(_BOUNDARY_MARK, 0, hi)
-                if at < 0:
-                    hi = len(_BOUNDARY_MARK) - 1  # a mark may straddle the start of what the next chunk adds
-                    break
-                line_start = buf.rfind(b"\n", 0, at) + 1
-                if line_start == 0 and pos > 0:
-                    hi = at + len(_BOUNDARY_MARK)  # the line's start is in the next chunk: look again then
-                    break
-                end = buf.find(b"\n", at)
-                if _is_boundary(buf[line_start:end if end >= 0 else len(buf)]):
-                    start = line_start
-                else:
-                    hi = at
-    cut = start is None and pos > 0
-    if start is not None:
-        buf = buf[start:]
-    elif cut:
-        buf = buf[buf.find(b"\n") + 1:] if b"\n" in buf else b""
+            blocks.append(block)
     records, bad = [], 0
-    for line in buf.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            bad += 1
-            continue
-        if isinstance(rec, dict):
-            records.append(rec)
-        else:
-            bad += 1
-    return records, bad, cut
+    for block in reversed(blocks):
+        for line in block.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                bad += 1
+                continue
+            if isinstance(rec, dict):
+                records.append(rec)
+            else:
+                bad += 1
+    return records, bad
 
 
 def _is_peer(origin):
@@ -223,6 +237,17 @@ def strip_app_notes(text, keep=None):
         text = text[note.end():]
 
 
+_APP_BLOCK_CLOSE = re.compile(r"</system-reminder\s*>", re.I)
+
+
+def typed_after_notes(text, keep=None):
+    """The words the owner typed after the app blocks at the start of `text` (strip_app_notes, `keep` as there), or `text` as it
+    is when the rest still holds a closing tag of such a block: a block may quote its own closing tag, so nothing says where it
+    ended, and a caller's notice check then reads the text as the app's."""
+    typed = strip_app_notes(text, keep)
+    return text if typed != text and _APP_BLOCK_CLOSE.search(typed) else typed
+
+
 def opens_with_frame(rec, frames):
     """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
     of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
@@ -255,7 +280,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     (an owner message typed while the session runs; its text is attachment.prompt) with no peer
     origin. Text that starts with one of `notice_tags` (shared_names.MACHINE_TAGS) is a machine
     notice, never the owner's: the notice queued while a task runs is a queued_command too.
-    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (strip_app_notes,
+    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (typed_after_notes,
     which `app_notes` guards); a record that holds nothing else is no owner message.
     """
     if rec.get("type") == "user":
@@ -266,7 +291,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
         return None
     text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
-        typed = strip_app_notes(text, app_notes)
+        typed = typed_after_notes(text, app_notes)
         if typed is not text and not typed.strip():
             return None
         text = typed
@@ -725,23 +750,23 @@ def _in_items(d):
 
 
 def tool_verb(name):
-    """The verb in a claude-artifacts db tool name (db_get gives get, db_write gives write), else None.
+    """The method in any server's db tool name (db_get gives get, db_write gives write), else None.
     read_artifact and every other tool name give None."""
-    name = name if isinstance(name, str) else ""
-    if not CLAUDE_ARTIFACTS_DB or not name.startswith(CLAUDE_ARTIFACTS_DB):
-        return None
-    return name[len(CLAUDE_ARTIFACTS_DB):] or None
+    return _page_db_method(name)
 
 
 def as_artifact_data(name, inp):
     """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
-    a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
+    a tool call. A db_write of any server (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_write_files (`slug` and `files`, each `{op, path, file_path, ifVersion}`) is the
     same batch with no data: the data sits in the files. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
-    call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
+    call, a db_get included, and a call that already carries a url or an action, comes back as it is, save that
+    mcp__ArtifactData is named ArtifactData. It never raises."""
+    if name == "mcp__" + DATA_TOOL:
+        return DATA_TOOL, inp
     verb = tool_verb(name)
     if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
@@ -753,7 +778,9 @@ def as_artifact_data(name, inp):
         ops = inp.get("ops" if verb == "write" else "files")
         ops = ops if isinstance(ops, list) else []
         shaped["action"] = "batch"
-        shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
+        # the server takes a db_write_files document from its file, so an inline `data` there is never judged in its place
+        dropped = ("path",) if verb == "write" else ("path", "data")
+        shaped["writes"] = [dict({k: v for k, v in op.items() if k not in dropped}, **_split_path(op.get("path")))
                             for op in ops if isinstance(op, dict)]
         for write in shaped["writes"]:
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
@@ -761,7 +788,76 @@ def as_artifact_data(name, inp):
     else:
         shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
                       action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
-    return ARTIFACT_DATA[0], shaped
+    return DATA_TOOL, shaped
+
+
+DESKTOP_ACTIONS = _PAGE_DB_READS + ("set", "update", "str_replace", "delete", "batch")
+WRITE_OPS = ("set", "merge", "update", "delete")
+
+
+def page_call_is_read(name, inp):
+    """True for a page database call that is a known read."""
+    method = _page_db_method(name)
+    if method is None:
+        return isinstance(inp, dict) and inp.get("action") in _PAGE_DB_READS
+    return method in _PAGE_DB_READS
+
+
+def written_docs(inp):
+    """The `collection/doc_id` paths that a page write's input names, mapped or as sent."""
+    entries = next((inp[key] for key in ("writes", "ops", "files") if isinstance(inp.get(key), list)), [inp])
+    return {str(e.get("path") or "%s/%s" % (e.get("collection"), e.get("doc_id"))) for e in entries if isinstance(e, dict)}
+
+
+def _path_problem(path):
+    parts = path.split("/") if isinstance(path, str) else []
+    return "" if len(parts) >= 2 and all(parts) else "a `path` that is not `collection/doc_id`"
+
+
+def page_call_problem(name, inp):
+    """"" or the short text of what the checks cannot read in a page database call (rule page-call-unread). A known
+    read, a call that is no page database call and an unknown extra key are never a problem. The Stop readers never
+    call it: they read old transcripts."""
+    if not isinstance(inp, dict) or not is_page_call(name, inp):
+        return ""
+    method = _page_db_method(name)
+    if method is None:
+        action = inp.get("action")
+        if action not in DESKTOP_ACTIONS:
+            return "the action %.40r is unknown" % (action,)
+        writes = inp.get("writes")
+        if action == "batch" and not (isinstance(writes, list) and all(isinstance(w, dict) for w in writes)):
+            return "`writes` is no list of objects"
+        return ""
+    if method in _PAGE_DB_READS:
+        return ""
+    if method not in _PAGE_DB_WRITES:
+        return "the method db_%.40s is unknown" % method
+    if not (isinstance(inp.get("slug"), str) and inp["slug"]):
+        return "no `slug`"
+    for key in ("url", "action"):
+        if key in inp:
+            return "a stray `%s` key" % key
+    if method in ("str_replace", "delete"):
+        if method == "str_replace" and not all(isinstance(inp.get(k), str) for k in ("field", "new_str")):
+            return "`field` or `new_str` is no string"
+        return _path_problem(inp.get("path"))
+    key = "ops" if method == "write" else "files"
+    entries = inp.get(key)
+    if not isinstance(entries, list):
+        return "`%s` is not a list" % key
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return "an entry of `%s` is no object" % key
+        op = entry.get("op")
+        if op not in WRITE_OPS:
+            return "the op %.40r is unknown" % (op,)
+        problem = _path_problem(entry.get("path"))
+        if problem:
+            return problem
+        if method == "write" and op != "delete" and not isinstance(entry.get("data"), dict):
+            return "`data` is no object"
+    return ""
 
 
 def _split_path(path):
@@ -783,7 +879,7 @@ def exported_write(inp, collections, verb=None):
     copy exports: named by `collection`, or by a `doc_id` or `path` of the form `<collection>/...`. A batch names
     its collections in its `writes`, one per op. A write that names no collection is no write, since the schema
     requires one outside a batch. `delete` is counted here and in no shared list.
-    A claude-artifacts tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
+    A db tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
     count, db_get, db_list and db_query do not. The one home of the test, for the export check and session_lists.py."""
     if verb is not None:
         if verb not in SHAPED_TOOL_VERBS:
@@ -819,8 +915,22 @@ def _has_n(node, n, verb=None):
             return False
         if is_n(node.get("n"), n):
             return True
-        return any(_has_n(c, n) for c in node.values())
+        return any(_has_n(c, n) for c in node.values()) or _file_has_n(node, n)
     return isinstance(node, list) and any(_has_n(c, n) for c in node)
+
+
+def _file_has_n(write, n):
+    """True when a write with no inline `data` names a `file_path` whose document holds n. The transcript keeps the path
+    alone, so the file is read as it stands now; one that is gone, changed or unreadable proves nothing."""
+    path = write.get("file_path")
+    if "data" in write or not isinstance(path, str) or not path:
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            document = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and is_n(document.get("n"), n)
 
 
 def writes_n(node, n, verb=None):
@@ -991,7 +1101,7 @@ def _page_reads(records):
             continue
         for use in tool_uses(rec):
             inp = use.get("input")
-            if (str(use.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict)
+            if (is_page_call(use.get("name"), inp) and isinstance(inp, dict)
                     and tool_verb(use.get("name")) is None and inp.get("action") == "get"
                     and (inp.get("path") == "meta/page"
                          or (inp.get("collection") == "meta" and inp.get("doc_id") == "page"))):

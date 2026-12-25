@@ -232,6 +232,9 @@ on:
   pull_request:
   push:
     branches: [main]
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -281,7 +284,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
 2. `merge.method` is `merge`, `squash` or `rebase`. Read it from the repo's own merge history
    before you set it. `merge.deadlineMinutes` is the longest that one wait for checks may last.
 3. `merge.requiredChecks` is `"protection"` (the default), `"none"` (a repo with no required check, which reads neither ruleset nor protection), `"first-proof"` (a repo whose CI runs on its base: confirm needs a proof of the head, the green all-jobs-passed rollup or a lane-lint PASS), or a list of check names.
-   `"protection"` reads the branch protection of the pull request's base. If the list is
+   `"protection"` reads the ruleset of the pull request's base first, then its classic branch protection. If the list is
    empty or cannot be read, the command stops before the claim push. A repo with no branch
    protection on a base, such as an integration branch, must write the list.
 4. `merge.ignoreChecks` is an optional list of `{"name": "...", "reason": "..."}`. The wait

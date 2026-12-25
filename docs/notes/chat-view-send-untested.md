@@ -1,0 +1,1 @@
+- chat-view-send-untested: no test drives the send box script in `host/chat.html`, and neither it nor `POST /chat/send` has run on a deployed Worker or a real phone keyboard (PR 5718 checked it in headless Chromium against the real `route()` with a fake GitHub). Check both when the send key is set. Seen: 2026-12-24 x1

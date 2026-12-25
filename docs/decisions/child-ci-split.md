@@ -23,7 +23,7 @@ Each child calls the shared actions at `@stable`. Decision `action-pins-follow-s
 | Run | claude-settings | banchi |
 |---|---|---|
 | Draft | lint checks, `all-jobs-passed`, edited tests (`lane-touched-tests.yml`) | `records`, `checks`, `ci-static`, `zizmor`, `revert-guard`, `all-jobs-passed`, `queue-deferred`, `ci-done` |
-| Ready, same head green on a draft | no lint check; install checks when `install_pr` is true | none |
+| Ready, same head green on a draft | no lint check; install checks when `install_pr` is true, with the waiting page's view suite when the diff sets `code` (decision `draft-until-reviewed`, the bullet on marking a draft ready; `ci-scope.sh`) | none |
 | Ready, not proven, or a push after ready | lint checks | the five lint checks |
 | Queue run | heavy checks, narrowed to the diff. `mutation-report` runs the known-defect replay only, not the catch share (part M) | every check in full, not narrowed (until part E) |
 | Ready, no queue, or a failed read | everything | everything |
@@ -39,7 +39,7 @@ Heavy checks are the test checks that a queue run narrows to the diff. `mutation
 - D, banchi: one job, `touched`, that picks and runs by calling C from `lane-touched-tests.yml`.
 - E, banchi: its queue run narrows to the diff, as claude-settings' does. Later. A partial browser run earns no pass record yet.
 
-Until D lands, a banchi draft differs from claude-settings' draft. For D, the banchi profile names banchi's runnable `scripts/` self-tests (parts `selftest_py` and `selftest_sh`). It leaves out three, and the comment beside the profile gives each reason.
+Until D lands, a banchi draft differs from claude-settings' draft. For D, the banchi profile names banchi's runnable `scripts/` self-tests (parts `selftest_py` and `selftest_sh`). It leaves out two, and the comment beside the profile gives each reason.
 
 ### Fail-safe, and two corrections
 

@@ -4,14 +4,21 @@ Messages are files `mail/<addr>/<id>.md` on refs/heads/mail of MAILBOX_REPO. bin
 calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAILBOX_CACHE, else ~/.claude/mail.git) and only
 plumbing touches it, never a working tree. No log is written.
 
+A turn start also reads the repo's page address, repo/<owner>-<repo>, on the same grep and log, and lists none of that mail:
+page mail that the previous turn start's saved listing already held, and is still open, gives one line, its count and oldest
+age (decision session-messages). First sight is silent, and no time limit is set.
+
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
 the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
 
 Cost of `mail wait`: one process, one lock file, one seen file, and one ls-remote per interval (30 s) while the ref has not
 moved. A moved ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. The
-seen file is written at the start and at a wake. A poll with no new message writes nothing else. Each `--also` address adds
-one grep path to the moved-ref grep, and no process or file.
+seen file is written at the start and at a wake. A poll with no new message writes nothing else but the hang stop's temp
+files. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
+
+send, read, take and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
+makes 3 temp files. A turn start names every bound and makes none.
 """
 import hashlib
 import json
@@ -29,6 +36,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
 import git_reads  # noqa: E402  the one home of git's lock-loss text
+import shared_names  # noqa: E402  the one home of the act that attaches the mailbox
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -36,7 +44,7 @@ REF = "refs/heads/mail"
 # hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
-TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
+PAGE_SENDER = "page/"  # the `from` mark of the page's Worker
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -46,6 +54,7 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
+NO_ACCESS = re.compile(r"Authentication failed|could not read (Username|Password)|returned error: 40[13]\b|[Rr]epository not found|repository '[^']*' not found")  # git's words for a refused repository
 FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
@@ -70,7 +79,7 @@ def utf8(text):
 
 
 def _git_start(env, cache):
-    """The env and the argv prefix of every git start: git() and git_bounded() share it. On Windows with gh found, two
+    """The env and the argv prefix of every git start. On Windows with gh found, two
     options skip the `manager` helper, which exits 128 on each call, and use `gh auth git-credential`, which returns the
     credential itself: no token is read, stored or passed in argv here. Elsewhere, or without gh, nothing is added."""
     run_env = dict(env, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
@@ -83,59 +92,26 @@ def _git_start(env, cache):
     return run_env, prefix + (["--git-dir", cache] if cache else [])
 
 
-def git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
-    """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout or a missing git.
+def git(args, env, cache=None, timeout=None, input_text=None):
+    """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout, a hang or a missing git.
+    `timeout` None is no total time bound: only the hang stop ends the run (decision hang-stop).
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
-    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. The step's timeout kills
+    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout kills
     git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
     run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
+    stop = {"hang": _nowindow.hang_seconds_default()} if timeout is None else {"timeout": timeout}
     try:
-        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, timeout=timeout)
+        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, **stop)
+    except _nowindow.ChildHung as hung:
+        raise MailError("%s in %s" % (hung, args[0]))
     except subprocess.TimeoutExpired:
         raise MailError("timeout in %s" % args[0])
     except OSError as error:
         raise MailError("git: %s" % error)
     return done.returncode, _text(done.stdout), _text(done.stderr)
-
-
-def git_bounded(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
-    """git() for `mail wait`, whose polls run for hours. Off Windows it is git(). On Windows (read at call time) a timeout
-    kills the child's tree and waits with a bound, since subprocess.run would call communicate() again after the kill.
-    The Windows child start is scoped to the wait."""
-    if not WINDOWS:
-        return git(args, env, cache, timeout, input_text)
-    run_env, prefix = _git_start(env, cache)
-    data = None if input_text is None else utf8(input_text)
-    try:
-        done = _run_windows(prefix + args, run_env, data, timeout)
-    except subprocess.TimeoutExpired:
-        raise MailError("timeout in %s" % args[0])
-    except OSError as error:
-        raise MailError("git: %s" % error)
-    return done.returncode, _text(done.stdout), _text(done.stderr)
-
-
-def _run_windows(command, env, data, timeout):
-    """subprocess.run on Windows calls communicate() again after it kills a timed-out child, and that call can block while
-    a grandchild (ssh) holds the pipes open. Here a timeout kills the child's tree (taskkill /T, best effort, since
-    Popen.kill ends only the child) and then waits with a bound of 1 s, never calling communicate() again. Unmeasured on
-    Windows: whether the tree kill frees the pipes is not known; the cases drive this branch with a fake child."""
-    child = _nowindow.Popen(command, env=env, stdin=subprocess.PIPE if data is not None else None,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        out, err = child.communicate(data, timeout=timeout)
-    except BaseException:
-        _nowindow.taskkill_tree(child.pid, 5)  # best effort: the kill below still ends the child itself
-        child.kill()
-        try:
-            child.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            pass
-        raise
-    return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
 def _text(value):
@@ -155,11 +131,22 @@ def reason(stderr):
     return re.sub(r"^(fatal|error): ", "", cause)[:160]
 
 
-def must(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None, run=None):
+def refusal(stderr, env):
+    """`reason`, and for a cloud session that GitHub refused, the act that attaches the mailbox. Such a session reaches only the
+    repositories attached to it, and GitHub answers for any other one as for a wrong login or a missing repository."""
+    text = reason(stderr)
+    slug = shared_names.lane_source_repo({"source_url": env.get("MAILBOX_REPO")})
+    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not NO_ACCESS.search(stderr or ""):
+        return text
+    return "%s. This cloud session has no access to the mailbox: %s. Then start `~/.claude/bin/mail wait` in the background." % (
+        text, shared_names.mailbox_attach(slug))
+
+
+def must(args, env, cache=None, timeout=None, input_text=None, run=None):
     """git that raises MailError on a failure. `run` replaces git for one caller (mail wait's injected runner)."""
     code, out, err = (run or git)(args, env, cache, timeout, input_text)
     if code:
-        raise MailError(reason(err))
+        raise MailError(refusal(err, env))
     # git exits 0 when core.protectNTFS skips an index path and prints only "Ignoring path" on stderr.
     if "Ignoring path" in (err or ""):
         raise MailError("git ignored a path")
@@ -184,12 +171,12 @@ def ensure_cache(cache):
 
 def remote_tip(env, run=None, *, bound):
     """The remote mail ref's sha, or None when the store has no mail ref yet. `bound` is the ls-remote timeout, and every
-    caller names it: REMOTE_BOUND for a read a prompt waits on, TRANSFER_BOUND for one no prompt waits on."""
+    caller names it: REMOTE_BOUND for a read a prompt waits on, None (the hang stop alone) for one no prompt waits on."""
     out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=bound, run=run)
     return out.split()[0] if out.strip() else None
 
 
-def fetch(env, timeout=TRANSFER_BOUND, run=None):
+def fetch(env, timeout=None, run=None):
     """Fetch the mail ref into the cache. Every session of a machine shares that cache, so a lost ref lock is retried."""
     ensure_cache(cache_path(env))
     args = ["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)]
@@ -204,7 +191,7 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
 
 def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
+    timeout, and every caller names it: bin/mail send, read and take pass None, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
@@ -259,7 +246,7 @@ def push(env, commit):
         return True
     if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):
         return False
-    raise MailError(reason(err))
+    raise MailError(refusal(err, env))
 
 
 def build_message(mid, sender, to, kind, re_id, attempt, body):
@@ -318,6 +305,12 @@ def repo_slug(start):
     """<owner>-<repo> from the origin url in .git/config, or None."""
     parts = repo_parts(start)
     return "%s-%s" % parts if parts else None
+
+
+def page_addr(cwd):
+    """repo/<owner>-<repo>, where the waiting page sends this checkout's mail, or None."""
+    slug = repo_slug(cwd)
+    return "repo/%s" % slug if slug else None
 
 
 def own_addrs(session_id, cwd, env):
@@ -384,6 +377,19 @@ def render(messages, now):
     return lines
 
 
+def page_still_open(messages, before, addr, now):
+    """The one line for page mail at `addr` that is open in `messages` and was in `before`, the listing of the previous turn
+    start, else none. It names no message, since only the holder of lease/triage takes one."""
+    seen = {(m["addr"], m["id"]) for m in before}
+    sent = [m["sent"] for m in messages
+            if m["addr"] == addr and m["from"].startswith(PAGE_SENDER) and (addr, m["id"]) in seen]
+    if not sent:
+        return []
+    oldest = "unknown" if None in sent else age(min(sent), now)
+    return ["mail: %d page message(s) to this repo still open since the last turn, oldest %s. Tell the triage holder, or "
+            "take `lease/triage` if it is free." % (len(sent), oldest)]
+
+
 def listing_path(env, addrs):
     return os.path.join(cache_path(env), "listing-%s.json" % hashlib.sha1("\n".join(sorted(addrs)).encode()).hexdigest()[:12])
 
@@ -414,24 +420,32 @@ def held(env):
 
 
 def turn_start_lines(payload, env):
-    """The lines a UserPromptSubmit hook prints: one per open message, or one "mail unknown: <reason>". Nothing when
-    MAILBOX_REPO is unset, the session has no address, or the platform is held (`held`)."""
+    """The lines a UserPromptSubmit hook prints: one per open message and the line for page mail still open
+    (page_still_open), or one
+    "mail unknown: <reason>". Nothing when MAILBOX_REPO is unset, the session has no address, or the platform is held
+    (`held`)."""
     if not env.get("MAILBOX_REPO") or held(env):
         return []
     try:
-        addrs = own_addrs((payload or {}).get("session_id"), (payload or {}).get("cwd"), env)
+        cwd = (payload or {}).get("cwd")
+        addrs = own_addrs((payload or {}).get("session_id"), cwd, env)
         if not addrs:
             return []
         tip = remote_tip(env, bound=REMOTE_BOUND)
         if not tip:
             return []
-        path = listing_path(env, addrs)
+        page = page_addr(cwd)
+        read = addrs + [page] if page else addrs
+        path = listing_path(env, read)
         saved = read_listing(path)
+        before = saved.get("messages", [])
         if saved.get("tip") != tip:
             fetch(env, FETCH_BOUND)
-            saved = {"tip": tip, "messages": open_messages(env, tip, addrs, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
+            saved = {"tip": tip, "messages": open_messages(env, tip, read, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
             write_json(path, saved)
-        return render(saved["messages"], time.time())
+        now = time.time()
+        own = [m for m in saved["messages"] if m["addr"] in addrs]
+        return render(own, now) + page_still_open(saved["messages"], before, page, now)
     except Exception as error:  # a MailError, or a bug: advisory, so it never blocks the prompt
         return ["mail unknown: %s" % error]
 
@@ -582,18 +596,41 @@ def _write_seen(path, known, named):
     return True
 
 
+def _wait_stem(env, addr):
+    """The path of `addr`'s waiter files, without the suffix: the one home of their name."""
+    return os.path.join(cache_path(env), "wait-%s" % addr.replace("/", "_"))
+
+
+def lacks_waiter(env, session_id, cwd, now):
+    """True when `mail wait` could start for this session and no live waiter holds its lock (the Stop check of
+    hooks/stall_watch.py). False where it would exit 2 for a cause seen with no network: MAILBOX_REPO unset, no address,
+    or a cache path that is not a folder. False too while the `.failed` file of an unreadable mailbox stands (see wait).
+    Cost: one file check and one lock file read, no process, no file written."""
+    if not env.get("MAILBOX_REPO") or held(env):
+        return False
+    cache = cache_path(env)
+    if os.path.exists(cache) and not os.path.isdir(cache):
+        return False
+    addrs = own_addrs(session_id, cwd, env)
+    if not addrs:
+        return False
+    stem = _wait_stem(env, addrs[0])
+    return not os.path.exists(stem + ".failed") and _lock_is_stale(_read_lock(stem + ".lock"), now, _pid_alive, _start_time)
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
     (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
-    baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
+    baseline read that began after BASELINE_RETRY_SECONDS of tries still failed (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
-    lock file in the cache. `run_git` replaces git_bounded for every git call.
+    lock file in the cache. `run_git` replaces git for every git call.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
-    written, takes what is open now as a quiet baseline."""
-    run_git = run_git or git_bounded
+    written, takes what is open now as a quiet baseline.
+    A baseline that stays unreadable leaves a `.failed` file, which lacks_waiter reads. A read baseline removes it."""
+    run_git = run_git or git
     interval = interval or WAIT_INTERVAL
     max_seconds = max_seconds or WAIT_MAX_SECONDS
     pid_alive, start_time = pid_alive or _pid_alive, start_time or _start_time
@@ -603,8 +640,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
         return 2
     cache = cache_path(env)
-    stem = os.path.join(cache, "wait-%s" % addrs[0].replace("/", "_"))
-    path, seen_file = stem + ".lock", stem + ".seen"
+    stem = _wait_stem(env, addrs[0])
+    path, seen_file, failed_file = stem + ".lock", stem + ".seen", stem + ".failed"
     now = clock()
     deadline = now + max_seconds
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
@@ -634,23 +671,33 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     try:
         # The baseline: what is open now never wakes a poll. An empty store has no ref, so nothing is open.
         # A failed read is retried for BASELINE_RETRY_SECONDS: a waiter with no baseline would call every open message new.
+        # Only a read that began after the window gives up: the hang stop ends a silent read well past it.
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
+            began = clock()
             try:
-                tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
+                tip = remote_tip(env, run_git, bound=None)
                 opened = []
                 if tip:
                     fetch(env, run=run_git)
-                    opened = open_messages(env, tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
+                    opened = open_messages(env, tip, addrs, run_git, grep_bound=None, log_bound=None)
                 break
             except MailError as error:
-                if clock() >= give_up:
+                if began >= give_up:
                     print("mail wait: not started: %s" % error)
+                    try:
+                        open(failed_file, "w").close()
+                    except OSError:  # the Stop check then asks again at each turn end
+                        pass
                     return 2
             sleep(interval)
             if not still_mine():
                 print("mail wait: ended, no mail")
                 return 3
+        try:
+            os.remove(failed_file)
+        except OSError:  # no earlier failed start, the usual case
+            pass
         seen = {m["id"] for m in opened}
         known = _read_seen(seen_file)
         unnamed = [m for m in opened if m["addr"] in known and m["id"] not in known[m["addr"]]]
@@ -665,11 +712,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 break
             try:
-                now_tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
+                now_tip = remote_tip(env, run_git, bound=None)
                 if not now_tip or now_tip == tip:
                     continue
                 fetch(env, run=run_git)
-                opened = open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
+                opened = open_messages(env, now_tip, addrs, run_git, grep_bound=None, log_bound=None)
                 fresh = [m for m in opened if m["id"] not in seen]
                 tip = now_tip
                 if fresh:

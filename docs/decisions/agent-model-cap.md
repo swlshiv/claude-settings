@@ -5,7 +5,7 @@
 Each agent role runs the model and effort of its row in the table below. Sonnet is the ceiling. A model the owner names is the ceiling for the roles he names (`The owner's model word`, below).
 Opus runs only for Plan and the designer (owner, 2026-10-26, waiting-page item 15, "b"; decision `design-agents`; the design reviewer moved to Sonnet high at his items 756 and 776 a, Nov 13, 2026, and at 15:49 CST Dec 12, 2026 he called "The design reviewer runs Opus" stale, coordinator-relayed), and the owner watches that cost. The refuter runs Opus too (owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d; decision `plan-refuter`). An Explore may run Sonnet when its brief's first non-blank line carries the `Audit:` marker
 (owner, 2026-11-01 18:38 CST, waiting-page item 137, pick a; narrowed from Sonnet or Opus, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by asking anyways rihgt"). An Explore on Opus is refused with or without the marker; his words or an override lift that refusal, and his words can hold Opus for Explore alone (`MODEL_ROLES`).
-The question reviewer agent hook keeps its class-level grant of 2026-10-21 (see its row). Any other spawn above its role's model, a reviewer's round 3 on Opus too, or any Fable spawn, is refused. It runs only when the owner's typed override or grant names it
+The question reviewer agent hook keeps its class-level grant of 2026-10-21 (see its row). Any other spawn above its role's model, or any Fable spawn, is refused. A reviewer's round 3 runs Sonnet at high effort. owner, 2026-12-24 18:28 CST: sessions never ask for an Opus third review, and the typed override still lifts the refusal. A refused spawn runs only when the owner's typed override or grant names it
 (owner, 2026-11-01 17:25 CST, item 127, pick a: the same for Sonnet and Opus). A lane, an arbiter, a consultant, a coordinator or a triage is a session, not an agent: it runs the model of its row below. A review round runs the model of its round row (see the round rows). Haiku runs only in Explore
 and record-writer. The guard enforces the ceiling and the role rows. An Agent
 or Task spawn that sets model opus is refused, unless Plan, designer or refuter covers it.
@@ -65,14 +65,15 @@ A row names a model by its family alias (`haiku`, `sonnet`, `opus`), so it runs 
 | separate sessions (`start_session`, `create_session`) | main model unless the owner names one. A `start_session` with no `model` runs the caller's model or the user's cheaper agent model; the first-prompt check blocks a started session above Sonnet unless a model was named (decision `start-checks-after-call`) | default |
 | lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | medium, the owner's ruling of 2026-12-21 20:00 CST; set by the start's effort field, below |
 | arbiter session (decision `session-tiers`) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling |
+| child clean-up session: a cloud session that the CI speed lane (cloud) starts to clean up a child repo (q_max, ios-adblock, degen, banchi, mailaudit, home); overrides the lane row above, ends with that job, and covers no other session | opus, the owner's grant of 2026-12-25 03:03 CST, typed in that lane's chat: "you're granted for the sessions you spawn to be Opus 5.6 Medium with Ultracode on for each of the child ones that you end up spawning (if ure able to do so)", and 03:04 CST: "(for the purposes of this job/request of cleaning up the kids)" | medium, the same grant, with Ultracode on where the start can set it |
 | safety-classifier fallback | on, the default | n/a |
-| Agent spawn judge (`hooks/call_judge.py`, PreToolUse on Agent, so an override can lift it; one call only for an Explore spawn whose model is haiku, or none on a brief with no `Audit:` first-line marker, or a brief that names the page (788 of 4,810 real Agent calls since Dec 6, 2026, 16%, measured by the round-3 reviewer of PR 4752 on Dec 13, 2026; with the Explore spawns, 906, 19%, reach the model), none for any other spawn: owner, 23:58 CST Dec 12, 2026, from 7.3 days of the log: 4,713 calls, 64 refusals, about 57 of them this Explore rule, about 2 catches of brief contents in 3,104 builder, reviewer and test-author spawns, and about 138 calls in those 7.3 days, about 132 a week, that still run) | sonnet, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the spawn on a no; an override lifts it, except an Explore spawn whose model is neither sonnet nor opus, which no override lifts; the reply-only page check runs on this row too (`hooks/call_judge.py`:785) and refuses a page reply write that is out of proportion | `haiku-prompt-hooks`, owner ruling 2026-10-07; owner, 2026-12-12 23:58 CST, which limited the calls; `page-reply-in-proportion`, owner, 2026-12-11 21:31 CST (the reply check) |
+| Agent spawn judge (`hooks/call_judge.py`, PreToolUse on Agent and Workflow, so an override can lift it; one call for a brief or script that may set a privacy limit, decision `public-paths-no-scrub`; else one call only for an Explore spawn whose model is haiku, or none on a brief with no `Audit:` first-line marker, or a brief that names the page (788 of 4,810 real Agent calls since Dec 6, 2026, 16%, measured by the round-3 reviewer of PR 4752 on Dec 13, 2026; with the Explore spawns, 906, 19%, reach the model), none for any other spawn: owner, 23:58 CST Dec 12, 2026, from 7.3 days of the log: 4,713 calls, 64 refusals, about 57 of them this Explore rule, about 2 catches of brief contents in 3,104 builder, reviewer and test-author spawns, and about 138 calls in those 7.3 days, about 132 a week, that still run) | sonnet, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the spawn on a no; an override lifts it, except an Explore spawn whose model is neither sonnet nor opus, which no override lifts; the reply-only page check runs on this row too (`SPAWN_ROW` in `hooks/call_judge.py`), for a store write by `skills/waiting-page/store_write.py` as well, and refuses a page reply write that is out of proportion | `haiku-prompt-hooks`, owner ruling 2026-10-07; owner, 2026-12-12 23:58 CST, which limited the calls; `page-reply-in-proportion`, owner, 2026-12-11 21:31 CST (the reply check) |
 | prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write; a model call only for a path with a `decisions` folder segment) | haiku, through `decision_watch.invoke_model` | xhigh | refuses an edit under a `decisions` path on a no; an override lifts it; a model error lets the edit through | `haiku-prompt-hooks`, owner ruling 2026-10-07 |
 | lost-ask judge (`hooks/guard_handoff.py`, rule `handoff-lost-ask`, inside the guard; one call for a session-handoff write that removes a line, or a Bash `rm`, `unlink` or `mv` of a handoff, none otherwise: owner, 19:45 CST Dec 13, 2026) | haiku, through `decision_watch.invoke_model` | xhigh | refuses the write, move or delete when a removed line reads as lost; an override lifts it; a failed or timed-out call lets it through | `precompact-handoff`, rule 5; owner ruling 2026-12-13 19:45 CST |
 | reply judge (`hooks/reply_judge.py`, Stop) | haiku, through `decision_watch.invoke_model` | xhigh | never refuses; each no, on an older or a newer rule, writes one guard.log line and prints the finding in a note at the next prompt; a keep-going finding can wake the session | `reply-judge-samples-never-refuses`, owner ruling 2026-10-13 11:33 CDT (never refuses); owner ruling 2026-11-25 12:11 CST (every reply is judged); the owner's plan pasted 2026-12-13 00:22 CST, rulings 1 and 3 (a finding becomes a note; the newer rules' log-only trial is over) |
 | report guard past-ruling check (`lint/report_guard.py`, Stop) | sonnet, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the turn's end on a no; no override lifts it | `question-form`, item 8; owner rulings 2026-11-01 18:48 CST and 18:55 CST |
 | feedback guard (`hooks/feedback_guard.py`, Stop; one call per Stop that has a new inbox item and an older item to compare with) | haiku, through `decision_watch.invoke_model` | model default: the call passes no effort | a repeat mark on the item and one systemMessage line; never refuses the turn | the feedback log, its Repeats bullet; ruling 2026-11-01 17:57 CST (a model's meaning match, no glossary) |
-| question reviewer (the same script, on AskUserQuestion and on an ArtifactData write of a waiting-page item, and `skills/waiting-page/store_write.py` calls its review on a store write of a question; a bare `item N` or `feature N` pointer, and a chat box with no recommended option, are refused by code with no call: owner, 23:58 CST Dec 12, 2026) | opus, through `decision_watch.invoke_model`, by the owner's standing grant of 2026-10-21, given at class level for this hook (decision `question-reviewer-agent-hook`) | model default: the call passes no effort | refuses the question box or the waiting-page item write on a no; an override lifts it | `question-reviewer-agent-hook`, owner rulings 2026-10-22 10:18 CDT |
+| question reviewer (the same script, on AskUserQuestion and on an ArtifactData write of a waiting-page item, and `skills/waiting-page/store_write.py` calls its review on a store write of a question, with any reply to an item or an ask in the same write; a write of replies alone runs on the agent spawn judge row (owner, 16:56 CST Dec 24, 2026: "yes", to the ask whether the new page may run the same Opus check on replies to his cards); a bare `item N` or `feature N` pointer, and a chat box with no recommended option, are refused by code with no call: owner, 23:58 CST Dec 12, 2026) | opus, through `decision_watch.invoke_model`, by the owner's standing grant of 2026-10-21, given at class level for this hook (decision `question-reviewer-agent-hook`) | model default: the call passes no effort | refuses the question box or the waiting-page item write on a no; an override lifts it | `question-reviewer-agent-hook`, owner rulings 2026-10-22 10:18 CDT |
 | SendMessage wording judge (`hooks/sendmessage_state.py`, PreToolUse; one call on every send except a reply to a peer, a send to a standing session, a send to an agent's id and a message whose first line starts `Act:`; it leaves a message and never refuses: owner, 23:58 CST Dec 12, 2026, from 7.3 days of the log: 50 refusals, 4 real, 5 false alarms on `Act:` lane instructions) | sonnet, through `decision_watch.invoke_model` | model default: the call passes no effort | never refuses the send; on a no it prints one message the session reads, and the send goes through | `haiku-prompt-hooks`, owner, 2026-12-12 23:58 CST (its line on this judge: never refuses, as the reply judge does) |
 | merge prose judge (`merge/merge_prose_judge.py`, `prose_judge_calls`: one call per prompt of a merged PR's claim lines, after the lock is released) | haiku, through `decision_watch.invoke_model` | xhigh | after the merge lands, prints report lines for each stale, unbacked or unknown line; refuses no merge | `claims-carry-backing`, Model judge at merge section; no ruling date sets it. Its dates are the consultant's pick of 2026-11-24 04:00 CST (packing, not an owner ruling) and a lane pick of 2026-11-07 02:46 CST (a scoring rule, process-only) |
 | merge where-else judge (`merge/merge_prose_judge.py`, `where_else_run`: one call per job of the plan, after the lock is released) | haiku, through `decision_watch.invoke_model` | xhigh | prints one candidate line per place the model names, in the merge report; refuses no merge | `where-else-judge-prints-places`; no ruling date in the record |
@@ -104,7 +105,7 @@ The review rows. A second table gives the one review policy, the same for every 
 |---|---|---|
 | 1 | 3 | yes |
 
-Reasons and rulings. Round 1 reviewers run Sonnet at medium on every change, guard or check changes included (owner, typed 22:18 CST Dec 13, 2026: "reviewer sonnet medium 500k"). The reviewer file pins Sonnet at medium. A fix verifier runs Sonnet on every PR (owner item 444 a, 2026-11-08 15:04 CST); the merge tool refuses a record that names another model. Round 2 on opus: the step-up refuses it, and no override lifts that. Round 3 on opus: the Opus ceiling refuses it, and the owner's typed override lifts it (2026-11-01 17:25 CST, item 127, pick a). Round 1 takes the frontmatter's medium; each later reviewer row's effort is set per spawn. Round 2 is medium and round 3 is high (owner, typed 22:39 CST Dec 13, 2026: "sonnet reviewer round 3 high / sonnet reviewer round 2 medium"). The fix verifier stays on Sonnet at xhigh (owner, typed 22:42 CST the same day: "then just keep it to sonnet, xhigh please / 500k"). There is no round 4 (ruling `own-no-fourth-review-round`, owner, 2026-12-22 23:31 CST): a reviewer spawn whose brief names a round above 3 is refused (`step_up_reason` in `hooks/guard_agent_spawn.py`). The builder's third try runs Sonnet at high effort (owner item 893; rulings `own-758-b-third-try-builder-row`, owner pick "758 b" at 14:24 CST Nov 13, and `own-round3-builder-sonnet`, owner pick "B" at 00:04 CST Nov 16). Its row is its role row, so the guard holds no step-up for it and no fallback row. A builder on Opus, on any try, needs a held Opus that his words name for builders, a step grant that names Opus, or his `override`.
+Reasons and rulings. Round 1 reviewers run Sonnet at medium on every change, guard or check changes included (owner, typed 22:18 CST Dec 13, 2026: "reviewer sonnet medium 500k"). The reviewer file pins Sonnet at medium. A fix verifier runs Sonnet on every PR (owner item 444 a, 2026-11-08 15:04 CST); the merge tool refuses a record that names another model. Round 2 on opus: the step-up refuses it, and no override lifts that. Round 3 on opus: the Opus ceiling refuses it, and the typed override lifts that refusal (see The ruling, above). Round 1 takes the frontmatter's medium; each later reviewer row's effort is set per spawn. Round 2 is medium and round 3 is high (owner, typed 22:39 CST Dec 13, 2026: "sonnet reviewer round 3 high / sonnet reviewer round 2 medium"). The fix verifier stays on Sonnet at xhigh (owner, typed 22:42 CST the same day: "then just keep it to sonnet, xhigh please / 500k"). There is no round 4 (ruling `own-no-fourth-review-round`, owner, 2026-12-22 23:31 CST): a reviewer spawn whose brief names a round above 3 is refused (`step_up_reason` in `hooks/guard_agent_spawn.py`). The builder's third try runs Sonnet at high effort (owner item 893; rulings `own-758-b-third-try-builder-row`, owner pick "758 b" at 14:24 CST Nov 13, and `own-round3-builder-sonnet`, owner pick "B" at 00:04 CST Nov 16). Its row is its role row, so the guard holds no step-up for it and no fallback row. A builder on Opus, on any try, needs a held Opus that his words name for builders, a step grant that names Opus, or his `override`.
 
 The Agent prompt judge refuses an audit Explore (a brief that asks it to audit, review, judge, rate or
 compare meaning) when the call sets haiku, or sets no model and its brief has no `Audit:` first-line marker. A marked one with no model passes, and the spawn hook fills it. Explore stays a
@@ -143,7 +144,7 @@ Cost, as the builder measured it: with no model named, no model call and no file
 
 Not built:
 - A judge at each new owner message and each report, and the non-blocking fallback: a spawn after a hold ends is rewritten to its role's row, not paused. Owner approval 12:18 CST Nov 25.
-- Relays. A hold covers only the session he typed in, except a relay whose quote equals one whole record he typed in the sender's chat: the session that receives holds the model his words name (owner, ruling `own-relayed-override-checked-quote`, 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17 pick "Whole-record quote"; decision `owner-override`, section "The owner's words only"). The model judge still reads his words. A relayed hold is the same pass file as a typed one, so it lifts what that hold lifts: a relayed Haiku hold lifts the Haiku floor for the roles it covers (`owner_names_family`, `hold_covers_role`), as the owner's 10:41 CST Nov 25 ruling asks ("any word relayed from me anywhere counts as mine"; decision `session-tiers`). A relayed Opus hold is the ceiling of its roles like a typed one (a spawn on it or below passes where its row would refuse it, `role_hold_verdict`), and it leaves the Haiku floor refused.
+- Relays. A hold covers only the session he typed in, except a relay whose quote equals one whole record he typed in the sender's chat and sits on an open roadmap step (decision `owner-override`): the session that receives holds the model his words name (owner, ruling `own-relayed-override-checked-quote`, 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17 pick "Whole-record quote"; decision `owner-override`, section "The owner's words only"). The model judge still reads his words. A relayed hold is the same pass file as a typed one, so it lifts what that hold lifts: a relayed Haiku hold lifts the Haiku floor for the roles it covers (`owner_names_family`, `hold_covers_role`), as the owner's 10:41 CST Nov 25 ruling asks ("any word relayed from me anywhere counts as mine"; decision `session-tiers`). A relayed Opus hold is the ceiling of its roles like a typed one (a spawn on it or below passes where its row would refuse it, `role_hold_verdict`), and it leaves the Haiku floor refused.
 - An `Agent` spawn with no model is not judged against a hold (`role_hold_verdict`).
 - The Opus plain ask's seed check (`_seed_record`) runs only in a cloud session. A local started session's seed brief is not checked for it.
 
@@ -168,13 +169,12 @@ the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-
 comes from the field, because a slash command runs only as the whole prompt (measured by the
 coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
 after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
-call that is a lane start (tagged `cs-build:lane`, or its prompt's first non-blank line after the Grant line starts `Lane brief:`) unless its `effort` is `medium` and its prompt's first non-blank line is a Grant line
+call that is a lane start (any line of its prompt opens `Lane brief:`, see "What a lane start is" below) unless its `effort` is `medium` and its prompt's first non-blank line is a Grant line
 with the owner's words after it. The owner's words hold a letter or digit and no `<`, so a placeholder Grant such as
-`<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's
-`Lane brief:` line follows the Grant line, its Topic must match the call's `cs-topic` tag. A `send_message`
-brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). A lane
-started with neither a `cs-build:lane` tag nor a `Lane brief:` first line is unseen; the
-tag is the coordinator's rule in `session-tiers`. An owner override lifts it; it is not one of the role and model guards
+`<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. Its `Lane brief:` line must be the first
+line after the Grant line, and must name a step and a Topic. A `send_message` brief is judged against the
+target's work (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a; `session-tiers`). A start with
+no `Lane brief:` line is not a lane start, so no lane-start rule judges it. An owner override lifts it; it is not one of the role and model guards
 that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
 
@@ -183,34 +183,55 @@ The session rows that set an effort are the coordinator, triage, consultant, arb
 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
 SessionStart hook reaches only Bash.
 
-**The lane repo tag.** Guard rule `lane-repo-tag` refuses a `create_session` call that is a lane start (as for `lane-effort-pin`) that
-carries no tag equal to `cs-repo:` plus the calling checkout's GitHub `owner/name`. A lane start with no tags at all is judged by the repo its `source_url` names (`lane_source_repo` in `hooks/shared_names.py`: `https://github.com/` and the owner/name) against the same checkout; a start with tags is judged by its tags alone. The tag is read as the
-roadmap reads it (`repo_tag_names` in `hooks/shared_names.py`, which both import): the exact prefix, no strip,
-the owner/name compared without case. A tag the roadmap cannot read does not pass the guard. The repo is read
-as the roadmap build reads it (`github_repo` in `hooks/git_reads.py`, which both call). The `github` key of the
-`roadmap` object in the layout extras file comes first. Else the repo is the last two segments of the origin's
-path, with `.git` stripped. The host is never read, since the cloud proxy serves another host. An https, scp, or ssh origin with
-a port counts, and a local path with no scheme counts by its path. With no readable repo, any
-`cs-repo:<owner>/<name>` tag passes. The deny reason names the tag to add. A roll-out lane carries this repo's
-tag beside its target's. The rule runs after `lane-effort-pin`, so a call that breaks both reads the pin
-first. An owner override lifts it.
-The roadmap build shares this read (`github_slug` and `blob_url` in `skills/roadmap/build.py`). For an ssh origin with a port, a non-GitHub https origin or a POSIX local path, the build links its last two path segments on github.com.
-Cost, per lane `create_session` only: one extras file read, and one `git remote get-url origin` process start
-when the extras name no repo (unmeasured). A deny writes one guard.log line (unmeasured). No other file, and no timer.
-Known gaps: a Windows drive path with backslashes reads as no origin. A `cwd` below the repo root reads no
-extras file. Tags set by `set_session_tags` after the start are not judged.
-Kind of risk: incident. Landed 2026-11-01.
+**What a lane start is, and what the guard reads.** A `create_session` call is a lane start when any line of
+its prompt opens with `Lane brief:` (`is_lane_create_session` in `hooks/shared_names.py`). No lane-start rule
+reads a start's tag. The step and Topic come from the brief line (`lane_brief_first_line`, `lane_brief_step`). The
+repo comes from the `source_url` owner and name (`lane_source_repo`). No rule refuses a start because
+that repo differs from the checkout's. Lane-step-dup reads the step lease only when the two match (`_step_lease_hit` in `hooks/guard_merge.py`). A `source_url` with no GitHub owner and name leaves
+lane-step-dup no repo, so it refuses the start as unknown (`hooks/guard_merge.py` `step_dup_hit`). Tags are not read for a start's lane status (`session-tiers`, lane one topic).
 
-Incident: 2026-11-01 18:08 CST, lanes tagged with the short repo name made 18 false in-progress flags on
-the roadmap page, because the live check matches the full tag.
+The guard does not refuse: a start with tags and no `Lane brief:` line, since it is no lane start
+(`hooks/shared_names.py` `is_lane_create_session`); a `source_url` that names another repo than the checkout's;
+a tag that disagrees with the brief; a second step or repo tag (`hooks/own_session.py` `created_sessions`); a send
+to a session the sender created, whatever its repo (`hooks/guard_merge.py` `target_roster_hit`).
+
+The guard refuses: a `Lane brief:` line that is not the first line after the Grant line, quoted or fenced lines
+too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, or a Topic that is not one slug
+(letters, digits, `-`, `_`) then `.` or the line's end, whatever the tags say (`BRIEF_START_TOPIC_REASON`). Both
+come from `brief_hit` in `hooks/guard_merge.py`.
+
+A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
+(`_target_work` in `hooks/guard_merge.py`). With no live step lease:
+- A brief to it is refused, because nothing shows its work.
+- A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
+- The archive guard does not learn its step from the start. It judges only the branches that the session's record
+  names. A step that only a tag names is lost to it, on an older record too (decision `session-tiers`, "One loss").
+
+A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
+save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
+- The step has an open lane pull request. The words `continues #N` or `replaces #N` in the brief lift this.
+- Another live session that this transcript started is on that step, in the same repo.
+- Another session holds a live lease on that step. A brief is not refused when that lease records no id a send can name (`own_session.record_send_id`).
+
+A start with no Topic, to a lane with no live step lease, limits a brief to the start's own step (`topic_hit`).
+
+Each fact has one reader: the brief line gives the step and Topic, and `source_url` gives the repo. A start is
+judged on the text its lane reads, so no copy can disagree with it.
+
+`bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
+lane-step-dup rule. The helper exits 2 on a `--repo` that is not exactly `owner/name`, with no `.git` ending.
+
+A start's tags stay in its transcript. No lane-start rule reads them.
+
+The repo read is `github_repo` in `hooks/git_reads.py`: the `github` key of the `roadmap` object in the layout
+extras file, else the last two segments of the origin's path, `.git` stripped. The host is never read. The
+roadmap build shares it (`github_slug` and `blob_url` in `skills/roadmap/build.py`).
 
 **The lane start settings.** Guard rule `lane-start-settings` refuses a `create_session` call that is a lane start
 whose input has no `model` or no `source_url`; an empty or whitespace-only value counts as missing. A lane with no
 repo has nothing to work in. A lane with no model starts on the coordinator's model, not the lane row's. The coordinator
-passes both on every lane start. The rule runs after `lane-repo-tag`. An owner override lifts it.
-Known gaps: a lane tag set after the start is not judged, and `start_session` is not judged (both inherited from the
-lane effort pin and the lane repo tag). Only a `create_session` that is a lane start (`is_lane_create_session`: the lane tag, or a `Lane brief:` first line) is a lane start to the guard,
-because `start_session` carries no tags field and reaches no PreToolUse hook (decision `start-session-not-pretooluse`).
+passes both on every lane start. The rule runs after `lane-effort-pin`. An owner override lifts it.
+Known gap: `start_session` is not judged. Only a `create_session` whose prompt has a `Lane brief:` line is a lane start to the guard (`is_lane_create_session`), because `start_session` reaches no PreToolUse hook (decision `start-session-not-pretooluse`).
 Mac lanes start by `start_session` (decision `lanes-start-as-agents`), so they pass this rule unjudged; the owner decides whether to judge them. The rule checks that a model is present, not
 which model.
 Kind of risk: likely. Landed 2026-11-08.
@@ -218,26 +239,26 @@ Kind of risk: likely. Landed 2026-11-08.
 **The lane title.** A lane's title is a free label. No rule judges it. Owner, typed in the parent lane's chat and
 relayed by it (relayed): "Titles for sure makes no sense it's so undurable" (19:00 CST Dec 13 2026), and "give that part
 over to the relabel session to handle below u" (19:23 CST). The guard rule that refused a lane start whose title did not
-open `Lane <branch slug>:` is removed. `bin/lane-start` prints `<slug>: <topic>` as a default label. A lane's name is
+open `Lane <branch slug>:` is removed. `bin/lane-start` prints a cloud title as the default label. `cloud_title` in `hooks/title_status.py` builds it from the repo's short name with `-c`, then the slug's words. The title form is in decision `session-title-status`. A lane's name is
 still its branch slug (rule `git-slug-then-claim-number`). Known gap: `bin/lane-start` no longer refuses a slug with an
 underscore or a capital.
 
-**The lane start in one pass.** A lane start is judged by its six rules together (`lane-one-topic`,
-`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-repo-tag`, `lane-start-settings`)
+**The lane start in one pass.** A lane start is judged by its five rules together (`lane-one-topic`,
+`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-start-settings`)
 and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
-from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs
+from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs
 the same collected check before it prints, so the helper and the guard cannot differ; a session's handoff names the helper
 and carries no recipe. Outcome: a lane starts in one try, not four or five (the incident of 2026-11-15, two sessions
-each refused once per rule). Known gap: the helper judges the checkout's repo tag only when it reads the repo itself.
+each refused once per rule).
 Kind of risk: likely.
 
 **The step-up.** Guard rule `roles-third-round-steps-up` reads the `Round N of 3` marker in
-the brief. A line that starts with it counts. When the brief's first non-blank line starts with no marker, the
+the brief. A line that starts with it counts, unless it sits between paired ``` fence lines (`opens_fence` in `hooks/shared_names.py`); with an odd number of fence lines no line is skipped. When the brief's first non-blank line starts with no marker, the
 leftmost marker on that line also counts if it is `Round N of 3`, such as "Builder, Round 3 of 3. Lane ...". A
 leftmost `Try N of 3` there adds nothing. The first-line form is case-sensitive. Later lines count only
-when they start with the marker. A line that starts with `Try N of 3` is still scanned (`BRIEF_MARKERS` in `hooks/shared_names.py`), but no check acts on it. No marker changes a builder's model. A round 2 reviewer runs on Sonnet. A round 3 reviewer runs Sonnet; its refusal names Sonnet only, and Opus needs the owner's override (2026-11-01 17:25 CST, item 127, pick a). A try 3 builder runs Sonnet (owner item 893); it needs no step-up. A round 1 brief is not refused for its model; the merge tool's record check covers it.
+when they start with the marker. A line that starts with `Try N of 3` is still scanned (`BRIEF_MARKERS` in `hooks/shared_names.py`), but no check acts on it. No marker changes a builder's model. A round 2 reviewer runs on Sonnet. A round 3 reviewer runs Sonnet at high effort; its refusal names Sonnet only. An Opus round 3 needs the typed override (see The ruling, above). A try 3 builder runs Sonnet (owner item 893); it needs no step-up. A round 1 brief is not refused for its model; the merge tool's record check covers it.
 
 **No pin, and the ceiling is a refusal.** The variable is a true fallback: it decides only the spawns that name no
 model and whose definition names no model. Every agent file pins a model now (`agents/builder.md` pins

@@ -53,8 +53,8 @@ OLD_FIRST_PROOF = [
     (MERGE, 'PINNED_STRINGS = ("none", FIRST_PROOF)', 'PINNED_STRINGS = ("none",)'),
     (MERGE_CONFIG, 'rc in _m.PINNED_STRINGS or isinstance(rc, list)', 'rc in ("none", _m.FIRST_PROOF) or isinstance(rc, list)'),
 ]
-READY_PASS = os.path.join("merge", "merge_ready_pass.py")  # the ready pass family file, which holds READY_JOB_PREFIX (decision merge-split-by-family)
-OLD_READY_JOB_PREFIX = (READY_PASS, r're.compile(r"^([a-z][a-z0-9_-]*):(.+)$")', r're.compile(r"^([a-z][a-z0-9_-]*):(\w+)$")')
+READY_NAMES = os.path.join("lint", "workflow_steps.py")  # holds READY_JOB_PREFIX, which the ready pass file of the merge tool imports
+OLD_READY_JOB_PREFIX = (READY_NAMES, r're.compile(r"^([a-z][a-z0-9_-]*):(.+)$")', r're.compile(r"^([a-z][a-z0-9_-]*):(\w+)$")')
 READY = ["STE lint", "checks-rest:Cost line pins"]  # a job:step name the older regex groups under "checks"
 CI_REF_VARS = ("GITHUB_BASE_REF", "GITHUB_REF")  # read by hook_catalog.py --check, so no verdict may depend on the caller's shell
 PAGE = "docs/records.md"  # the records page, in git's forward slashes
@@ -158,10 +158,15 @@ def run_step(stable, head, base_ref=None):
 
 
 def load_merge(tree, name):
-    """The merge tool of one fixture tree, loaded under its own module name (the control reads its constants and its readers)."""
+    """The merge tool of one fixture tree, loaded under its own module name (the control reads its constants and its readers).
+    It takes workflow_steps from that tree: the one this process holds already is put back after."""
     spec = importlib.util.spec_from_file_location(name, os.path.join(tree, MERGE))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    held, path = sys.modules.pop("workflow_steps"), list(sys.path)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules["workflow_steps"], sys.path[:] = held, path
     return module
 
 

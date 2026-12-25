@@ -40,7 +40,7 @@ starts that one cat-file --batch, and none for no names. Neither batch has a tim
 step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch, step_files_at one ls-tree and one cat-file --batch, and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
 no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs and store_ref read the repo's layout extras file and
 start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
@@ -397,7 +397,7 @@ def _fetch_store_ref(repo_dir):
         run = fetch
     else:
         def run():
-            return git_reads.retry_lock_loss(("fetch",), fetch)
+            return git_reads.retry_lock_loss(("fetch",), fetch, repo_dir)
     try:
         code = run()[0]
     except (OSError, subprocess.SubprocessError, ValueError) as err:
@@ -827,6 +827,33 @@ def step_statuses(repo_dir, slugs):
         except (KeyError, ValueError, AttributeError):
             continue
     return found
+
+
+def step_files_at(repo_dir, commit, slugs):
+    """{step id: (parsed value, error text)} for each of `slugs` with a step file at `commit`, or None when the commit
+    holds no step file. One ls-tree, then one cat-file --batch (none when no slug has a file). Raises OSError when the
+    ls-tree fails; a blob that cat-file does not give is that step's error text."""
+    code, out = _git(repo_dir, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", STEP_DIR.rstrip("/")])
+    if code != 0:
+        raise OSError("git could not list the step files at %s" % commit)
+    held = {}
+    for row in out.decode("utf-8", "replace").split("\0"):
+        if row:
+            head, _, path = row.partition("\t")
+            held[path] = head.split()[2]
+    if not held:
+        return None
+    wanted = {slug: held[step_path(slug)] for slug in slugs if step_path(slug) in held}
+    found = _batch_blobs(repo_dir, list(wanted.values()))
+    files = {}
+    for slug, sha in wanted.items():
+        try:
+            files[slug] = (json.loads(found[sha]), None)
+        except KeyError:
+            files[slug] = (None, "git could not read it")
+        except ValueError as err:
+            files[slug] = (None, str(err))
+    return files
 
 
 def step_blob(repo_dir, ref, slug):

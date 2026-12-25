@@ -18,7 +18,7 @@ It prints six lines, in this order:
 - commit or push: a Bash or PowerShell command that runs `git commit` or `git push`. Words in a quoted string or a
   comment run nothing.
 - GitHub (reads and writes, one kind): a command that runs `gh`, or a GitHub MCP tool. page data: the names that start
-  with an _transcript.ARTIFACT_DATA prefix. file reads: Read. agent calls: Agent, Task, Workflow.
+  under a PAGE_DATA_NAMES name. file reads: Read. agent calls: Agent, Task, Workflow.
 - An input it cannot read, or with no record to count, prints one `unknown: <reason>` line and exits 0.
 - It prints no transcript text and writes no file.
 
@@ -59,6 +59,10 @@ def record(*calls, hm="10:00", sidechain=False, **extra):
                  "message": {"role": "assistant", "content": content}}, **extra)
 
 
+# A page data call under each name form, a renamed server's among them (ruling own-tool-name-translator).
+PAGE_DATA_NAMES = ("ArtifactData", "mcp__ArtifactData", "mcp__plugin_x_claude-artifacts__db_get")
+
+
 def shell(use_id, command, name="Bash"):
     return (use_id, name, {"command": command})
 
@@ -78,8 +82,8 @@ def mixed_records():
     records = [record(shell("c%d" % n, command)) for n, command in enumerate(commands)]
     records.append(record(shell("ps", "git push", name="PowerShell")))
     records.append(record(shell("gh", "gh pr view 1"), ("mcp", "mcp__github__pull_request_read", {"note": MARKER})))
-    records.append(record(*[("p%d" % n, prefix, {"action": "get", "collection": MARKER})
-                            for n, prefix in enumerate(_transcript.ARTIFACT_DATA)]))
+    records.append(record(*[("p%d" % n, prefix, {"action": "get", "slug": MARKER, "collection": MARKER})
+                            for n, prefix in enumerate(PAGE_DATA_NAMES)]))
     read = record(("r", "Read", {"file_path": "/tmp/%s" % MARKER}))
     records += [read, read]  # one id logged twice is one call
     records.append(record(("a1", "Agent", {"prompt": MARKER}), ("a2", "Task", {}), ("a3", "Workflow", {})))
@@ -135,7 +139,6 @@ class CountCase(unittest.TestCase):
         # Green control: the shared reader sees the raw calls the fixture means to hold, the excluded ones too.
         ids = [b["id"] for r in _transcript.read_transcript(transcript(mixed_records()))
                for b in _transcript.tool_uses(r)]
-        self.assertEqual(len(_transcript.ARTIFACT_DATA), 3)
         self.assertEqual((len(ids), len(set(ids))), (24, 23))
 
     def test_a_mixed_transcript_gives_the_known_counts_and_shares(self):

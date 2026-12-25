@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 import warnings
 from unittest import mock
 
@@ -47,7 +48,6 @@ import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from 
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
-from test_check_artifact_cites import malformed_origins  # noqa: E402  the one list of bad "hosted-origin" values
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run; its sweep is proved in test_find_copies.py)
 LONG = "a" * 33 + ".md"  # a slug over 32 characters
 EXTRAS = ".claude/layout-extras.json"
@@ -397,7 +397,7 @@ class WaitingPage(Tree):
 
     def test_the_real_repo_prints_its_current_page(self):
         code, out = run([os.path.join(LINT, "layout.py"), "waiting-page", REPO], REPO)
-        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo"))
+        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/9bia4YZRso3r194PnvMmmh"))
 
     def set_page(self, value):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": value}))
@@ -917,6 +917,167 @@ class DefaultBranchPage(GitTree):
         self.hooks_unimportable()
         self.assertEqual(self.read_without_raising(self.layout.waiting_page), "unknown",
                          "the read returns None without the no-window helper, so the page reads as unknown")
+
+
+class HostedMark(GitTree):
+    """A repo is on the hosted page when waiting/meta/page.json on origin's record branch holds `hosted: true`
+    (docs/plans/one-step-page-setup.md, "Session address"). Its page is then the origin of lint/layout.json's
+    "hosted-origin" key with "/" and addr repo/<owner>-<repo>, the form host/core.mjs reads."""
+    URL = "https://claude.ai/artifact/abc123"
+    MARK = "waiting/meta/page.json"
+
+    def setUp(self):
+        super().setUp()
+        self.layout = load("layout_under_test", os.path.join(LINT, "layout.py"))
+
+    def repo(self, mark=None, link=True, fetched=True, slug="widgets", extras=None):
+        """Turns self.tree into a swlshiv repo. `mark` is the text of the mark file, None writes none; `link` gives the
+        extras file a claude.ai page link (`extras` replaces that file); `fetched` False leaves no record ref at all."""
+        self.tree = tempfile.mkdtemp(prefix="hosted_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, self.tree)
+        self.git("init", "-q")
+        self.git("remote", "add", "origin", "https://github.com/swlshiv/%s.git" % slug)
+        self.put(EXTRAS, extras or json.dumps(dict({"kinds": {}}, **({"waiting-page": self.URL} if link else {}))))
+        if fetched:
+            files = {"briefs/a.md": "# Brief\n"}
+            if mark is not None:
+                files[self.MARK] = mark
+            self.record("refs/remotes/origin/roadmap", files)
+
+    def assert_hosted_address(self, got, slug):
+        origin = self.layout.layout().get("hosted-origin")
+        parts = urllib.parse.urlsplit(got)
+        self.assertEqual((parts.scheme, parts.path, urllib.parse.parse_qs(parts.query)),
+                         ("https", "/", {"addr": ["repo/swlshiv-" + slug]}),
+                         "the marked repo's page is not the hosted address: %r" % got)
+        self.assertEqual("https://" + parts.netloc, origin, "the address is not at lint/layout.json's hosted-origin")
+
+    def test_hosted_link_names_the_page_only_at_the_exact_origin_path_and_address(self):
+        """A hosted link names a marked repo's page with https, lint/layout.json's "hosted-origin", path "/" and addr
+        equal to repo/<owner>-<repo>; other query fields and a fragment are ignored. In an unmarked repo no hosted link
+        names it. A registry entry's own "hosted-origin" key opens nothing."""
+        hosted = self.layout.layout()["hosted-origin"]
+        addr = "repo/swlshiv-widgets"
+        page_origin, queue_origin = "https://waiting.made-up.workers.dev", "https://queue.made-up.workers.dev"
+        extras = json.dumps({"kinds": {}, "artifacts": [
+            {"id": "page01", "role": "waiting-page", "links": [{"account": "work", "url": self.URL}],
+             "export": "waiting", "hosted-origin": page_origin},
+            {"id": "queue1", "role": "queue", "links": [], "export": False, "hosted-origin": queue_origin}]})
+
+        def names(url):
+            return self.layout.is_waiting_page_url(self.tree, url)
+
+        good = hosted + "/?addr=" + addr
+        self.repo('{"hosted": true}', extras=extras)
+        for url in (good, hosted + "/?addr=repo%2Fswlshiv-widgets", hosted + "/?tab=2&addr=" + addr + "&x=1#frag"):
+            with self.subTest(url=url):
+                self.assertTrue(names(url), "the hosted address of the page does not name it: %s" % url)
+        self.assertTrue(names(self.URL), "a marked repo lost its claude.ai link")
+        query = "/?addr=" + addr
+        for why, url in (
+                ("http", good.replace("https://", "http://")),
+                ("another workers.dev name", "https://other.made-up.workers.dev" + query),
+                ("an origin that only starts with the origin", hosted + ".evil.test" + query),
+                ("the origin as userinfo", hosted + "@evil.test" + query),
+                ("another port", hosted + ":8443" + query),
+                ("another path", hosted + "/state" + query),
+                ("no addr", hosted + "/"),
+                ("another repo's addr", hosted + "/?addr=repo/swlshiv-gadgets"),
+                ("an addr that only starts with the address", good + "2"),
+                ("the address in the fragment", hosted + "/#addr=" + addr),
+                ("the entry's own hosted-origin", page_origin + query),
+                ("another entry's hosted-origin", queue_origin + query)):
+            with self.subTest(why=why):
+                self.assertFalse(names(url), "%s was read as the waiting page: %s" % (why, url))
+        self.repo('{"hosted": false}', extras=extras)
+        self.assertTrue(names(self.URL), "an unmarked repo lost its claude.ai link")
+        self.assertFalse(names(good), "a hosted link was accepted by pattern, in a repo with no mark")
+
+    def test_the_hosted_owner_is_the_workers_org(self):
+        """layout.HOSTED_OWNER is a named copy of `const ORG` in the Worker, which Python cannot import."""
+        with open(os.path.join(REPO, "skills", "waiting-page", "host", "core.mjs"), encoding="utf-8") as handle:
+            found = re.findall(r'^const ORG = "([^"]*)";$', handle.read(), re.M)
+        self.assertEqual(len(found), 1, "host/core.mjs holds no single `const ORG` line")
+        self.assertEqual(self.layout.HOSTED_OWNER, found[0], "layout.HOSTED_OWNER differs from ORG in host/core.mjs")
+
+    def test_a_malformed_hosted_origin_gives_no_hosted_address(self):
+        """A lint/layout.json "hosted-origin" that is not https://<host> (lowercase, no port, path or slash) gives no
+        hosted address, so the page stays the claude.ai link and no hosted link counts."""
+        real = self.layout.layout()
+        good, addr = "https://waiting.made-up.workers.dev", "repo/swlshiv-widgets"
+        self.repo('{"hosted": true}')
+        for why, value in (("a trailing slash", good + "/"),
+                           ("no scheme", "waiting.made-up.workers.dev"),
+                           ("a number", 7),
+                           ("an empty string", ""),
+                           ("http", "http://waiting.made-up.workers.dev"),
+                           ("a path", good + "/state"),
+                           ("a query", good + "?addr=" + addr),
+                           ("a fragment", good + "#top"),
+                           ("userinfo", "https://user@waiting.made-up.workers.dev"),
+                           ("an uppercase host", "https://Waiting.made-up.workers.dev"),
+                           ("a port", good + ":8443")):
+            with self.subTest(origin=why), \
+                    mock.patch.object(self.layout, "layout", return_value=dict(real, **{"hosted-origin": value})):
+                try:
+                    got = (self.layout.waiting_page(self.tree),
+                           self.layout.is_waiting_page_url(self.tree, "%s/?addr=%s" % (value, addr)))
+                except Exception as err:
+                    got = "raised %s" % type(err).__name__
+                self.assertEqual(got, (self.URL, False), "the layout's hosted-origin with %s gave a hosted address" % why)
+
+    def test_a_marked_repo_gets_its_hosted_address(self):
+        for label, link, slug in (("with a claude.ai link", True, "widgets"), ("with no link", False, "gadgets")):
+            with self.subTest(label):
+                self.repo('{"hosted": true}', link=link, slug=slug)
+                self.assert_hosted_address(self.layout.waiting_page(self.tree), slug)
+
+    def test_a_repo_not_marked_exactly_true_keeps_todays_answer(self):
+        real = open(os.path.join(REPO, *EXTRAS.split("/")), encoding="utf-8").read()
+        self.repo(extras=real, slug="claude-settings", mark='{"repo": "swlshiv/claude-settings"}')
+        today = self.layout._page_links(self.tree)[0]["url"]
+        self.assertTrue(today.startswith("https://claude.ai/"), "scope: this repo's extras name no claude.ai page")
+        self.assertEqual(self.layout.waiting_page(self.tree), today, "claude-settings, unmarked, lost its page")
+        for mark in (None, '{"hosted": false}', '{"hosted": "true"}', '{"hosted": 1}', "{}", "[true]", "{not json"):
+            for link, want in ((True, self.URL), (False, "unknown")):
+                with self.subTest(mark=mark, link=link):
+                    self.repo(mark, link=link)
+                    self.assertEqual(self.layout.waiting_page(self.tree), want)
+
+    def test_an_unfetched_record_branch_drops_no_page_and_gives_no_hosted_address(self):
+        for link, want in ((True, self.URL), (False, "unknown")):
+            with self.subTest(link=link):
+                self.repo(link=link, fetched=False)
+                self.assertFalse(self.ref_exists("refs/remotes/origin/roadmap"), "scope: the branch is fetched")
+                self.assertEqual(self.layout.waiting_page(self.tree), want)
+
+    def files_now(self, *folders):
+        return {os.path.join(top, name): os.stat(os.path.join(top, name)).st_mtime_ns
+                for folder in folders for top, _dirs, names in os.walk(folder) for name in names}
+
+    def test_the_mark_read_is_one_git_process_and_writes_no_file(self):
+        """Two reads of one root in one process start git once."""
+        for mark in ('{"hosted": true}', None):
+            with self.subTest(mark=mark):
+                self.repo(mark)
+                config = tempfile.mkdtemp(prefix="cfg_", dir=RUN_FOLDER)
+                self.addCleanup(tracked_tree.rm_tree, config)
+                real, started = subprocess.Popen, []
+
+                class Counted(real):
+                    def __init__(self, args, *rest, **kwargs):
+                        started.append(args)
+                        super().__init__(args, *rest, **kwargs)
+
+                before = self.files_now(self.tree, config)
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                        mock.patch.object(subprocess, "Popen", Counted):
+                    first = self.layout.waiting_page(self.tree)
+                    again = self.layout.waiting_page(self.tree)
+                self.assertEqual(len(started), 1, "want one process for two reads of one root, got %r" % (started,))
+                self.assertEqual(again, first, "the second read of one root answered otherwise")
+                self.assertIn("git", os.path.basename(str(started[0][0])), "the one process is not git")
+                self.assertEqual(self.files_now(self.tree, config), before, "the mark read wrote a file")
 
 
 class SetWaitingPage(Tree):
@@ -1508,66 +1669,6 @@ class Registry(Tree):
         self.assertFalse(self.call(self.layout.is_waiting_page_url, self.tree, self.QUEUE),
                          "a link of the queue entry was read as the waiting page")
 
-    HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
-    ADDR = "repo/acme-widgets"  # the page address of the repo whose origin is acme/widgets
-
-    def origin(self):
-        self.put(".git/config", '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n')
-
-    def names_page(self, url):
-        return self.call(self.layout.is_waiting_page_url, self.tree, url)
-
-    def test_hosted_link_names_the_page_only_at_the_exact_origin_path_and_address(self):
-        """The waiting entry's "hosted-origin" key holds the one hosted origin. A hosted link names the page with https,
-        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored."""
-        self.origin()
-        self.registry([self.page_entry(**{"hosted-origin": self.HOSTED}),
-                       self.queue_entry(**{"hosted-origin": "https://queue.made-up.workers.dev"})])
-        good = self.HOSTED + "/?addr=" + self.ADDR
-        for url in (good, self.HOSTED + "/?addr=repo%2Facme-widgets",
-                    self.HOSTED + "/?tab=2&addr=" + self.ADDR + "&x=1#frag"):
-            with self.subTest(url=url):
-                self.assertTrue(self.names_page(url), "the hosted address of the page does not name it: %s" % url)
-        self.assertTrue(self.names_page(self.PAGE), "an entry with a hosted origin lost its claude.ai link")
-        query = "/?addr=" + self.ADDR
-        for why, url in (
-                ("http", good.replace("https://", "http://")),
-                ("another workers.dev name", "https://other.made-up.workers.dev" + query),
-                ("an origin that only starts with the origin", self.HOSTED + ".evil.test" + query),
-                ("the origin as userinfo", self.HOSTED + "@evil.test" + query),
-                ("another port", self.HOSTED + ":8443" + query),
-                ("another path", self.HOSTED + "/state" + query),
-                ("no addr", self.HOSTED + "/"),
-                ("another repo's addr", self.HOSTED + "/?addr=repo/acme-gadgets"),
-                ("an addr that only starts with the address", good + "2"),
-                ("the address in the fragment", self.HOSTED + "/#addr=" + self.ADDR),
-                ("the origin of another entry", "https://queue.made-up.workers.dev" + query)):
-            with self.subTest(why=why):
-                self.assertFalse(self.names_page(url), "%s was read as the waiting page: %s" % (why, url))
-
-    def test_a_malformed_hosted_origin_reads_as_unset(self):
-        """A "hosted-origin" that is not https://<host> acts as no key for every reader a hook uses: the registry reads,
-        no hosted link names the page and the claude.ai link still does."""
-        self.origin()
-        good = self.HOSTED + "/?addr=" + self.ADDR
-        for why, value in malformed_origins(self.HOSTED, self.ADDR):
-            with self.subTest(origin=why):
-                self.registry([self.page_entry(**{"hosted-origin": value})])
-                self.assertTrue(self.call(self.layout.is_waiting_page_url, self.tree, self.PAGE,
-                                          what="the registry, with a hosted-origin with %s," % why),
-                                "the claude.ai link no longer names the page, with %s" % why)
-                self.assertFalse(self.names_page(good), "a hosted link counts, with a hosted-origin with %s" % why)
-                self.assertIsNone(self.call(self.layout.hosted_origin, self.tree),
-                                  "hosted_origin is not unset, with a hosted-origin with %s" % why)
-
-    def test_an_entry_with_no_hosted_origin_judges_as_today(self):
-        """Control: with no "hosted-origin" key no hosted link names the page, and claude.ai links read as before."""
-        self.origin()
-        self.registry([self.page_entry()])
-        self.assertTrue(self.names_page(self.PAGE))
-        self.assertFalse(self.names_page(self.HOSTED + "/?addr=" + self.ADDR),
-                         "a hosted link was accepted by pattern, with no hosted origin on the entry")
-
     def test_set_page_adds_the_named_accounts_link_and_keeps_the_others(self):
         self.registry([self.page_entry()])
         self.assertTakes(self.layout.set_waiting_page, "account")
@@ -2015,6 +2116,23 @@ class RepoKindAndCaution(Tree):
         self.assertIn("secret", text)
         self.assertIn("leaves the machine", text)
 
+    def test_every_level_carries_the_one_privacy_stance_line(self):
+        """Decision public-paths-no-scrub: each level prints the stance, from its one home, and no slot is left unread."""
+        line = self.layout.privacy_stance()
+        for word in ("tokens", "keys", "passwords", "certificates", "private repo names", "paths", "lessons"):
+            self.assertIn(word, line)
+        for keys in ({"caution": "public"}, {"caution": "private-solo"}, {}):
+            with self.subTest(keys=keys):
+                acts = self.caution_for(**keys)["acts"]
+                self.assertEqual(acts.count(line), 1, acts)
+                self.assertNotIn("{", " ".join(acts))
+
+    def test_no_level_tells_a_session_to_keep_all_personal_data_out(self):
+        """The incident of Dec 24, 2026: the public level said to keep "personal data" out and named only two exceptions."""
+        for keys in ({"caution": "public"}, {}):
+            for act in self.caution_for(**keys)["acts"]:
+                self.assertNotRegex(act.lower(), r"keep [^.]*personal data")
+
     def test_the_layout_repo_names_its_own_caution(self):
         found = self.layout.caution(REPO)
         self.assertIn(found["level"], ("public", "private-solo"))
@@ -2035,7 +2153,9 @@ class CautionCap(Tree):
         self.loads = 0
 
     def acts(self):
-        return self.layout_data["cautions"]["private-solo"]["acts"]
+        """The private-solo acts as they print: the stance slot reads as the stance line."""
+        return [self.layout_data["privacy-stance"] if act == "{privacy-stance}" else act
+                for act in self.layout_data["cautions"]["private-solo"]["acts"]]
 
     def describe(self, facts):
         """The text `layout.py caution` prints for this tree's repo, with the private-solo level holding `facts`."""

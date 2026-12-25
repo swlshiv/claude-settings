@@ -5,16 +5,16 @@ FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision re
 # 1. A brief to a standing session whose first line is a role-word line (`Brief:`, `Triage brief:`) is read by the
 #    bare-id check, as a Grant or Lane brief is. The quote escape is unchanged. `Batch runner brief:` is no marker.
 # 2. A send_message whose target session_id is not in the roster for the sender's repo is refused (rule
-#    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus the ids
-#    the sender's own transcript shows from list_sessions, get_session and create_session results tagged with the
-#    sender's cs-repo, plus the sender id of each message the sender received (the record's origin field, never the
-#    message's text). A CLAUDE.md hand row is no roster, and a lane's id on a lane notes line is no row either.
+#    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus every id
+#    the sender's own transcript shows from list_sessions, get_session and create_session results, plus the parent id
+#    of the sender's own record, plus the sender id of each message the sender received (the record's origin field, never
+#    the message's text). No tag of any record or row is read (ruling own-1163-tags-removed-everywhere). A CLAUDE.md hand
+#    row is no roster, and a lane's id on a lane notes line is no row either.
 # 3. The decision record holds the owner's words, the ruling's time, the SessionStart roster and the target check.
 #
 # The fixtures are section 43300's roster repos (roster_repo, ROSTER_REPO, ROSTER_FULL, ROSTER_EMPTY, ROSTER_UNREADABLE)
 # and section 13406's transcript helpers (role_use, role_result, role_record, role_call, role_wrapped). Each transcript
-# case runs as a sender whose own record carries the cs-repo tag of the roster repo's origin, so the origin and the record
-# agree. Every case that is not a log check is judged by the real guard as a child run (decide), so a deny that is
+# case runs as a sender whose own record carries tags, as older records do, and the check reads none. Every case that is not a log check is judged by the real guard as a child run (decide), so a deny that is
 # missing shows as "expected deny, got allow", an assert, and never as a crash.
 
 # ---- Part 1: a standing session's brief, opened by a role word, is read for a bare id.
@@ -45,10 +45,10 @@ roster_send("brief-ids-in-roster: a Brief line whose wrong id sits in double quo
 # ---- Part 2: the target check. A send_message whose target id is not in the sender's roster is refused.
 FAMILY = "target-id-in-roster"
 TARGET_RULE = "target-id-in-roster"
-TGT_SELF = "session_ROSTERSELF01"  # the sender: its own record carries the cs-repo tag of the roster repo's origin
+TGT_SELF = "session_ROSTERSELF01"  # the sender
 TGT_SELF_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_ROSTERSELF01"}
 TGT_REPO_TAG = "cs-repo:" + "/".join(LANE_ORIGINS[LANE_REPO].split("/")[-2:])  # the tag of ROSTER_REPO's origin
-TGT_OTHER_TAG = "cs-repo:example-org/other-repo"  # a repo the sender is not in
+TGT_OTHER_TAG = "cs-repo:example-org/other-repo"  # the tag of a repo the sender is not in
 TGT_NEAR_LANE = ROSTER_LANE[:-1] + "8"  # the lane's id with its last character changed (ROSTER_LANE ends in 9)
 TGT_MESSAGE = "Status: PR 12 merged."  # no lane opener, so no brief rule reads it
 TGT_DIR = os.path.join(ROOT, "targetrec")
@@ -77,7 +77,7 @@ def tgt_create(tool_id, tags, sid, line=False):
     """A create_session call with `tags`, and its result naming the new session `sid`: as JSON, or as the
     `Created session <id>` line when `line` is set."""
     body = "Created session " + sid if line else json.dumps({"id": sid})
-    return [role_use(tool_id, CREATE_SESSION, {"tags": tags}), role_result(tool_id, body)]
+    return [role_use(tool_id, CREATE_SESSION, {} if tags is None else {"tags": tags}), role_result(tool_id, body)]
 
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
@@ -159,8 +159,14 @@ TGT_LINES = {
     "get-same": TGT_OWN + tgt_get("g1", ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG]),
     "create-same": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LANE),
     "create-other": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_OTHER_TAG], ROSTER_LANE),
+    "create-untagged": TGT_OWN + tgt_create("c1", None, ROSTER_LANE),
     "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
     "create-local-line-same": TGT_OWN + tgt_create("c2", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LOCAL_LANE, line=True),
+    # A list row with no tags.
+    "list-untagged": role_call("own", ["cs-build:coordinator"], session=TGT_SELF, title="the sender")
+                     + tgt_list("l3", [(ROSTER_LANE, None)]),
+    # The sender's own record with no tags field at all, as a cloud record can come back.
+    "own-no-tags": role_call("own", None, session=TGT_SELF, title="the sender"),
 }
 TGT_PARENT = "session_PARENT01"  # the parent_session_id that role_record writes into every own record
 
@@ -192,8 +198,6 @@ tgt_send("target-id-in-roster: a target in no source is refused while the sender
          carries=TGT_RECORD_ROWS + ("message you received",), lacks=(ROSTER_WRONG, "cs-repo"))
 tgt_send("target-id-in-roster: a lane id that sits only on a lane notes line is refused", "deny", ROSTER_LANE,
          carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
-tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with another repo is refused", "deny",
-         ROSTER_LANE, transcript=tgt_path("list-other"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 tgt_send("target-id-in-roster: a target one character off a listed id is refused", "deny", TGT_NEAR_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # Full size: the three hat leases of the full roster are all printed, and a wrong id beside them is refused.
@@ -216,14 +220,29 @@ tgt_send("target-id-in-roster: a lane seen on a get_session record tagged with t
          ROSTER_LANE, transcript=tgt_path("get-same"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a lane seen on a create_session result tagged with the sender's repo is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-same"), env=TGT_SELF_ENV)
+# No tag decides a sighting: a row tagged with another repo counts, as a row with no tags does, and only its own id does.
+tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with another repo is allowed", "allow",
+         ROSTER_LANE, transcript=tgt_path("list-other"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: a lane seen on a list row with no tags is allowed",
+         "allow", ROSTER_LANE, transcript=tgt_path("list-untagged"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: an id one character off a list row with no tags is refused", "deny", TGT_NEAR_LANE,
+         transcript=tgt_path("list-untagged"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # The parent. The alias and the id the sender's own get_session names as its parent pass, with no list read.
 tgt_send("target-id-in-roster: the parent alias @parent is allowed", "allow", "@parent", cwd=ROSTER_REPO)
 tgt_send("target-id-in-roster: the parent alias parent is allowed", "allow", "parent", cwd=ROSTER_REPO)
 tgt_send("target-id-in-roster: the parent id that the sender's own get_session names is allowed", "allow", TGT_PARENT,
-         transcript=tgt_path("own-only"), env=TGT_SELF_ENV)
-# A lane the sender created passes whatever cs-repo tag it carries: the create_session result is the sender's own sighting.
+         transcript=tgt_path("own-no-tags"), env=TGT_SELF_ENV)
+# A lane the sender created passes whatever tags it carries: the create_session result is the sender's own sighting.
 tgt_send("target-id-in-roster: a lane the sender created, tagged with another repo's cs-repo, is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-other"), env=TGT_SELF_ENV)
+# A create with no tags and no brief line, such as a triage session's start, still names a session this one started.
+tgt_send("target-id-in-roster: a session the sender created with no tags is allowed",
+         "allow", ROSTER_LANE, transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV)
+# A local sender has no own session id, so the sightings alone hold what it made.
+tgt_send("target-id-in-roster: a session the sender created with no tags is allowed, by a sender whose own id is unknown",
+         "allow", ROSTER_LANE, transcript=tgt_path("create-untagged"))
+tgt_send("target-id-in-roster: an id one character off a session created with no tags is refused", "deny", TGT_NEAR_LANE,
+         transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
 # roster source, is refused, as an unlisted cloud id is.
 tgt_send("target-id-in-roster: a local id that a hat lease names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)

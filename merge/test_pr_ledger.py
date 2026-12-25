@@ -179,12 +179,12 @@ class NextActReds(LedgerCase):
         self.assertEqual(act, "batch", f"#7 is done at the live head, so its act is batch:\n{out}")
         self.assertTrue(red, f"#7 has waited 30 h for a batch, past the 24 h limit, and its line does not read RED:\n{out}")
 
-    def test_a_batch_run_older_than_one_batch_cycle_reads_red(self):
+    def test_a_batch_run_older_than_one_batch_cycle_is_not_red(self):
         host = LedgerHost([pull(7, labels=["batch"], hours_ago=40)], events={7: [event("batch", 30)]})
         out = self.reviewed(host)
         act, red = self.next_act(out, 7)
         self.assertEqual(act, "batch run", f"#7 carries the batch label on an integration PR, so its act is batch run:\n{out}")
-        self.assertTrue(red, f"#7's batch label is 30 h old, past the 24 h limit, and its line does not read RED:\n{out}")
+        self.assertFalse(red, f"#7's batch label is 30 h old and batch run has no age limit, but its line reads RED:\n{out}")
 
     def test_a_held_pr_with_no_waits_line_reads_red(self):
         host = LedgerHost([pull(7, labels=["held"])], events={7: [event("held", 5)]})
@@ -277,6 +277,21 @@ class NextActShapes(LedgerCase):
         act, _red = self.next_act(out, 7)
         self.assertEqual(act, "new pull request", f"#7's record fails rounds 1 to 3, so no round is left and its act is a new pull request:\n{out}")
 
+    def chain_read(self, steps, head):
+        """-> the `merge --reviewed` output for #7 at LIVE, holding the records of a chain whose newest record names `head`."""
+        comments = [tm.review_comment(1000 + i, 7, body, created=iso(10 - i)) for i, body in enumerate(tm.fix_chain(steps, head=head))]
+        return self.reviewed(LedgerHost([pull(7)], comments=comments, commits={LIVE: [OLD]}))
+
+    def test_a_failed_fix_verifier_after_a_passed_round_two_reads_new_pull_request(self):
+        # owner, page item 1334 b: at the record's head, and after a plain commit moved the head past it
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            for head, state in ((LIVE, "open"), (OLD, "stale")):
+                with self.subTest(chain=label, state=state):
+                    out = self.chain_read(steps, head)
+                    self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} {state}: ", f"control: #7's record does not read {state}")
+                    act, _red = self.next_act(out, 7)
+                    self.assertEqual(act, "new pull request", f"#7's fix check failed after a passed review, so no round 3 is owed:\n{out}")
+
     def test_a_stale_record_with_a_failed_fix_verifier_reads_fresh_full_review(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD, fix=(fix,))], commits={LIVE: [OLD]})
@@ -284,6 +299,14 @@ class NextActShapes(LedgerCase):
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, _red = self.next_act(out, 7)
         self.assertEqual(act, "fresh full review", f"#7's fix check failed, so one fresh full review at the live head is owed:\n{out}")
+        chains = {label: tm.NEXT_ROUND_CHAINS[label] for label in ("round 1 FAIL", "rounds 1 and 2 FAIL")}
+        chains["a PASS fix verifier on a passed round 2"] = ((tm.ROUNDS_PASSED_TWO, "PASS"),)
+        for label, steps in chains.items():
+            with self.subTest(chain=label):
+                out = self.chain_read(steps, OLD)
+                self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale")
+                act, _red = self.next_act(out, 7)
+                self.assertEqual(act, "fresh full review", f"#7's moved head owes a fresh full review:\n{out}")
 
     def test_a_pr_whose_base_ref_is_an_open_pr_head_reads_blocked_on_it(self):
         out = self.reviewed(LedgerHost([pull(7, base="feat5", hours_ago=5), pull(5, draft=True, hours_ago=2)]))
@@ -304,14 +327,14 @@ class NextActShapes(LedgerCase):
         out = self.reviewed(LedgerHost([pull(7, labels=["batch"])], events={7: [event("batch", 2)]}))
         act, red = self.next_act(out, 7)
         self.assertEqual(act, "batch run", f"#7 carries the batch label, so its act is batch run:\n{out}")
-        self.assertFalse(red, f"#7's batch label is 2 h old, inside the 24 h limit, and its line reads RED:\n{out}")
+        self.assertFalse(red, f"#7's batch label is 2 h old and batch run has no age limit, but its line reads RED:\n{out}")
 
     def test_batch_run_ages_from_the_last_labeled_event(self):
         events = [event("batch", 30), event("batch", 20, action="unlabeled"), event("batch", 2)]
         out = self.reviewed(LedgerHost([pull(7, labels=["batch"], hours_ago=40)], events={7: events}))
-        act, red = self.next_act(out, 7)
+        act, _red = self.next_act(out, 7)
         self.assertEqual(act, "batch run", f"#7 carries the batch label, so its act is batch run:\n{out}")
-        self.assertFalse(red, f"#7's batch label was last added 2 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
+        self.assertRegex(self.line_of(out, 7), r"next: batch run, owner [^,]+, age 2\.0h", f"#7's batch label was last added 2 h ago, so its line must print age 2.0h:\n{out}")
 
     def test_a_fix_verifier_at_10_h_is_not_red(self):
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD)], commits={LIVE: [OLD]})
@@ -439,7 +462,7 @@ class NextActGaps(LedgerCase):
         self.assertFalse(red, f"#7 waits on debt:merge-flake, which has no limit of its own, and its line reads RED:\n{out}")
 
     def test_a_pr_blocked_on_a_red_pr_reads_red(self):
-        # Ruling own-572-a-ledger-by-age-only (23:10 CST Nov 15) keeps an age limit on the batch acts alone, so the blocker
+        # Ruling own-572-a-ledger-by-age-only (23:10 CST Nov 15) keeps no age limit on the lane acts, and `batch` alone has one, so the blocker
         # is a done record that has waited past one batch cycle.
         out = self.reviewed(LedgerHost([pull(7, base="feat5", hours_ago=5), pull(5, hours_ago=2)], comments=[record(5, 30), lint(5)]))
         self.assertEqual(self.next_act(out, 5), ("batch", True),

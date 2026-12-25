@@ -87,6 +87,7 @@ CALL_JUDGE_SUITE = os.path.join(HERE, "test_call_judge.py")
 STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
+TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -105,6 +106,9 @@ TARGETS = {
     # The guard family's compaction-audit and handoff-unread rules, judged by test_handoff_wave2.py (test_guard.py has no
     # section for them). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
     "audit": (GUARD, WAVE2_SUITE, "GUARD_UNDER_TEST", "guard"),
+    # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
+    # and the mutated file replaces the copy's lint/_transcript.py.
+    "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -120,10 +124,10 @@ TARGETS = {
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
     # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
-    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
-    ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no page.html and allows a field the page does not draw.
+    ("question-form: the copy is not told its install folder, so its waiting-page checks read no page.html",
      '    question_form.use_hooks_home(_HERE)',
-     '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+     '    pass', "guard", "port question: a copy install finds the page's own field list and refuses a field outside it"),
     # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
     # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
     ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
@@ -165,8 +169,8 @@ MUTATIONS = [
      '    return ""\n    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir', "guard", 'pointer-edit: Write of a tracked file in the pointer checkout is refused'),
     # The guard is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
     ("pointer-edit: the write-tool guard is dropped, so Artifact and ArtifactData are judged like writes",
-     '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
-     '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
+     'if not left_to_frozen(target, cwd)], cwd) if tool in WRITE_TOOLS else ""',
+     'if not left_to_frozen(target, cwd)], cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
      '    if not target or target == PROTECTED_BASE:\n        return ""',
      '    if not target or target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
@@ -948,8 +952,8 @@ MUTATIONS = [
      '                    if False:\n', "guard",
      'env-child: deny, a runner given the file must not print it through a child'),
     ("frozen-path: name the path in the frozen reason",
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target)', "guard", 'frozen: Write of a config hook'),
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,',
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target,', "guard", 'frozen: Write of a config hook'),
     # Added: rules guard.py grew after the prior mutation run.
     ("live-stream: never refuse a live stream",
      '    for segment in split_segments(stripped):\n'
@@ -1252,28 +1256,28 @@ MUTATIONS = [
      '        reading.setdefault(found.group(0), "")', "guard", 'cap: a value the pattern cannot read still asks'),
     ("cap: the rule runs ahead of the frozen-path deny, so the config settings ask instead",
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,',
      '        if is_settings_file(target, cwd):\n'
      '            change = cap_change_parts(write_content_parts(tool_input))\n'
      '            if change:\n'
      '                refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, target),\n'
      '                       target + " " + change)\n'
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)', "guard", 'cap: the config settings stay denied, never asked'),
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,', "guard", 'cap: the config settings stay denied, never asked'),
     ("cap: the shell route runs ahead of the frozen-path deny, so a heredoc onto the config "
      "settings asks instead",
-     '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
+     '    matched = frozen_write_hit(raw, cwd)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '    matched = shell_write_hit(raw, cwd, is_settings_file)\n'
      '    if matched:\n'
      '        change = cap_change(raw)\n'
      '        if change:\n'
      '            refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, matched),\n'
      '                   matched + " " + change)\n'
-     '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
+     '    matched = frozen_write_hit(raw, cwd)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)', "guard", 'cap: a heredoc onto the config settings stays denied'),
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)', "guard", 'cap: a heredoc onto the config settings stays denied'),
     ("cap: the shell route reads the stripped command, so a heredoc body's cap change walks past",
      '        change = cap_change(raw)',
      '        change = cap_change(stripped)', "guard", 'cap: a heredoc writing a project settings file asks'),
@@ -1281,7 +1285,7 @@ MUTATIONS = [
      '            values[key] = value',
      '            values.setdefault(key, value)', "guard", 'cap: Edit turning the force flag off asks'),
     ("cap: a Write of a settings file never asks, so an opus lift lands unasked",
-     '        if is_settings_file(target, cwd):\n            change = cap_change_parts(write_content_parts(tool_input))',
+     '        if is_settings_file(target, cwd) and not is_frozen(target, cwd):\n            change = cap_change_parts(write_content_parts(tool_input))',
      '        if False:\n            change = cap_change_parts(write_content_parts(tool_input))', "guard",
      'cap: Write of a project local settings file setting an opus model asks'),
     ("floor: the model test is case-sensitive, so a mixed-case haiku id walks past",
@@ -1840,16 +1844,16 @@ MUTATIONS = [
      '                and not _own_red_run(',
      "guard", "worktree-home: any session's write into another checkout"),
     ("other-checkout: a shell target ignores a leading cd",
-     "        hit = _shell_write_hit(command, where, elsewhere, follow_cd=True, predicate_command=True)",
-     "        hit = _shell_write_hit(command, where, elsewhere, follow_cd=False, predicate_command=True)",
+     "        hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True)",
+     "        hit = _shell_write_hit(command, where, judge, follow_cd=False, predicate_command=True)",
      "guard", "worktree-home: any session's write into another checkout"),
     ("other-checkout: a quiet redirect pays the git read",
      '        writes = bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", command))) or interpreter_may_write(raw)\n        moves =',
      '        writes = bool(SHELL_WRITE_HINT.search(command)) or interpreter_may_write(raw)\n        moves =',
      "guard", "worktree-home: the cross-checkout read costs"),
     ("other-checkout: an interpreter body's own write is not read",
-     "        if not hit and interpreter_may_write(raw):\n            hit = interpreter_write_hit(raw, where, elsewhere)",
-     "        if not hit and False:\n            hit = interpreter_write_hit(raw, where, elsewhere)",
+     "        if not hit and interpreter_may_write(raw):\n            hit = interpreter_write_hit(raw, where, judge)",
+     "        if not hit and False:\n            hit = interpreter_write_hit(raw, where, judge)",
      "guard", "worktree-home: a copy whose source is in another checkout"),
     # The `cd` act: `worktree_home_cd_*_case`.
     ("other-checkout: a cd into another checkout is not judged",
@@ -3192,9 +3196,63 @@ MUTATIONS = [
      'or False',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
-     'if (is_frozen(target, cwd) or (role and role_write_hit',
-     'if (False or (role and role_write_hit',
-     "guard", 'override: a write of the config settings ends with the no-override line'),
+     '            if is_frozen(target, cwd):\n                return True\n        if ((role',
+     '        if ((role',
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: the grant stores open, so a session under a grant can write itself another",
+     'GRANT_STORES = (("state", "override"), ("state", "relay"), ("state", "brake-mode.json"))',
+     'GRANT_STORES = ()',
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: every frozen path opens, so the merge shim and the shipped skills do too",
+     '        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved)\n'
+     '                    or folder and folder != os.path.normcase("state"))',
+     '        return False',
+     "guard", 'override: a frozen path the owner did not name stays shut'),
+    ("frozen override: the result of an edit is not read, so a short edit moves the agent model cap",
+     'if is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input)):',
+     'if is_opened_link(target, cwd):',
+     "guard", 'override: a frozen-path grant never moves the agent model cap'),
+    ("frozen override: an unread spelling opens, so a glob reaches the grant store",
+     '        if _UNREAD_SPELLING.search(path):',
+     '        if False:',
+     "guard", 'override: a frozen-path grant opens no spelling that can reach a grant store'),
+    ("frozen override: the wider write forms go unread, so a write after a cd passes",
+     '    hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,\n'
+     '                           predicate_command=True, script_data=True, protected=True)',
+     '    hit = ""',
+     "guard", 'override: each shell write form onto an installed path is refused'),
+    ("frozen override: a folder of the live install is no target, so a cp into it after a cd passes",
+     'rels.append(resolved[len(root) + 1:])',
+     'pass',
+     "guard", 'override: a frozen-path grant opens the file an installed link points at'),
+    ("frozen override: the pointer rule takes an installed file of the pin first, so no override opens it",
+     'if not left_to_frozen(target, cwd)], cwd)',
+     '], cwd)',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: another checkout's rule takes an installed file of the pin first, so no override opens it",
+     '        if left_to_frozen(target, at):\n            left.append(target)\n            return False\n',
+     '',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a pin write that frozen-path does not read is left to it, so no rule refuses it",
+     'if not hit and left and not frozen_write_hit(raw, where):',
+     'if False:',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a pinned file the command only reads counts as written, so a read of it is refused",
+     '            hit = scan(elsewhere)\n',
+     '            hit = left[0]\n',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a heredoc script is read in the call's folder, so a write after a cd passes",
+     'interpreter_scripts(raw, cwd, follow_cd=True)',
+     'interpreter_scripts(raw, cwd)',
+     "guard", 'override: each shell write form onto an installed path is refused'),
+    ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
+     'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
+     'if scoped_only and scope is None:',
+     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
+    ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
@@ -3206,7 +3264,7 @@ MUTATIONS = [
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
-     '    vetoed = _vetoed()\n',
+     '    vetoed = _vetoed(rule)\n',
      '    vetoed = False\n',
      "guard", 'override: a kill of pid 0, 1 or -1 stays refused under a one-act override'),
     # THE OVERRIDE LINE (step c80, hooks/override.py and refuse() in hooks/guard_core.py). A refusal ends with
@@ -3308,79 +3366,25 @@ MUTATIONS = [
      'if False:',
      "calljudge", "spawn scope: a builder spawn makes 0 model calls"),
 
-    # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
-    # origin_slug, the reading of a checkout's GitHub repo that the rule shares with the roadmap build.
-    ("lane-repo-tag: the rule never fires",
-     '    if repo_tag_hit_tags:\n        hits.append(("lane-repo-tag"',
-     '    if False and repo_tag_hit_tags:\n        hits.append(("lane-repo-tag"',
-     "guard", "lane-repo-tag: lane tag with no repo tag is denied"),
-    ("lane-repo-tag: a tag in other case no longer matches",
-     '        if repo and repo_tag_names(tag, repo):',
-     '        if repo and tag == REPO_TAG + repo:',
-     "guard", "lane-repo-tag: origin repo tag in other case is allowed"),
-    ("lane-repo-tag: the owner is the first path segment, so a proxy origin names the wrong repo",
-     '    owner, name = segments[-2], segments[-1]\n    if name.endswith(".git"):',
-     '    owner, name = segments[0], segments[-1]\n    if name.endswith(".git"):',
-     "guard", "lane-repo-tag: proxy-host origin, origin repo tag is allowed"),
-    ("lane-repo-tag: a .git suffix stays on the repo name",
-     '    if name.endswith(".git"):\n        name = name[:-4]\n    return "%s/%s"',
-     '    if False:\n        name = name[:-4]\n    return "%s/%s"',
-     "guard", "lane-repo-tag: origin with a .git suffix, origin repo tag is allowed"),
-    ("lane-repo-tag: the no-origin fallback also applies when the origin is read",
-     '        if not repo and isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(',
-     '        if isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(',
-     "guard", "lane-repo-tag: origin with a .git suffix, another repo's tag is denied"),
-    ("lane-repo-tag: with no readable origin, every lane is allowed (the no-origin fallback is dropped)",
-     '    # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.\n    for tag in tags:',
-     '    if not repo:\n        return "", None\n    for tag in tags:',
-     "guard", "lane-repo-tag: a checkout with no origin, short repo form is denied"),
-    ("lane-repo-tag: the tag is stripped before the exact read, so a trailing space passes",
-     '        if repo and repo_tag_names(tag, repo):',
-     '        if repo and repo_tag_names(tag.strip(), repo):',
-     "guard", "lane-repo-tag: origin repo tag with a trailing space is denied"),
-    ("lane-repo-tag: a local path origin is not parsed, so it reads as no origin",
-     '    else:\n        path = url\n',
-     '    else:\n        path = url.partition(":")[2]\n',
-     "guard", "lane-repo-tag: a local-path origin, another repo's tag is denied"),
-    ("lane-repo-tag: the scp arm is dropped, so an scp origin reads its host into the path",
-     '    elif ":" in url.partition("/")[0]:\n        path = url.partition(":")[2]\n',
-     '    elif False:\n        path = url.partition(":")[2]\n',
-     "guard", "lane-repo-tag: an scp origin, origin repo tag is allowed"),
-    ("lane-repo-tag: a URL with a scheme reads its host and port, not its path, so it reads as no origin",
-     '    if "://" in url:\n        path = url.split("://", 1)[1].partition("/")[2]\n',
-     '    if "://" in url:\n        path = url.split("://", 1)[1].partition("/")[0]\n',
-     "guard", "lane-repo-tag: an ssh origin with a port, another repo's tag is denied"),
-    ("lane-repo-tag: the extras file is never read, so the origin decides",
-     '    if extras is _READ_EXTRAS:\n        try:',
-     '    if False:\n        try:',
-     "guard", "lane-repo-tag: an extras file names the GitHub repo, its tag is allowed"),
-    ("lane-repo-tag: the origin is read before the extras, so it wins over them",
-     '    if isinstance(extras, dict) and isinstance(extras.get("github"), str):\n        return extras["github"]\n    done = _git(',
-     '    if False:\n        return extras["github"]\n    done = _git(',
-     "guard", "lane-repo-tag: an extras file names the GitHub repo, the origin's path is no repo tag"),
-    ("lane-repo-tag: the deny reason names no repo",
-     'LANE_REPO_TAG_REASON % (REPO_TAG + (lane_repo or "<owner>/<name>"))',
-     'LANE_REPO_TAG_REASON % (REPO_TAG + "<owner>/<name>")',
-     "guard", "lane-repo-tag: a denied lane names the expected repo tag in its reason"),
     # ---- lane-start-settings. Each mutant breaks one clause of the rule in guard.py: the model and source_url
-    # reads, the empty and whitespace-only reads, the lane tag condition, or the refusal itself.
+    # reads, the empty and whitespace-only reads, the lane start condition, or the refusal itself.
     ("lane-start-settings: the model is not checked, so a lane with no model is allowed",
      'missing = [k for k in ("model", "source_url")',
      'missing = [k for k in ("source_url",)',
-     "guard", "lane-start-settings: lane tag with no model is denied"),
+     "guard", "lane-start-settings: lane start with no model is denied"),
     ("lane-start-settings: the source_url is not checked, so a lane with no source_url is allowed",
      'missing = [k for k in ("model", "source_url")',
      'missing = [k for k in ("model",)',
-     "guard", "lane-start-settings: lane tag with no source_url is denied"),
+     "guard", "lane-start-settings: lane start with no source_url is denied"),
     ("lane-start-settings: an empty string counts as present",
      'if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]',
      'if not (isinstance(tool_input.get(k), str) and (tool_input[k].strip() or tool_input[k] == ""))]',
-     "guard", "lane-start-settings: lane tag with an empty model is denied"),
+     "guard", "lane-start-settings: lane start with an empty model is denied"),
     ("lane-start-settings: a whitespace-only value counts as present, so the strip is dropped",
      'if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]',
      'if not (isinstance(tool_input.get(k), str) and tool_input[k])]',
-     "guard", "lane-start-settings: lane tag with a whitespace-only model is denied"),
-    ("lane-start-settings: the lane tag condition is dropped, so every create_session with no model or source_url is refused",
+     "guard", "lane-start-settings: lane start with a whitespace-only model is denied"),
+    ("lane-start-settings: the lane start condition is dropped, so every create_session with no model or source_url is refused",
      '    if not is_lane_create_session(tool, tool_input):\n'
      '        return ""\n'
      '    missing = [k for k in ("model", "source_url")',
@@ -3389,15 +3393,13 @@ MUTATIONS = [
     ("lane-start-settings: the rule never refuses, so a lane with no model or source_url is allowed",
      '    if lane_missing:\n        hits.append(("lane-start-settings"',
      '    if False and lane_missing:\n        hits.append(("lane-start-settings"',
-     "guard", "lane-start-settings: lane tag with no model is denied"),
+     "guard", "lane-start-settings: lane start with no model is denied"),
     ("lane-start-settings: a value that is not text counts as present when its str() is not blank, so null, a number and a list are allowed",
      'if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]',
      'if not (k in tool_input and str(tool_input[k]).strip())]',
-     "guard", "lane-start-settings: lane tag with a non-text"),
+     "guard", "lane-start-settings: lane start with a non-text"),
     # ---- lane-floor. The floor's refusal names the lane remedy for a lane create_session and the no-model remedy for
-    # every other spawn. Each mutant breaks that choice, or the one lane-tag reading the floor and the three lane checks
-    # share (is_lane_create_session, which asks is_lane_tagged). lane_tags holds no case handling; the casefold lives
-    # in is_lane_tagged.
+    # every other spawn. Each mutant breaks that choice.
     ("lane-floor: a lane create_session below the floor gets the no-model remedy again",
      'hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))',
      'hits.append(("agent-model-floor", __import__("guard_rule9").MODEL_FLOOR_REASON, floor_model))',
@@ -3406,26 +3408,14 @@ MUTATIONS = [
      '        refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)',
      '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
-    ("lane-floor: is_lane_create_session is always False, so no lane check fires",
-     '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
-     '    return False and is_lane_tagged(tool_input)',
-     "guard", "lane-start-settings: lane tag with no model is denied"),
-    ("lane-floor: is_lane_create_session is always True, so every call is judged as a lane",
-     '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
-     '    return True or is_lane_tagged(tool_input)',
-     "guard", "lane-start-settings: coordinator call with no model and no source_url is allowed"),
-    ("lane-floor: the lane tag is matched without casefold, so an upper-case lane tag is no lane",
-     'isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))',
-     'isinstance(t, str) and t.strip() == LANE_TAG for t in lane_tags(tool_input))',
-     "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
-    # dropped rule must show in the one-rule case, the count of six, or both.
+    # dropped rule must show in the one-rule case, the count of five, or both.
     ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
-     "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
+     "guard", "lane-start-pass: a lane start that breaks all five lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
-    # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
+    # _own_role_proved, read by record_writer_hit), or a lane's push of its own handoff file from its branch (_lane_handoff_holds).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
      '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
      '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
@@ -3456,18 +3446,6 @@ MUTATIONS = [
     ("trust-card-in-build: the guard lets the trust card through",
      '    return tool if tool in TRUST_TOOLS else ""', '    return ""', "guard",
      "in a session whose record has no cs-build tag is refused"),
-    ("load-brake: a set_session_tags call on another session voids the lane record",
-     '                    if not isinstance(ids, list) or own_id in ids:',
-     '                    if True:', "guard",
-     "a lane session whose record is tagged on another session after it"),
-    ("load-brake: a set_session_tags call with no id list is ignored, so the lane record stands",
-     '                    if not isinstance(ids, list) or own_id in ids:',
-     '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a lane whose record is followed by a tag call that names no sessions"),
-    ("load-brake: a newer own record does not clear an earlier set_session_tags call",
-     '                            newest, tagged_after, newest_ccr = ccr["tags"], False, ccr',
-     '                            newest, newest_ccr = ccr["tags"], ccr', "guard",
-     "a lane whose record is read again after its own tag call"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -4281,8 +4259,8 @@ GUARD_MODULE_FAMILIES = {
     # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
     # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
     "hooks/guard_review_policy.py": ["role-model", "merge"],
-    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Five
-    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings). The rule9
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Three
+    # mutants anchor there (lane-floor, lane-effort-pin, lane-start-settings). The rule9
     # family's sections hold each one's required case.
     "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
@@ -4303,7 +4281,7 @@ GUARD_MODULE_FAMILIES = {
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
-    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design", "page-call-unread"],
     "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
@@ -4369,16 +4347,16 @@ def report_main(argv) -> int:
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
-# A failed or missing select runs every changed suite.
+# A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
-# home: parts js and py. The addon is left out: it has no requirements or lock file, its pins sit inline in its
-# workflow.
-# ios_adblock: parts node and shell. Left out: test_chrome_slice.sh (TAP, covered by the node part),
-# test_build_rules.sh and test_export_lists.sh (zsh), test_merge_chunks.sh (needs macOS Swift). The shell suites
-# print FAIL on red.
+# home: parts js, py and addon. The add-on's suites need packages from its requirements file. HOME_ADDON_RUNNER
+# installs them, not `install`: a missing lockfile stops every part of a touched-tests run, and a home commit may
+# lack the file. The add-on's two run.sh files are left out of `code`: the mutant maker reads no .sh file.
+# ios_adblock: parts node and shell, suites that run alone on Linux. Left out: test_chrome_slice.sh (the node part),
+# test_build_rules.sh (reads an earlier build's output), test_merge_chunks.sh (needs a built converter).
 # joyous: no-public-price, redirects, phone-first and tour-pages need dist/ or a browser, so they read unusable.
 # degen: py only. The app/ Playwright specs need a browser, so they are left out. test_ig_spike*.py is red on a
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
@@ -4413,7 +4391,24 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+# Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
+HOME_ADDON_RUNNER = """\
+set -e
+req=addon/homeapp-push/tests/requirements.txt
+py=python3
+if [ -f "$req" ]; then
+  if [ ! -f .replay-venv/DONE ]; then
+    python3 -m venv .replay-venv
+    .replay-venv/bin/pip install --quiet --disable-pip-version-check -r "$req"
+    : > .replay-venv/DONE
+  fi
+  py=.replay-venv/bin/python
+fi
+exec "$py" "$0"
+"""
 # Runs one PowerShell suite with Windows PowerShell. Its exit code is the verdict.
 POWERSHELL_SUITE = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{suite}"]
 # banchi's venv install, named by the py and selftest_py parts so both share one install folder.
@@ -4423,12 +4418,18 @@ BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
 # Their `code` is NO_PRODUCT, so no replay and no mutation-report mutates a file for them. The other parts keep
 # their product files. Modules such as scripts/docs_audit/ are no suite: they import by package and do not run
 # alone, so an edit to one is not run by this pick. Left out, since each is red in the action on a clean source:
-# map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
-# system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
-# banchi CI target runs it.
+# map-check-selftest.py needs a claude-settings checkout; worktree-provision-selftest.sh was red on a Mac and no
+# banchi CI target runs it. githooks-selftest.sh is picked, and needs PIL and zxing-cpp in the runner's own
+# python3: banchi's lane-touched-tests.yml installs requirements.txt there before the action.
+
+# ios_adblock's shell suites run zsh scripts, which a Linux runner may lack.
+ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"]
 
 # The `code` of a part that only lets an edited test file run, and mutates nothing.
 NO_PRODUCT = r"(?!)"
+# A part marked `pick_only` serves skills/ci-hygiene/pick_check.py alone: its suites need a Mac, a browser or node, which the
+# replay's Linux job does not give them. The mutation report and actions/touched-tests skip it, so it claims no defect caught.
+# Its `code` only keeps it out of NO_PRODUCT. A part's `tests` names only suites that a job of the child's CI runs.
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
     # `--tests-for` (below) names the suites of a file. No install: the suites use the standard library.
@@ -4474,18 +4475,24 @@ REPLAY_PROFILES = {
             "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
         },
         "selftest_sh": {
-            "code": NO_PRODUCT, "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!worktree-provision-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
         },
     }},
-    "mailaudit": {
-        "code": r"^(src/[^/]+\.(mjs|jsx)|worker/[^/]+\.mjs|scripts/[^/]+\.mjs|build\.mjs|check-[^/]+\.mjs)$",
-        "code_not": r"\.test\.mjs$", "tests": r"^(test/[^/]+|worker/core)\.test\.mjs$",
-        "argv": ["node", "{suite}"], "classify": "fail_line",
-        "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
-        "sparse_skip": [], "select": ["node", "scripts/tests-for.mjs", "{path}"],
-    },
+    "mailaudit": {"parts": {
+        "js": {
+            "code": r"^(src/[^/]+\.(mjs|jsx)|worker/[^/]+\.mjs|scripts/[^/]+\.mjs|build\.mjs|check-[^/]+\.mjs)$",
+            "code_not": r"\.test\.mjs$", "tests": r"^(test/[^/]+|worker/core)\.test\.mjs$",
+            "argv": ["node", "{suite}"], "classify": "fail_line",
+            "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
+            "sparse_skip": [], "select": MAILAUDIT_SELECT,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": MAILAUDIT_SELECT, "pick_only": True,
+        },
+    }},
     "home": {"parts": {
         "js": {
             "code": r"^(web|tools)/[^/]+\.(js|mjs)$", "code_not": r"\.test\.(js|mjs)$",
@@ -4498,19 +4505,44 @@ REPLAY_PROFILES = {
             "argv": ["python3", "{suite}"], "classify": "fail_line", "install": None, "sparse_skip": [],
             "select": HOME_SELECT,
         },
+        "addon": {
+            "code": r"^addon/homeapp-push/app/[^/]+\.py$",
+            "tests": r"^addon/(homeapp-push|adlist-publish)/tests/test_[^/]*\.py$",
+            "argv": ["sh", "-c", HOME_ADDON_RUNNER, "{suite}"], "classify": "fail_line", "install": None,
+            "sparse_skip": [], "select": HOME_SELECT,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^ios/HomeAppTests/([^/]+/)*[^/]*Tests\.swift$",
+            "select": HOME_SELECT, "pick_only": True,
+        },
+        "sh": {
+            "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/test_[^/]*\.sh$",
+            "select": HOME_SELECT, "pick_only": True,
+        },
     }},
     "ios_adblock": {"parts": {
         "node": {
-            "code": r"^chrome/(build\.mjs|slice\.mjs|src/[^/]+\.js)$", "tests": r"^chrome/test/[^/]+\.test\.mjs$",
+            "code": r"^chrome/(build\.mjs|slice\.mjs|src/[^/]+\.js)$",
+            "tests": r"^(((chrome|tempo|open-inline)/test|tests)/[^/]+\.test\.mjs|tests/test_strict_sync\.mjs)$",
             "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
             "lockfile": "chrome/package-lock.json", "sparse_skip": [], "select": IOS_ADBLOCK_SELECT,
         },
         "shell": {
             "code": r"^(chrome/check\.mjs|ios/WebExtension/src/(background|content|strictmode)\.js)$",
-            "tests": r"^tests/test_(chrome_check|content_early|strictmode)\.sh$",
-            "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None, "sparse_skip": [],
+            "tests": r"^tests/test_(build_rules_patch|chrome_check|ci_done|content_early|export_lists"
+                     r"|merge_chunks_dedupe|pin_bump|publish_lists|strictmode|tests_for)\.sh$",
+            "argv": ["bash", "{suite}"], "classify": "fail_line", "install": ZSH_INSTALL,
+            "lockfile": "chrome/package-lock.json", "link": None, "sparse_skip": [],
             "select": IOS_ADBLOCK_SELECT,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^ios/(AdBlockKit/Tests|Tests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": IOS_ADBLOCK_SELECT, "pick_only": True,
+        },
+        "mac_sh": {  # the shell suites that the shell part leaves out and the Mac job runs
+            "code": r"\.(sh|js|mjs)$", "tests": r"^tests/test_(build_rules|chrome_slice|merge_chunks)\.sh$",
+            "select": IOS_ADBLOCK_SELECT, "pick_only": True,
         },
     }},
     "joyous": {
@@ -4521,16 +4553,30 @@ REPLAY_PROFILES = {
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
         "sparse_skip": [], "select": ["node", "scripts/tests-for.mjs", "{path}"],
     },
-    "degen": {
-        "code": r"^server/(?:[^/]+/)*[^/]+\.py$", "tests": r"^tests/(?!(?:web|tokens)/).*test_[^/]*\.py$",
-        "argv": ["env", "FEED_FREE_FLOOR_GB=0", "{deps}/venv/bin/python", "-m", "unittest", "{suite}"],
-        "classify": "fail_line",
-        "install": [[sys.executable, "-m", "venv", "{deps}/venv"],
-                    ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
-                     "requirements-all.txt"]],
-        "lockfile": "requirements-all.txt", "link": None, "sparse_skip": [],
-        "select": ["python3", "scripts/tests-for.py", "{path}"],
-    },
+    "degen": {"parts": {
+        "py": {
+            "code": r"^server/(?:[^/]+/)*[^/]+\.py$", "tests": r"^tests/(?!(?:web|tokens)/).*test_[^/]*\.py$",
+            "argv": ["env", "FEED_FREE_FLOOR_GB=0", "{deps}/venv/bin/python", "-m", "unittest", "{suite}"],
+            "classify": "fail_line",
+            "install": [[sys.executable, "-m", "venv", "{deps}/venv"],
+                        ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
+                         "requirements-all.txt"]],
+            "lockfile": "requirements-all.txt", "link": None, "sparse_skip": [],
+            "select": DEGEN_SELECT,
+        },
+        "web": {  # the Playwright specs, and the unittest modules that need node
+            "code": r"^app/.*\.(ts|tsx|css|mjs)$", "tests": r"^(app/tests/([^/]+/)*[^/]+\.spec\.ts|tests/(web|tokens)/test_[^/]*\.py)$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+        "swift": {
+            "code": r"\.swift$", "tests": r"^native/(DegenKit/Tests|DegenUITests)/([^/]+/)*[^/]*Tests\.swift$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+        "sh": {
+            "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/(?!fetch-blocklists_test\.sh$)[^/]+_test\.sh$",
+            "select": DEGEN_SELECT, "pick_only": True,
+        },
+    }},
     "tile_windows": {
         "code": r"^[^/]+\.ps1$",
         "tests": r"^test/(?!(?:direct-run-job|place-step|preview-proxy|run|run-folders|shard|shard-count)\.ps1$)[^/]+\.ps1$",
@@ -5893,6 +5939,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
+                    # The hang check: a copied _nowindow.py loads it from beside its hooks folder.
+                    os.path.join("bin", "verdict"),
                     # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
                     os.path.join("docs", "decisions", "agent-model-cap.md"),
                     os.path.join("settings.json"),
@@ -5931,7 +5979,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
     A mutant and its clean-layout control both go through here, so they differ only in the text:
     `old == new` is the control, the same layout with nothing mutated (see `run_controls`)."""
     stem = TARGETS[target][3]
-    if target in ("guard", "simlease", "audit"):
+    if target in ("guard", "simlease", "audit", "transcript"):
         # The whole guard family goes in the mutant's own hooks folder, and the anchor lands in the one
         # module that holds it. The suite loads the copied guard.py, which finds its siblings.
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
@@ -5941,7 +5989,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "simlease":
             with open(os.path.join(root, "bin", "sim-lease"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
-        elif old != new:  # old == new is the clean-layout control: no anchor to find
+        elif old != new and target != "transcript":  # old == new is the clean-layout control: no anchor to find
             mutate_shared.apply_mutant(tree, old, new)
         copy_path = os.path.join(tree, "guard.py")
         # The guard family reads the folders beside its hooks folder as a checkout has them: ../lint (layout.py,
@@ -5950,6 +5998,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         # folder fills them, so a file the guard starts to read cannot be left out. git is read from the source
         # checkout, never from this scaffold.
         tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        if target == "transcript":
+            with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(sources[target].replace(old, new, 1))
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)
@@ -5994,13 +6045,10 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
-        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
-        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
-        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
-    elif target not in ("guard", "simlease", "audit"):
+    elif target not in ("guard", "simlease", "audit", "transcript"):
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
     return copy_path
@@ -6273,7 +6321,9 @@ def main() -> int:
     # The pid in the name lets merge.py's sweep remove this folder after a run that died before its cleanup.
     # The signal handlers go on before the folder is made, so a TERM, HUP or INT ends the run through the `finally` below.
     with stop_on_signals():
-        work = tempfile.mkdtemp(prefix="mutate_guard_%d-" % os.getpid())
+        outer = tempfile.mkdtemp(prefix="mutate_guard_%d-" % os.getpid())
+        # `work` sits one folder below the run's own folder: guard_tree(work) writes bin/verdict beside it.
+        work = os.path.join(outer, "w")
         try:
             # A "watch" mutant is a copy of config_watch.py that runs OUTSIDE hooks/, as its own
             # subprocess, and it does a plain `import guard` (never GUARD_UNDER_TEST: a mutation of the
@@ -6298,7 +6348,7 @@ def main() -> int:
                 controls=run_controls(sources, work, chosen), control_of=lambda entry: mutation_parts(entry)[3],
                 verdict_key=verdict_digest(sources))
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(outer, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ asks for the score. The failure classes under test:
 - a mutant that a suite kills is not run on the suites after it, and a mutant that suite misses is;
 - each finished mutant prints one line before its pull request's row, so a long pull request shows progress;
 - a profile's `select` gives the suites to run against each product file's mutants, and a failed select falls
-  back to every changed suite, with a note in the row;
+  back to every changed suite, with a note in the row. A line `all: <reason>` with no suite beside it does the same, and
+  under `select_all` runs every suite the commit holds. Beside listed suites, the list stands;
 - a `pr_budget` leaves the mutants not started past it as `not_run`, never as a kill, a survivor or a crash;
 - a replay leaves the repository, the temp folders and the child processes as it found them;
 - a banchi pull request that changes a T7 group module, harness/tests/t7/<group>.py, is scored by that group's own
@@ -584,12 +585,13 @@ LATER_BOTH = {"harness/tests-for.mjs": SELECTOR_LISTS_BOTH}
 LATER_BARE_NODE = dict(LATER_IMPORTS, node="not a program\n")
 
 
-def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None):
+def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, later=None, unchanged=False):
     """One merged pull request, 1, that changes src/x.mjs, src/y.mjs, test/a.test.mjs and test/b.test.mjs. Its base
     holds `selector` at harness/tests-for.mjs, or no selector when `selector` is None. With `pr_deletes_selector` the
     pull request deletes that file, so the selector is missing at its commit. With `later`, a {path: text} map, a
     second merged pull request, 2, writes those files after pull request 1: the repository's HEAD is then pull
-    request 2's merge, and `sha` stays pull request 1's. Built once per `name`."""
+    request 2's merge, and `sha` stays pull request 1's. With `unchanged` the base also holds test/unchanged.test.mjs,
+    a suite the pull request does not change, with its own run log. Built once per `name`."""
     key = "select-" + name
     if key not in CACHE:
         repo = new_repo(name)
@@ -597,9 +599,12 @@ def select_fixture(name, selector=SELECTOR_LISTS, pr_deletes_selector=False, lat
                 "test/a.test.mjs": SELECT_A_BASE, "test/b.test.mjs": SELECT_B_BASE}
         if selector is not None:
             base["harness/tests-for.mjs"] = selector
+        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
+        if unchanged:
+            logs["unchanged"] = os.path.join(fresh(), "runs-unchanged.txt")
+            base["test/unchanged.test.mjs"] = counting_suite(SELECT_A_BASE, logs["unchanged"], wait_ms=0)
         put(repo, base)
         commit(repo, "Base")
-        logs = {"a": os.path.join(fresh(), "runs-a.txt"), "b": os.path.join(fresh(), "runs-b.txt")}
         files = {"src/x.mjs": SELECT_X_PR, "src/y.mjs": SELECT_Y_PR,
                  "test/a.test.mjs": counting_suite(SELECT_A_PR, logs["a"], wait_ms=0),
                  "test/b.test.mjs": counting_suite(SELECT_B_PR, logs["b"], wait_ms=0)}
@@ -1442,10 +1447,12 @@ class BanchiSelftestTests(unittest.TestCase):
 # cannot run green on clean source; the profile's comment gives each reason.
 SELFTEST_PY = "scripts/holdings-selftest.py"
 SELFTEST_SH = "scripts/janitor-selftest.sh"
+# Needs PIL and zxing-cpp in the runner's python3, which banchi's draft job installs there.
+SELFTEST_GITHOOKS = "scripts/githooks-selftest.sh"
 # Files that look close to a suite and are none: another file loads each, or it is a module.
 NOT_SELFTESTS = ["scripts/docs_audit/selftest.py", "scripts/docs_audit/selftest_records.py", "scripts/status.py",
                  "scripts/githooks/pre-commit"]
-LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/githooks-selftest.sh", "scripts/worktree-provision-selftest.sh"]
+LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/worktree-provision-selftest.sh"]
 SELFTEST_BODIES = {  # suite: (green text, red text)
     SELFTEST_PY: ('print("  ok    a case")\n', 'import sys\nprint("  FAIL  a case")\nsys.exit(1)\n'),
     SELFTEST_SH: ('echo "  ok    a case"\n', 'echo "  FAIL  a case"\nexit 1\n'),
@@ -1467,9 +1474,9 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 
     def test_an_edited_selftest_is_picked_and_no_other_script(self):
         others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
-        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT])
         self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
-                         sorted([SELFTEST_PY, SELFTEST_SH, *others]),
+                         sorted([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others]),
                          "the banchi profile does not pick exactly the edited tests")
         self.assertEqual((picks["ts"], picks["py"]), (others[:1], others[1:]), "the ts or py pick changed")
 
@@ -1507,6 +1514,24 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
 # classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
 # tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
+# home's add-on part installs inside its argv, not by `install`: a home head with no requirements file must still run
+# the other parts, and a missing lockfile stops every part of a touched-tests run.
+# copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+HOME_ADDON_PINS = {
+    "classify": "fail_line", "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"],
+    "argv": ["sh", "-c", """set -e
+req=addon/homeapp-push/tests/requirements.txt
+py=python3
+if [ -f "$req" ]; then
+  if [ ! -f .replay-venv/DONE ]; then
+    python3 -m venv .replay-venv
+    .replay-venv/bin/pip install --quiet --disable-pip-version-check -r "$req"
+    : > .replay-venv/DONE
+  fi
+  py=.replay-venv/bin/python
+fi
+exec "$py" "$0"
+""", "{suite}"]}
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1518,12 +1543,17 @@ CHILD_ROWS = [
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
         "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
         "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+    ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
+    ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "chrome/package-lock.json", "link": "node_modules"}),
     ("ios_adblock", "shell", "ios/WebExtension/src/strictmode.js", "tests/test_strictmode.sh", {
-        "classify": "fail_line", "argv": ["bash", "{suite}"], "install": None, "lockfile": None}),
+        "classify": "fail_line", "argv": ["bash", "{suite}"],
+        "install": ["sh", "-c",
+                    "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"],
+        "lockfile": "chrome/package-lock.json", "link": None}),
     ("joyous", None, "src/lib/conversions/normalize.ts", "tests/conversions/normalize.test.ts", {
         "classify": "node_tap",
         "argv": ["node", "--experimental-strip-types", "--test", "--test-reporter=tap", "{suite}"],
@@ -1550,24 +1580,55 @@ TILE_SUITES = ["test/%s.ps1" % name for name in (
     "shard-count-cases", "stack-lock", "suite-kill", "teams-call", "triggers")]
 TILE_LEFT_OUT = ["test/%s.ps1" % name for name in (
     "direct-run-job", "place-step", "preview-proxy", "run", "run-folders", "shard", "shard-count")]
-# Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh and
-# test_export_lists.sh are zsh; test_merge_chunks.sh needs macOS Swift.
-IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_export_lists.sh",
-                "tests/test_merge_chunks.sh"]
+# Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh reads
+# an earlier build's output; test_merge_chunks.sh needs a built converter. An e2e browser script is no suite.
+IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_merge_chunks.sh",
+                "tempo/test/e2e.mjs", "open-inline/test/e2e.mjs", "chrome/test/switch-e2e.mjs"]
+# The suites each part names: one per node folder, and every shell suite that runs alone on Linux.
+IOS_SUITES = {
+    "node": ["chrome/test/slice.test.mjs", "tempo/test/keys.test.mjs", "open-inline/test/decide.test.mjs",
+             "tests/sample.test.mjs", "tests/test_strict_sync.mjs"],
+    "shell": ["tests/test_%s.sh" % name for name in (
+        "build_rules_patch", "chrome_check", "ci_done", "content_early", "export_lists", "merge_chunks_dedupe",
+        "pin_bump", "publish_lists", "strictmode", "tests_for")],
+}
+
+
+SWIFT_SUITES = [
+    ("mailaudit", "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
+    ("mailaudit", "native/ManifestUITests/ShellUITests.swift"),
+    ("home", "ios/HomeAppTests/tests/ClimateTests.swift"),
+    ("degen", "native/DegenKit/Tests/DegenKitTests/FeedTests.swift"),
+    ("degen", "native/DegenUITests/ShellUITests.swift"),
+    ("ios_adblock", "ios/AdBlockKit/Tests/AdBlockKitTests/RulesTests.swift"),
+    ("ios_adblock", "ios/Tests/ListsTests.swift"),
+]
 
 
 def child_label(key, part):
     return key if part is None else "%s %s" % (key, part)
 
 
+def child_parts(entry):
+    return list(entry["parts"].values()) if "parts" in entry else [entry]
+
+
 def child_profile(key, part):
-    """The child profile `key`, or its `part`, as hooks/mutate_guard.py names it. A missing key or part is a FAIL
-    line."""
+    """The child profile `key`, or its `part`, as hooks/mutate_guard.py names it. With no `part`, a profile of parts
+    gives the one part that is not `pick_only` and whose `tests` takes the row's sample suite. A missing key or part is
+    a FAIL line."""
     entry = mutate_guard.REPLAY_PROFILES.get(key)
     if entry is None:
         raise AssertionError("REPLAY_PROFILES has no %s key" % key)
     if part is None:
-        return entry
+        if "parts" not in entry:
+            return entry
+        sample = next(row[3] for row in CHILD_ROWS if row[0] == key)
+        found = [one for one in child_parts(entry)
+                 if not one.get("pick_only") and re.search(one.get("tests", r"(?!)"), sample)]
+        if len(found) != 1:
+            raise AssertionError("REPLAY_PROFILES %s has %d replayed parts for %s, not 1" % (key, len(found), sample))
+        return found[0]
     try:
         return entry["parts"][part]
     except (KeyError, TypeError):
@@ -1579,7 +1640,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries)
+    return set().union(*entries, {"pick_only"})
 
 
 def child_pattern(profile, field, label):
@@ -1678,6 +1739,17 @@ class ChildProfileTests(unittest.TestCase):
                     got = replay_value(profile, field)
                     self.assertEqual(got, want, "%s: %s is %r, want %r" % (label, field, got, want))
 
+    def test_each_swift_suite_sits_in_a_pick_check_only_part(self):
+        # A Swift suite cannot run on the replay's Linux, so no part that the mutation report runs may name one.
+        for key, suite in SWIFT_SUITES:
+            with self.subTest(profile=key, suite=suite):
+                entry = mutate_guard.REPLAY_PROFILES[key]
+                marks = [part.get("pick_only") for part in child_parts(entry)
+                         if re.search(part.get("tests", r"(?!)"), suite)]
+                self.assertTrue(marks, "no part of %s names the Swift suite %s" % (key, suite))
+                self.assertEqual(marks, [True] * len(marks),
+                                 "a part of %s that the replay runs names the Swift suite %s" % (key, suite))
+
     def test_mailaudit_code_skips_a_worker_test_file(self):
         self.assertFalse(child_is_product(child_profile("mailaudit", None), "mailaudit", "worker/core.test.mjs"),
                          "mailaudit code reads the suite worker/core.test.mjs as product")
@@ -1702,15 +1774,52 @@ class ChildProfileTests(unittest.TestCase):
                          "tile_windows tests does not pick exactly the suites")
 
     def test_home_code_skips_its_suites(self):
-        for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py")):
+        for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py"),
+                            ("addon", "addon/homeapp-push/tests/picture_fixtures.py")):
             label = child_label("home", part)
             with self.subTest(profile=label):
                 self.assertFalse(child_is_product(child_profile("home", part), label, suite),
                                  "%s code reads the suite %s as product" % (label, suite))
 
-    def test_ios_adblock_tests_skip_the_suites_left_out(self):
+    @unittest.skipIf(os.name == "nt", "the add-on command is POSIX sh; home's suites run on Linux")
+    def test_home_addon_command_runs_a_suite_with_and_without_the_requirements_file(self):
+        profile = child_profile("home", "addon")
+        suite = "addon/homeapp-push/tests/test_probe.py"
+        for has_file, want in ((False, "venv=False"), (True, "venv=True")):
+            with self.subTest(requirements_file=has_file), tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, os.path.dirname(suite)))
+                with open(os.path.join(root, suite), "w", encoding="utf-8") as handle:
+                    handle.write("import os, sys\nprint('venv=%s' % (os.path.basename(sys.prefix) == '.replay-venv'))\n")
+                if has_file:  # empty, so pip installs nothing and needs no network
+                    open(os.path.join(root, os.path.dirname(suite), "requirements.txt"), "w").close()
+                code, output, _ = mutate_shared.run_in_group(mutate_shared.suite_command(profile, suite, None), root)
+                self.assertEqual((code, output.strip()), (0, want), "the add-on command did not run the suite")
+
+    def test_home_addon_code_takes_only_files_the_mutant_maker_reads(self):
+        profile = child_profile("home", "addon")
+        paths = ["addon/%s/%s" % (folder, name) for folder in ("homeapp-push", "adlist-publish")
+                 for name in ("run.sh", "app/main.py", "app/run.sh", "Dockerfile", "config.yaml")]
+        code = [path for path in paths if child_is_product(profile, "home addon", path)]
+        self.assertTrue(code, "home addon code takes none of the sample paths")
+        for path in code:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as root:
+                if path.endswith(".py"):
+                    continue  # ast_mutants reads it; any other file goes to the JS engine, as in replay_pr
+                scratch = os.path.join(root, os.path.basename(path))
+                with open(scratch, "w", encoding="utf-8") as handle:
+                    handle.write("x=1\n")
+                try:
+                    mutate_shared.js_mutants(scratch)
+                except ValueError as error:
+                    self.fail("home addon code takes %s, which the mutant maker cannot read: %s" % (path, error))
+
+    def test_ios_adblock_tests_name_the_suites_that_run_alone(self):
         for part in ("node", "shell"):
             label = child_label("ios_adblock", part)
+            for path in IOS_SUITES[part]:
+                with self.subTest(profile=label, suite=path):
+                    tests = child_pattern(child_profile("ios_adblock", part), "tests", label)
+                    self.assertIsNotNone(tests.search(path), "%s tests misses the suite %s" % (label, path))
             for path in IOS_LEFT_OUT:
                 with self.subTest(profile=label, suite=path):
                     tests = child_pattern(child_profile("ios_adblock", part), "tests", label)
@@ -1881,6 +1990,26 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
+# Selectors with an `all: <reason>` line: alone, and beside a list of suites.
+ALL_REASON = "cannot read x.toml"
+SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
+SELECTOR_SAYS_ALL_BESIDE_A = SELECTOR_SAYS_ALL + "console.log('test/a.test.mjs');\n"
+SELECTOR_SAYS_ALL_FOR_X = """\
+if (process.argv[2] === 'src/x.mjs') {
+  console.log('all: %s');
+} else {
+  console.log('test/b.test.mjs');
+}
+""" % ALL_REASON
+# q_max's form: the list of a file's suites, then why the list is short of every test.
+SELECTOR_LISTS_THEN_HUB = """\
+const path = process.argv[2];
+console.log(path === 'src/x.mjs' ? 'test/a.test.mjs' : 'test/b.test.mjs');
+console.log('all: ' + path + ' is a hub');
+"""
+SELECTOR_SAYS_NOTHING = "console.log('tests for ' + process.argv[2]);\n"
+
+
 class SelectTests(unittest.TestCase):
     """The profile's `select` argv names the suites to run against each product file's mutants, and the selector a
     replay reads when its commit has none."""
@@ -1950,6 +2079,78 @@ class SelectTests(unittest.TestCase):
         notes = repr(row.get("notes"))
         self.assertIn("src/x.mjs", notes, "the row must record the fallback for src/x.mjs")
         self.assertIn("src/y.mjs", notes, "the row must record the fallback for src/y.mjs")
+
+    def replay_select_all(self, name, selector):
+        """A `select_all` replay of a fixture whose commit also holds a suite it did not change. (row, runs, fixture)"""
+        fixture = select_fixture(name, selector=selector, unchanged=True)
+        row = api("replay_pr")(fixture["repo"], fixture["sha"], SELECT_PROFILE, limit=1000, seed=0,
+                               suite_timeout=60, jobs=2, select_all=True)
+        return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
+
+    def assert_every_suite_ran(self, row, runs, fixture):
+        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
+                         "each of the %d mutants" % made)
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+
+    def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
+        row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
+        made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made, "b": 1}, "an `all:` line beside a list replaced the list")
+        for path in ("src/x.mjs", "src/y.mjs"):
+            self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
+                            "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
+
+    def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+                         "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
+        self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
+                        "no note gives the reason of the `all:` line: %r" % row["notes"])
+
+    def test_an_all_line_in_select_all_mode_never_reads_as_no_tests_needed(self):
+        row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
+        self.assertFalse([note for note in row["notes"] if "reaches it" in note],
+                         "an `all:` line reads as no tests needed: %r" % row["notes"])
+        self.assert_every_suite_ran(row, runs, fixture)
+
+    def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
+        row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", row["reason"])
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+                         "a plain list no longer runs exactly the suites it names for each file")
+
+    def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
+        row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
+        made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
+        self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
+        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+                         "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
+
+    def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
+        row, runs, fixture = select_run("says-nothing", selector=SELECTOR_SAYS_NOTHING)
+        self.assertEqual(row["not_run"], row["made"], "an empty list ran a suite on a mutant: %r" % row)
+        self.assertEqual(runs, {"a": 1, "b": 1}, "an empty list ran a suite beyond its clean run")
+
+    def test_a_suite_whose_name_begins_with_all_is_a_suite(self):
+        dest = fresh()
+        put(dest, {"all": "", "allow.test.py": "", "all.test.py": "", "other.test.py": ""})
+        said = "print('allow.test.py'); print('all.test.py'); print('all::fam')"  # the last: a family of the file `all`
+        profile = {"tests": r"\.test\.py$|^all$", "select": [sys.executable, "-c", said, "{path}"]}
+        for suites in (["all", "all.test.py", "allow.test.py", "other.test.py"], None):
+            with self.subTest(suites=suites):
+                chosen, note = api("_select_suites")(profile, dest, "src/x.py", suites)
+                self.assertEqual((sorted(chosen or []), note), (["all.test.py", "all::fam", "allow.test.py"], ""),
+                                 "a suite that begins with `all` is not picked as a suite")
 
     def test_the_banchi_ts_part_names_the_per_file_selector(self):
         self.assertEqual(banchi_part("ts").get("select"), BANCHI_SELECT, "the banchi ts part has no per-file selector")
@@ -2418,6 +2619,64 @@ class RequestStopTests(unittest.TestCase):
                     worker.join(5)
         self.assertFalse(alive, "request_stop waited on _LIVE_LOCK, which its own thread held")
         self.assertTrue(returned, "request_stop did not return")
+
+
+# A suite that fails its assertion when its product no longer answers as written, and notes each run in `log`.
+PICK_ONLY_SUITE = """\
+import sys
+with open(%(log)r, "a") as log:
+    log.write("ran\\n")
+sys.path.insert(0, ".")
+from %(module)s import over
+if over(1) or not over(9):
+    print("FAIL the answer changed")
+    sys.exit(1)
+"""
+
+
+class PickOnlyPartTests(unittest.TestCase):
+    """A part marked `pick_only` serves the pick check alone: the mutation report skips it by name."""
+
+    def test_the_mutation_report_runs_no_pick_only_part(self):
+        repo = new_repo("pickonly")
+        logs = {name: os.path.join(fresh(), "ran") for name in ("replayed", "swift")}
+        folders = {"replayed": "replayed", "swift": "swift"}
+        files = {}
+        for name, folder in folders.items():
+            files[folder + "/__init__.py"] = ""
+            files["check_%s.py" % name] = PICK_ONLY_SUITE % {"log": logs[name], "module": folder + ".code"}
+        put(repo, files)
+        commit(repo, "suites")
+        put(repo, {folder + "/code.py": "def over(value):\n    return value > 5\n" for folder in folders.values()})
+        sha = commit(repo, "change")
+        parts = {name: dict(code="^%s/code\\.py$" % folder, tests="^check_%s\\.py$" % name,
+                            argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[],
+                            select=[sys.executable, "-c", "print('check_%s.py')" % name, "{path}"])
+                 for name, folder in folders.items()}
+        for key in ("argv", "classify", "install"):  # a real pick_only part cannot run a suite
+            del parts["swift"][key]
+        parts["swift"]["pick_only"] = True
+        profile = os.path.join(fresh(), "profile.json")
+        with open(profile, "w", encoding="utf-8") as handle:
+            json.dump({"parts": parts}, handle)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--changed", repo,
+                               "--profile-file", profile, "--base", sha + "^", "--head", sha, "--limit", "20"],
+                              capture_output=True, text=True, timeout=300)
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, said)
+        self.assertTrue(os.path.exists(logs["replayed"]), "the replayed part ran no suite:\n" + said)
+        self.assertFalse(os.path.exists(logs["swift"]), "the pick_only part's suite ran:\n" + said)
+        self.assertNotIn("swift/code.py:", said, "a mutant of the pick_only part's file is counted:\n" + said)
+        self.assertRegex(said, r"(?im)^.*\bswift\b.*(skip|pick.only|refus)", "the skipped part is not named:\n" + said)
+        # `--known-defects` reads every part, so it must pass over the keys a pick_only part does not hold.
+        defects = os.path.join(fresh(), "known-defects.json")
+        with open(defects, "w", encoding="utf-8") as handle:
+            json.dump([{"id": "kb", "name": "kb", "file": "replayed/code.py", "old": "value > 5", "new": "value > 50",
+                        "argv": [sys.executable, "check_replayed.py"], "classify": "fail_line"}], handle)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--known-defects", defects,
+                               "--repo", repo, "--profile-file", profile], capture_output=True, text=True, timeout=300)
+        said = done.stdout + done.stderr
+        self.assertEqual((done.returncode, "CAUGHT kb" in said), (0, True), "--known-defects did not run:\n" + said)
 
 
 class FixtureSanityTests(unittest.TestCase):

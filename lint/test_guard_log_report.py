@@ -1147,14 +1147,54 @@ def emitted_guard_rules(source):
     return ids
 
 
+def _names(node):
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+
+def stop_check_rules(names_source, watch_source):
+    """The rule ids the Stop check of hooks/stall_watch.py passes to the refusal log, read with `ast`.
+
+    An id is a `*_RULE` string constant of hooks/shared_names.py that the watcher imports, and that reaches the text
+    of a reason its emit_stop() call names in `refused=`. A constant that reaches no such reason names no id.
+    """
+    values = {node.targets[0].id: node.value.value for node in ast.parse(names_source).body
+              if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+              and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
+    nodes = list(ast.walk(ast.parse(watch_source)))
+    imported = {a.name for n in nodes if isinstance(n, ast.ImportFrom) and n.module == "shared_names" for a in n.names}
+    assigns = [n for n in nodes if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)]
+    refused = set()
+    for n in nodes:
+        if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "emit_stop":
+            for keyword in n.keywords:
+                if keyword.arg == "refused":
+                    refused |= _names(keyword.value)
+    builders = {a.value.func.id for a in assigns if a.targets[0].id in refused
+                and isinstance(a.value, ast.Call) and isinstance(a.value.func, ast.Name)}
+    used = set()
+    for f in nodes:
+        if isinstance(f, ast.FunctionDef) and f.name in builders:
+            for r in ast.walk(f):
+                if isinstance(r, ast.Return) and r.value is not None:
+                    used |= _names(r.value)
+    for a in assigns:  # a module constant the reason is built from, such as its opening words
+        if a.targets[0].id in used:
+            used |= _names(a.value)
+    return {values[name] for name in used & imported if name.endswith("_RULE") and name in values}
+
+
 def emitted_rules():
-    """Every id the guard writes. No STE id is emitted: no hook writes one now (decision
+    """Every id the guard writes, and every id the Stop check logs. No STE id is emitted: no hook writes one now (decision
     ste-guard-fixes-not-nags), so an STE row of --all-rules comes from the log alone."""
     ids = set()
     for path in GUARD_SOURCES:
         with open(path, encoding="utf-8") as handle:
             ids |= emitted_guard_rules(handle.read())
-    return ids
+    sources = []
+    for name in ("shared_names.py", "stall_watch.py"):
+        with open(os.path.join(HOOKS_DIR, name), encoding="utf-8") as handle:
+            sources.append(handle.read())
+    return ids | stop_check_rules(*sources)
 
 
 class EmittedRuleReaderTests(unittest.TestCase):
