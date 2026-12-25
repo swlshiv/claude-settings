@@ -125,6 +125,7 @@ override it was made for. The spent override file stays until a grant replaces i
 unreadable to a Windows racer mid-delete (CI, run 40303298492). grant() deletes markers older
 than CLAIM_KEEP.
 """
+import bisect
 import functools
 import glob
 import hashlib
@@ -137,9 +138,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 try:  # stdlib only: the one home of the machine-text tags, the model list and the config dir
-    from shared_names import (CHECKIN_TEXT_FIELDS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS, config_dir,
-                              relay_line_re)
-    NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES
+    from shared_names import (CHECKIN_TEXT_FIELDS, CLOUD_EVENT_HEADS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS,
+                              config_dir, relay_line_re)
+    NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES + CLOUD_EVENT_HEADS
 except ImportError:  # a missing or stale helper: the keyword grants still run, the plain ask and a relay grant nothing
     NOTICE_TAGS = ()
     PEER_FRAME_TAGS = ()
@@ -167,14 +168,31 @@ MODEL_WORD = re.compile(r"(?<![A-Za-z])(%s)(?![A-Za-z])" % _FAMILIES, re.I)  # a
 END_WORD = re.compile(r"(?:no\s+(%s)|(%s)\s+off)\s*[.!]?" % (_FAMILIES, _FAMILIES), re.I)
 # A reply Claude wrote that he pasted back: the marker comment of a numbered reply and each line that starts with `>`.
 REPLY_QUOTES = re.compile(r"<!--\s*reply\b[^>]*-->|^[ \t]*>.*$", re.I | re.M)
-PASTED = r"<pasted_content\b[^>]*>.*?</pasted_content>|<pasted_content\b.*"  # an unclosed block runs to the end
-# One block per tag name in NOTICE_TAGS, so the lists stay the one home; an unclosed block, or a bracket line, runs
-# to the end.
-MACHINE_BLOCKS = "|".join(
-    [r"<{0}[\s>].*?(?:</{0}>|$)".format(name)
-     for name in sorted({m for tag in NOTICE_TAGS for m in re.findall(r"<([\w-]+)", tag)})]
-    + [re.escape(tag) + ".*" for tag in NOTICE_TAGS if not tag.startswith("<")])
-BLOCKS = re.compile(PASTED + "|" + MACHINE_BLOCKS, re.I | re.S)
+
+
+def _frame_heads(tags):
+    """{tag name: the pattern of what must follow it for the tag to open a frame} for the names in `tags` (NOTICE_TAGS), so the
+    lists in shared_names stay the one home: any blank or `>` for a name that a list holds bare, else each listed ending
+    (`<event source=...>` needs a blank, so `<event>` is none; `<channel source=` needs that attribute)."""
+    ends = {}
+    for name, end in (hit for tag in tags for hit in re.findall(r"<([\w-]+)([^\w-].*)", tag, re.S)):
+        ends.setdefault(name, set()).add(end)
+    return {name: r"(?=[\s>])" if ">" in found else "(?=%s)" % "|".join(sorted({re.sub(r"^\s", r"\\s", end) for end in found}))
+            for name, found in ends.items()}
+
+
+FRAME_NAMES = _frame_heads(NOTICE_TAGS)
+# Where a block may open: a pasted block's tag, a frame's tag (its group is the name), or a bracket line.
+BLOCK_OPEN = re.compile("|".join(
+    [r"(?P<pasted><pasted_content\b)",
+     r"<(?:%s)" % ("|".join("(?P<f%d>%s)%s" % (n, re.escape(name), FRAME_NAMES[name])
+                            for n, name in enumerate(sorted(FRAME_NAMES))) or "(?!)")]
+    + [re.escape(tag) for tag in NOTICE_TAGS if not tag.startswith("<")]), re.I)
+BLOCK_CLOSE = re.compile(r"</(%s)\s*>" % ("|".join(re.escape(name) for name in sorted(FRAME_NAMES)) or "(?!)"), re.I)
+PASTE, TYPED, QUOTED = "pasted_content", "typed", "quoted"  # the paste tag's name, and two readings of _strip_blocks
+PASTE_CLOSE = re.compile(r"</pasted_content>", re.I)
+LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"  # where str.splitlines, which _keyword_line reads lines with, ends a line
+ZERO_WIDTH = "\ufeff\u200b\u200c\u200d\u2060"  # characters with no width: read as blanks ahead of a tag
 OPUS_ASK_SOURCES = (None, "user")  # the payload `source` values a plain ask may carry: absent, null or the owner
 ROLE_WORDS = re.compile(r"[A-Za-z][\w\u2019'-]*")
 NEGATIONS = {"not", "no", "never", "except", "without", "dont", "don't", "don\u2019t",
@@ -470,9 +488,80 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
     return result
 
 
-def _strip_blocks(prompt):
-    """The prompt with each pasted or machine-tag block replaced by a marker: that text is not the owner's words."""
-    return BLOCKS.sub("[pasted text]", prompt)
+def _strip_blocks(prompt, marker="[pasted text]"):
+    """The prompt with each pasted or machine-tag block replaced by `marker`: that text is not the owner's words. A body may hold
+    any tag, so one text can have several readings. The scan keeps each reading that is still possible, and hides a stretch when
+    one of them puts it inside a block.
+    A frame opens at a tag that opens a line or follows a frame's closing tag, or at a bracket line. Inside it, each closing tag of
+    its name is its end or its text; it is text only when a later one is the end. A frame with no closing tag runs to the end.
+    A paste ends at its next closing tag, or runs to the end. Only a paste tag with attributes that opens a line is surely a
+    paste. Read as text, it opens the way only for a frame that has a closing tag: a paste may quote an unclosed frame.
+    A tag inside a sentence, a bare paste tag too, is a mention: it hides the text up to the last closing tag of its name ahead of
+    the next frame or paste, and nothing when there is none.
+    Limits: a frame that lost its own closing tag, with one in its body or in a later frame's, reads as a closed frame and then
+    the owner's words. So does a frame that opens inside a line. Cost: linear in the prompt's length."""
+    opens = list(BLOCK_OPEN.finditer(prompt))
+    if not opens:
+        return prompt
+    closes, close_ends = {PASTE: [hit.span() for hit in PASTE_CLOSE.finditer(prompt)]}, set()  # per name, its closing tags
+    for hit in BLOCK_CLOSE.finditer(prompt):
+        closes.setdefault(hit.group(1).lower(), []).append(hit.span())
+        close_ends.add(hit.end())
+
+    def leads(start):
+        """True when the tag at `start` opens a line or follows a frame's closing tag, past blanks."""
+        while start and prompt[start - 1] not in LINE_BREAKS and (prompt[start - 1].isspace() or prompt[start - 1] in ZERO_WIDTH):
+            start -= 1
+        return start == 0 or prompt[start - 1] in LINE_BREAKS or start in close_ends
+
+    # The tags in order, as (start, end, kind, name). A mention's end is where the text it hides ends.
+    tags, ahead = [], len(prompt)  # `ahead` is the start of the next frame or paste
+    for hit in reversed(opens):
+        start, lead, paste = hit.start(), leads(hit.start()), bool(hit.group("pasted"))
+        attributes = prompt[hit.end():hit.end() + 1].isspace()
+        name = PASTE if paste else hit.group(hit.lastgroup).lower() if hit.lastgroup else ""  # "" is a bracket line
+        spans = closes.get(name, [])
+        if lead or (paste and attributes):
+            tags.append((start, hit.end(), "frame" if not paste else "paste" if lead and attributes else "maybe paste", name))
+            ahead = start
+        else:
+            at = bisect.bisect_left(spans, (ahead,)) - 1
+            if at >= 0 and spans[at][0] > start:
+                tags.append((start, spans[at][1], "mention", name))
+    tags += [(start, end, "close", name) for name, spans in closes.items() for start, end in spans]
+    tags.sort()
+    last_close = {name: spans[-1][0] for name, spans in closes.items() if spans}
+    # A reading is TYPED (outside every block), QUOTED (the same, had a sure paste been text), or (name, owes): inside that
+    # block, where `owes` says that it stands only while a closing tag of its name is still to come.
+    out, done, readings, mention = [], 0, {TYPED}, 0
+    for start, end, kind, name in tags:
+        if start < mention and kind == "close":  # the text of a mention, which reaches no frame and no paste
+            continue
+        inside = any(type(reading) is tuple for reading in readings)
+        if kind == "mention":
+            if not inside and start >= mention:
+                out += [prompt[done:start], marker]
+                done = mention = end
+            continue
+        if kind == "close":
+            held = {reading for reading in readings if type(reading) is tuple and reading[0] == name}
+            if not held:
+                continue
+            readings = (readings - held) | {TYPED}
+            if name != PASTE and last_close[name] > start:
+                readings.add((name, True))
+        else:
+            if TYPED in readings:
+                readings = readings - {TYPED} | {(name, False)} | (
+                    {QUOTED} if kind == "paste" else {TYPED} if kind == "maybe paste" else set())
+            if QUOTED in readings and kind == "frame" and last_close.get(name, -1) > start:
+                readings = readings - {QUOTED} | {(name, True)}
+        now_inside = any(type(reading) is tuple for reading in readings)
+        if now_inside and not inside:
+            out += [prompt[done:start], marker]
+        if inside or now_inside:
+            done = end if not now_inside else len(prompt)
+    return "".join(out) + prompt[done:]
 
 
 def model_mentions(text, family):
@@ -606,16 +695,16 @@ def _text_of(rec):
 
 
 def _typed(prompt):
-    """The prompt less the app blocks at its start (lint/_transcript.py strip_app_notes): the desktop app puts a block, or
-    a chain of blocks one newline apart, ahead of the owner's typed words, and those words are the owner's as if no app block
-    were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
+    """The prompt less the app blocks at its start (lint/_transcript.py typed_after_notes, which strips none when the rest holds a
+    block's closing tag): the desktop app puts a block, or a chain of blocks one newline apart, ahead of the owner's typed
+    words, and those words are the owner's as if no app block were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
     a peer message) is no typed word: it stays, and the callers' notice checks refuse it.
     The prompt as given when it is no string or the helper cannot load: a plain `override 15m` still grants."""
     if not isinstance(prompt, str):
         return prompt
     try:
-        return _transcript_module().strip_app_notes(prompt, FIRED_TASK)
-    except ImportError:
+        return _transcript_module().typed_after_notes(prompt, FIRED_TASK)
+    except (ImportError, AttributeError):  # a missing or older helper
         return prompt
 
 
@@ -1004,7 +1093,7 @@ def _keyword_line(prompt, pattern=KEYWORD_LINE):
     line, so it never grants."""
     if not isinstance(prompt, str):
         return None
-    for line in FENCED.sub("\n", BLOCKS.sub("\n", prompt)).splitlines():
+    for line in FENCED.sub("\n", _strip_blocks(prompt, "\n")).splitlines():
         if not INDENTED.match(line) and pattern.fullmatch(line.strip()):
             return line.strip()
     return None
@@ -1268,7 +1357,7 @@ def _whole_records(chat_id, wanted):
             return None, "a chat of the sender cannot be opened"
         for rec in _records_backward(path, only=USER_LINE):
             text = _owner_text(rec, typed=True)
-            if text is None or BLOCKS.search(text) or FENCED.search(text):
+            if text is None or _strip_blocks(text) != text or FENCED.search(text):
                 continue
             key = _record_key(chat_id, rec)
             if " ".join(text.split()) == wanted and key not in seen:

@@ -551,6 +551,28 @@ def _write_seen(path, known, named):
     return True
 
 
+def _wait_stem(env, addr):
+    """The path of `addr`'s waiter files, without the suffix: the one home of their name."""
+    return os.path.join(cache_path(env), "wait-%s" % addr.replace("/", "_"))
+
+
+def lacks_waiter(env, session_id, cwd, now):
+    """True when `mail wait` could start for this session and no live waiter holds its lock (the Stop check of
+    hooks/stall_watch.py). False where it would exit 2 for a cause seen with no network: MAILBOX_REPO unset, no address,
+    or a cache path that is not a folder. False too while the `.failed` file of an unreadable mailbox stands (see wait).
+    Cost: one file check and one lock file read, no process, no file written."""
+    if not env.get("MAILBOX_REPO") or held(env):
+        return False
+    cache = cache_path(env)
+    if os.path.exists(cache) and not os.path.isdir(cache):
+        return False
+    addrs = own_addrs(session_id, cwd, env)
+    if not addrs:
+        return False
+    stem = _wait_stem(env, addrs[0])
+    return not os.path.exists(stem + ".failed") and _lock_is_stale(_read_lock(stem + ".lock"), now, _pid_alive, _start_time)
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
@@ -561,7 +583,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     lock file in the cache. `run_git` replaces git for every git call.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
-    written, takes what is open now as a quiet baseline."""
+    written, takes what is open now as a quiet baseline.
+    A baseline that stays unreadable leaves a `.failed` file, which lacks_waiter reads. A read baseline removes it."""
     run_git = run_git or git
     interval = interval or WAIT_INTERVAL
     max_seconds = max_seconds or WAIT_MAX_SECONDS
@@ -572,8 +595,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
         return 2
     cache = cache_path(env)
-    stem = os.path.join(cache, "wait-%s" % addrs[0].replace("/", "_"))
-    path, seen_file = stem + ".lock", stem + ".seen"
+    stem = _wait_stem(env, addrs[0])
+    path, seen_file, failed_file = stem + ".lock", stem + ".seen", stem + ".failed"
     now = clock()
     deadline = now + max_seconds
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
@@ -617,11 +640,19 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             except MailError as error:
                 if began >= give_up:
                     print("mail wait: not started: %s" % error)
+                    try:
+                        open(failed_file, "w").close()
+                    except OSError:  # the Stop check then asks again at each turn end
+                        pass
                     return 2
             sleep(interval)
             if not still_mine():
                 print("mail wait: ended, no mail")
                 return 3
+        try:
+            os.remove(failed_file)
+        except OSError:  # no earlier failed start, the usual case
+            pass
         seen = {m["id"] for m in opened}
         known = _read_seen(seen_file)
         unnamed = [m for m in opened if m["addr"] in known and m["id"] not in known[m["addr"]]]

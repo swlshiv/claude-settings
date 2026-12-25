@@ -223,6 +223,17 @@ def strip_app_notes(text, keep=None):
         text = text[note.end():]
 
 
+_APP_BLOCK_CLOSE = re.compile(r"</system-reminder\s*>", re.I)
+
+
+def typed_after_notes(text, keep=None):
+    """The words the owner typed after the app blocks at the start of `text` (strip_app_notes, `keep` as there), or `text` as it
+    is when the rest still holds a closing tag of such a block: a block may quote its own closing tag, so nothing says where it
+    ended, and a caller's notice check then reads the text as the app's."""
+    typed = strip_app_notes(text, keep)
+    return text if typed != text and _APP_BLOCK_CLOSE.search(typed) else typed
+
+
 def opens_with_frame(rec, frames):
     """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
     of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
@@ -255,7 +266,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     (an owner message typed while the session runs; its text is attachment.prompt) with no peer
     origin. Text that starts with one of `notice_tags` (shared_names.MACHINE_TAGS) is a machine
     notice, never the owner's: the notice queued while a task runs is a queued_command too.
-    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (strip_app_notes,
+    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (typed_after_notes,
     which `app_notes` guards); a record that holds nothing else is no owner message.
     """
     if rec.get("type") == "user":
@@ -266,7 +277,7 @@ def owner_text(rec, notice_tags=(), app_notes=None):
         return None
     text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
-        typed = strip_app_notes(text, app_notes)
+        typed = typed_after_notes(text, app_notes)
         if typed is not text and not typed.strip():
             return None
         text = typed

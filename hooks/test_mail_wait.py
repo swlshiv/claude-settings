@@ -949,6 +949,110 @@ class SkillReads(unittest.TestCase):
                         % SKILL_REL)
 
 
+class StopWithoutWaiter(MailCase):
+    """The Stop check of a cloud session (decision session-messages, "The doorbell: mail wait"). The one Stop entry is
+    `hooks/stall_watch.py --stop`, run here as settings.json runs it: a subprocess with the payload on stdin. It blocks
+    once when the session has mail addresses and no live waiter holds the lock, and names the command to start."""
+
+    PAST, AHEAD = 1, 10 ** 12  # lock deadlines: long over, and far off on the real clock the hook reads
+    NO_PID = 2 ** 31 - 2  # above any pid the kernel gives out
+
+    def cloud(self, name="m", session="cse_b", origin=None):
+        machine = self.machine(name, self.store(name + "-store"), session=session, origin=origin, stub=True)
+        machine.env["CLAUDE_CODE_REMOTE"] = "true"
+        self.git_log = os.path.join(self.case, name + "-git.log")
+        machine.stub_actions({}, log=self.git_log)
+        return machine
+
+    def stop_hook(self, machine, **payload):
+        """(decision, reason, raw stdout) of one Stop. A hook that fails to run is a failure, never an allowed stop."""
+        transcript = os.path.join(self.case, "transcript.jsonl")
+        open(transcript, "w").close()
+        call = dict({"hook_event_name": "Stop", "session_id": "stop-case", "stop_hook_active": False,
+                     "transcript_path": transcript, "cwd": machine.checkout}, **payload)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "stall_watch.py"), "--stop"], input=json.dumps(call),
+                              env=machine.env, cwd=machine.checkout, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "the Stop hook exited %d: %s" % (done.returncode, done.stderr))
+        out = json.loads(done.stdout) if done.stdout.strip() else {}
+        return out.get("decision"), out.get("reason", ""), done.stdout
+
+    def assert_blocked_with_the_command(self, machine):
+        decision, reason, raw = self.stop_hook(machine)
+        self.assertEqual(decision, "block", "a cloud stop with no live waiter was allowed: %r" % raw)
+        self.assertRegex(reason, r"\bmail wait\b", "the block names no `mail wait` command: %r" % reason)
+        self.assertIn("run_in_background", reason, "the block does not say to start it in the background: %r" % reason)
+        self.assertIn("7200000", reason, "the block does not give the timeout to start it with: %r" % reason)
+
+    def assert_allowed(self, machine, why, **payload):
+        decision, _, raw = self.stop_hook(machine, **payload)
+        self.assertNotEqual(decision, "block", "%s, and the stop was blocked: %r" % (why, raw))
+
+    def test_cloud_stop_with_no_lock_is_blocked_with_the_command_and_costs_no_git_and_no_write(self):
+        machine = self.cloud()
+        os.makedirs(machine.cache)
+        before = snapshot(machine.cache)
+        self.assert_blocked_with_the_command(machine)
+        self.assertEqual(snapshot(machine.cache), before, "the Stop check wrote in the mailbox cache")
+        self.assertIsNone(read_text(self.git_log), "the Stop check started git: %r" % read_text(self.git_log))
+
+    def test_cloud_stop_before_any_mail_call_made_the_cache_is_blocked(self):
+        self.assert_blocked_with_the_command(self.cloud())
+
+    def test_cloud_stop_with_a_stale_lock_is_blocked(self):
+        began = mail_mod._start_time(os.getpid())
+        locks = [("dead-pid", self.NO_PID, None, self.AHEAD), ("past-deadline", os.getpid(), began, self.PAST)]
+        if began is not None:  # where no start time is read (not Linux), only the deadline shows a reused pid
+            locks.append(("reused-pid", os.getpid(), 1.0, self.AHEAD))
+        for name, pid, started, deadline in locks:
+            with self.subTest(name):
+                machine = self.cloud(name)
+                write_lock(machine.cache, pid, started, deadline)
+                self.assert_blocked_with_the_command(machine)
+
+    def test_cloud_stop_with_a_live_waiter_is_allowed(self):
+        machine = self.cloud()
+        write_lock(machine.cache, os.getpid(), mail_mod._start_time(os.getpid()), self.AHEAD)
+        self.assert_allowed(machine, "a live waiter holds the lock")
+
+    def test_cloud_stop_after_mail_wait_could_not_read_the_mailbox_is_allowed_until_a_wait_runs(self):
+        """A session with MAILBOX_REPO set and no access to it: `mail wait` exits 2 after its baseline retries. A later
+        turn end must not ask for it again. Once a wait reads the mailbox, an end with no waiter is blocked as before."""
+        machine = self.cloud()
+        reachable = machine.env["MAILBOX_REPO"]
+        machine.env["MAILBOX_REPO"] = os.path.join(self.case, "no-such-store")
+        code, text = run_wait(machine.env, FakeTime(), Procs())
+        self.assertEqual(code, 2, "control: a wait on an unreadable mailbox exited %r: %r" % (code, text))
+        self.assert_allowed(machine, "mail wait could not read the mailbox and exited 2")
+        machine.env["MAILBOX_REPO"] = reachable
+        code, text = run_wait(machine.env, FakeTime(), Procs(), max_seconds=90)
+        self.assertEqual(code, 3, "control: a wait on a readable mailbox exited %r: %r" % (code, text))
+        self.assert_blocked_with_the_command(machine)
+
+    def test_stop_after_a_blocked_stop_is_allowed(self):
+        self.assert_allowed(self.cloud(), "stop_hook_active is true", stop_hook_active=True)
+
+    def test_agent_stop_is_allowed(self):
+        self.assert_allowed(self.cloud(), "the payload is from an agent", agent_id="0123456789abcdef0",
+                            agent_type="general-purpose")
+
+    def test_local_stop_with_an_address_is_allowed(self):
+        machine = self.machine("local", self.store(), origin="https://github.com/o/r.git")
+        machine.env.pop("CLAUDE_CODE_REMOTE", None)
+        self.assert_allowed(machine, "the session is local")
+
+    def test_cloud_stop_where_mail_wait_would_exit_2_is_allowed(self):
+        with self.subTest("MAILBOX_REPO unset"):
+            machine = self.cloud("unset")
+            del machine.env["MAILBOX_REPO"]
+            self.assert_allowed(machine, "MAILBOX_REPO is unset")
+        with self.subTest("no address"):
+            self.assert_allowed(self.cloud("bare", session=None), "the session has no mail address")
+        with self.subTest("lock cannot be taken"):
+            machine = self.cloud("blocked")
+            open(machine.cache, "w").close()  # the cache path is a file, so no lock can be made in it
+            self.assert_allowed(machine, "the lock cannot be taken")
+
+
 class Deadline(WaitCase):
     def test_exits_3_at_max_seconds_on_the_injected_clock(self):
         store, machine = self.fixture()

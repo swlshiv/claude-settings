@@ -396,6 +396,7 @@ def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, std
     if module is not None:
         env.pop("PYTHONPATH", None)  # a copy must not import its siblings from another checkout
     env.pop("GH_REPO", None)
+    env.pop("MAILBOX_REPO", None)  # set, it arms the mail waiter check in a cloud run; test_mail_wait.py tests that
     env["PATH"] = os.pathsep.join(([path_first] if path_first else []) + [no_gh_folder(), env.get("PATH", "")])
     if remote is not None:
         if remote:
@@ -1611,7 +1612,7 @@ def stop_in_process(transcript_path, spies=None, patch=None, remote=None):
         return real_os_open(path, flags, *args, **kwargs)
 
     seams = [k for k in os.environ if k.startswith("STALL_WATCH_")] + ["STALL_WATCH_NOW"]  # every seam, as run_stop strips them
-    saved = {k: os.environ.get(k) for k in seams + [REMOTE_ENV, "PATH", "GH_REPO"]}
+    saved = {k: os.environ.get(k) for k in seams + [REMOTE_ENV, "PATH", "GH_REPO", "MAILBOX_REPO"]}
     no_gh = no_gh_folder()  # made before the spies, which refuse a write
     payload = {"session_id": "test-stall-watch-stop", "hook_event_name": "Stop", "cwd": SCRATCH,
                "transcript_path": transcript_path, "stop_hook_active": False}
@@ -1622,6 +1623,7 @@ def stop_in_process(transcript_path, spies=None, patch=None, remote=None):
             os.environ.pop(k, None)
         os.environ["STALL_WATCH_NOW"] = str(NOW)
         os.environ.pop("GH_REPO", None)
+        os.environ.pop("MAILBOX_REPO", None)
         os.environ["PATH"] = no_gh + os.pathsep + os.environ.get("PATH", "")
         if remote is not None:
             if remote:
