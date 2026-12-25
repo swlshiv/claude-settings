@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""After a shell ready command, `gh pr ready <N>` or `merge <N> --ready` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head; a push to an open draft PR's branch, or a create of a draft PR, waits the same way (see Draft watch). Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes when the merge tool's verdict on that run is green or needs a person (see Merge watch).
+"""After a shell ready command, `gh pr ready <N>` or `merge <N> --ready` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head; a push to an open draft PR's branch, or a create of a draft PR, waits the same way (see Draft watch). Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes when the merge tool's verdict on that run is green or needs a person (see Merge watch). A confirm that only pushed a claim commit prints the claim line, which starts the watch of that head instead (see Claim watch).
 
 PostToolUse hook for the Bash and PowerShell tools and for the GitHub MCP `update_pull_request` and `create_pull_request`
 tools, registered with `asyncRewake: true`. Three calls start a ready watch: `gh pr ready <N>`, `merge <N> --ready`, and an MCP `update_pull_request`
@@ -108,6 +108,15 @@ The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a 
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
+
+Claim watch. A confirm that pushes a claim commit merges nothing and prints MERGE_CLAIM_PUSHED_LINE (hooks/shared_names.py).
+That line, at the start of an output line of a call whose command holds the confirm word, starts the watch; the command's
+shape does not matter (`make merge ARGS="7 --confirm"`). It is the ready watch pinned to the printed sha, and it replaces
+the merge watch of that PR: the PR is read (`read_until`) until it shows that head, so a lagging read never wakes on the
+head under the claim. Its lock is the draft watch's, per PR and sha, so an older ready watch of the PR does not stop it. A
+PR that is not open starts none. Not watched: a confirm run in the background (no output at launch), and a PR outside the
+call's folder repo. Cost: no process start of its own; the confirm call's hook process lives as long as a ready watch,
+with its reads and one lock file.
 
 Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, under the hook
 timeout in settings.json). CI_WAKE_LOCK_DIR, the folder of the per-PR lock files.
@@ -1101,18 +1110,29 @@ def read_until(pr, done, repo, cwd, deadline, merge=False):
         pr = read_pr(str(pr["number"]), repo, cwd, merge=merge, deadline=deadline)
 
 
-def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False):
+def claim_heads(reply):
+    """-> {number: sha} for each claim line that starts an output line of the call's reply."""
+    from shared_names import MERGE_CLAIM_PUSHED_READ
+    return {m.group(1): m.group(2) for text in streams(reply) for m in re.finditer(MERGE_CLAIM_PUSHED_READ, text, re.M)}
+
+
+def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False, claim=""):
     """-> one output line, or None when no watch starts. draft is None for a ready call. For a draft watch it is (branch,
     pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the call ran
     in the background, so the PR may not show its work yet: the watch reads the PR again (`read_until`) with no lock until it
     reads ready (a ready call) or its head is the pushed sha (a push), and takes the lock only then. It ends silent when the PR
-    closes, the deadline passes, or the lock is held."""
+    closes, the deadline passes, or the lock is held.
+    claim is the full sha a confirm's claim step pushed (see Claim watch): the head is that sha, never the one the PR reads first."""
     branch, pushed, folder = draft or ("", "", None)
     ident = pushed[:7] if pushed else "PR" + selector if selector else "PR"
     try:
         # A push names its PR by the branch alone: the selector is "", which read_pr would take for the folder's branch.
         pr = read_pr(selector, repo, cwd, branch=branch) if branch else read_pr(selector, repo, cwd)
-        if draft is None:
+        if claim:
+            if pr["state"] != "OPEN":
+                return None
+            sha = claim
+        elif draft is None:
             sha = pr["headRefOid"]
         elif pr.get("isDraft"):
             sha = pushed_head(pushed, pr["headRefOid"], folder) if pushed else pr["headRefOid"]
@@ -1133,6 +1153,10 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
             if pr is None or not pr.get("isDraft"):
                 return None
+        if claim:   # the PR read can lag the claim push
+            pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
+            if pr is None or pr["state"] != "OPEN":
+                return None
         if draft is None and pr.get("isDraft") and not background:
             return None   # gh pr ready did not take: a draft runs no CI
         if draft is None and pr.get("isDraft"):   # background: wait with no lock, so a foreground retry after a refused ready is not left at it
@@ -1141,8 +1165,8 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
                 return None
             sha = pr["headRefOid"]
             ident = sha[:7]
-        # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
-        if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
+        # A ready watch holds its PR. A draft or claim watch holds one head, so a later push is watched while this one waits.
+        if not (lock_pr(pr, lock_dir) if draft is None and not claim else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
             return None
         head, base = pr.get("headRefName"), pr.get("baseRefName")   # a field not read: the watch runs
         if (no_workflows(cwd, repo) or head and base and no_run_can_start(sha, cwd, head, base)) and not adds_workflow(pr, repo, cwd):
@@ -1389,7 +1413,7 @@ def main():
         if data.get("tool_name") != CREATE_PR_MCP_TOOL:
             return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
-    calls, merges, ready_merges, drafts = [], [], [], []
+    calls, merges, ready_merges, drafts, claims = [], [], [], [], {}
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
         calls = mcp_ready_calls(data.get("tool_input"))
@@ -1405,11 +1429,13 @@ def main():
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
+        claims = claim_heads(reply) if CONFIRM_WORD in command else {}
+        merges = [n for n in merges if n not in claims]   # a claim step merged nothing
         if pushed or created:
             powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
             drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
     calls = [(selector, repo, None) for selector, repo in calls] + drafts
-    if not calls and not merges and not ready_merges:
+    if not calls and not merges and not ready_merges and not claims:
         return 0
     try:
         budget = float(os.environ.get("CI_WAKE_DEADLINE") or DEFAULT_DEADLINE)
@@ -1419,7 +1445,7 @@ def main():
     lock_dir = os.environ.get("CI_WAKE_LOCK_DIR") or os.path.join(tempfile.gettempdir(), "ci-wake-locks")
     from guard_merge import merge_module
     preload(merge_module())   # load once here, before the threads
-    lines = [None] * (len(calls) + len(merges) + len(ready_merges))
+    lines = [None] * (len(calls) + len(merges) + len(ready_merges) + len(claims))
 
     wait = {"background": True} if background else {}   # the PR may not show the call's work yet
 
@@ -1432,10 +1458,15 @@ def main():
     def work_ready_merge(i, number, folder):
         lines[i] = watch_merge_ready(number, folder, deadline, lock_dir, **wait)
 
+    def work_claim(i, number, sha):
+        lines[i] = watch_pr(number, "", cwd, deadline, lock_dir, claim=sha)
+
     threads = [threading.Thread(target=work, args=(i, *call), daemon=True) for i, call in enumerate(calls)]
     threads += [threading.Thread(target=work_merge, args=(len(calls) + i, n), daemon=True) for i, n in enumerate(merges)]
     threads += [threading.Thread(target=work_ready_merge, args=(len(calls) + len(merges) + i, *call), daemon=True)
                 for i, call in enumerate(ready_merges)]
+    threads += [threading.Thread(target=work_claim, args=(len(lines) - len(claims) + i, *call), daemon=True)
+                for i, call in enumerate(claims.items())]
     READ_DEADLINE[0] = deadline   # every gh read of the watch waits out a rate limit to this deadline (gh_read)
     try:
         for t in threads:

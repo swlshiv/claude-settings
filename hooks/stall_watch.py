@@ -283,6 +283,11 @@ try:
 except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
     MERGE_ENQUEUED_LINE = None
 try:
+    from shared_names import MERGE_CLAIM_PUSHED_READ  # the claim line of a confirm that merged nothing
+    CLAIM_STEP = re.compile(MERGE_CLAIM_PUSHED_READ, re.M)
+except ImportError:  # without it a claim step reads as a merge, as before
+    CLAIM_STEP = None
+try:
     from shared_names import (GH_DEFAULT_LOGIN, GREEN_UNQUEUED_RULE, MERGE_ENQUEUED_AT_LINE, MERGED_AS_LINE,  # the green, unqueued check's names
                               MERGED_BY_QUEUE_LINE, NEXT_STEP_SUFFIX, OWN_OUTSIDE_ORG, SETTINGS_ORG)
 except ImportError:  # without them no green line reads as owing a merge, so that check says nothing
@@ -2664,8 +2669,9 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                             app_refusal(refused, inp_text, ev[2])
                             app_refusal(bare_refused, inp_text, ev[2])
                     res = rec.get("toolUseResult")
-                    # An enqueue merged nothing, and a call moved to the background shows no outcome.
-                    unlanded = not ev[3] and ((MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2])
+                    # An enqueue or a claim step merged nothing, and a call moved to the background shows no outcome.
+                    claim = CLAIM_STEP.search(ev[2]) if CLAIM_STEP and not ev[3] else None
+                    unlanded = not ev[3] and (claim or (MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2])
                                               or (isinstance(res, dict) and res.get("backgroundTaskId")))
                     if ev[3]:  # an errored or refused ready call started no watch
                         watching = [hold for hold in watching if hold[0][6] != ev[1]]
@@ -2675,6 +2681,11 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                     if (ev[3] or unlanded) and ev[1] in closing:
                         number, waits = closing.pop(ev[1])
                         queued[number] = queued.get(number, []) + waits
+                        # A claim step pushed a new head. A cloud session has no watch, so the wait is open again, uncovered.
+                        if claim and cloud:
+                            replaced(wait or last)
+                            marks = []
+                            wait, last = [claim.group(1), set(), None, "ready", waits[-1][4], True, None], None
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
