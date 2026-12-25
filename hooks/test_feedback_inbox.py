@@ -7832,9 +7832,9 @@ def case_fixture_git_has_no_wall_clock_bound():
 
 def case_repeat_check_waits_the_time_left_of_its_row():
     """The repeat check is fail-soft: a timeout leaves a note that repeats are not checked, and its items count as judged.
-    It waits the command-hook-timeout row less its margin row judge-margin-repeat-check less the time spent (ruling 86e,
+    It waits the command-hook-timeout row less one full hang stop less the time spent (ruling 86e,
     pick 92b). Two Stops on a synthetic clock, the second with 10 s more spent before its call, show the limit falls by that
-    difference; that check reads no margin row. The margin row then gives the exact limit at no time spent."""
+    difference. The exact limit is then checked at the time spent."""
     runs = {}
     for label, step in (("fast", 0), ("slow", 10)):
         sid = "repeat-clock-" + label
@@ -7857,10 +7857,9 @@ def case_repeat_check_waits_the_time_left_of_its_row():
           "%r s after %r s spent, %r s after %r s spent" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
     if not (moved and falls):
         return
-    margin = limits.limit("judge-margin-repeat-check")
-    exact = fast[0]["timeout"] == limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast
-    check("repeat check: the limit is the 600 s row less its margin less the time spent", exact,
-          "%r s, margin %r s, spent %r s" % (fast[0]["timeout"], margin, spent_fast))
+    exact = fast[0]["timeout"] == cost_probe.judge_room() - spent_fast
+    check("repeat check: the limit is the 600 s row less one hang stop less the time spent", exact,
+          "%r s, hang stop %r s, spent %r s" % (fast[0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
 
 CASES = (

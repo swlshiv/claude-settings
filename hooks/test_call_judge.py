@@ -3580,10 +3580,9 @@ class CostTests(unittest.TestCase):
         """One judged call on a synthetic clock that starts at 1000 s and moves `step` s per child start (cost_probe)."""
         return self.fire(stdin_text, [[json.loads(ALLOW), None]], env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": str(step)})
 
-    def assert_time_left(self, fast, slow, margin_id):
-        """A judged call waits the command-hook-timeout row less its margin row less the time spent before the call. Two
-        runs with different time spent show the limit falls by exactly that difference; that check reads no margin row. The
-        margin row then gives the exact limit at no time spent."""
+    def assert_time_left(self, fast, slow):
+        """A judged call waits the command-hook-timeout row less one full hang stop (cost_probe.judge_room) less the time
+        spent before the call. Two runs with different time spent show the limit falls by exactly that difference."""
         self.assertEqual((len(fast["models"]), len(slow["models"])), (1, 1),
                          "one judged call per run; got %r, %r" % (fast["models"], slow["models"]))
         spent_fast, spent_slow = fast["models"][0]["now"] - 1000.0, slow["models"][0]["now"] - 1000.0
@@ -3591,10 +3590,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(fast["models"][0]["timeout"] - slow["models"][0]["timeout"], spent_slow - spent_fast,
                          "the call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
                          % (fast["models"][0]["timeout"], spent_fast, slow["models"][0]["timeout"], spent_slow))
-        margin = limits.limit(margin_id)
-        self.assertEqual(fast["models"][0]["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
-                         "the call waits %r s, want the 600 s row less the margin %r s (%s) less the time spent %r s"
-                         % (fast["models"][0]["timeout"], margin, margin_id, spent_fast))
+        self.assertEqual(fast["models"][0]["timeout"], cost_probe.judge_room() - spent_fast,
+                         "the call waits %r s, want the 600 s row less one hang stop (%r s) less the time spent %r s"
+                         % (fast["models"][0]["timeout"], cost_probe.hang_reserve(), spent_fast))
 
     def test_a_tool_this_hook_does_not_judge_starts_nothing(self):
         run = self.fire(json.dumps({"session_id": SID_A, "tool_name": "Bash", "tool_input": {"command": "ls"}}))
@@ -3622,18 +3620,16 @@ class CostTests(unittest.TestCase):
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "Explore", "model": "haiku", "description": "audit",
                                 "prompt": "Audit the parser."}}
-        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less one hang stop (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
         row = limits.limit("command-hook-timeout")
         self.assertLess(run["models"][0]["timeout"], row,
                         "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
                         % run["models"][0]["timeout"])
-        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
-                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
-        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
-        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
-                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
-                         % (run["models"][0]["timeout"], row, margin, spent))
+        spent = run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], cost_probe.judge_room() - spent,
+                         "the spawn call waits %r s, want the row %r s less one hang stop %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, cost_probe.hang_reserve(), spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
         # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
         # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
@@ -3655,8 +3651,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
-        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
-        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
+        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10))
 
     def test_a_judged_reply_costs_one_model_call_and_no_git_read(self):
         # A reply-only write reads the reply and its note in one model call. It reads no git: the ruled store and the roadmap
@@ -3676,8 +3672,8 @@ class CostTests(unittest.TestCase):
         stdin_text = question_input(box=box, cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
-        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
-        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
+        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10))
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
                          "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
