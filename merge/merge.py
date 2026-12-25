@@ -979,7 +979,7 @@ def wait_pushed_head(host, n, info, want):
     if info["head"] == want:
         return info
     if info.get("head_repo") != info.get("base_repo"):
-        raise Stop(f"the head of #{n} is in {info.get('head_repo')}, not in {info.get('base_repo')}, so origin's branch never gives it and no wait can end.")
+        raise Stop(f"the head of #{n} is in {info.get('head_repo')}, not in {info.get('base_repo')}, so origin's branch never gives it and no wait can end {GREEN_CITE}.")
     branch, base = info["branch"], info["base"]
     ref = f"refs/heads/{branch}"
     say(f"merge: waiting on {PUSHED_HEAD_WAIT}: #{n}, head {want[:9]}. The wait has no time limit; stop this run to end it.")
@@ -989,14 +989,14 @@ def wait_pushed_head(host, n, info, want):
         if info["head"] == want:
             return info
         if info["state"] != "OPEN":
-            raise Stop(f"the pull request #{n} is {info['state']}, not open, so the wait for {want[:9]} ended.")
+            raise Stop(f"the pull request #{n} is {info['state']}, not open, so the wait for {want[:9]} ended {GREEN_CITE}.")
         if info["base"] != base:
             raise Stop(f"the base of the pull request changed from {base} to {info['base']} during the wait {BASE_CITE}.")
         c, out, _ = retry_net(lambda: git(host.cwd or ".", "ls-remote", "origin", ref), time.sleep, what=f"the read of origin {branch}")  # time.sleep: host.pause paces the polls, not the retries of one read
         if c:
-            raise (NetStop if is_net(c, out) else UnknownStop)(f"the read of origin's {branch} failed, so the wait for {want[:9]} ended: {out}")
+            raise (NetStop if is_net(c, out) else UnknownStop)(f"the read of origin's {branch} failed, so the wait for {want[:9]} ended {GREEN_CITE}: {out}")
         if [line.split()[0] for line in out.splitlines() if line.split()[1:] == [ref]] != [want]:
-            raise Stop(f"{branch} moved on origin from {want[:9]} during the wait.")
+            raise Stop(f"{branch} moved on origin from {want[:9]} during the wait {GREEN_CITE}.")
 
 class RecordBody(str):
     """A review record comment's text, with the id of the comment it came from as `cid` (None when the read gave none). It is a str, so every reader of a
@@ -1267,7 +1267,8 @@ def fetch_pr_head(root, info, base, host=None, n=None):
         try:
             info = wait_pushed_head(host, n, info, want=got)
         except Stop as e:
-            raise type(e)(f"{e} Run again. Nothing was claimed. {GREEN_CITE}") from e
+            e.args = (f"{e} Run again. Nothing was claimed.",)  # the refusal keeps its class and its cite
+            raise
         if info["base"] != base:
             raise Stop(f"the base of the pull request changed from {base} to {info['base']} during the wait {BASE_CITE}. Run again. Nothing was claimed.")
     if got != info["head"]:
@@ -1940,7 +1941,8 @@ def wait_claimed_head(host, n, sha, branch):
         try:
             wait_pushed_head(host, n, fresh, want=sha)
         except Stop as e:
-            raise type(e)(f"{e} The claim stays on {branch}. Nothing was merged. Run again: it merges the pushed head {QUEUE_CITE}") from e
+            e.args = (f"{e} The claim stays on {branch}. Nothing was merged. Run again: it merges the pushed head {QUEUE_CITE}",)  # the refusal keeps its class
+            raise
 
 NONE_BLOCKED = ("merge.requiredChecks is \"none\", so this tool reads no branch protection, and GitHub reads the pull request BLOCKED: the base's branch protection "
                 "requires a check this head does not report. Name that check in merge.requiredChecks, or change the branch protection, and run again. " + BASE_CITE)

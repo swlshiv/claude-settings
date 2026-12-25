@@ -125,7 +125,7 @@ def holder_state(held):
             return "alive"
     if by_id and _m.sys.platform == "darwin":
         return "dead"
-    return "dead" if same_boot(f.get("boot", ""), boot_stamp()) else "unknown"
+    return "dead" if same_boot(f.get("boot", ""), boot_stamp()) else "unknown"  # glossary-ok: the machine's boot stamp, not a Verified line
 
 def refuse_or_take_over(b, held, now):
     """A held lock stops the run (Held), unless its holder is proven dead: then one line says so and the take goes on, as for a released lock."""
