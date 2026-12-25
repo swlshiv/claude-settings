@@ -172,20 +172,32 @@ class Stopped(BaseException):
 
 CONFIRM_PATH = {"merge_confirm.py": ("confirm", "confirm_merged"), "merge_after_land.py": ("after_landed", "after_lock")}  # the functions of `merge N --confirm`, before the merge and after it
 # The calls of CONFIRM_PATH that need no timed_phase around them, by reason, each with how many unwrapped calls each function makes of it. One more
-# call of a listed name, or a new name, fails until it is wrapped or counted here.
+# call of a listed name, or a new name, fails until it is wrapped or counted here. The names of ANY_COUNT are the exception: they pass at any count.
 def at(C=0, M=0, L=0, A=0):
     """-> {function: unwrapped calls}. C is confirm, M confirm_merged, L after_landed, A after_lock."""
     return {f: n for f, n in (("confirm", C), ("confirm_merged", M), ("after_landed", L), ("after_lock", A)) if n}
 
 
+# Calls that only print, only build the words of a print or a refusal, or only build an exception. None reads a remote, waits or starts
+# something a step's time would hide, so a new print line or refusal is no untimed step.
+ANY_COUNT = {
+    "_m.say": "prints its arguments",
+    "_m.say_title_line": "prints the title reminder",
+    "finish_after_merge": "builds the words of a remedy line",
+    "_m.HEAD_MOVED.format": "builds the words of a refusal",
+    "_m.PROOF_WAYS.format": "builds the words of a refusal",
+    "_m.MERGED_AS_LINE.format": "builds the words of a print line",
+    "_m.MERGED_BY_QUEUE_LINE.format": "builds the words of a print line",
+    "_m.Stop": "builds a refusal",
+    "_m.Unproven": "builds the exception of an unknown result",
+}
 NOT_PHASES = {
-    "prints, words or decides on values already read; no I/O of its own": {
-        "_m.say": at(C=6, M=1, L=5, A=1), "_m.waits_on_no_check": at(C=1), "_m.needs_head_proof": at(C=1), "_m.is_integration_pr": at(A=1),
-        "_m.lift_message": at(C=1), "_m.lock_limit": at(L=1), "_m.HEAD_MOVED.format": at(C=1), "_m.PROOF_WAYS.format": at(C=1),
-        "_m.MERGED_AS_LINE.format": at(C=1), "_m.MERGED_BY_QUEUE_LINE.format": at(M=1), "finish_after_merge": at(L=1), "_m.say_title_line": at(L=1),
+    "words or decides on values already read; no I/O that takes time": {
+        "_m.waits_on_no_check": at(C=1), "_m.needs_head_proof": at(C=1), "_m.is_integration_pr": at(A=1),
+        "_m.lift_message": at(C=1), "_m.lock_limit": at(L=1),
         "_m.os.path.join": at(C=2), "_m.os.path.exists": at(C=2), "_m.os.makedirs": at(C=2), "_m.os.getpid": at(C=2),},
     "a stop or a failure path, run only when the merge does not go on": {
-        "_m.Stop": at(C=15, M=1), "_m.Unproven": at(C=1), "_m.revert_claim": at(C=2), "_m.shutil.rmtree": at(C=2),},
+        "_m.revert_claim": at(C=2), "_m.shutil.rmtree": at(C=2),},
     "scanned by this case itself, call by call": {
         "confirm_merged": at(C=1), "_m.after_landed": at(C=1, M=1), "_m.after_lock": at(C=1, M=1),},
     "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": {
@@ -285,26 +297,35 @@ def untimed_calls(source, functions):
     return found
 
 
+def count_differences(found):
+    """-> one line per (function, call name) whose unwrapped calls in `found`, rows of (file, function, name, line), differ from the listed count.
+    A name of ANY_COUNT gives no line."""
+    listed = collections.Counter()
+    for group in (NOT_PHASES, UNTIMED):
+        for calls in group.values():
+            for name, per_function in calls.items():
+                listed.update({(function, name): count for function, count in per_function.items()})
+    counted = collections.Counter((function, name) for _f, function, name, _l in found if name not in ANY_COUNT)
+    where = lambda key: [f"{file}:{line}" for file, function, name, line in found if (function, name) == key]
+    return [f"{f} {n}: {counted[f, n]} unwrapped, {listed[f, n]} listed, at {where((f, n))}"
+            for f, n in sorted(set(counted) | set(listed)) if counted[f, n] != listed[f, n]]
+
+
 class StepsArePhases(unittest.TestCase):
     """Each step of `merge N --confirm` runs inside a timed_phase, or is listed with its reason (owner, 16:05 CST Dec 24 2026: a shared helper
     that a later step did not use is a gap). It reads the code with ast and runs none of it."""
 
     def test_each_confirm_step_is_in_a_timed_phase_or_listed(self):
-        listed = collections.Counter()
-        for group in (NOT_PHASES, UNTIMED):
-            for calls in group.values():
-                for name, per_function in calls.items():
-                    listed.update({(function, name): count for function, count in per_function.items()})
         found = []
         for file, functions in CONFIRM_PATH.items():
             with open(os.path.join(HERE, file), encoding="utf-8") as f:
                 found += [(file, function, name, line) for function, name, line in untimed_calls(f.read(), functions)]
         self.assertIn("host.pr", {name for _f, _fn, name, _l in found}, "the scan did not find the confirm path's first read, so it reads nothing")
-        counted = collections.Counter((function, name) for _f, function, name, _l in found)
-        where = lambda key: [f"{file}:{line}" for file, function, name, line in found if (function, name) == key]
-        self.assertEqual([f"{f} {n}: {counted[f, n]} unwrapped, {listed[f, n]} listed, at {where((f, n))}"
-                          for f, n in sorted(set(counted) | set(listed)) if counted[f, n] != listed[f, n]], [],
+        self.assertEqual(count_differences(found), [],
                          "the unwrapped steps differ from the listed counts: wrap the new one, or change its count in NOT_PHASES or UNTIMED with its reason")
+        added = lambda name: count_differences(found + [("merge_after_land.py", "after_lock", name, 0)])
+        self.assertEqual(added("_m.say"), [], "one more print line in after_lock turns the scan red")
+        self.assertEqual(len(added("_m.git")), 1, "one more unwrapped git call in after_lock does not turn the scan red")
 
     def test_the_scan_reports_a_new_unwrapped_step_and_no_wrapped_or_quoted_one(self):
         source = (
