@@ -41,7 +41,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - On the old page, `meta/page.hosted: true` hides Send, Ask, Undo and Reply. It blocks Ctrl+Enter and shows "This page has moved. You can only read it." with a link to the new page. The link names the repo (`/?addr=repo/swlshiv-claude-settings`). Mockup: `docs/design/old-page-moved.html`, on branch `lane/old-page-can-freeze`.
   - With no mark, or `hosted: false`, the old page still sends. (control)
   - The same mark on the hosted page does not freeze it. (control)
-  - A bare link with the test address stored opens the Worker's default address.
+  - A bare link with a stored address that the Worker refuses opens the Worker's default address. The test address is not one of these: the Worker takes every address of the org.
   - Send waits until the mark is read, so a failed read never writes to the old store. An unmarked repo sends again once the read works.
   - An option he picked and never sent shows as "Not sent:" with its name.
 - After the merge, triage republishes the old page by its normal routine.
@@ -127,7 +127,7 @@ Gate: A1 to A5 are on stable.
 
     Then list the old answers again. If any changed since step 10, drop the worktree and run step 10 again in a new one: a second export on an unpushed commit is refused (`check_record_branch`, `skills/waiting-page/export_page.py`). Then push. New Send on. An open page shows it at its next 30-second poll.
 12. After the push, list the old answers once more. An answer new since step 11 is a risk. See Risks.
-13. He sends one real answer and opens the Status tab. Triage runs `mail take --store-branch roadmap`. Then `page_grant.py --mail` must print `counted`, with no "no grant yet" line.
+13. He opens the icon. It may still remember the test address, which no longer opens. Then he taps the repo name and picks claude-settings, once. He sends one real answer and opens the Status tab. Triage runs `mail take --store-branch roadmap`. Then `page_grant.py --mail` must print `counted`, with no "no grant yet" line.
 
 Two live Sends cannot overlap, except in an old tab still running pre-A1 code.
 
