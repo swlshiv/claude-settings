@@ -149,14 +149,18 @@ def must(top, code_name, args, stdin=None):
 
 
 def switched(top, branch):
-    """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds `hosted`."""
+    """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds a boolean
+    `hosted`. A fetch or read that fails is refused as unknown: it says nothing about the mark."""
     if branch != layout.DEFAULT_RECORD_BRANCH:  # the hosted page reads no other
         return False
     try:
         fetch_branch(top, branch)
-    except Refused:  # a mark that cannot be read lifts nothing
-        return False
-    return layout.page_mark(top) is not None
+    except Refused as refused:
+        raise Refused("live-branch", "unknown: the page mark could not be fetched: %s" % refused.detail)
+    try:
+        return layout.read_mark(top) is not None
+    except layout.UnreadMark as err:
+        raise Refused("live-branch", "unknown: the page mark %s" % err)
 
 
 def check_branch(top, branch):
@@ -329,10 +333,6 @@ def apply(docs, writes):
         elif op == "set":
             data = dict(write["data"])
             stored = before[key[0]].get(key[1])
-            # switched() reads the key: a record branch without it takes no more writes from here
-            if key == ("meta", "page") and isinstance(stored, dict) and "hosted" in stored and "hosted" not in data:
-                raise Refused("shape", "this set of meta/page drops `hosted`, which would lock this writer out of the "
-                              "record branch: use `update`, or keep `hosted` in the data")
             if isinstance(stored, dict) and "dismissed" in stored:
                 data["dismissed"] = stored["dismissed"]
             found[key[1]] = data
@@ -358,7 +358,16 @@ def apply(docs, writes):
             node[last] = text.replace(write["old_str"], write["new_str"])
             private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
             found[key[1]] = data
+    # switched() reads the mark: a record branch without it takes no more writes from here
+    if has_page_mark(before) and not has_page_mark(docs):
+        raise Refused("shape", "these writes leave meta/page with no boolean `hosted`, which would lock this writer out "
+                      "of the record branch: use `update`, or keep `hosted` true or false in the data")
     return touched, deleted
+
+
+def has_page_mark(docs):
+    page = docs.get("meta", {}).get("page")
+    return isinstance(page, dict) and isinstance(page.get("hosted"), bool)
 
 
 def commit(top, tip, docs, writes, trailer=None, status=None):

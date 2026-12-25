@@ -2078,8 +2078,10 @@ class RecordBranch(Base):
         return self.fetch(items=items, meta={"page": meta} if meta else None)
 
     def mark_copy(self, clone, hosted):
-        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it."""
-        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(dict(META, hosted=hosted)))
+        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it.
+        None writes the meta doc with no `hosted` key."""
+        page = META if hosted is None else dict(META, hosted=hosted)
+        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(page))
         self.commit_copy(clone, "page mark", DAY_ONE)
         self.push_record(clone)
 
@@ -3318,25 +3320,58 @@ class ExportCommit(RecordBranch):
         self.assertEqual(self.head(clone), before, "the refused export made a commit")
 
     def test_a_switched_repo_refuses_the_export_of_the_old_page(self):
-        """Origin's mark is `hosted: true`: git is the page's store, and the old page's fetch would overwrite it."""
-        _origin, clone = self.record_branch("switched")
-        self.mark_copy(clone, True)
-        folder = os.path.join(clone, COPY_FOLDER)
-        before, copy_before = self.head(clone), snapshot(folder)
-        r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
-        self.assertEqual(snapshot(folder), copy_before, "the export wrote over a switched repo's copy. Output:\n" + shown(r))
-        self.assertEqual(self.head(clone), before, "the export committed in a switched repo. Output:\n" + shown(r))
-        self.assertNotEqual(r.returncode, 0, "a refused export exited 0. Output:\n" + shown(r))
-        self.assertTrue(any(line.startswith(("refused - ", "unknown - ")) and "hosted" in line for line in verdict_lines(r)),
-                        "no refusal line that names the hosted mark. Output:\n" + shown(r))
+        """Origin's mark holds `hosted`. True: git is the page's store, and the old page's fetch would overwrite it. False,
+        the way back: the export that keeps git's newer answers is not built, and the refusal names the plan."""
+        for hosted, words in ((True, ("hosted",)), (False, ("hosted", "not built", "docs/plans/switch-this-repo-page.md"))):
+            with self.subTest(hosted=hosted):
+                _origin, clone = self.record_branch("switched-%s" % hosted)
+                self.mark_copy(clone, hosted)
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote over a marked repo's copy. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed in a marked repo. Output:\n" + shown(r))
+                self.assertNotEqual(r.returncode, 0, "a refused export exited 0. Output:\n" + shown(r))
+                self.assertTrue(any(line.startswith("refused - ") and all(word in line for word in words)
+                                    for line in verdict_lines(r)),
+                                "no refusal line that holds %s. Output:\n%s" % (words, shown(r)))
 
     def test_an_export_whose_mark_is_not_yet_on_origin_runs(self):
-        """The switch: the old page's own meta says `hosted: true` while origin's mark does not."""
+        """The switch: the old page's own meta says `hosted: true` while origin's mark holds no `hosted` key."""
         _origin, clone = self.record_branch("switching")
-        self.mark_copy(clone, False)
+        self.mark_copy(clone, None)
         r = self.export_in(clone, self.fetch_120(revised=(50,), meta=dict(META, hosted=True)))
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(json.loads(read_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json")))["hosted"], True)
+
+    def test_a_failed_read_of_the_page_mark_is_unknown_and_writes_nothing(self):
+        """The fetch succeeds and git cannot show the mark, here a lost object: the repo may have switched. The control's
+        record branch holds no mark file, which is no failed read."""
+        for name, mark in (("mark-unread", True), ("mark-absent", None)):
+            with self.subTest(mark=name):
+                _origin, clone = self.record_branch(name)
+                spec = "origin/%s:%s/meta/page.json" % (RECORD_BRANCH, COPY_FOLDER)
+                if mark:
+                    self.mark_copy(clone, mark)
+                    blob = self.git(clone, "rev-parse", spec)
+                    lost = os.path.join(clone, ".git", "objects", blob[:2], blob[2:])
+                    os.chmod(lost, 0o600)  # Windows removes no read-only file
+                    os.remove(lost)
+                shown_mark = subprocess.run(["git", "-C", clone, "show", spec], capture_output=True, env=git_env(DAY_ONE))
+                self.assertNotEqual(shown_mark.returncode, 0, "scope: git still shows a mark")
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+                if not mark:
+                    self.assertEqual(r.returncode, 0, "a repo with no mark file did not export. Output:\n" + shown(r))
+                    self.assertNotEqual(self.head(clone), before, "a repo with no mark file made no commit")
+                    continue
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(r.returncode, 2, "not exit 2, unknown. Output:\n" + shown(r))
+                self.assertTrue(says(r, "unknown"), "no unknown line. Output:\n" + shown(r))
 
     def test_rebuild_and_merge_run_on_a_switched_repo(self):
         _origin, clone = self.record_branch("switched-recovery")

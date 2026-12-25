@@ -260,7 +260,7 @@ class StoreCase(unittest.TestCase):
         self.git(self.seeder, "fetch", "-q", "origin", LIVE)
         self.git(self.seeder, "checkout", "-q", "--detach", "FETCH_HEAD")
         self.put(self.seeder, "waiting/meta/page.json",
-                 export_page.canonical(dict(self.doc("meta/page", ref=LIVE), hosted=hosted)))
+                 export_page.canonical(dict(self.doc("meta/page", ref=LIVE) or {}, hosted=hosted)))
         self.commit(self.seeder, "page mark")
         self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + LIVE)
         self.git(self.seeder, "checkout", "-q", STORE)
@@ -356,6 +356,16 @@ class StoreCase(unittest.TestCase):
                                  "bare": self.bare, "ref": "refs/heads/" + STORE})
         os.chmod(shim, 0o755)
         return dict(self.env, PATH=bin_dir + os.pathsep + self.env["PATH"]), log
+
+    def failing_git(self, words, names):
+        """An env whose git exits 128 on a call that holds one of `words` and names `names`, and passes each other call."""
+        bin_dir = os.path.join(self.base, "failbin")
+        os.makedirs(bin_dir, exist_ok=True)
+        shim = os.path.join(bin_dir, "git")
+        with open(shim, "w", encoding="utf-8") as handle:
+            handle.write(FAIL_SHIM % {"python": sys.executable, "words": words, "names": names, "git": shutil.which("git")})
+        os.chmod(shim, 0o755)
+        return dict(self.env, PATH=bin_dir + os.pathsep + self.env["PATH"])
 
     def pushes(self, log):
         if not os.path.exists(log):
@@ -566,6 +576,21 @@ class Refusals(StoreCase):
                 self.assertIn("hosted", said, "the refusal does not name the mark it keeps")
                 self.assertNotEqual(done.returncode, 0, "a refusal exits 0")
                 self.assertEqual(self.tip(LIVE), at, "a refused write moved the record branch")
+        drops = (("a delete", write("delete", "meta/page")),
+                 ("an update that deletes the key", write("update", "meta/page", {"hosted": {"__delete__": True}})),
+                 ("an update to text", write("update", "meta/page", {"hosted": "false"})),
+                 ("an update to null", write("update", "meta/page", {"hosted": None})),
+                 ("a set to text", write("set", "meta/page", {"title": "New", "version": 1, "hosted": "false"})))
+        for name, drop in drops:
+            with self.subTest(name):
+                if not isinstance((self.doc("meta/page", ref=LIVE) or {}).get("hosted"), bool):
+                    self.mark(True)  # an earlier write that was wrongly taken removed the mark
+                at = self.tip(LIVE)
+                done = self.store([drop], branch=LIVE, tip=at)
+                said = done.stdout + done.stderr
+                self.assertIn("refused: ", said, "%s was not refused" % name)
+                self.assertIn("hosted", said, "the refusal does not name the mark it keeps")
+                self.assertEqual(self.tip(LIVE), at, "a refused write moved the record branch")
 
     def test_a_meta_write_that_drops_no_page_mark_passes(self):
         page = {"title": "New", "version": 1}
@@ -579,6 +604,11 @@ class Refusals(StoreCase):
                 done = self.store([writes], branch=LIVE, tip=at)
                 self.assertEqual(done.returncode, 0, "refused: " + done.stdout + done.stderr)
                 self.assertIs(self.doc("meta/page", ref=LIVE).get("hosted"), True, "the page mark is gone")
+        for op, hosted in (("update", False), ("update", True), ("set", False), ("set", True)):
+            with self.subTest("a flip", op=op, hosted=hosted):
+                done = self.store([write(op, "meta/page", dict(page, hosted=hosted))], branch=LIVE, tip=self.tip(LIVE))
+                self.assertEqual(done.returncode, 0, "a boolean mark was refused: " + done.stdout + done.stderr)
+                self.assertIs(self.doc("meta/page", ref=LIVE).get("hosted"), hosted, "the mark did not flip")
 
     def test_a_record_branch_the_repo_renamed_is_refused(self):
         extras = os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/")
@@ -1624,6 +1654,31 @@ if "push" in sys.argv[1:]:
         subprocess.check_call([%(git)r, "--git-dir", %(bare)r, "update-ref", %(ref)r, queue[done - 1]], env=env)
 os.execv(%(git)r, [%(git)r] + sys.argv[1:])
 """
+
+
+FAIL_SHIM = """#!%(python)s
+import os, sys
+if set(%(words)r) & set(sys.argv[1:]) and any(%(names)r in word for word in sys.argv[1:]):
+    sys.stderr.write("fatal: the fixture fails this call\\n")
+    sys.exit(128)
+os.execv(%(git)r, [%(git)r] + sys.argv[1:])
+"""
+
+
+@unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
+class UnreadMark(StoreCase):
+    def test_a_mark_that_cannot_be_read_is_unknown_and_not_missing(self):
+        at = self.mark(True)
+        for name, words, names in (("the fetch", ("fetch",), "refs/heads/" + LIVE),
+                                   ("the read", ("show", "cat-file", "ls-tree"), "meta/page.json")):
+            with self.subTest(name):
+                done = self.store([write("set", "items/item-0003", item(3))], branch=LIVE, tip=at,
+                                  env=self.failing_git(words, names))
+                said = done.stdout + done.stderr
+                self.assertIn("refused: ", said, "the write was not refused")
+                self.assertEqual(self.tip(LIVE), at, "a refused write moved the record branch")
+                self.assertIn("unknown", said, "a mark that could not be read is not reported as unknown")
+                self.assertNotIn("only once the page mark there holds", said, "the refusal says the mark lacks `hosted`")
 
 
 @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")

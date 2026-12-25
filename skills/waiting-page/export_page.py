@@ -170,9 +170,11 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
-A moved repo: once the page mark (waiting/meta/page.json) on origin's record branch holds `hosted: true`, git is the
-waiting page's store, and an export of that page into a checkout is `refused`, with nothing written. --rebuild, --merge,
---check and every other artifact still run. `hosted: false`, or no `hosted` key, exports as above.
+A moved repo: while the page mark (waiting/meta/page.json) on origin's record branch holds `hosted`, an export of the
+waiting page into a checkout is `refused`, with nothing written. `true`: git is the waiting page's store. `false`, the way
+back: the export that keeps git's newer answers is not built (docs/plans/switch-this-repo-page.md). --rebuild, --merge,
+--check and every other artifact still run. No `hosted` key, or no mark file, exports as above. A mark that git cannot
+read, or that is not JSON, is `unknown`, with nothing written.
 
 Record branch check, --rebuild, --merge and an export into a checkout. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
@@ -183,7 +185,8 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. An export of the waiting page into a checkout adds one `git show` of the page mark. A --from-session export reads the transcript twice from its end and each agent
+calls, one of them a fetch from origin. An export of the waiting page
+into a checkout adds one `git show` of the page mark. A --from-session export reads the transcript twice from its end and each agent
 transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
@@ -1235,16 +1238,24 @@ def check_record_branch(copy, first=False, fetches=None):
 
 
 def refuse_switched(copy):
-    """Stop (refused) when the waiting copy `copy` sits in a checkout of a repo whose page is hosted: origin's page mark,
-    which the record branch check just fetched, holds `hosted: true`. Only the default record branch can hold it."""
+    """Stop (refused) when the waiting copy `copy` sits in a checkout of a repo whose origin page mark, which the record
+    branch check just fetched, holds a boolean `hosted`. Only the default record branch can hold it. A mark that cannot
+    be read is unknown: the repo may have switched."""
     top = checkout_root(copy)
     if top is None:
         return
     branch = record_branch_of(top)
     import layout  # record_branch_of loaded it
-    if branch == layout.DEFAULT_RECORD_BRANCH and layout.page_mark(top) is True:
+    try:
+        mark = layout.read_mark(top) if branch == layout.DEFAULT_RECORD_BRANCH else None
+    except layout.UnreadMark as err:
+        raise Stop("unknown - the page mark on origin's %s %s" % (branch, err), UNKNOWN)
+    if mark is True:
         raise Stop("refused - the page mark on origin's %s says hosted: git is this page's store now, so no export of the "
                    "old claude.ai page may write over it. Write the store with store_write.py" % branch, REFUSED)
+    if mark is False:
+        raise Stop("refused - the page mark on origin's %s holds `hosted: false`, the way back: the export that keeps git's "
+                   "newer answers is not built, so nothing is written (docs/plans/switch-this-repo-page.md)" % branch, REFUSED)
 
 
 def uncommitted(top, where):
