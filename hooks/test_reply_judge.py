@@ -1877,6 +1877,28 @@ def case_prompt_carries_the_standing_grants():
           not has_pin(bare_sentences, ("never flag",), ("another repo", "other repo"), ("unless",)), bare_sentences)
 
 
+    # An installed layout: the same copy has no .claude/, and the global rules file in the config dir points at a
+    # checkout (guard_pointer.pointer_checkout). The grant is read from that checkout. Its path holds a space.
+    pointed = os.path.join(ROOT, "pointed checkout")
+    installed = os.path.join(root, "hooks", "reply_judge.py")
+    other = "any session may merge in the pointed checkout."
+    os.makedirs(os.path.join(pointed, ".claude"))
+    with open(os.path.join(pointed, ".claude", "CLAUDE.md"), "w", encoding="utf-8") as f:
+        f.write("## Standing grants\n\n- **Merge in any repo** (owner, then): %s\n" % other)
+    config = os.path.join(ROOT, "pointed-config")
+    os.makedirs(config)
+    with open(os.path.join(config, "CLAUDE.md"), "w", encoding="utf-8") as f:
+        f.write("@%s/CLAUDE.md\n" % pointed)
+    cloud = run_hook(MERGE_PICK, answer=OK_ANSWER, hook_path=installed, config=config, session="pointed-installed")
+    check("installed copy: the older rules are judged", carries_older_rules(cloud), cloud.prompt()[:300])
+    check("installed copy: the prompt carries the grant of the pointer checkout",
+          GRANT_LEAD + other in cloud.prompt(), cloud.prompt()[:300])
+    # The pointer is a fallback: a checkout with its own grant file keeps reading that one.
+    own = run_hook(MERGE_PICK, answer=OK_ANSWER, config=config, session="pointed-own")
+    check("own grant file beside hooks/: it wins over the pointer checkout",
+          GRANT_LEAD + MERGE_GRANT in own.prompt() and other not in own.prompt(), own.prompt()[:300])
+
+
 # --------------------------------------------------------------------------- c148
 # A port or redesign keeps the existing app's behaviour. A reply that marks work "blocked on", or an
 # Input Needed item as blocking, a question about such a port is flagged, since the existing app
