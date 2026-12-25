@@ -345,6 +345,9 @@ jobs:
 ```
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
+- On a draft, a lint step that uses a shared lint action passes the compliance `ci` probe. A `run:` lint reads unknown
+  there, so a strict run needs its hand reading.
+- Add the `ci-done` job where sessions wait on this repo's CI (`SKILL.md`, "Opt-in templates").
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
 - A `mutation-report` job takes the `pr_full` clause too. With a merge queue, a draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
 

@@ -1504,7 +1504,6 @@ body.sheet-open { overflow: hidden; }
 /* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
 .keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 /* The result line stays in the tree to be read out, and takes no room until it has words. */
-.keybox #keyWhy:empty { margin-top: -4px; }
 .keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
 .keybox input:focus-visible { border-color: var(--acc); }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
@@ -5962,6 +5961,7 @@ function paintKey() {
   why.className = keyState.msg && !keyState.busy ? "kbad" : "";
   $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
   save.classList.toggle("alt", steps); // the steps are the way in, so Save key steps back to an outline
+  input.setAttribute("aria-describedby", steps ? "keySteps keyWhy" : "keyIntro keyWhy"); // the words above the field that are on screen
   input.setAttribute("aria-invalid", String(keyState.msg === "refused")); // no answer is not the key's fault
   input.readOnly = keyState.busy;
   $("keySaveLbl").textContent = keyState.busy ? "Checking…" : "Save key"; save.setAttribute("aria-disabled", String(keyState.busy));
@@ -6011,7 +6011,7 @@ $("keyForm").addEventListener("submit", async (e) => {
   const got = await checkKey(key);
   keyState.busy = false;
   if (got !== "ok") { keyState.msg = got; paintKey(); input.focus({ preventScroll: true }); input.select(); return; }
-  localStorage.setItem(KEY_NAME, key); input.value = "";
+  localStorage.setItem(KEY_NAME, key); input.value = ""; keyState.msg = "";
   keyState.saved = true; keyGood(); shutKeyForm();
   window.dispatchEvent(new Event("focus")); // hostDb reads /state again on this event
   if (!$("sPanel").hidden) document.dispatchEvent(new Event("statusshown"));
