@@ -11408,7 +11408,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
     HALF_GONE = ("f.txt", ".gitignore")
 
-    def half_removed(self, name, marker=True):
+    def half_removed(self, name, marker=True, state="pushed"):
         """A pushed agent tree as a cut-short remove leaves it: REMOVAL_MARKER in its admin folder, the
         tracked `f.txt` and `.gitignore` gone, so its ignored `.venv` reads as untracked. MARKER False
         leaves the marker out. `.gitignore` and `g.txt` go on main once per repository."""
@@ -11416,7 +11416,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             write(os.path.join(self.repo, "g.txt"), "second\n")
             self.commit(self.repo, ".gitignore", ".venv/\n")
             require(run_vcs(self.repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
-        tree = self.agent(name)
+        tree = self.agent(name, state)
         write(os.path.join(tree, ".venv", "lib.py"), "installed\n")
         if marker:
             admin = run_vcs(tree, "rev-parse", "--absolute-git-dir").stdout.strip()
@@ -11433,8 +11433,33 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         back = [name for name in self.HALF_GONE if os.path.exists(os.path.join(tree, name))]
         self.assertEqual(back, [], "deleted files were written back: %r. Report: %s" % (back, why))
 
+    def marker_of(self, tree):
+        return os.path.join(run_vcs(tree, "rev-parse", "--absolute-git-dir").stdout.strip(), sweep.REMOVAL_MARKER)
+
+    def on_disk(self, tree):
+        """{path: text, or the target of a symlink} of every file in TREE but its `.git`."""
+        found = {}
+        for folder, dirs, files in os.walk(tree):
+            for name in files + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
+                full = os.path.join(folder, name)
+                rel = os.path.relpath(full, tree).replace(os.sep, "/")
+                if os.path.islink(full):
+                    found[rel] = "-> " + os.readlink(full)
+                elif rel != ".git":
+                    with open(full, encoding="utf-8") as handle:
+                        found[rel] = handle.read()
+        return found
+
     def test_a_confirmed_sweep_repairs_a_half_removed_tree_and_removes_it_with_no_archive(self):
+        """The `.venv` the deleted `.gitignore` shows holds a `*.pem`, so a secret scan that ran before the
+        write-back would keep the tree. Off Windows a tracked symlink is among the deleted files."""
+        link = os.name != "nt"
+        if link:
+            os.symlink("f.txt", os.path.join(self.repo, "link"))
         tree = self.half_removed("half")
+        write(os.path.join(tree, ".venv", "certs", "cacert.pem"), "bundled with a package\n")
+        if link:
+            os.remove(os.path.join(tree, "link"))
         out = self.run_sweep(5)
         self.assertEqual(self.archive_refs(self.repo), [], "the sweep archived the damage of the cut-short "
                          "remove as if it were work. Report: %s" % self.lines_about(out, "agent-half"))
@@ -11458,8 +11483,74 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.assertEqual((got.returncode, got.stdout), (0, want),
                                  "the archive does not hold %s as it should. Report: %s" % (name, why))
 
+    def test_a_write_back_beside_a_skip_worktree_edit_loses_no_hidden_edit(self):
+        tree = self.half_removed("skip")
+        require(run_vcs(tree, "update-index", "--skip-worktree", "g.txt").returncode == 0, "skip-worktree failed")
+        write(os.path.join(tree, "g.txt"), "a hidden edit\n")
+        out = self.run_sweep(5)
+        why = self.lines_about(out, "agent-skip")
+        found = self.on_disk(tree)
+        self.assertEqual(found.get("g.txt"), "a hidden edit\n", "the hidden edit was lost. Report: %s" % why)
+        for name, want in (("f.txt", "base\n"), (".gitignore", ".venv/\n")):
+            self.assertIn(found.get(name), (None, want),
+                          "%s was written back unlike the index. Report: %s" % (name, why))
+
+    def refused_remove(self, tree, answer=None, deletes=()):
+        """`remove_worktree` on TREE, which must end in "remove failed". With no DELETES git itself answers.
+        With DELETES the remove is SIMULATED: it deletes those files and answers ANSWER (None: cut short)."""
+        real = sweep.git_reads._git
+
+        def fake(where, *args, **kwargs):
+            if args[:2] != ("worktree", "remove"):
+                return real(where, *args, **kwargs)
+            for name in deletes:
+                os.remove(os.path.join(tree, name))
+            return answer
+
+        decision = {"path": tree, "action": "reap", "reason": "removable"}
+        with mock.patch.object(sweep.git_reads, "_git", fake) if deletes else contextlib.nullcontext():
+            sweep.remove_worktree(self.repo, tree, decision)
+        self.assertIn("remove failed", decision.get("error", ""), "the remove did not fail: %r" % decision)
+
+    def test_a_remove_git_refused_leaves_no_marker_so_a_later_deletion_is_archived(self):
+        with self.subTest(arm="a deletion from before the remove is not its damage"):
+            tree = self.agent("was-dirty")
+            os.remove(os.path.join(tree, "f.txt"))
+            self.refused_remove(tree)
+            self.assertFalse(os.path.exists(self.marker_of(tree)),
+                             "a refused remove that deleted nothing left its marker on a dirty tree")
+        tree = self.agent("refused")
+        write(os.path.join(tree, "notes.txt"), "makes git refuse\n")
+        self.refused_remove(tree)
+        with self.subTest(arm="an intact tree"):
+            self.assertFalse(os.path.exists(self.marker_of(tree)),
+                             "a refused remove that deleted nothing left its marker")
+        with self.subTest(arm="a person deletes a file afterwards"):
+            os.remove(os.path.join(tree, "notes.txt"))
+            os.remove(os.path.join(tree, "f.txt"))
+            out = self.run_sweep(5)
+            why = self.lines_about(out, "agent-refused")
+            sha = self.archive_sha(self.repo, "wt-refused")
+            self.assertIsNotNone(sha, "the person's deletion was written back, not archived. Report: %s" % why)
+            held = run_vcs(self.bare(self.repo), "ls-tree", "--name-only", sha).stdout.split()
+            self.assertEqual(held, ["refused.txt"], "the archive does not hold the deletion. Report: %s" % why)
+
+    def test_a_remove_that_fails_half_way_keeps_its_marker(self):
+        failed = subprocess.CompletedProcess([], 128, "", "error: failed to delete\n")
+        for arm, answer, before in (("cut-short", None, False), ("git-error", failed, False),
+                                    ("dirty-before", failed, True)):
+            with self.subTest(arm=arm):
+                tree = self.agent(arm)
+                if before:
+                    os.remove(os.path.join(tree, "f.txt"))
+                self.refused_remove(tree, answer, deletes=(arm + ".txt",) if before else ("f.txt",))
+                self.assertTrue(os.path.isfile(self.marker_of(tree)),
+                                "a remove that deleted a tracked file and failed lost its marker")
+
     def test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read(self):
-        """Each tree holds `.no-archive`, so a tree the sweep does not write back stays on disk to be read."""
+        """A tree is written back only when it would go but for its dirty state. An untracked `secret.pem`
+        keeps each tree on disk without settling that: the write-back comes before the secret scan. The last
+        four arms have only the named keep, and each states its reason."""
         def git(tree, *args):
             done = run_vcs(tree, *args)
             require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
@@ -11511,19 +11602,32 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                  "no-lock-read": broken(sweep.git_reads, "worktree_locked", 1, None),
                  "no-session-read": broken(sweep.git_reads, "worktree_live_session", 0, None),
                  "no-process-read": broken(sweep, "processes_in_before_removal", 0, (None, None))}
-        for arm in ("no-marker", "process-inside", *damage, *reads):
+        # arm -> (state, hours ahead, untracked files added, the reason the report gives)
+        kept = {"recently-active": ("merged", 0, {}, "recently-active"),
+                "opted-out": ("pushed", 5, {".no-archive": ""}, ".no-archive file in the tree root"),
+                "unpushed": ("local", 3, {}, "unpushed: HEAD has a commit on no remote branch"),
+                "opted-out-rename": ("pushed", 5, {".no-archive": "", "f2.txt": "base\n"},
+                                     ".no-archive file in the tree root")}
+        for arm in ("no-marker", "process-inside", *damage, *reads, *kept):
             with self.subTest(arm=arm):
-                tree = self.half_removed(arm, marker=arm != "no-marker")
-                write(os.path.join(tree, ".no-archive"), "")
+                state, hours, extra, reason = kept.get(arm, ("pushed", 5, {"secret.pem": "key\n"}, None))
+                tree = self.half_removed(arm, marker=arm != "no-marker", state=state)
+                for name, text in extra.items():
+                    write(os.path.join(tree, name), text)
                 if arm in damage:
                     harm, code = damage[arm]
                     harm(tree)
                     lines = sweep.git_reads.porcelain(tree)
                     require(code is None or code in lines, "%s: no %r line in %r" % (arm, code, lines))
                 rows = {4242: tree} if arm == "process-inside" else None
+                before = self.on_disk(tree)
                 with reads[arm](tree) if arm in reads else contextlib.nullcontext():
-                    out = self.run_sweep(5, rows=rows)
-                self.assertNotWrittenBack(tree, out)
+                    out = self.run_sweep(hours, rows=rows)
+                why = self.lines_about(out, "agent-" + arm)
+                self.assertTrue(os.path.isdir(tree), "the tree was removed. Report: %s" % why)
+                if reason:
+                    self.assertIn(reason, why, "kept for another reason")
+                self.assertEqual(self.on_disk(tree), before, "the sweep changed a tree it kept. Report: %s" % why)
 
     def test_a_tree_with_no_marker_costs_the_sweep_at_most_one_more_git_start(self):
         """The baseline is the same run with `_restore_cut_short` stubbed out."""
