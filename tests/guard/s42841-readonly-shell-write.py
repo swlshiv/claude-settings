@@ -557,6 +557,28 @@ ro_refuse("readonly-shell-write: a heredoc script whose own redirect target is i
 ro_refuse("readonly-shell-write: a scratchpad script holding a checkout write, run by bash in the same call, is refused",
           "cat > %s/plant.sh <<'EOF'\n: > %s/x\nEOF\nbash %s/plant.sh"
           % (RO_SCRATCH_CMD, RO_CHECKOUT_CMD, RO_SCRATCH_CMD), cwd=RO_CHECKOUT, session=FAKE_SESSION)
+# A shell that may run the written script, however the call names it: the body's write into the checkout counts.
+_WRITE = "cat > {0} <<'EOF'\n: > %s/x\nEOF\n" % RO_CHECKOUT_CMD
+_PLANT = RO_SCRATCH_CMD + "/x.sh"
+for _name, _command in (
+        ("bash by its name after a cd", _WRITE.format(_PLANT) + "cd %s && bash x.sh" % RO_SCRATCH_CMD),
+        ("./ after a cd", _WRITE.format(_PLANT) + "cd %s && ./x.sh" % RO_SCRATCH_CMD),
+        ("bash by its full path, written by its name after a cd",
+         "cd %s\n" % RO_SCRATCH_CMD + _WRITE.format("x.sh") + "bash " + _PLANT),
+        ("bash of a loop variable", _WRITE.format(_PLANT) + "for f in %s; do bash $f; done" % _PLANT),
+        ("verdict as a command", _WRITE.format(_PLANT) + "verdict " + _PLANT),
+        ("compile-queue run as a command", _WRITE.format(_PLANT) + "compile-queue run -- " + _PLANT),
+        ("find -exec bash {}", _WRITE.format(_PLANT) + "find %s -name x.sh -exec bash {} \\;" % RO_SCRATCH_CMD)):
+    ro_refuse("readonly-shell-write: a scratchpad script holding a checkout write, run by %s, is refused" % _name,
+              _command, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a scratchpad script holding a checkout write, read by python as its own script, is allowed",
+         _WRITE.format(_PLANT) + "python3 " + _PLANT, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a scratchpad script holding a checkout write, written and not run, is allowed",
+         _WRITE.format(_PLANT), cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a script that writes only in the scratchpad, run by bash after a cd, is allowed",
+         "cat > %s <<'EOF'\n: > %s/out\nEOF\ncd %s && bash x.sh" % (_PLANT, RO_SCRATCH_CMD, RO_SCRATCH_CMD),
+         cwd=RO_CHECKOUT, session=FAKE_SESSION)
+
 
 # A transcript read of debt heredoc-written-run-false-alarm: a python body piped to `wc`, holding `>=`.
 ro_allow("readonly-shell-write: a python heredoc piped to wc whose body holds >= is allowed",
@@ -581,6 +603,9 @@ ro_redrun("a write that .. takes out of a red-run copy is refused", "echo x > ..
 ro_redrun("a write after a cd out of a red-run copy is refused", "cd %s && echo x > f" % RO_CHECKOUT_CMD)
 ro_redrun("a write after a cd to an unknown folder in a red-run copy is refused", 'cd "$RO_UNSET" && echo x > f')
 ro_redrun("a write under the home folder from a red-run copy is refused", "echo x > ~/probe.txt")
+ro_redrun("a touch under env -C of a checkout from a red-run copy is refused", "env -C %s touch f" % RO_CHECKOUT_CMD)
+ro_redrun("a write after an eval of a cd in a red-run copy is refused", 'eval "cd %s"; echo x > f' % RO_CHECKOUT_CMD)
+ro_redrun("a write after a sourced script in a red-run copy is refused", ". %s/x.sh; echo x > f" % RO_SCRATCH_CMD)
 ro_refuse("readonly-shell-write: a redirect of red-run's own output into the checkout is refused",
           "~/.claude/bin/red-run 3241cf74f809 -- bash -c 'ls' > out.txt", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_refuse("readonly-shell-write: a relative write by bash -c with no red-run is refused",
