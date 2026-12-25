@@ -911,7 +911,12 @@ function repoEntry({ name, object }) {
     return null;
   }
   if (mark?.hosted !== true) return null;
-  return { addr: `repo/${ORG}-${name}`, name: mark.identity?.name ?? name, colour: mark.identity?.brand ?? null };
+  const { name: title, brand } = mark.identity ?? {};
+  return {
+    addr: `repo/${ORG}-${name}`,
+    name: typeof title === "string" && title.trim() ? title : name,
+    colour: typeof brand === "string" ? brand : null,
+  };
 }
 
 /* The org's repos that have a page: one GraphQL call for each hundred repos. */
