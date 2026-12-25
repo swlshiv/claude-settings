@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import textwrap
 import unittest
 import urllib.error
 import urllib.request
@@ -2232,6 +2233,113 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("an artifact upload on failure", "      - if: failure()\n        uses: actions/upload-artifact@v4\n")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), step)), 0, "in shape", queue_ready="pass")
+
+    # A step narrowed by a scope output (skill ci-hygiene, platforms.md): job `scope` sets `slow`, job `slow-check` reads it.
+    SCOPE_BASE = "${{ github.event.merge_group.base_sha }}"
+    SCOPE_SCRIPT = 'git diff --name-only "$BASE" HEAD'
+    NARROW_IF = "needs.scope.outputs.slow != 'false'"
+    WORK = "needs.scope.result != 'success' || needs.scope.outputs.slow != 'false'"
+    RUNS = "!cancelled() && !github.event.pull_request.draft"
+
+    def narrowed(self, step_if=NARROW_IF, job_if=RUNS, work=None, base=SCOPE_BASE, script=SCOPE_SCRIPT, needed=False):
+        """The workflow text: the needed job `slow-check` runs `npm test` under `step_if`, behind the job `scope`. `needed`: the
+        rollup needs `scope` too."""
+        detect = ("      - id: d\n        env:\n          BASE: %s\n        run: |\n          %s\n"
+                  '          echo "slow=true" >> "$GITHUB_OUTPUT"\n') % (base, script)
+        body = self.GUARD + "    outputs:\n      slow: ${{ steps.d.outputs.slow }}\n"
+        text = self.job(self.green(), "scope", body, needed=needed, run=None, more=HANG_DOWNLOAD + detect)
+        env = "    env:\n      WORK: ${{ %s }}\n" % work if work else ""
+        body = "    needs: [scope]\n    if: ${{ %s }}\n%s" % (job_if, env)
+        return self.job(text, "slow-check", body, run=None,
+                        more=HANG_DOWNLOAD + "      - if: %s\n        run: npm test\n" % step_if)
+
+    def test_a_step_narrowed_by_a_scope_output_is_ready_and_the_line_says_so(self):
+        for case, how in (("the output compared with 'false'", {}),
+                          ("the shipped Mac form", {"step_if": "env.WORK == 'true'", "work": self.WORK}),
+                          ("the rollup needs the scope job, so the job needs no status function",
+                           {"job_if": "!github.event.pull_request.draft", "needed": True})):
+            with self.subTest(case=case):
+                lines = self.judge(self.repo(self.narrowed(**how)), 0, "in shape", queue_ready="pass")
+                self.assertIn("narrowed by scope.slow; its script is not read", lines["queue-ready"])
+        with self.subTest(case="the script says false on merge_group: the probe cannot see it, so it says what it did not read"):
+            script = 'git diff "$BASE" HEAD\n          [ "$GITHUB_EVENT_NAME" != merge_group ] || echo "slow=false" >> "$GITHUB_OUTPUT"'
+            out = self.repo(self.narrowed(script=script)).run("ci")[1]
+            found = [line for line in out.splitlines() if line.startswith("  queue-ready: ")]
+            self.assertTrue(found and all("unknown" in line or "its script is not read" in line for line in found), out)
+
+    def test_a_narrowing_that_an_empty_or_unmade_scope_answer_would_skip_stays_unknown(self):  # control: green on the old code
+        mac = {"step_if": "env.WORK == 'true'"}
+        for case, how in (
+                ("an empty output skips it", {"step_if": "needs.scope.outputs.slow == 'true'"}),
+                ("mailaudit's WORK, which an empty output leaves false",
+                 dict(mac, work="needs.scope.result != 'success' || needs.scope.outputs.slow == 'true'")),
+                ("a second part that is not read", {"step_if": self.NARROW_IF + " && steps.x.outputs.y == 'true'"}),
+                ("no status function, and the rollup does not need the scope job",
+                 {"job_if": "!github.event.pull_request.draft"}),
+                ("a base that is empty on merge_group", {"base": "${{ github.event.pull_request.base.sha }}"}),
+                ("a script that never reads the base", {"script": "git status"}),
+                ("a base only inside single quotes", {"script": "echo '$BASE'"})):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.narrowed(**how)), 2, "unknown", queue_ready="unknown")
+
+    def matrix_job(self, step_if, shards="        shard: [1, 2, 3]\n"):
+        """A needed job `shards` with that matrix, whose one heavy step runs under `step_if`."""
+        body = "    if: ${{ !github.event.pull_request.draft }}\n    strategy:\n      matrix:\n" + shards
+        return self.job(self.green(), "shards", body, run=None,
+                        more=HANG_DOWNLOAD + "      - if: %s\n        run: npm test\n" % step_if)
+
+    def test_a_step_that_one_matrix_leg_runs_is_ready(self):
+        for case, text in (("mailaudit's flow list", self.matrix_job("matrix.shard == 2")),
+                           ("a block list", self.matrix_job("matrix.shard == 3",
+                                                            "        shard:\n          - 1\n          - 3\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
+        for case, text in (
+                ("no leg has the value", self.matrix_job("matrix.shard == 4")),
+                ("a second part that is not read", self.matrix_job("matrix.shard == 2 && env.ON == 'true'")),
+                ("legs built by an expression",
+                 self.matrix_job("matrix.shard == 2", "        shard: ${{ fromJSON(vars.SHARDS) }}\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
+
+    def test_a_step_for_a_push_only_does_not_hold_the_queue(self):
+        heavy = "      - if: %s\n        run: npm test\n"
+        for case, expr in (("a push to main", "github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+                           ("mailaudit's milestone dispatch", "${{ github.event_name == 'push' && env.AUTO == 'on' }}")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), heavy % expr)), 0, "in shape", queue_ready="pass")
+        for case, expr in (("a push or another test", "github.event_name == 'push' || github.ref == 'refs/heads/x'"),
+                           ("all but the queue", "github.event_name != 'merge_group' && github.ref == 'refs/heads/x'")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
+
+    def test_the_3a_template_skips_the_slow_check_only_when_grep_finds_no_match(self):
+        """grep exits 1 for no match, and 2 for a pattern file it cannot use: only the first may set `slow=false`."""
+        block = snippet_blocks("## 3a. Run a slow check only on its inputs")[0]
+        found = re.search(r"^      - id: d\n.*?^        run: \|\n((?:(?:          .*)?\n)+?)(?=  \S)", block, re.M | re.S)
+        self.assertIsNotNone(found, "the template holds no step `d` with a script")
+        script = textwrap.dedent(found.group(1))
+        pattern = "'^(src/|slow-check/)'"
+        self.assertIn(pattern, script, "the template lost the pattern this case swaps for a file")
+        repo = Repo(self)
+        repo.write("readme.md", "a\n").commit("base")
+        repo.write("src/a.py", "x\n").commit("head")
+        repo.write("match.regex", "^src/\n").write("other.regex", "^docs/\n").write("bad.regex", "(\n")
+        output = os.path.join(repo.root, "github-output")
+        for case, name, want in (("a pattern that matches", "match.regex", "true"),
+                                 ("a pattern that matches nothing", "other.regex", "false"),
+                                 ("a missing pattern file", "missing.regex", "true"),
+                                 ("an invalid pattern file", "bad.regex", "true")):
+            with self.subTest(case=case):
+                if os.path.exists(output):
+                    os.remove(output)
+                done = subprocess.run(
+                    [load_probes().find_git_bash(), "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+                     script.replace(pattern, "-f %s" % name)], cwd=repo.root, capture_output=True, text=True,
+                    env=dict(os.environ, EVENT="pull_request", QUEUE_BASE="", GITHUB_OUTPUT=output))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                with open(output, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().strip(), "slow=" + want, done.stderr)
 
     def test_jobs_outside_the_rollups_needs_are_not_judged(self):
         nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
@@ -7232,6 +7340,15 @@ class HandRows(StrictSteps, unittest.TestCase):
         self.assertTrue(ids, "the skill files mark no hand row")
         self.assertIn("parent %s" % parent_sha(real.root)[:7], result[1][-1])
 
+    def test_the_audit_asks_by_hand_about_a_queue_run_that_a_scope_output_narrows(self):
+        probes = load_probes()
+        rows = {}
+        for rel, heading, mark in probes.HAND_FILES:
+            with open(os.path.join(CHECKOUT, *rel.split("/")), encoding="utf-8") as handle:
+                rows.update(probes.hand_rows(handle.read(), heading, mark))
+        self.assertIn("ci-queue-narrowing", rows)
+        self.assertTrue(marked(CHECKOUT)["ci-queue-narrowing"], "a repo with no narrowing cannot answer n/a")
+
     def test_each_evidence_form_is_read(self):
         parent = self.parent()
         subject = "add the evidence file"
@@ -7532,6 +7649,13 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                 ("a partial that skip-any earns by itself", shared_pick(*named, skips="0 of 2"), "test-pick: partial")):
             with self.subTest(case=case):
                 self.still_missed(self.judge(repo, parent, test_pick=stub), word)
+        with self.subTest(case="a listed file that the uncut line no longer prints is named"):
+            lines = self.judge(repo, parent, test_pick=shared_pick(named[0]))[1]
+            self.assertIn(named[1], "\n".join(lines))
+        with self.subTest(case="a cut line hides files, so no listed one is called gone"):
+            repo, parent = self.degen(exception("test-pick: shared", "partial", paths=[*named, "server/zz.py"]))
+            lines = self.judge(repo, parent, test_pick=shared_pick(*named, "server/b.py", "server/c.py"))[1]
+            self.assertNotIn("server/zz.py", "\n".join(lines))
         with self.subTest(case="a listed file under another grade"):
             repo, parent = self.degen(exception("test-pick: shared", "gap", paths=named))
             self.still_missed(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared: partial")
@@ -7552,10 +7676,20 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             with self.subTest(case=case):
                 repo, parent = self.degen(row)
                 self.still_missed(self.judge(repo, parent, **stubs), row["row"], "delete the row")
+        with self.subTest(case="a pass line under a group that was not read whole is not stale"):
+            repo, parent = self.degen(exception("ci: queue-ready", "gap"))
+            code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: pass - ok\n", 2))
+            self.assertEqual(code, 2, lines)
+            self.assertNotIn("delete the row", "\n".join(lines))
         with self.subTest(case="control: a row of another repo is not stale here"):
             repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
             code, lines = self.judge(repo, parent)
             self.assertEqual((code, len(lines)), (0, 1), lines)
+
+    def test_the_shipped_list_holds_no_faulty_row(self):
+        probes = load_probes()
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(HERE), *EXCEPTIONS.split("/"))), "the list moved")
+        self.assertEqual(probes.Exceptions("swlshiv/degen").faults, [])
 
     def test_a_bad_list_fails_and_names_the_fault(self):
         good = exception("ci: queue-ready", "gap")
@@ -7568,6 +7702,9 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
             ("undated grant", {"rows": [undated]}, "grant"),
             ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("paths on another row", {"rows": [exception("ci: queue-ready", "gap", paths=["server/api.py"])]}, "paths"),
+            ("grant with no time", {"rows": [dict(good, grant='owner, 2026-12-24: "ok ill allow"')]}, "grant"),
+            ("grant with no quoted words", {"rows": [dict(good, grant="owner, 2026-12-24 19:32 CST: ok ill allow")]}, "grant"),
             ("not JSON", {"raw": b"[{"}, "JSON"),
             ("empty file", {"raw": b""}, "JSON"),
             ("not UTF-8", {"raw": b"[\xff]"}, ""))
