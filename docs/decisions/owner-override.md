@@ -162,7 +162,7 @@ Owner, 2026-12-24 19:29 CST, on landing a version that opened four of the seven 
   - A relayed grant, one from a `system` prompt (both `untyped` in the grant file) and an in service grant open none.
 - A lifted write does not end the check. Every later rule still judges the call.
 - Not covered: Claude Code's own permission check may still ask about, or refuse, a write under `~/.claude`. No hook lifts that.
-- Cost: no process start and no log write beyond the guard's own. Each shell call gets one more text scan, not pinned by a test: 1.3 ms by hand on 2026-12-24, over 200 runs. Its time grows in line with the length of the command, which the `rm-var` scaling cases of the guard suite check.
+- Cost: no process start and no log write beyond the guard's own. Each shell call gets one more text scan, not pinned by a test: 1.3 ms by hand on 2026-12-24, over 200 runs. It reads the folder of each step in one walk, so a long `rm`, `find` or `cp` command stays cheap. The `rm-var` scaling cases of the guard suite time the `rm` form.
 
 ## Outside every override
 

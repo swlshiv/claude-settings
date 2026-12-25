@@ -3022,8 +3022,10 @@ def interpreter_scripts(raw: str, cwd: str, follow_cd: bool = False):
                 elif _NODE_HEADER.search(header):
                     yield "js", body, where
     if any(flag in raw for flag in _INLINE_FLAG_WORDS):
+        folders = None   # every script of `raw` comes with the same segments, so one walk serves them all
         for kind, script, number, segments, ends in _inline_scripts(raw):
-            yield kind, script, dir_before_segment(segments, number, cwd, ends) or cwd
+            folders = list(segment_dirs(segments, cwd, ends)) if folders is None else folders
+            yield kind, script, folders[number] or cwd
 
 
 def _interpreter_write_hit(raw: str, cwd: str, predicate, script_files: bool = False, protected: bool = False) -> str:

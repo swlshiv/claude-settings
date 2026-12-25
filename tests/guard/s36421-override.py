@@ -1707,6 +1707,12 @@ def ovf_pin_check():
         got, reason = ov_call("Bash", {"command": unread}, cwd, config, "ovf-pin-find", 0)
         if got != "deny":
             return False, "a find that copies into the pin from %s: got %s (%s)" % (place, got, reason[:160])
+        hook = slash(config) + "/hooks/guard.py"
+        for read in ("cat %s > /tmp/copy_of_guard.py", "grep -n def %s > /tmp/g.txt", "diff %s hooks/guard.py > /tmp/d.txt",
+                     "python3 %s 2>&1 | tee /tmp/l.log", "echo x > notes.txt && cat %s"):
+            got, reason = ov_call("Bash", {"command": read % hook}, cwd, config, "ovf-pin-read", 0)
+            if got != "allow":
+                return False, "a read of a pinned file, %s from %s: got %s (%s)" % (read, place, got, reason[:160])
         got, reason = ov_call("Bash", {"command": "git -C " + slash(tree) + "/hooks checkout -- ."}, cwd, config, "ovf-pin-git", 0)
         if got != "deny" or "other-checkout" not in reason:
             return False, "a git verb in the pin from %s: got %s (%s)" % (place, got, reason[:160])
