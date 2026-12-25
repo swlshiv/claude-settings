@@ -480,16 +480,18 @@ def _ticks_lock_stale(pid: int, ticks: int):
     if not sys.platform.startswith("linux"):
         return None
     try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
-            text = handle.read()
+        return _proc_start_ticks(pid) != ticks
     except (FileNotFoundError, ProcessLookupError):
         return True
-    except OSError:
+    except (OSError, ValueError, IndexError):
         return None
-    try:
-        return int(text.rsplit(")", 1)[1].split()[22 - 3]) != ticks  # fields after ')' start at field 3
-    except (ValueError, IndexError):
-        return None
+
+
+def _proc_start_ticks(pid: int) -> int:
+    """Field 22 of /proc/PID/stat: PID's start in clock ticks since boot. Raises where it cannot be read."""
+    with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
+        text = handle.read()
+    return int(text.rsplit(")", 1)[1].split()[22 - 3])  # fields after ')' start at field 3
 
 
 def stale_agent_lock_verdict(reason: str):
@@ -2062,6 +2064,72 @@ def print_dead_rooted_report(decisions, out=sys.stdout):
             "REAP" if d["action"] == "reap" else "KEEP", d["pid"], d["missing"], d["reason"]),
             file=out)
     print("  dead-rooted servers examined: %d" % len(decisions), file=out)
+
+
+# ------------------------------------------------------------------ orphans left in a deleted test folder
+#
+# A killed test run can leave a shell or a Python process that loops for ever in a folder since removed.
+
+
+def _start_identity(pid: int):
+    """A value that changes when PID is reused, or None when it cannot be read. Linux reads /proc, so no
+    process starts; elsewhere `git_reads._process_start_ms`."""
+    if sys.platform.startswith("linux"):
+        try:
+            return _proc_start_ticks(pid)
+        except (OSError, ValueError, IndexError):
+            return None
+    start = git_reads._process_start_ms(pid)
+    return None if start is git_reads.PROCESS_START_UNREADABLE else start
+
+
+def _folder_is_gone(path: str) -> bool:
+    """True only when PATH is proven missing; a read that fails for another reason is not proof."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def find_stray_test_processes():
+    """One dict {"pid", "start", "cwd"} per orphan of the current user whose working folder was under the
+    test temp root and is gone. Any read that cannot be made leaves the process out, so it is kept."""
+    root = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp")
+    if sys.platform == "darwin":
+        cwds = _all_cwds_macos() or []  # one `lsof` for every process
+    else:
+        cwds = [(pid, process_cwd(pid)) for pid in list_all_pids() or []]
+    found = []
+    for pid, cwd in cwds:
+        if not cwd or not _cwd_under_checkout(cwd, root) or not _folder_is_gone(cwd):
+            continue
+        start = _start_identity(pid)  # read first, so the two checks below are about this same process
+        if start is not None and is_orphan(pid) is True and is_current_user_process(pid) is True:
+            found.append({"pid": pid, "start": start, "cwd": cwd})
+    return found
+
+
+def stray_test_pass(confirm: bool):
+    """Prints, and with CONFIRM signals, each stray test process. Returns the ones signalled."""
+    print("")
+    print("== orphans in deleted test folders ==")
+    signalled = []
+    for d in find_stray_test_processes():
+        if not confirm:
+            print("  WOULD reap pid=%d %s" % (d["pid"], d["cwd"]))
+            continue
+        if _past_deadline() or _start_identity(d["pid"]) != d["start"]:  # a pid can be reused
+            continue
+        reap_listener(d)
+        if "error" in d:
+            print("  FAILED pid=%d %s (%s)" % (d["pid"], d["cwd"], d["error"]))
+        else:
+            print("  REAPED pid=%d %s" % (d["pid"], d["cwd"]))
+            signalled.append(d)
+    return signalled
 
 
 # ------------------------------------------------------------------ the simulator tier
@@ -5298,8 +5366,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
     session_end = getattr(args, "session_end", False)
     if not session_end and not _past_deadline():
         print_loose_processes_report(find_loose_processes())
+    reaped = reaped_listener_decisions(results) if args.confirm else []
     if args.confirm:
-        reaped = reaped_listener_decisions(results)
         for d in dead or []:
             if session_end and not _cwd_under_checkout(d["home"], roots[0]):
                 continue  # another repository's dead server waits for the daily job
@@ -5308,6 +5376,9 @@ def _sweep_roots(args, roots, restore_log_path, mode):
                     break  # the next run reaps it
                 reap_listener(d)
                 reaped.append(d)
+    if not session_end and not _past_deadline():  # machine-wide: the scheduled job and a person's run
+        reaped += stray_test_pass(args.confirm)
+    if args.confirm:
         print_grace_period_report(reaped)
     if not _past_deadline():
         print_sim_report(sim_tier(args.confirm), args.confirm)
