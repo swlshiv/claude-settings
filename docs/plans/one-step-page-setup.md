@@ -26,7 +26,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 ## Order of work (tests red first, `test-practices`)
 
-1. **Probe, on his Mac, read-only.** Waits on a command he runs there. Read the shared read App's Contents permission and repository selection. Read one private repo's file with its token. Done: 200, Contents read, selection "all". If not, he changes that App on GitHub once.
+1. **Probe, on his Mac, read-only.** Done (owner, 2026-12-24 19:48 CST). The shared read App lists all 18 of his repos. It read the contents of two private repos (HTTP 200). Its key file is PKCS#1 (`BEGIN RSA PRIVATE KEY`). The paste held no app id or installation id; both are still unread.
 2. **Worker** (`host/core.mjs`, `wrangler.toml`, `host/README.md`). Red in `core.test.mjs`:
    - an org repo in no list serves `/state`; another owner's address gets 400 with no GitHub call;
    - `/repos` with no key gets 401; an unmarked repo is absent; a partial reply gets 502;
@@ -35,7 +35,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Red: a marked repo gets its hosted address; an unfetched branch reads unknown; one git process per call, no file written.
 4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`, `turn_line`, `hooks/local_time.py`). Red: a hosted repo prints no "behind" line and no republish of the frozen page.
 5. **Page** (`page.html`, `tests/page.test.mjs`). Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
-6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs.
+6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret.
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.
 8. **Cloud mail.** Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
 9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, and no deploy, key or act by him was needed.
@@ -49,7 +49,7 @@ In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in
 - owner, 2026-12-24 19:44 CST: one key, pasted once per device, opens every repo's page (ruling `own-one-page-key-all-repos`, card 1386), and the page may hold the shared read-only App's key (ruling `own-page-holds-shared-read-key`, card 1387).
 - Open: one grant for step 10, the roll-out to all repos, future ones included, in place of one per repo. Recommend yes.
 - Open: q_max, outside the org. Its page needs a read App on `compassdc` and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
-- He runs two commands: step 1 (probe on his Mac) and step 6 (the App key as a secret). Nothing else waits on him.
+- He runs one command: step 6 (the App key converted and put in as a secret). Nothing else waits on him.
 
 ## Risks
 
