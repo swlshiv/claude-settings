@@ -518,6 +518,133 @@ class TouchedTests(tl.LaneFixture):
 
 
 
+    CHILD_WORKFLOW = ("name: checks\non: pull_request\njobs:\n  touched:\n    runs-on: ubuntu-latest\n    steps:\n"
+                      "      - uses: swlshiv/claude-settings/actions/touched-tests@stable\n        with:\n          profile: home\n")
+
+    def child_lane(self, test_tail, workflow=CHILD_WORKFLOW, test="tools/test_probe.py", on_main=None, also=None):
+        """A child repo: main has no .github/scripts/touched-tests.py, and its workflow names the REPLAY_PROFILES entry `home`. lane-h
+        edits `test`, a test of the named profile, which runs `test_tail` after it logs its run. on_main: more files of main.
+        also: more files lane-h edits."""
+        write = {".github/workflows/lane-touched-tests.yml": workflow} if workflow else {}
+        write.update(on_main or {})
+        self.push_tree_change("main", write=write, remove=[".github/scripts/touched-tests.py"])
+        self.push_commit("lane-h", {test: logged_test(self.touched_log, test, test_tail), **(also or {})})
+        self.use_ci_job(tl.PASSING, 0)
+
+    DROPPED = ["ios/AppTests/ProbeTests.swift", "web/sub dir/deep.test.js"]  # tests the profile `home` does not pick
+
+    def test_a_child_names_and_counts_each_edited_test_its_profile_does_not_pick(self):
+        self.child_lane("", also={path: "// a test\n" for path in self.DROPPED})
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)  # the scope: the picked test still ran
+        for path in self.DROPPED:
+            self.assertIn(path, text, "the edited test %s was dropped with no line: %s" % (path, text))
+        lines = tl.pass_lines(text)
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(pass_has_counts(lines[0], 1, 2), "the PASS line does not name 1 run and 2 skipped: " + lines[0])
+
+    def test_a_child_with_many_unpicked_tests_names_twelve_and_counts_them_all(self):
+        dropped = ["ios/AppTests/Probe%02dTests.swift" % n for n in range(1, 16)]
+        self.child_lane("", also={path: "// a test\n" for path in dropped})
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(len([path for path in dropped if path in text]), 12, "not 12 of the 15 dropped tests are named: " + text)
+        self.assertIn("and 3 more", text)
+        lines = tl.pass_lines(text)
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(pass_has_counts(lines[0], 1, 15), "the PASS line does not name 1 run and 15 skipped: " + lines[0])
+
+    MAIL_WORKFLOW = CHILD_WORKFLOW.replace("profile: home", "profile: mailaudit")
+    LOCKED = {"package.json": '{"name": "probe", "version": "1.0.0"}\n',
+              "package-lock.json": '{"name": "probe", "version": "1.0.0", "lockfileVersion": 3, "packages": {}}\n',
+              ".gitignore": "node_modules/\n"}
+    PRESENT = "if (!fs.existsSync('node_modules/probe/index.js')) throw new Error('the install is missing');\n"
+    # fails with no install, then as a check-ignore of a child's own test does when node_modules is a link: "beyond a symbolic link"
+    INSTALLED = (PRESENT +
+                 "const { execFileSync } = await import('node:child_process');\n"
+                 "execFileSync('git', ['check-ignore', '-q', 'node_modules/probe/index.js'], { stdio: 'inherit' });\n")
+
+    def npm_stub_on_path(self, body):
+        """An `npm` on PATH that runs the shell `body`. -> the patch that puts it on PATH."""
+        bindir = os.path.join(self.t, "npm-bin")
+        os.makedirs(bindir, exist_ok=True)
+        stub = os.path.join(bindir, "npm")
+        tm.put(stub, "#!/bin/sh\n" + body + "\n")
+        os.chmod(stub, 0o755)
+        return unittest.mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")})
+
+    def test_a_child_test_that_fails_on_a_linked_node_modules_passes_on_the_shared_install(self):
+        self.child_lane(self.INSTALLED, workflow=self.MAIL_WORKFLOW, test="test/probe.test.mjs", on_main=self.LOCKED)
+        with self.npm_stub_on_path("mkdir -p node_modules/probe && : > node_modules/probe/index.js"):
+            rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, "a child test that needs a real node_modules folder failed on the shared install: " + text)
+        self.assertEqual(len(self.ran("test/probe.test.mjs")), 1, text)
+
+    def test_a_mutation_report_profile_runs_its_test_on_a_node_modules_already_in_the_tree(self):
+        workflow = self.MAIL_WORKFLOW.replace("actions/touched-tests@", "actions/mutation-report@")
+        self.child_lane(self.PRESENT, workflow=workflow, test="test/probe.test.mjs",  # main tracks the folder: a real one in the tree
+                        on_main=dict(self.LOCKED, **{"node_modules/probe/index.js": "// installed\n", ".gitignore": "other/\n"}))
+        with self.npm_stub_on_path("echo 'no second install' >&2; exit 1"):
+            rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, "a mutation-report profile did not run its test on the tree's own install: " + text)
+        self.assertEqual(len(self.ran("test/probe.test.mjs")), 1, text)
+
+    def shared_run_stopped(self, outcome):
+        """mutate_shared.run_in_group, the shared path's child run, where the run of tools/test_probe.py ends as `outcome` does. A hang
+        is its real answer for one: no HANG line in the output, so the case needs no clock. -> the patch."""
+        import mutate_shared
+        real = mutate_shared.run_in_group
+
+        def run(command, *rest, **kwargs):
+            if any(str(a).endswith("test_probe.py") for a in command):
+                return outcome()
+            return real(command, *rest, **kwargs)
+        return unittest.mock.patch.object(mutate_shared, "run_in_group", run)
+
+    def test_a_hung_child_test_is_lifted_by_no_reason(self):
+        self.child_lane("")
+        with self.shared_run_stopped(lambda: (-9, "", True)):
+            rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests", "--lint-unknown-ok", "the box is slow")
+        self.assertIn("test_probe.py", text, "the hung test is not named: " + text)  # the scope: the patched run was reached
+        self.assertEqual(rc, 1, "--lint-unknown-ok lifted a hung child test: " + text)
+        self.assertRegex(text, r"(?i)hang", text)
+        self.assertEqual(tl.pass_lines(text), [], text)
+
+    def test_a_child_test_that_cannot_start_is_still_lifted_by_a_reason(self):  # control: green on the old code
+        self.child_lane("")
+
+        def cannot_start():
+            raise OSError("no such interpreter")
+        with self.shared_run_stopped(cannot_start):
+            rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests", "--lint-unknown-ok", "the box lacks it")
+        self.assertIn("test_probe.py", text, text)
+        self.assertEqual(rc, 0, text)
+
+    def test_a_child_with_no_selector_of_its_own_runs_its_edited_test_by_the_shared_one(self):
+        self.child_lane("")
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, "a child with no selector of its own did not pass its touched test (rc %r): %s" % (rc, text))
+        self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)
+        lines = tl.pass_lines(text)
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(pass_has_counts(lines[0], 1, 0), "the PASS line does not name 1 run and 0 skipped: " + lines[0])
+
+    def test_a_child_with_no_selector_of_its_own_fails_on_its_failing_edited_test(self):
+        self.child_lane("raise AssertionError('the child test fails')\n")
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 1, text)
+        self.assertTrue(any("FAIL" in line and "tools/test_probe.py" in line for line in text.splitlines()),
+                        "the refusal does not name the child's failing test: " + text)
+        self.assertIn("the child test fails", text)
+
+    def test_a_child_with_no_selector_and_no_profile_stays_unknown(self):  # control: green on the old code
+        self.child_lane("", workflow=None)
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 1, text)
+        self.assertRegex(text, r"(?i)unknown", text)
+        self.assertEqual(tl.pass_lines(text), [], text)
+
     def push_tree_change(self, branch, write=None, remove=()):
         """Push one commit on `branch`, made from origin/main: each path of `remove` deleted with git rm, each of `write` ({path: text}) written.
         -> the pushed sha."""

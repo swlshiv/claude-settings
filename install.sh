@@ -1529,6 +1529,50 @@ land_skills_dir() {
   land_tmp_close
   [ -n "$LANDED" ] && log "skills in $DEST_DIR:$LANDED"
 }
+# ---- ~/.claude/rules/windows-store-app.md : only where the store-style Claude app is installed --------------------
+# A local Windows run asks PowerShell for the app's package (decision install-sh-stays-off-windows). A result lands the
+# file, as land_dir lands one. No result, or a check that fails, lands nothing and removes nothing: an earlier copy
+# stays recorded in the manifest while main ships the file. A file or link of the person's at that name is left as it is.
+# Cost: one PowerShell start per Windows install run.
+land_app_warning() {
+  [ "$IS_WINDOWS" = 1 ] || return 0
+  aw=rules/windows-store-app.md
+  shipped "$aw" rules || return 0
+  aw_ps=""
+  for aw_c in powershell.exe powershell pwsh.exe pwsh; do
+    command -v "$aw_c" >/dev/null 2>&1 && { aw_ps=$aw_c; break; }
+  done
+  if [ -z "$aw_ps" ] || ! aw_out=$("$aw_ps" -NoProfile -NonInteractive -Command 'Get-AppxPackage -Name *Claude*' 2>/dev/null </dev/null); then
+    log "could not check for the store-style Claude app, so its warning is not added"
+    return 0
+  fi
+  [ -n "${aw_out//[[:space:]]/}" ] || return 0
+  aw_src="$SRC/$aw"; aw_dest="$CLAUDE_DIR/$aw"
+  # Ours: it holds or links to the source, or it still is what the last install recorded.
+  if [ -L "$aw_dest" ]; then
+    aw_to=$(readlink "$aw_dest")
+    case "$aw_to$NL$OLD_RECORD$NL" in "$aw_src$NL"*|*"$NL$aw${TAB}l$TAB$aw_to$NL"*) ;; *) aw_to="" ;; esac
+  elif [ -f "$aw_dest" ]; then
+    aw_to=$(sha256_of < "$aw_dest")
+    case "$(sha256_of < "$aw_src")$NL$OLD_RECORD$NL" in "$aw_to$NL"*|*"$NL$aw${TAB}f$TAB$aw_to$NL"*) ;; *) aw_to="" ;; esac
+  elif [ -e "$aw_dest" ]; then aw_to=""
+  else aw_to=absent; fi
+  if [ -z "$aw_to" ]; then
+    log "kept $aw_dest: it is yours, so the store-app warning is not added"
+    return 0
+  fi
+  probe_links
+  mkdir -p "${aw_dest%/*}" || { land_failed rules; return 0; }
+  land_tmp_open rules || log "could not make $CLAUDE_DIR/.land.cs-new/rules; a link into rules fails"
+  if land_link "$aw_src" "$aw_dest" rules ""; then
+    note_landed rules "${aw##*/}" "$aw_src"
+    log "rules in ${aw_dest%/*}: ${aw##*/}"
+  else
+    land_failed rules
+  fi
+  land_tmp_close
+}
+
 # ---- cloud: one generation per run (decision install-hooks-whole) ------------------------------------
 # A cloud run stages the whole shipped set, plus the generated settings.json, in one folder:
 # $CLAUDE_DIR/installs/<id>.tmp, renamed to installs/<id> when it is whole. Each landed file, each skill folder
@@ -1934,6 +1978,7 @@ if [ "$CLOUD" = 1 ] && [ "$GEN_ABORTED" = 0 ]; then
   fi
 fi
 if [ "$CLOUD" != 1 ]; then
+  land_app_warning
   retire_and_record
 elif [ "$GEN_OK" = 1 ]; then
   gen_note_all

@@ -34,6 +34,7 @@
     "merge": {"path": "merge"},
     "mods": {"path": "mods"},
     "output-styles": {"path": "output-styles", "capability": true},
+    "shipped-rules": {"path": "rules", "capability": true},
     "skills": {"path": "skills", "capability": true},
     "testing": {"path": "testing"},
     "tests-guard": {"path": "tests/guard"},
