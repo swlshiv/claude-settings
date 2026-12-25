@@ -1631,12 +1631,18 @@ def mcp_names_in_source(source):
 
 
 def guard_code_mcp_names():
-    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, and each one the send table and the publish list
+    build, mapped to the files that name it."""
     found = {}
     for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
         with open(path, encoding="utf-8") as f:
             for name in mcp_names_in_source(f.read()):
                 found.setdefault(name, set()).add(os.path.basename(path))
+    for owner, names in (("shared_names.py", shared_names_module().SESSION_SENDS),
+                         ("guard_pages.py", hooks_module("guard_pages").PAGE_TOOLS)):
+        for name in names:
+            if MCP_NAME.fullmatch(name):  # the built-in SendMessage is no MCP name
+                found.setdefault(name, set()).add(owner)
     return found
 
 
@@ -1651,13 +1657,13 @@ class GuardCodeNamesListed(unittest.TestCase):
     matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
 
     def test_every_mcp_name_in_guard_code_is_listed(self):
-        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of the send table.
         matchers = guard_matchers()
         self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
         found = guard_code_mcp_names()
         files = set().union(*found.values())
         self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
-        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        self.assertIn("shared_names.py", files, "the scan reads no MCP name from the shared send table")
         # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
         names = set(found) - {START_SESSION}
         for name in unlisted_mcp_names(names, matchers[0]):
