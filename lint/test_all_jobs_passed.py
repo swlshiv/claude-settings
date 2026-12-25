@@ -963,6 +963,12 @@ class SplitChild(unittest.TestCase):
                 text = split_child(rollup_if=ROLLUP_IF.replace("always() && ", term))
                 self.assertIn(term, text, "the case changes nothing in the rollup's if")
                 self.assert_refused(text, "all-jobs-passed if", "a rollup off when a needed job reads " + result)
+        for status in ("success()", "!cancelled()", "!failure()"):
+            with self.subTest(status=status):
+                term = "always() && %s && " % status
+                text = split_child(rollup_if=ROLLUP_IF.replace("always() && ", term))
+                self.assertIn(term, text, "the case changes nothing in the rollup's if")
+                self.assert_refused(text, "all-jobs-passed if", "a rollup that also reads " + status)
 
     def test_a_queued_or_ready_arm_that_also_reads_a_scope_output_is_refused(self):
         for label, arm in (("the merge_group arm", "github.event_name == 'merge_group'"),
