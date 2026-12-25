@@ -28,7 +28,7 @@ A branch stays `only-copy: <why>` when any of these holds:
 
 At most 50 branches are archived in one repository in one run (`ARCHIVE_BRANCH_CAP`), longest idle first; the report counts the rest and those the secret checks kept. The 24 hours and the 50 are lane picks. A secret that the checks miss goes to origin.
 
-Cost, per full run with the flag: one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads and three `git log` runs. For each archived branch: the push, its read-back and the cut. Measured once on one clone of 41 branches (2026-12-25): the scan took 75.8 s. The push time is unmeasured.
+Cost, per full run with the flag: at most one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads and at most three `git log` runs. For each archived branch: the push, its read-back and the cut. The time of the scan and of the push is unmeasured.
 
 Checked by `ArchiveOnlyCopyBranchTests` in `janitor/test_sweep.py`.
 

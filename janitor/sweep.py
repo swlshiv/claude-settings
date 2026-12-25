@@ -4367,7 +4367,7 @@ def archive_own_tree(where: str, entry: dict):
 # `for-each-ref`, one `rev-parse` and three `git log` runs; for each archived branch also the push and read-back of
 # `_push_archive` and the four starts of the cut. No file beyond the cut's tombstone and restore log line.
 
-ARCHIVE_BRANCH_CAP = 50  # branches archived in one repository in one run; the rest wait for the next run
+ARCHIVE_BRANCH_CAP = 50  # time-pinned-ok: a count of branches archived in one repository in one run, set by no outside system
 
 
 def _only_copy_keep(branch: str, why: str):
