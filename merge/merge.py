@@ -142,9 +142,9 @@
   merge --main-run SHA    one line, `main run <sha9>: <outcome>. <detail>`: the verdict on the push run of commit SHA (7 to 40 hex) on main, judged against the push run before it
                           (main_run_verdict). Outcomes: green; no verdict (a run that ran no suite); superseded (a push run cancelled before any job started, which a newer push run replaced, when that newest run is green: exit 0; any other state of the newest run is the line's outcome); carried (red with nothing new, or a red job skipped, marked `not re-run`);
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
-                          (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
-                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          (the new name red again on the re-run: names this run's commit and pull request, or each merge of a push that held several and none as the breaker); cleared or did not clear (the run is a revert of a red main);
+                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). Every run of the commit's push is judged and the worst outcome is the line's; a commit with no push run of its own, pushed with later merges, reads the oldest push that holds it. A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for each run of the push, one compare read for a commit with no push run of its own and one for a new break, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -2963,7 +2963,13 @@ base_verdict = _mr.base_verdict
 failing_names = _mr.failing_names
 red_line = _mr.red_line
 base_runs = _mr.base_runs
+RUN_WORST = _mr.RUN_WORST
+first_parent = _mr.first_parent
+covering_run = _mr.covering_run
+push_messages = _mr.push_messages
+push_merges = _mr.push_merges
 main_run_verdict = _mr.main_run_verdict
+main_run_covering = _mr.main_run_covering
 main_run_ignored = _mr.main_run_ignored
 main_run_judged = _mr.main_run_judged
 red_beside = _mr.red_beside
