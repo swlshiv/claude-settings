@@ -16,7 +16,7 @@ If `lease take` is refused or prompts, post it to the waiting page (skill `waiti
 ## Done-check
 
 The roadmap build (skill `roadmap`) exits 0, with no `stalled step` line, before each publish. This session holds the
-triage lease (`~/.claude/bin/lease show triage` names it).
+triage lease (`~/.claude/bin/lease show triage` names it). On a moved repo, the publish is the status commit of skill `roadmap`, "Publish the roadmap block".
 
 ## Report cap
 

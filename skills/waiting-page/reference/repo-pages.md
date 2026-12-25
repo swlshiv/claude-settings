@@ -47,6 +47,7 @@ unmeasured.
 
 The roadmap build makes the Status tab's data, the roadmap block. The page writer alone
 publishes the page file, so the repo has one page and one publisher. The skill roadmap publishes nothing.
+On a moved repo this section does not apply: the Status tab takes `waiting/status.json` instead (skill roadmap, "Publish the roadmap block").
 The Status tab shows three lists: work in progress, recently landed and open items.
 
 1. Build the roadmap block: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file>`

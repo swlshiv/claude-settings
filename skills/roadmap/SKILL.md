@@ -44,6 +44,13 @@ layout, so a checkout without it reads "empty".
 The page writer alone publishes the page (skill waiting-page, "Update the roadmap block").
 This skill never calls `Artifact` for a page.
 
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
+
+1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --status-json <scratch file>`.
+2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
+
+Neither step calls ArtifactData.
+
 ## Lane and grants
 
 Two step fields serve the guard, not the page:

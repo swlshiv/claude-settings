@@ -8,6 +8,8 @@ A page that is lost or moved to another org takes its items with it. So the writ
 `waiting-data-in-repo`). The copy lives on the repo's record branch, never on main. Main moves only by pull
 request. The record branch (`roadmap` by default, `~/.claude/lint/layout.py` `record_branch()`) takes a direct push.
 
+On a moved repo no export runs: the record branch already holds each store write, one commit per write.
+
 The writer runs this at each wake, as step 3 of "Keep the page on main's code", before any republish. A lane
 never runs it. There is one path: the record branch's own worktree. Never write the copy anywhere else.
 

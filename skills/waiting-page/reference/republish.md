@@ -2,6 +2,8 @@
 
 Read this when the writer republishes the page, rebuilds it from the repo, or merges a copy into a live page.
 
+On a moved repo this file does not apply: no page is republished, rebuilt or merged. Each store write is its own commit on the record branch (decision page-moves-off-claude-artifacts), and the Status tab takes `waiting/status.json` (skill roadmap, "Publish the roadmap block").
+
 ## Keep the page on main's code
 
 The writer runs this at each wake and before each republish. A lane never runs it. Every republish

@@ -15,7 +15,7 @@ A picture keeps its drawn colours in the page's dark theme.
 
 Each option gets its own mockup, drawn in that option's state. Two options never show the same picture with the same `focus`.
 The page refuses an item where they do, or where a `focus` finds nothing.
-The guard runs `check_designs.mjs` on the published page at each item write that carries a design, and refuses a write the page would refuse or draw as a strip (rule `page-item-design`, decision `page-item-design`). Republish the design first: the check reads the page you last published.
+The guard runs `check_designs.mjs` on a copy of the skill's `page.html` with the item's designs spliced in, at each item write that carries a design (the picture check of `store_write.py`). It refuses a write the page would refuse or draw as a strip (rule `page-item-design`, decision `page-item-design`). No republish comes first.
 
 1. Draw each option on the first device of the repo's app kind: the Duo folded for an iOS app, a
    phone width for a web app. Draw it at the width of the first device that
@@ -75,6 +75,7 @@ The guard runs `check_designs.mjs` on the published page at each item write that
    A republish replaces the whole page, so run this step in one session at a time. A second session
    that read the page earlier would overwrite the first one's mockups. A lane never does this step:
    triage does (see "Add an item").
+   On a moved repo, skip step 5. Push the design file to origin before the write: `store_write.py` checks the design's `commit` on origin (`design-commit`).
 
 The mockup leaves the page when its question closes and the page is next republished. The page
 holds 16 MB, so about 300 mockups of 50 KB fit. A frame cannot show another artifact.

@@ -22,6 +22,8 @@ The receiver of an answer is the roadmap step in its item's `home`, and the addr
 A rotation moves the writer role to a new session, and the page and its open asks must follow it.
 The steps are in project-ops `templates/operating-model.md`, "Rotation of standing sessions", steps 1 and 5. The new writer starts its doorbell as `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start. The old writer's doorbell ends with its session.
 
+On a moved repo the writer is whoever holds `lease/triage`. The new writer takes the lease, and no `meta/page` key is updated, because that doc is frozen there.
+
 ## Route an ask
 
 Several asks may share one `at`: route each on its own, never as one.
