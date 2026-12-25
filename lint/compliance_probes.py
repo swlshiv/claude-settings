@@ -207,16 +207,16 @@ lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, of
   lintSuites, or only listed steps that run no test or build (ci_heavy's read, a `make` target by its recipe; a listed
   command that cannot be read, with no test step beside it, is unknown); a tracked workflow or script that fetches a
   claude-settings file at a fixed 40-hex commit (a URL, a `ref:` or an env value; a `uses:` line is ci's); a readyChecks
-  name that no workflow step has. A pinned line whose comment, on it or directly above, says `pin` and at least three
-  more words is shown as `pinned on purpose` and is not an item. claude-settings and another
+  name that no workflow step has. A pinned line whose comment (on it, directly above it, or directly above its step) says
+  `pin` or `at a full commit sha`, in at least four words, is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
   (ui_files), it adds the row for the STE lint's gap on UI files, a known gap.
 strict: every group but scorecard and lag, and lint/find_copies.py, over one child in this process (decision
-  `strict-run`). strict does not run lag: each of its items is graded by another group or is a fact outside the child's
-  tree.
+  `strict-run`). strict does not count the `lag` group yet, and three of its items (no test on merge, readyChecks,
+  pinned commit) have no other reader, so read them in the start line or with `lag`.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -3458,7 +3458,7 @@ LAG_REF = re.compile(r"""^\s*(?:-\s+)?ref:\s*["']?""" + LAG_HEX)
 LAG_REPOSITORY = re.compile(r"""^\s*(?:-\s+)?repository:\s*["']?""" + LAG_SETTINGS + r"""["']?\s*$""", re.I)
 LAG_ASSIGNED = re.compile(r"""\b(\w+)\s*[:=]\s*["']?""" + LAG_HEX)
 LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.I)
-LAG_WHY = re.compile(r"\bpin(s|ned)?\b", re.I)
+LAG_WHY = re.compile(r"\bpin(s|ned)?\b|\bat a full commit sha\b", re.I)
 LAG_MAKE_VAR = re.compile(r"^(?:export[ \t]+)?(\w+)[ \t]*[?:]?=[ \t]*(.*?)[ \t]*$", re.M)
 
 
@@ -3511,9 +3511,33 @@ def lag_script_text(root, rel):
     return None if b"\0" in raw else raw.decode("utf-8", "replace")
 
 
+def lag_step_start(codes, at):
+    """The first line of the workflow or action step that holds line `at`, or None when no step holds it. Not
+    workflow_steps.step_blocks: that reads job blocks at one indent and keeps no line numbers."""
+    def indent(number):
+        return len(codes[number]) - len(codes[number].lstrip(" "))
+
+    def dash(number):
+        return codes[number].lstrip(" ").startswith("- ")
+
+    def parent(number):
+        for above in range(number - 1, -1, -1):
+            if codes[above] and (indent(above) < indent(number) or indent(above) == indent(number) and dash(number)
+                                 and not dash(above)):
+                return above
+        return None
+
+    while at is not None:
+        above = parent(at)
+        if dash(at) and above is not None and codes[above].strip() == "steps:":
+            return at
+        at = above
+    return None
+
+
 def lag_pins(root, files):
     """[(file, line number, True when its comment says why)] of each fetch of a claude-settings file at a fixed commit.
-    The comment is the line's own, with the comment-only lines directly above it."""
+    The comment is the line's own, with the comment-only lines directly above it and above the first line of its step."""
     found = []
     for rel in files:
         if not LAG_SCRIPT.search(rel) or LAG_NOT_SCRIPT.search(rel) or TEST_PATH.search(rel):
@@ -3534,10 +3558,15 @@ def lag_pins(root, files):
                 hits.add(at)
             hits.update(assigned[name] for name in LAG_BUILT.findall(code) if name in assigned)
         for at in sorted(hits):
-            comment, above = lines[at][1], at - 1
-            while above >= 0 and not codes[above] and lines[above][1]:
-                comment = lines[above][1] + " " + comment
-                above -= 1
+            parts = [lines[at][1]]
+            for start in {at, lag_step_start(codes, at)} - {None}:
+                block, above = [], start - 1
+                while above >= 0 and not codes[above] and lines[above][1]:
+                    block.insert(0, lines[above][1])
+                    above -= 1
+                parts = block + parts
+            # Without the markers, so that a phrase which wraps onto the next comment line still reads.
+            comment = " ".join(part.strip().lstrip("#/* ") for part in parts)
             found.append((rel, at + 1, bool(LAG_WHY.search(comment)) and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4))
     return found
 
