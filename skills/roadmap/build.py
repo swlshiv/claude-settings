@@ -24,7 +24,7 @@ the live page and alone publishes (skills/waiting-page/splice.py). This script p
 
 With --items-from <waiting folder> (the record branch's `waiting`, the store of a page that moved to the hosted page), the
 waiting page's items are read from items/<id>.json in place of the live file's `items`; a missing `lane` counts as null, and
-a missing `home` stays a bad row. It needs --live, which every reader of the items needs. It adds no git process and no network.
+a missing `home` stays a bad row. Without --live, which every reader of the items needs, it is refused (exit 2) and nothing is written. It adds no git process and no network.
 
 With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
 ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
@@ -1378,13 +1378,16 @@ def main(argv=None):
                     help="write the Status tab's data as canonical JSON to FILE; with no --out it writes only FILE")
     ap.add_argument("--items-from", metavar="FOLDER",
                     help="read the waiting page's items from the `waiting` folder of the record branch (items/<id>.json) in "
-                         "place of the live file's `items`; a missing `lane` reads as null; needs --live")
+                         "place of the live file's `items`; a missing `lane` reads as null; refused (exit 2) without --live")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
     if refusal:
         print("--status-json: %s, so nothing was written." % refusal, file=sys.stderr)
         raise SystemExit(1)
+    if args.items_from is not None and args.live is None:
+        print("--items-from needs --live, which every reader of the items needs, so nothing was written.", file=sys.stderr)
+        raise SystemExit(2)
     page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
