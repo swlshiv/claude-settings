@@ -18,6 +18,7 @@
     python3 lint/compliance_probes.py hookpaths <child root>
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
+    python3 lint/compliance_probes.py lag <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -198,10 +199,21 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
   with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
   graded. A `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
+lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, offline (roadmap step c-lag).
+  hooks/child_start.py prints it at session start. Items: the repo is not in docs/children.txt; no layout extras file, or
+  none with "rolled-out": true; an iOS or screen repo with no `kind` (a screen file under docs/, artifacts/, the
+  waiting-data folder or a test folder does not count); an iOS repo whose devices lack a Duo pose; no
+  .github/stamp.json, or no merge key in it; `merge.requiredChecks` "none" with a test file and neither readyChecks nor
+  lintSuites; a tracked workflow or script that fetches a claude-settings file at a fixed 40-hex commit (a URL, a `ref:`
+  or an env value; a `uses:` line is ci's); a readyChecks name that no workflow step has. A pinned line whose own comment
+  says `pin` and at least three more words is shown as `pinned on purpose` and is not an item. claude-settings and another
+  owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
+  file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
   (ui_files), it adds the row for the STE lint's gap on UI files, a known gap.
-strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
+strict: every group but scorecard and lag, and lint/find_copies.py, over one child in this process (decision
+  `strict-run`). lag is not counted yet, so strict neither runs nor prints it.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -244,6 +256,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import children  # noqa: E402  the one reader of the child list
 import layout  # noqa: E402  the one home of every kind's path
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
@@ -1306,10 +1319,15 @@ def ci_exemption(root, files):
     return form["sdk"].strip(), None
 
 
+def ios_sources(root, files):
+    """(the tracked Xcode projects, the XcodeGen specs for iOS): a repo with either has an iOS app."""
+    return ([f for f in files if PBXPROJ.search(f)],
+            [f for f in files if XCODEGEN.search(f) and re.search(r"\biOS\b", read(root, f) or "")])
+
+
 def probe_ios(root):
     files = tracked(root)
-    pbx = [f for f in files if PBXPROJ.search(f)]
-    specs = [f for f in files if XCODEGEN.search(f) and re.search(r"\biOS\b", read(root, f) or "")]
+    pbx, specs = ios_sources(root, files)
     if not pbx and not specs:
         return finish("ios", [], "n/a - no iOS app (no project.yml for iOS, no .xcodeproj)", 0)
     grades, lines = [], []
@@ -3423,10 +3441,206 @@ def probe_test_pick(root):
     return finish("test-pick", lines, "%s - %s (pick_check.py)" % (verdict, "skip-any: " + skips if skips else "no score"), code)
 
 
+# The `lag` group. A test file: a test path (TEST_PATH) with a code suffix, or a Swift or Go test by its name.
+LAG_CODE = re.compile(r"\.(py|[cm]?[jt]sx?|sh|ps1|rb|go|rs|cs|swift)$", re.I)
+LAG_NAMED_TEST = re.compile(r"Tests?\.swift$|_test\.(py|go)$")
+# The tracked files a pin is read in: workflows, actions, the Makefile, shell scripts and the script folders.
+LAG_SCRIPT = re.compile(r"^(\.github/|scripts/|tools/|bin/|Makefile$)|\.(sh|ps1)$|(^|/)action\.ya?ml$")
+LAG_NOT_SCRIPT = re.compile(r"\.(md|txt|json|toml|png|jpg)$", re.I)
+LAG_SETTINGS = "(?:%s)" % "|".join(re.escape(name) for name in children.SELVES)
+LAG_HEX = r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])"
+LAG_URL = re.compile(LAG_SETTINGS + r"""[^\s"']*?[/=@]""" + LAG_HEX, re.I)
+LAG_ENV = re.compile(r"""\b\w*(?:claude_settings|settings_(?:ref|sha|commit|pin))\w*\s*[:=]\s*["']?""" + LAG_HEX, re.I)
+LAG_REF = re.compile(r"""^\s*(?:-\s+)?ref:\s*["']?""" + LAG_HEX)
+LAG_REPOSITORY = re.compile(r"""^\s*(?:-\s+)?repository:\s*["']?""" + LAG_SETTINGS + r"""["']?\s*$""", re.I)
+LAG_ASSIGNED = re.compile(r"""\b(\w+)\s*[:=]\s*["']?""" + LAG_HEX)
+LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.I)
+LAG_WHY = re.compile(r"\bpin(s|ned)?\b", re.I)
+
+
+def lag_code_line(rel, line):
+    """(code, comment) of one line: `//` comments in a JavaScript file, else `#` comments, quoted text skipped."""
+    if re.search(r"\.[cm]?[jt]sx?$", rel):
+        quote = None
+        for at, ch in enumerate(line):
+            if quote:
+                quote = None if ch == quote else quote
+            elif ch in "\"'`":
+                quote = ch
+            elif line.startswith(("//", "/*"), at):
+                return line[:at], line[at:]
+        return ("", line) if line.lstrip().startswith("*") else (line, "")
+    code = (uncommented(line) or [""])[0]
+    return code, line[len(code):]
+
+
+def lag_with_block(codes, at):
+    """The lines around line `at` at its indent or deeper: the mapping that holds it."""
+    indent = len(codes[at]) - len(codes[at].lstrip(" -"))
+    block = []
+    for step in (-1, 1):
+        number = at + step
+        while 0 <= number < len(codes) and (not codes[number].strip()
+                                            or len(codes[number]) - len(codes[number].lstrip(" -")) >= indent):
+            block.append(codes[number])
+            number += step
+    return block
+
+
+def lag_pins(root, files):
+    """[(file, line number, True when its comment says why)] of each fetch of a claude-settings file at a fixed commit."""
+    found = []
+    for rel in files:
+        if not LAG_SCRIPT.search(rel) or LAG_NOT_SCRIPT.search(rel) or TEST_PATH.search(rel):
+            continue
+        text = read(root, rel)
+        if text is None:
+            if WORKFLOW.match(rel):
+                raise CannotRun("%s cannot be read as UTF-8" % rel)
+            continue  # a binary file in a script folder
+        if not re.search(LAG_HEX, text):
+            continue
+        lines = [lag_code_line(rel, line) for line in text.split("\n")]
+        codes = [code.rstrip() for code, _ in lines]
+        assigned = {found_.group(1): at for at, code in enumerate(codes) for found_ in [LAG_ASSIGNED.search(code)] if found_}
+        hits = set()
+        for at, code in enumerate(codes):
+            if re.match(r"\s*(-\s+)?uses:", code):
+                continue
+            if LAG_URL.search(code) or LAG_ENV.search(code):
+                hits.add(at)
+            elif LAG_REF.match(code) and any(LAG_REPOSITORY.match(line) for line in lag_with_block(codes, at)):
+                hits.add(at)
+            hits.update(assigned[name] for name in LAG_BUILT.findall(code) if name in assigned)
+        for at in sorted(hits):
+            comment = lines[at][1]
+            found.append((rel, at + 1, bool(LAG_WHY.search(comment)) and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4))
+    return found
+
+
+def lag_json(path, shown):
+    """The JSON object in the file at `path`, or None when there is no file. CannotRun when it cannot be read."""
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as err:  # ValueError: not UTF-8 or not JSON
+        raise CannotRun("%s cannot be read: %s" % (shown, one_line(err)))
+    if not isinstance(data, dict):
+        raise CannotRun("%s is not a JSON object" % shown)
+    return data
+
+
+def lag_missing_checks(root, files, names):
+    """The readyChecks `names` that no workflow step has: `<job>:<step>` names its job, a bare name is a step of any."""
+    from workflow_steps import step_value, workflow_parts
+    steps, unread = set(), None
+    for rel in files:
+        if not WORKFLOW.match(rel):
+            continue
+        try:
+            text = read(root, rel)
+            if text is None:
+                raise ValueError("not UTF-8")
+            flow = ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff"))))
+            for job, own, raw in workflow_parts(flow)[1]:
+                if not raw and any(line.startswith("    steps:") for line in own):
+                    raise ValueError("job %s: its steps are at an indent that is not read" % job)
+                for step in raw:
+                    name = ci_scalar(step_value(step, "name"))
+                    steps.update((name, "%s:%s" % (job, name)))
+        except ValueError as err:
+            unread = "%s cannot be read: %s" % (rel, one_line(err))
+    missing = [name for name in names if name not in steps]
+    if missing and unread:
+        raise CannotRun(unread)
+    return missing
+
+
+def lag_items(root):
+    """([item lines], [pinned-on-purpose lines]) of a child repo of the owner."""
+    files = tracked(root)
+    items, purposed = [], []
+
+    def item(name, why):
+        items.append("  %s: %s" % (name, why))
+
+    try:
+        listed = {name.casefold() for name, _ in children.parse(children.DEFAULT_FILE, children.read_lines(children.DEFAULT_FILE))}
+    except children.Refused as err:
+        raise CannotRun(str(err))
+    slug = layout.repo_name(root)
+    if slug not in listed:
+        item("children.txt", "%s is not in claude-settings docs/children.txt, so a cloud lane here cannot merge - add it "
+             "with lint/children.py add" % slug)
+    try:
+        where = layout.layout()["extras"]
+        extras = lag_json(os.path.join(root, *where.split("/")), where)
+        pbx, specs = ios_sources(root, files)
+        waiting = layout.path(root, "waiting-data").strip("/") + "/" if extras is not None else "waiting/"
+        screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES
+                   and not f.startswith(("docs/", "artifacts/", waiting)) and not TEST_PATH.search(f)]
+        if extras is None:
+            item("layout-extras.json", 'no %s, so tools read the legacy folders - add it with "rolled-out": true' % where)
+        elif extras.get(layout.ROLLED_OUT) is not True:
+            item("rolled-out mark", '%s has no "rolled-out": true, so tools read the legacy folders - add it' % where)
+        if pbx or specs or screens:
+            if not (extras or {}).get("kind"):
+                item("kind", 'an app or screen repo with no "kind" in %s - name "ios" or "web"' % where)
+            elif pbx or specs:
+                held = {device["id"] for device in layout.devices(root) or []}
+                if not {"iphone-duo-folded", "iphone-duo-unfolded"} <= held:
+                    item("Duo poses", "the devices of this iOS app lack a Duo pose - add iphone-duo-folded and "
+                         "iphone-duo-unfolded to %s" % where)
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    config = lag_json(os.path.join(root, *".github/stamp.json".split("/")), ".github/stamp.json")
+    merge = (config or {}).get("merge")
+    if merge is not None and not isinstance(merge, dict):
+        raise CannotRun(".github/stamp.json: merge is not an object")
+    if config is None:
+        item(".github/stamp.json", "not there - add it with a merge block")
+    elif not merge:
+        item(".github/stamp.json", "has no merge keys - add the merge block")
+    else:
+        ready, suites = merge.get("readyChecks"), merge.get("lintSuites")
+        for key, value in (("readyChecks", ready), ("lintSuites", suites)):
+            if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                raise CannotRun(".github/stamp.json: merge.%s is not a list of names" % key)
+        if (merge.get("requiredChecks") == "none" and not ready and not suites
+                and any(LAG_NAMED_TEST.search(f) or TEST_PATH.search(f) and LAG_CODE.search(f) for f in files)):
+            item("no test on merge", 'requiredChecks is "none" and there is no readyChecks or lintSuites, so a merge runs '
+                 "no test - list the test steps in merge.readyChecks")
+        for name in lag_missing_checks(root, files, ready or []):
+            item("readyChecks", "no workflow step is named '%s' - name a step that exists" % name)
+    for rel, number, why in lag_pins(root, files):
+        if why:
+            purposed.append("  pinned on purpose: %s:%d" % (rel, number))
+        else:
+            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why it is "
+                 "pinned in a comment on that line" % (rel, number))
+    return items, purposed
+
+
+def probe_lag(root):
+    slug = layout.repo_name(root)
+    if slug in {name.casefold() for name in children.SELVES}:
+        return finish("lag", [], "n/a - this is claude-settings", 0)
+    if slug is None:
+        raise CannotRun("no GitHub origin to read")
+    if not children.is_owners(slug):
+        return finish("lag", [], "n/a - not one of the owner's repos", 0)
+    items, purposed = lag_items(root)
+    if items:
+        return finish("lag", items + purposed, "out - %d item(s)" % len(items), 1)
+    return finish("lag", purposed, "in shape", 0)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
 
 
 def report_only(group, root):
@@ -3790,7 +4004,8 @@ def main_strict(argv):
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         for group in GROUPS:
-            if group != "scorecard":  # it reads stdin and writes the child's scorecard file
+            # scorecard reads stdin and writes the child's scorecard file; lag is not counted by strict yet.
+            if group not in ("scorecard", "lag"):
                 rows += strict_group(group, root)
         rows += strict_copies(root)
     finally:

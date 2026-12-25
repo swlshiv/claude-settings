@@ -104,8 +104,13 @@ def merge_repos(path=DEFAULT_FILE):
         names = [name.casefold() for name, _ in parse(path, read_lines(path))]
     except Exception:
         return floor
-    org = SETTINGS_ORG.casefold() + "/"
-    return floor | {name for name in names if name.startswith(org) or name in OWN_OUTSIDE_ORG}
+    return floor | {name for name in names if is_owners(name)}
+
+
+def is_owners(name):
+    """True when `name`, owner/name, is one of the owner's repos: of SETTINGS_ORG, or listed in OWN_OUTSIDE_ORG."""
+    name = name.casefold()
+    return name.startswith(SETTINGS_ORG.casefold() + "/") or name in {other.casefold() for other in OWN_OUTSIDE_ORG}
 
 
 class OneLineParser(argparse.ArgumentParser):
