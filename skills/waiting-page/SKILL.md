@@ -376,6 +376,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
      Write `recommended` only on a page that `stale_pages.py` reports current too: an older page reads only `pick` and shows no star for `recommended`.
      The page stars no option when `recommended` is not valid.
    - The page never preselects an answer. It draws the recommendation as a `Recommended:` line above the options (the option's letter and label, then `why`, printed once there), stars the recommended option, and shows the `Waiting on` and `Departs from` lines behind the card's Details. Nothing is sent unless the owner presses; a tap on the line picks nothing. A `multi` item's `recommended` is a list; a tap on its star ticks the list.
+   - After you write many cards from `batch-*.json` files, fetch `items` with `ArtifactData list` and run `export_page.py --check --fetched DIR --batches BATCH_DIR`. It names each card the page lacks.
 3. Once the item exists, name it in the reply in one line, with the page URL for an open item only
    (a closed item is not on the page). Open no question box (`questions-go-to-owner`).
 4. Keep working on what does not depend on the answer.
