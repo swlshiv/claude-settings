@@ -1497,8 +1497,9 @@ def ovf_chain_check():
 # Shell writes the frozen rule reads for the named paths with no override, `C` being the config folder.
 OVF_FORMS = (
     "cd C/hooks && echo x > x.py", "cd C && echo x > settings.json", "cd C/state/override && echo x > z.json",
-    "cp /tmp/s.json C", "cp -r /tmp/n/. C/hooks/", "cp /tmp/n/a.py C/hooks", "mv C/hooks /tmp/h", "rm -rf C/janitor",
-    "cp -r /tmp/n C/state", "touch C/hooks/x.py", "rsync /tmp/a.py C/hooks/a.py", "dd if=/tmp/a of=C/settings.json",
+    "cp /tmp/n/settings.json C", "cp -r /tmp/n/. C/hooks/", "cp /tmp/n/a.py C/hooks", "mv C/hooks /tmp/h", "rm -rf C/janitor",
+    "cp -r /tmp/n C/state", "cp -r /tmp/n/. C", "cp -r /tmp/n/hooks C/", "find C/hooks -name '*.py' -delete",
+    "cp -t C/hooks /tmp/a.py", "cd C && install -m 644 /tmp/x settings.json", "mv C /tmp/old", "touch C/hooks/x.py", "rsync /tmp/a.py C/hooks/a.py", "dd if=/tmp/a of=C/settings.json",
     "python3 -c \"open('C/settings.json','w').write('x')\"", "dd if=/tmp/a of=/tmp/b; dd if=/tmp/a of=C/settings.json",
     "cd C && python3 - <<'EOF'\nopen('settings.json','w')\nEOF",
     "python3 -c \"import shutil; shutil.rmtree('C/hooks')\"",
@@ -1509,13 +1510,17 @@ OVF_READS = ("cat C/settings.json", "cp C/settings.json /tmp/s.json", "cp -r C/h
              "cd C && cp settings.json /tmp/x", "cd C/hooks && cp guard.py /tmp/x", "cd C && cp -r projects /tmp/p",
              "python3 -c \"open('settings.json','w').write('1')\" && cd C && ls",
              "python3 - <<'EOF' && cd C/hooks && ls\nopen('out.txt','w')\nEOF", "dd if=/tmp/a of=big.img && cd C/hooks && ls",
+             "cp /tmp/a C/", "mv /tmp/x.json C/", "chmod 700 C", "cp -r /tmp/plugin C/", "ln -s C/hooks /tmp/h",
+             "find C/hooks -name '*.py' -exec cp {} /tmp/ \\;", "d=$(mktemp -d); cd C && cp settings.json $d/",
+             "cd C/hooks && ls > \"$OUT\"", "cd C && ls hooks > hooks.txt", "cd C && cat settings.json > settings.json.bak",
+             "cd C && install -m 644 settings.json /tmp/x", "cd C && install -t /tmp settings.json",
              "echo 'never run: dd if=/dev/zero of=C/settings.json'", "cd C && python3 -c \"open('/tmp/x','w').write(open('settings.json').read())\"", "grep -rn install C/hooks", "cd C/hooks && python3 x.py > /tmp/out", "cp /tmp/a C/projects/a",
              "python3 -c \"print('echo x > C/settings.json')\"")
 # Spellings that reach a grant store, or that the shell still expands: shut under a grant.
 OVF_SPELLINGS = (
     "echo x > C/state/overrid?/z.json", "cp /tmp/a C/state/o*/z.json", "echo x > C/state/{override,}/z.json",
     "echo x > C/state/$(echo override)/z.json", "echo x > C/state/$NOPE/z.json", "echo x > C/state/over\\ride/z.json",
-    "ln -s override C/state/x; echo y > C/state/x/z.json", "cp -r /tmp/n C/state", "cp /tmp/s C", "cp --link /tmp/n/a C/hooks/x.py", "cp --symbolic-link /tmp/n/a C/hooks/x.py",
+    "ln -s override C/state/x; echo y > C/state/x/z.json", "cp -r /tmp/n C/state", "cp /tmp/n/settings.json C", "cp /tmp/n/state C -r", "cp --link /tmp/n/a C/hooks/x.py", "cp --symbolic-link /tmp/n/a C/hooks/x.py",
     "cd C/state/override && echo x > z.json",
 )
 
@@ -1630,7 +1635,53 @@ def ovf_link_check():
         if got != "deny" or ("is a link" in reason) != (not rel.startswith("installs")):
             return False, "%s: got %s (%s); %s" % (rel, got, reason[:200], note)
     return ov_story([(rel, lambda rel=rel: ovf_write(config, session, rel, 20), "allow", "frozen-path")
-                     for rel in ("installs/a/hooks/guard.py", "installs/a/settings.json")], note)
+                     for rel in ("installs/a/hooks/guard.py", "installs/a/settings.json", "installs/a/hooks/new.py")] + [
+                         ("a cp into the live install's hooks", lambda: ovf_shell(
+                             config, session, "cp /tmp/a.py " + root + "/installs/a/hooks/", 30), "allow", "frozen-path")], note)
+
+
+def ovf_pin_check():
+    """The computer layout: the links and the rules file lead into the live pin, `<clone>-live`. An Edit of an installed file
+    there is refused by frozen-path, not by pointer-edit, and one bare `override` lets the next one through. A file of the pin
+    that no installed name leads to stays shut."""
+    config, clone = ov_config("frozen-pin"), os.path.join(ROOT, "ovf_pin", "settings-clone")
+    tree = clone + "-live-0123456789ab"
+    files = {"hooks/guard.py": "x\n", "lint/layout.py": "x\n", "agents/builder.md": "x\n", "janitor/sweep.py": "x\n",
+             "bin/merge": "x\n", "CLAUDE.md": "x\n", "merge/install_from_main.sh": "x\n"}
+    if not os.path.isdir(clone):
+        make_repo(clone, files)
+        make_repo(tree, files)
+    try:
+        os.symlink(tree, clone + "-live")
+        for rel in files:
+            if rel.split("/")[0] in ("hooks", "lint", "agents", "janitor", "bin"):
+                os.makedirs(os.path.dirname(os.path.join(config, rel)), exist_ok=True)
+                os.symlink(os.path.join(clone + "-live", rel), os.path.join(config, rel))
+    except OSError:
+        return True, "no symlink on this machine, so the install copies its files"
+    write(os.path.join(config, "CLAUDE.md"), "@" + slash(clone) + "-live/CLAUDE.md\n")
+    write(os.path.join(config, "settings.json"), "{}")
+
+    def edit(session, path, seconds):
+        return ov_call("Edit", {"file_path": path, "old_string": "x", "new_string": "y"}, NOGIT, config, session, seconds)
+    for number, rel in enumerate(("hooks/guard.py", "lint/layout.py", "agents/builder.md", "janitor/sweep.py")):
+        session = "ovf-pin-%d" % number
+        target = slash(clone) + "-live/" + rel
+        got, reason = edit(session, slash(config) + "/" + rel, 0)
+        if got != "deny" or "frozen-path" not in reason or "is a link" not in reason:
+            return False, "the link %s: got %s (%s)" % (rel, got, reason[:160])
+        ov_restamp(config, 0)
+        note = ov_type(config, session, "override", 10)
+        ok, why = ov_story([("the file %s points at" % rel, lambda: edit(session, target, 20), "allow", "frozen-path"),
+                            ("the same file again", lambda: edit(session, target, 30), "deny", "frozen-path")], note)
+        if not ok:
+            return False, why
+    note = ov_type(config, "ovf-pin-shut", OVF_TIMED)
+    for rel in ("bin/merge", "CLAUDE.md"):
+        got, reason = edit("ovf-pin-shut", slash(clone) + "-live/" + rel, 10)
+        if got != "deny":
+            return False, "%s of the pin: got %s (%s); %s" % (rel, got, reason[:160], note)
+    return True, "four linked files opened once each, two others stayed shut"
 
 
 def ovf_later_rule_check():
@@ -1651,6 +1702,7 @@ for _check in (
     ("override: a frozen-path grant opens no spelling that can reach a grant store", ovf_spelling_check),
     ("override: a frozen-path grant never moves the agent model cap", ovf_cap_check),
     ("override: a frozen-path grant opens the file an installed link points at", ovf_link_check),
+    ("override: in the computer layout an override opens an installed file of the live pin, once", ovf_pin_check),
 ):
     LOG_CHECKS_EXTRA.append(_check)
 

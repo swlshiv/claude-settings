@@ -3,6 +3,7 @@
 guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
+import itertools
 import os
 import re
 import shlex
@@ -249,12 +250,14 @@ def _live_roots():
 def _opened_link_target(resolved: str) -> bool:
     """True when `resolved` is the file that an opened installed path links to. The install links each file, and the edit
     tools refuse a link, so an edit names the target. The target's own folder gives the relative path, and the
-    installed name at that path must lead back to the same file."""
+    installed name at that path must lead back to the same file, or be absent, as for a new file."""
     config = guard_core.config_dir()
     for root in _live_roots():
         if resolved.startswith(root + os.sep):
             rel = resolved[len(root) + 1:]
-            if _override_opens(rel) and os.path.normcase(os.path.realpath(os.path.join(config, rel))) == resolved:
+            installed = os.path.join(config, rel)
+            if _override_opens(rel) and (os.path.normcase(os.path.realpath(installed)) == resolved
+                                         or not os.path.lexists(installed)):
                 return True
     return False
 
@@ -274,7 +277,9 @@ def is_never_opened(path: str, cwd: str) -> bool:
             parts = tuple(rel.lower().split(os.sep)) if rel else ()
             if any(parts[:len(store)] == store for store in GRANT_STORES):
                 return True
-        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved))
+        folder = _opened_folder(path, cwd)
+        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved)
+                    or folder and folder != os.path.normcase("state"))
     except Exception:
         return True
 
@@ -303,6 +308,60 @@ def _opened_folder(path: str, cwd: str):
 _MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:\bcp\b[^\n;|&]*\s(?:-[A-Za-z]*[ls]|--l|--sy))", re.IGNORECASE)
 
 
+_COPIES = ("cp", "mv", "rsync", "install")
+_REMOVES = ("rm", "rmdir", "shred", "mv")
+_FIND_REMOVES = ("rm", "rmdir", "shred", "mv", "truncate", "sed", "perl", "tee")
+
+
+def _folder_write(verb: str, words, where: str, named, shut_folder) -> str:
+    """The word of one command that writes the frozen files of a folder, or a frozen file by its place as the destination,
+    else ''. `words` follow the command name `verb`. `named(path, where)` tells a frozen file, and `shut_folder(rel)`
+    whether a write into the opened folder `rel` counts. A copy out of a folder, a listing and a `chmod` of it write none of
+    its files."""
+    if verb == "dd":
+        return next((word[3:] for word in words if word.startswith("of=") and named(word[3:], where)), "")
+    if verb == "find":
+        runs = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-exec", "-execdir", "-ok", "-okdir")]
+        if "-delete" not in words and not any(basename(run) in _FIND_REMOVES for run in runs):
+            return ""
+        walked = itertools.takewhile(lambda word: not word.startswith("-"), words)
+        return next((word for word in walked if _folder_counts(word, where, shut_folder)), "")
+    if verb not in _COPIES + _REMOVES:
+        return ""
+    operands, dest = [], None
+    rest = iter(words)
+    for word in rest:
+        if verb != "rsync" and word in ("-t", "--target-directory"):
+            dest = next(rest, None)
+        elif word.startswith("--target-directory="):
+            dest = word.split("=", 1)[1]
+        elif verb == "install" and word in ("-m", "-o", "-g", "--mode", "--owner", "--group"):
+            next(rest, None)
+        elif not word.startswith("-"):
+            operands.append(word)
+    if verb in _COPIES and dest is None and len(operands) > 1:
+        dest = operands.pop()
+    if verb in _REMOVES:
+        for word in operands:
+            if _folder_counts(word, where, shut_folder):
+                return word
+    if verb not in _COPIES or dest is None or dest.startswith(("$", "`")):
+        return ""
+    rel = _opened_folder(dest, where)
+    if rel is None:
+        return dest if named(dest, where) else ""
+    # Into the config folder itself, only a source of an opened name lands on one. `dir/.` and `dir/*` may hold any name.
+    opened = OVERRIDE_OPENS_FILES + OVERRIDE_OPENS_DIRS
+    lands = bool(rel) or verb == "rsync" and any(word.endswith("/") for word in operands) or any(
+        os.path.normcase(basename(word.rstrip("/\\"))) in opened + (".", "*") for word in operands)
+    return dest if lands and shut_folder(rel) else ""
+
+
+def _folder_counts(path: str, where: str, shut_folder) -> bool:
+    rel = _opened_folder(path, where)
+    return rel is not None and shut_folder(rel)
+
+
 def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
     """The frozen path a shell command writes, else ''. With `never_opened`, only a path no override opens.
 
@@ -324,21 +383,30 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
     if hit:
         return hit
 
-    def named(path, where):
-        if not _unquoted(path):
-            return False   # the empty word that stands for a `cp` source or a script, never a path
+    def shut_folder(rel):
+        return not never_opened or makes_link or rel in ("", os.path.normcase("state"))
+
+    def named(path, where, verb=""):
+        # `_folder_write` reads a copy: its sources are only read. The empty word stands for a `cp` source or a script.
+        # A path that starts at an unread variable may be anywhere.
+        path = _unquoted(path)
+        if verb in ("cp", "install") or not path or path.startswith(("$", "`")):
+            return False
         try:
-            folder = _opened_folder(path, where)
-            if folder is not None:
-                return not never_opened or makes_link or folder in ("", os.path.normcase("state"))
             rel = _config_rel(_literal_resolved(path, where))
         except Exception:
             return False
         if rel and _override_opens(rel):
             return predicate(path, where)
         return is_frozen(path, where) and _opened_link_target(_resolved(path, where)) and predicate(path, where)
+
+    def in_script(path, where):   # a script's `rmtree` or copy names a folder, with no command to read
+        try:
+            return bool(_opened_folder(path, where)) and _folder_counts(path, where, shut_folder) or named(path, where)
+        except Exception:
+            return False
     hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,
-                           script_data=True, protected=True)
+                           predicate_command=True, script_data=True, protected=True)
     if hit:
         return hit
     try:
@@ -347,14 +415,14 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
         for number, segment in enumerate(segments):
             tokens = segment_tokens(segment)
             index = resolve_command(tokens) if tokens else None
-            if index is not None and basename(tokens[index]) == "dd":
+            if index is not None:
                 where = dir_before_segment(segments, number, cwd, ends) or cwd
-                for word in tokens[index + 1:]:
-                    if word.startswith("of=") and named(word[3:], where):
-                        return word[3:]
+                hit = _folder_write(basename(tokens[index]), [str(word) for word in tokens[index + 1:]], where, named, shut_folder)
+                if hit:
+                    return hit
         for kind, script, where in interpreter_scripts(raw, cwd, follow_cd=True):
-            hit = (_py_hit(script, where, named, protected=True) if kind == "py"
-                   else _js_hit(_js_with_home(script), where, named))
+            hit = (_py_hit(script, where, in_script, protected=True) if kind == "py"
+                   else _js_hit(_js_with_home(script), where, in_script))
             if hit:
                 return hit
     except Exception:
@@ -473,7 +541,8 @@ def writes_to(path: str, cmd: str, command=None, words=(), protected: bool = Fal
     `protected` also reads the forms only the protected-path rule counts (decision protected-path).
     """
     target = re.escape(path)
-    if re.search(r"\d?>>?\s*['\"]?" + target, cmd):
+    # With `protected`, `> settings.json.bak` writes another file than `settings.json`.
+    if re.search(r"\d?>>?\s*['\"]?" + target + (r"(?![\w.~-])" if protected else ""), cmd):
         return True
     # `command` is the segment's resolved command name, given by a caller that reads a mutating
     # word only in command position (`grep -n install tests/x.py` reads, never writes).

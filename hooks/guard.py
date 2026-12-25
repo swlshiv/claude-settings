@@ -72,7 +72,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        missing pointer and the read tools pass. A shell write is not judged. The
                        reason names the EnterWorktree tool. An override lifts a direct pointer path. A
                        config-dir spelling of a pointer file is frozen (never_lifted calls is_frozen
-                       per target), so no override lifts it, as with frozen-path. It spawns no git.
+                       per target), so no override lifts it. A file of the installed names an override opens is left
+                       to frozen-path, whose refusal the owner's override lifts. It spawns no git.
   silent-write         deny. A git write whose own trace is silenced, by a null redirect, by
                        git's `-q`, or by a pipe stage after the write that drops lines: `grep`,
                        `egrep` or `fgrep` with an invert flag (`-v`, a short cluster holding `v`,
@@ -2351,8 +2352,10 @@ def judge(payload) -> None:
         refuse(tool, "deny", "session-home", SESSION_HOME_REASON, session_hit)
     # 0, pointer-edit. A write into the pointer checkout's own files is live for every session. An override lifts it
     # when the target is a direct pointer path. never_lifted calls is_frozen per target, so a config-dir spelling of a
-    # pointer file is not liftable, as with frozen-path.
-    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""
+    # pointer file is not liftable. On a computer the install's links lead into the pointer checkout, the live pin. A file
+    # there that the owner's override opens is left to frozen-path, which refuses it and takes the override.
+    pointer_hit = pointer_edit_hit([target for target in write_targets(tool_input)
+                                    if not is_frozen(target, cwd) or is_never_opened(target, cwd)], cwd) if tool in WRITE_TOOLS else ""
     if pointer_hit:
         refuse(tool, "deny", "pointer-edit", POINTER_EDIT_REASON, "write target in the pointer checkout: " + pointer_hit)
 

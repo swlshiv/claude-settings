@@ -147,10 +147,13 @@ Owner, 2026-12-24 16:40 CST, typed in chat, above the list of seven `Edit(~/.cla
 
 Owner, 2026-12-24 17:14 CST, on the draft pull request of this change: "yes ull be granted for any pr here". The session reads "here" as this session.
 
+Owner, 2026-12-24 19:29 CST, on landing a version that opened four of the seven on his computer to shell writes only: "do the whole fix first".
+
 - Opened: `settings.json`, `CLAUDE.md`, `hooks/`, `lint/`, `agents/`, `janitor/` and `state/` in the config folder (`OVERRIDE_OPENS_FILES`, `OVERRIDE_OPENS_DIRS` in `hooks/guard_frozen.py`). Every other frozen path stays shut.
 - How: the guard refuses the write with `frozen-path`. He types `override`, which binds to that refusal and lifts the next one, once. `override frozen-path 15m` lifts each one until it ends.
-- Links: the install links each file, and the edit tools refuse a link. So the link stays refused, with a hint, and spends no grant. The file it points at opens (`is_opened_link`, `_opened_link_target`).
-- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard now reads more write forms for these names (`frozen_write_hit`): a relative path after a `cd`, a folder as the target, `touch`, `rsync`, `dd of=`, and an inline python or node script, with a path that it names in full or from a direct `expanduser`, `Path.home()` or `homedir()` call.
+- Links: the install links each file, and the edit tools refuse a link. So the link stays refused, with a hint, and spends no grant. The file it points at opens (`is_opened_link`, `_opened_link_target`), in a cloud install and in the live pin of a computer. The `pointer-edit` rule leaves those files to `frozen-path`.
+- How long an edit lasts: the next install replaces a cloud install's files. On a computer, an edit in the live pin stops the install from moving the pin until the change is committed or discarded there (`move_pin` in `merge/install_from_main.sh`). So an override fits a quick repair, and a lasting change goes through a pull request.
+- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard now reads more write forms for these names (`frozen_write_hit`): a relative path after a `cd`, a folder as the target of a copy or a removal, `touch`, `rsync`, `dd of=`, and an inline python or node script, with a path that it names in full or from a direct `expanduser`, `Path.home()` or `homedir()` call.
 - Known gap (note `frozen-write-by-script-file`): a write the scan cannot see passes, such as one by a script file or a path built at run time. No deny entry stands behind it now.
 - Agent model cap: an edit of `settings.json` that leaves another cap value stays refused (`cap_moves`). One that keeps the value opens. A shell write of that file stays refused too, because the guard does not see its result.
 - Session's picks, not his words:
