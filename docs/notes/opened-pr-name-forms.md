@@ -1,1 +1,0 @@
-- opened-pr-name-forms: reread_check._names_opened does not read "owner/repo #5", "#5 in owner/repo" or a URL with no https as naming the PR. Stop refuses once and prints the form to write (#4837 review, F6). Seen: 2026-12-19 x1
