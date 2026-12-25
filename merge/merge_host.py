@@ -42,7 +42,7 @@ class Host:
     merged_at = None  # the pull request's merged_at, set by merge from its read after the PUT; None when that read did not show this head merged
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
-    resend_check = None  # set by merge around its PUT: runs after each rate wait, and False stops the resend (retry_net)
+    resend_check = None  # set by merge around its PUT: runs before each resend of a write, never of a GET, and False stops it (retry_net)
 
     def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False, instead=None):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
@@ -68,7 +68,7 @@ class Host:
             if instead and _m.is_net(raw[1], body) and _m.RATE_LIMIT.search(body) and instead():
                 left.append(True)
             return app_refused() or bool(left)
-        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, final, self.resend_check)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, final, None if _m.net_method(args) == "GET" else self.resend_check)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
@@ -1585,15 +1585,16 @@ class Host:
             return None, why
         refused_late = []
 
-        def unchanged():  # after a rate wait of the PUT, which can last 900 s: read the pull request again before the resend
-            self.resend_check = None  # the read has rate waits of its own, which resend the read
-            try:
-                p = self.pr(n)
-            finally:
-                self.resend_check = unchanged
+        def unchanged():  # before a resend of the PUT, after a wait that can last 900 s: read the pull request again
+            p = self.pr(n)
+            if p["state"] == "MERGED":
+                return False  # no resend: the read after the call reports the merge
+            if p["state"] != "OPEN":
+                refused_late[:] = [f"#{n} is closed, and was not merged {_m.REFUSED_CITE}. No further merge call was sent."]
+                return False
             moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}. No further merge call was sent."
             refused_late[:] = filter(None, [refusal(p) or moved])
-            return p["state"] == "OPEN" and not refused_late
+            return not refused_late
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
             try:
@@ -1615,7 +1616,7 @@ class Host:
         finally:
             self.resend_check = None
         if refused_late:
-            return None, refused_late[0]  # every PUT sent was refused by the rate limit, so none landed
+            return None, refused_late[0]  # no PUT sent has landed: a rate limit refuses it, and after a network error merged_at_sha read it as not landed
         try:
             c2, view = self.api(f"pulls/{n}", memo=False)
             d = _m.json.loads(view) if not c2 else None

@@ -88,7 +88,7 @@ def retry_net(call, pause, retries=_m.NET_RETRIES, what="the call", now=_m.time.
     (a resend is harmless by design, said in a comment at the call). A rate limit refused the call before it ran, so any method retries it.
     Any other write may have landed, so `landed()` is asked first (decision standing-merge-grant: check, then retry): True returns (0, "", retries) with no resend,
     False resends, and None (the check could not tell) stops with the failed reply. A write with no `landed` is sent once.
-    `resend()` runs after each rate wait: False stops with the failed reply in place of the resend, since what the call relies on changed during the wait.
+    `resend()` runs after each wait, before the resend: False stops with the failed reply in place of the resend, since what the call relies on may have changed during the wait.
     `before_wait(wait)` runs before each rate wait. It extends the merge lock past the wait, or raises NetStop: then the call stops in place of the wait."""
     n = 0
     while True:
@@ -104,17 +104,17 @@ def retry_net(call, pause, retries=_m.NET_RETRIES, what="the call", now=_m.time.
             if did:
                 return 0, "", n
         n += 1
-        if not rate:
+        if rate:
+            wait = rate_wait(headers, n, now())
+            if before_wait:
+                try:
+                    before_wait(wait)
+                except _m.NetStop as e:
+                    raise _m.NetStop(f"{what} hit a GitHub rate limit, and the wait of {wait} s needs the merge lock extended first {_m.LOCK_CITE}. {e}\n{out}") from None
+            _m.say(f"merge: {what} hit a GitHub rate limit; waiting {wait} s, then retry {n} of {retries}.")
+            pause(wait)
+        else:
             pause(_m.NET_PAUSE)
-            continue
-        wait = rate_wait(headers, n, now())
-        if before_wait:
-            try:
-                before_wait(wait)
-            except _m.NetStop as e:
-                raise _m.NetStop(f"{what} hit a GitHub rate limit, and the wait of {wait} s needs the merge lock extended first {_m.LOCK_CITE}. {e}\n{out}") from None
-        _m.say(f"merge: {what} hit a GitHub rate limit; waiting {wait} s, then retry {n} of {retries}.")
-        pause(wait)
         if resend and not resend():
             return c, out, n - 1
 
