@@ -174,7 +174,7 @@ MUTATIONS = [
      'sweep',
      '"the index holds an unmerged path"',
      '""',
-     'test_an_unmerged_path_keeps_the_tree_as_dirty'),
+     'test_an_unmerged_path_is_archived_with_its_merge_parent_then_removed'),
     ('failed read not named: git status',
      'sweep',
      '"git status could not be read"',
