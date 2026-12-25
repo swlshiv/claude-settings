@@ -33,6 +33,11 @@ import _nowindow  # noqa: E402  the hang stop's exit code and its HANG line (hoo
 import workflow_steps as ws  # noqa: E402  the one home of the step parser
 
 RUN_FOLDER = _test_temp.run_folder()
+# The limit of git's silence stop, in bytes a second (decision hang-stop). 1: what the files carry where the constant is absent.
+LOW_SPEED_LIMIT = getattr(_nowindow, "LOW_SPEED_LIMIT", 1)
+# The files a child repo copies the two lines from, and how many times each holds the pair.
+STOP_COPIES = {"skills/ios-apps/templates/.github/workflows/ios.yml.tmpl": 1, "actions/stamp/README.md": 1,
+               "skills/ci-hygiene/snippets.md": 2}
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 ACTIONS = os.path.join(ROOT, "actions")
 WRAPPER = "bin/hang-shell"
@@ -285,10 +290,12 @@ class HangShellWiring(unittest.TestCase):
 
 
     def test_every_workflow_that_checks_out_stops_a_silent_git_transfer(self):
-        # A `uses:` step has no hang shell, so git's own stop ends a stalled checkout fetch: 1 byte, and the hang stop's one number.
+        # A `uses:` step has no hang shell, so git's own stop ends a stalled checkout fetch: the one limit, and the hang stop's one number.
+        self.assertEqual(LOW_SPEED_LIMIT, 10, "the limit of the silence stop is %d byte(s) a second: a stuck server's keepalives are 1 byte "
+                         "a second, so git ends it only by luck" % LOW_SPEED_LIMIT)
         names = [name for name, text in self.texts.items() if re.search(r"^[ \t-]*uses:[ \t]*[\"']?actions/checkout@", text, re.M)]
         self.assertIn("checks.yml", names, "the scan found no checkout in checks.yml, so it proves nothing")
-        want = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": str(_nowindow.HANG_SECONDS_DEFAULT)}
+        want = {"GIT_HTTP_LOW_SPEED_LIMIT": str(LOW_SPEED_LIMIT), "GIT_HTTP_LOW_SPEED_TIME": str(_nowindow.HANG_SECONDS_DEFAULT)}
         for name in names:
             with self.subTest(workflow=name):
                 text = self.texts[name]
@@ -298,31 +305,81 @@ class HangShellWiring(unittest.TestCase):
                 self.assertEqual(top, want, "%s uses actions/checkout and its top-level env holds %r, not git's silence stop %r" % (name, top, want))
                 for key, value in re.findall(r"^[ \t]+(GIT_HTTP_LOW_SPEED_\w+)[ \t]*:(.*)$", text, re.M):
                     self.assertEqual(ws.drop_comment(value).strip().strip("'\""), want.get(key), "%s sets %s again, to another value" % (name, key))
+        for path, times in STOP_COPIES.items():
+            with self.subTest(copy=path):
+                found = [(key, ws.drop_comment(value).strip().strip("'\""))
+                         for key, value in re.findall(r"^[ \t]+(GIT_HTTP_LOW_SPEED_\w+)[ \t]*:(.*)$", read(path), re.M)]
+                self.assertEqual(sorted(found), sorted(list(want.items()) * times),
+                                 "%s: a child copies these lines, and they differ from the workflows' %r, %d time(s)" % (path, want, times))
 
 
 class GitSilenceStop(unittest.TestCase):
-    """A pin of git's own behaviour, which the workflows' GIT_HTTP_LOW_SPEED_* lines rely on: a fetch over HTTP that gets no byte
-    for the set time ends by itself, and one that keeps getting bytes runs on past that time. No network: the server is local."""
+    """A pin of git's own behaviour, which the workflows' GIT_HTTP_LOW_SPEED_* lines rely on: a fetch over HTTP that stays under
+    the limit for the set time ends by itself, and one that gets more runs on past that time. A server stuck behind upload-pack is
+    not silent: it sends the 5-byte sideband keepalive every 5 s, 1 byte a second. No network: the server is local."""
 
     SECONDS = 2  # the silence these cases allow
+    KEEPALIVE = b"0005\x01"  # an empty packet on sideband 1
 
-    def fetch(self, trickle, stop):
-        """A `git fetch` from a server that accepts it and sends nothing, or git's 5-byte keep-alive packet each second after its headers when
-        `trickle`. `stop`: the two variables are set. Returns (the running process, its stderr file)."""
+    def git_env(self):
+        child = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") and not k.lower().endswith("_proxy")}
+        child.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", NO_PROXY="127.0.0.1",
+                     GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        return child
+
+    def source(self):
+        """A bare repo with one commit on main, for the server's ref list."""
+        folder = tempfile.mkdtemp(dir=RUN_FOLDER)
+        env = self.git_env()
+
+        def git(*args, **kw):
+            return subprocess.run(["git", "-C", folder, *args], env=env, check=True, capture_output=True, **kw).stdout
+
+        git("init", "-q", "--bare")
+        tree = git("mktree", input=b"").decode().strip()
+        git("update-ref", "refs/heads/main", git("commit-tree", tree, "-m", "one").decode().strip())
+        return folder
+
+    def fetch(self, stop, every=None, packet=None, seconds=SECONDS):
+        """A `git fetch` from a server that accepts it and sends nothing. With `every`, the server answers the ref list, then holds
+        the pack and sends `packet` every `every` seconds. `stop`: the two variables are set, the time `seconds`. Returns (the
+        running process, its stderr file)."""
         done = threading.Event()
+        env = self.git_env()
+        source = None if every is None else self.source()
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def answer(self, kind, *headers):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-git-upload-pack-" + kind)
+                for header in headers:
+                    self.send_header(*header)
+                self.end_headers()
+
             def do_GET(self):
-                if not trickle:
+                if every is None:
                     done.wait(HANG_CAP)
                     return
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-git-upload-pack-advertisement")
-                self.end_headers()
+                refs = subprocess.run(["git", "upload-pack", "--stateless-rpc", "--advertise-refs", source], env=env,
+                                      capture_output=True, check=True).stdout
+                head = b"# service=git-upload-pack\n"
+                body = b"%04x%s0000" % (len(head) + 4, head) + refs
+                self.answer("advertisement", ("Content-Length", str(len(body))))
+                self.wfile.write(body)
+
+            def chunk(self, data):
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                self.wfile.flush()
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                self.answer("result", ("Transfer-Encoding", "chunked"))
                 try:
-                    while not done.wait(1):
-                        self.wfile.write(b"0005\x01")  # one byte each second reads as 0 bytes/s to curl, and is stopped
-                        self.wfile.flush()
+                    self.chunk(b"0008NAK\n")
+                    while not done.wait(every):
+                        self.chunk(packet)
                 except OSError:
                     pass  # git is gone
 
@@ -336,17 +393,15 @@ class GitSilenceStop(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.addCleanup(done.set)
         folder = tempfile.mkdtemp(dir=RUN_FOLDER)
-        child = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") and not k.lower().endswith("_proxy")}
-        child["GIT_CONFIG_NOSYSTEM"] = "1"
-        child["GIT_CONFIG_GLOBAL"] = os.devnull
-        child["GIT_TERMINAL_PROMPT"] = "0"
+        child = dict(env)
         if stop:
-            child["GIT_HTTP_LOW_SPEED_LIMIT"] = "1"
-            child["GIT_HTTP_LOW_SPEED_TIME"] = str(self.SECONDS)
+            child["GIT_HTTP_LOW_SPEED_LIMIT"] = str(LOW_SPEED_LIMIT)
+            child["GIT_HTTP_LOW_SPEED_TIME"] = str(seconds)
         subprocess.run(["git", "init", "-q", folder], env=child, check=True)
         errors = open(os.path.join(folder, "stderr"), "w+b")
         self.addCleanup(errors.close)
-        proc = subprocess.Popen(["git", "-C", folder, "fetch", "http://127.0.0.1:%d/x.git" % server.server_address[1]],
+        proc = subprocess.Popen(["git", "-C", folder, "-c", "protocol.version=0", "fetch",
+                                 "http://127.0.0.1:%d/x.git" % server.server_address[1], "main"],
                                 env=child, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
         self.addCleanup(self.end, proc)
         return proc, errors
@@ -374,17 +429,30 @@ class GitSilenceStop(unittest.TestCase):
         errors.seek(0)
         return errors.read().decode("utf-8", "replace")
 
-    def test_a_silent_transfer_ends_only_with_the_stop_set(self):
-        control, _ = self.fetch(trickle=False, stop=False)
-        proc, errors = self.fetch(trickle=False, stop=True)
-        self.assertFalse(self.still_runs(proc, HANG_CAP), "a silent fetch with the stop set still ran after %d s" % HANG_CAP)
+    def assert_stopped(self, proc, errors, what):
+        self.assertFalse(self.still_runs(proc, HANG_CAP), "%s still ran after %d s with a limit of %d byte(s) a second"
+                         % (what, HANG_CAP, LOW_SPEED_LIMIT))
         self.assertNotEqual(proc.returncode, 0, self.said(errors))
-        self.assertIn("Operation too slow", self.said(errors), "the fetch ended for another reason")
+        self.assertIn("Operation too slow", self.said(errors), "%s: the fetch ended for another reason" % what)
+
+    def test_a_silent_transfer_ends_only_with_the_stop_set(self):
+        control, _ = self.fetch(stop=False)
+        proc, errors = self.fetch(stop=True)
+        self.assert_stopped(proc, errors, "a silent fetch")
         self.assertTrue(self.still_runs(control, 2 * self.SECONDS), "a silent fetch with no stop ended by itself, so the stop proves nothing")
 
-    def test_a_transfer_that_keeps_getting_keep_alive_bytes_is_not_stopped(self):
-        proc, errors = self.fetch(trickle=True, stop=True)
-        self.assertTrue(self.still_runs(proc, 6 * self.SECONDS), "a fetch that got 5 bytes each second was stopped: %s" % self.said(errors))
+    def test_a_transfer_that_gets_only_keepalives_is_stopped(self):
+        # The real rate is a keepalive every 5 s, 1 byte a second: a time of 3 s keeps the case short. A keepalive every second
+        # (5 bytes a second) is between a limit of 1 and the limit, so it shows on every run which of the two the stop has.
+        for case, every, seconds in (("a keepalive every 5 s", 5, 3), ("a keepalive every second", 1, self.SECONDS)):
+            with self.subTest(case=case):
+                proc, errors = self.fetch(stop=True, every=every, packet=self.KEEPALIVE, seconds=seconds)
+                self.assert_stopped(proc, errors, "a fetch that got only " + case)
+
+    def test_a_slow_server_that_sends_progress_is_not_stopped(self):
+        line = b"\x02Counting objects: 1234\r"  # about 30 bytes a second: a living server, slow, above the limit
+        proc, errors = self.fetch(stop=True, every=1, packet=b"%04x%s" % (len(line) + 4, line))
+        self.assertTrue(self.still_runs(proc, 4 * self.SECONDS), "a fetch that got a progress line each second was stopped: %s" % self.said(errors))
 
 
 class HangShellOnEveryRunner(unittest.TestCase):

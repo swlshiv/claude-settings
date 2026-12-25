@@ -2217,8 +2217,9 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
 
 
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
-# git's silence stop for a checkout fetch, as a workflow's top-level variables (decision hang-stop): 1 byte, the hang stop's number.
-HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n  GIT_HTTP_LOW_SPEED_TIME: "%d"\n' % _nowindow.HANG_SECONDS_DEFAULT
+# git's silence stop for a checkout fetch, as a workflow's top-level variables (decision hang-stop): the limit, the hang stop's number.
+HANG_LIMIT = getattr(_nowindow, "LOW_SPEED_LIMIT", 10)
+HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "%d"\n  GIT_HTTP_LOW_SPEED_TIME: "%d"\n' % (HANG_LIMIT, _nowindow.HANG_SECONDS_DEFAULT)
 # A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
 HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
 SNIPPETS = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "snippets.md")
@@ -3144,7 +3145,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
 
     def test_a_checkout_with_no_silence_stop_for_git_is_a_gap(self):
         checkout = "      - uses: actions/checkout@v4\n"
-        limit, seconds = '  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n', '  GIT_HTTP_LOW_SPEED_TIME: "600"\n'
+        limit, seconds = '  GIT_HTTP_LOW_SPEED_LIMIT: "10"\n', '  GIT_HTTP_LOW_SPEED_TIME: "600"\n'
         steps = HANG_DOWNLOAD + checkout + self.RUN
         for case, text in (
                 ("no variable", self.wf(self.one(steps))),
@@ -3159,13 +3160,23 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("the stop on another job only",
                  self.wf(self.one(more=self.indented(HANG_GIT), name="other"), self.one(steps)))):
             with self.subTest(case=case):
-                self.hang(self.extra(text), "gap", "probed", "extra.yml", 'GIT_HTTP_LOW_SPEED_LIMIT: "1"',
+                self.hang(self.extra(text), "gap", "probed", "extra.yml", 'GIT_HTTP_LOW_SPEED_LIMIT: "%d"' % HANG_LIMIT,
                           'GIT_HTTP_LOW_SPEED_TIME: "%d"' % _nowindow.HANG_SECONDS_DEFAULT)
+        # git ends a transfer that stays under the limit, and a stuck server's keepalives are 1 byte a second, 5 bytes at a time.
+        pair = ('env:\n  GIT_CONFIG_COUNT: "2"\n  GIT_CONFIG_KEY_0: http.lowSpeedLimit\n  GIT_CONFIG_VALUE_0: "1"\n'
+                '  GIT_CONFIG_KEY_1: http.lowSpeedTime\n  GIT_CONFIG_VALUE_1: "600"\n')
+        for case, top in (("a limit of 1", "env:\n" + limit.replace('"10"', '"1"') + seconds),
+                          ("a limit of 5", "env:\n" + limit.replace('"10"', '"5"') + seconds),
+                          ("a limit of 1 as a git config pair", pair)):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(steps), top=top + HANG_DEFAULTS)), "gap", "probed", "extra.yml",
+                          "keepalive", 'GIT_HTTP_LOW_SPEED_LIMIT: "%d"' % HANG_LIMIT)
 
     def test_a_silence_stop_that_cannot_be_read_is_unknown(self):
         steps = HANG_DOWNLOAD + "      - uses: actions/checkout@v4\n" + self.RUN
         for case, top in (
                 ("an expression", HANG_GIT.replace('"600"', "${{ vars.LOW_SPEED }}")),
+                ("the limit as an expression", HANG_GIT.replace('"%d"' % HANG_LIMIT, "${{ vars.LOW_SPEED }}", 1)),
                 ("a flow map", "env: {GIT_HTTP_LOW_SPEED_LIMIT: 1, GIT_HTTP_LOW_SPEED_TIME: 600}\n")):
             with self.subTest(case=case):
                 self.hang(self.extra(self.wf(self.one(steps), top=top + HANG_DEFAULTS)), "unknown", "probed", "extra.yml")
@@ -3178,7 +3189,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         own = ("        env:\n          GIT_HTTP_LOW_SPEED_LIMIT: 1000  # a child's own numbers\n"
                "          GIT_HTTP_LOW_SPEED_TIME: '20'\n")
         pairs = ('env:\n  GIT_CONFIG_COUNT: "2"\n  GIT_CONFIG_KEY_0: http.lowSpeedLimit\n  GIT_CONFIG_VALUE_0: "1"\n'
-                 '  GIT_CONFIG_KEY_1: http.lowSpeedTime\n  GIT_CONFIG_VALUE_1: "600"\n')
+                 '  GIT_CONFIG_KEY_1: http.lowSpeedTime\n  GIT_CONFIG_VALUE_1: "600"\n').replace('VALUE_0: "1"', 'VALUE_0: "%d"' % HANG_LIMIT)
         # The form a real child writes: the folder above RUNNER_WORKSPACE in its own name, then the file only if it is there.
         real = (hang_line().replace("p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+",
                                     "w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+")
@@ -3188,6 +3199,8 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("the workflow default", self.wf(self.one())),
                 ("the job default alone", self.wf(self.one(more=job_default), top="")),
                 ("a checkout under a top-level silence stop", self.wf(self.one(tree), top=HANG_GIT + HANG_DEFAULTS)),
+                ("a limit of 6, above a keepalive's 5 bytes",
+                 self.wf(self.one(tree), top=HANG_GIT.replace('"%d"' % HANG_LIMIT, '"6"', 1) + HANG_DEFAULTS)),
                 ("a checkout under its job's silence stop", self.wf(self.one(tree, more=self.indented(HANG_GIT)))),
                 ("a checkout step's own silence stop", self.wf(self.one(checkout + own + HANG_DOWNLOAD + self.RUN))),
                 ("a checkout under git config pairs", self.wf(self.one(tree), top=pairs + HANG_DEFAULTS)),

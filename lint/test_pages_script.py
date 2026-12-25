@@ -44,6 +44,8 @@ sys.path.insert(0, HERE)
 
 import _test_git  # noqa: E402  the one home of the test-run commit-signing opt-out, applied to the script's env
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+import _nowindow  # noqa: E402  the limit and the time of git's silence stop (hooks/_nowindow.py)
 import ruled_store  # noqa: E402  the git location variables a fixture must not inherit
 from test_hook_catalog import AT, RULED, concept_entry, concept_page, files, fixture_git, put, skill_md  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
 
@@ -444,6 +446,11 @@ class Tokens(Pages):
             self.assertTrue([line for line in remote if verb in line], "scope: the run made no%scall:\n%s" % (verb, "\n".join(calls)))
         for line in remote:
             self.assertIn("http.extraheader", line, "a call to origin carries no token header:\n%s" % line)
+            # git's silence stop: a stuck server's keepalives are 1 byte a second, so a limit of 1 ends it only by luck.
+            stop = dict(re.findall(r"http\.(lowSpeed\w+)=(\d+)", line))
+            self.assertEqual(stop, {"lowSpeedLimit": str(getattr(_nowindow, "LOW_SPEED_LIMIT", 10)),
+                                    "lowSpeedTime": str(_nowindow.HANG_SECONDS_DEFAULT)},
+                             "a call to origin has another silence stop:\n%s" % line)
         for line in calls:
             if line not in remote:
                 self.assertNotIn("http.extraheader", line, "a local call carries the token header:\n%s" % line)
