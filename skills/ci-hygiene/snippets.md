@@ -217,7 +217,7 @@ defaults:
 ```
 
 - The `env:` lines make git end a transfer that gets under 1 byte a second for 600 s, a dead connection, and checkout
-  tries again. It mostly does not end a stuck server that keeps sending keepalives, and it never ends a slow download. A workflow that has an `env:` block takes the two lines inside it. 600 is the hang stop's
+  tries again. It mostly does not end on time a stuck server that keeps sending keepalives (8 of 10 test fetches ended, 5 of them late), and it never ends a slow download. A workflow that has an `env:` block takes the two lines inside it. 600 is the hang stop's
   default, not a number the owner picked for CI.
 - A Windows job's line starts `python`, not `python3`.
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
