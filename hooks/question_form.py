@@ -223,8 +223,8 @@ def _effects_hit(pairs):
 
 # ------------------------------------------------------------------ each loss names its source
 #
-# Owner ruling own-question-cost-needs-source (17:51 CST Dec 24, 2026): each option's loss names its source, or says
-# unmeasured plus what was checked and why that gave no answer. Gains stay unchecked. A page option holds it in
+# Decision question-form: each option's loss names its source, or says unmeasured plus what was checked and why that
+# gave no answer, so the owner can tell a measured cost from a guess. Gains stay unchecked. A page option holds it in
 # `source`; a chat description holds `Source: <source>` after its `Lose:`, to the end of that line. The source is a
 # citation, so the pointer, sentence and press checks and the word-overlap readers do not read it.
 SOURCE_FROM = "2026-12-24T19:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
