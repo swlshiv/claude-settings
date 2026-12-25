@@ -2198,21 +2198,47 @@ class HookPaths(unittest.TestCase):
             runner = handle.read()
         base = tempfile.mkdtemp(prefix="run-hook-", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, base, True)
-        launch, tree, outside = (os.path.join(base, name) for name in ("launch", "work tree", "outside"))
-        for folder, mark in ((launch, "launch"), (tree, "worktree")):
-            _test_install.write(os.path.join(folder, "scripts", "who.sh"),
-                                '#!/bin/sh\necho "%s $*"\nexit 3\n' % mark)
-            os.chmod(os.path.join(folder, "scripts", "who.sh"), 0o755)
-            os.makedirs(os.path.join(folder, "sub", "deeper"))
+        launch, tree, inner, other, plain, nested, outside = (os.path.join(base, *parts) for parts in (
+            ("launch",), ("work tree",), ("launch", ".claude", "worktrees", "lane"), ("other",), ("plain",),
+            ("launch", "vendor"), ("outside",)))
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+        def git(folder, *args):
+            subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                           env=env, check=True, capture_output=True)
+
+        def who(folder, mark):
+            script = os.path.join(folder, "scripts", "who.sh")
+            _test_install.write(script, '#!/bin/sh\necho "%s $*"\nexit 3\n' % mark)
+            os.chmod(script, 0o755)
+            os.makedirs(os.path.join(folder, "sub", "deeper"), exist_ok=True)
+
+        for folder in (launch, other, nested):
+            os.makedirs(folder, exist_ok=True)
+            git(folder, "init", "-q")
+        git(launch, "commit", "-q", "--allow-empty", "-m", "base")
+        for folder in (tree, inner):
+            git(launch, "worktree", "add", "-q", "--detach", folder)
+        for folder, mark in ((launch, "launch"), (tree, "worktree"), (inner, "inner"), (other, "other"),
+                             (plain, "plain"), (nested, "nested")):
+            who(folder, mark)
         os.makedirs(outside)
-        named = os.path.join(launch, "scripts", "run-hook.sh").replace(os.sep, "/")
-        _test_install.write(named, runner)
-        for case, cwd, mark in (("a subfolder", os.path.join(launch, "sub", "deeper"), "launch"),
-                                ("a worktree", os.path.join(tree, "sub"), "worktree"),
-                                ("outside any checkout", outside, "launch")):
+        for folder in (launch, tree):
+            _test_install.write(os.path.join(folder, "scripts", "run-hook.sh"), runner)
+        for case, home, cwd, mark in (
+                ("a subfolder", launch, os.path.join(launch, "sub", "deeper"), "launch"),
+                ("a worktree", launch, os.path.join(tree, "sub"), "worktree"),
+                ("a worktree inside the launch folder", launch, os.path.join(inner, "sub"), "inner"),
+                ("the main checkout, launched in a worktree", tree, os.path.join(launch, "sub"), "launch"),
+                ("outside any checkout", launch, outside, "launch"),
+                ("another repo's subfolder", launch, os.path.join(other, "sub", "deeper"), "launch"),
+                ("another repo's root", launch, other, "launch"),
+                ("a folder that is no repo", launch, os.path.join(plain, "sub"), "launch"),
+                ("another repo inside the launch folder", launch, os.path.join(nested, "sub"), "launch")):
             with self.subTest(case=case):
+                named = os.path.join(home, "scripts", "run-hook.sh").replace(os.sep, "/")
                 done = subprocess.run([load_probes().find_git_bash(), named, "who.sh", "a b", "--hook"], cwd=cwd,
-                                      capture_output=True, text=True, env=dict(os.environ, PWD=cwd))
+                                      capture_output=True, text=True, env=dict(env, PWD=cwd))
                 self.assertEqual((done.returncode, done.stdout), (3, "%s a b --hook\n" % mark), done.stderr)
         with open(PROBES_MD, encoding="utf-8") as handle:
             self.assertIn("run-hook.sh", handle.read(), "probes.md does not tell a child where the runner is")
@@ -2589,10 +2615,12 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 lines = self.judge(self.linted(command, files), 1, "out", draft_skip="gap")
                 self.assertIn("style", lines["draft-skip"])
 
-    def listed(self, ready, job="checks", more_steps="", runner="ubuntu-latest"):
+    def listed(self, ready, job="checks", more_steps="", runner="ubuntu-latest", name="Unit tests", head="",
+               flow="name: checks\n"):
         """A needed job `job` that runs on a draft, with the test step "Unit tests", and `merge.readyChecks` `ready`."""
-        step = '      - name: "Unit tests"  # the step the ready pass reads\n        run: npm test\n'
-        text = self.job(self.green(), job, "", run=None, runner=runner, more=HANG_DOWNLOAD + step + more_steps)
+        step = '      - name: "%s"  # the step the ready pass reads\n        run: npm test\n' % name
+        text = self.job(self.green(), job, head, run=None, runner=runner, more=HANG_DOWNLOAD + step + more_steps)
+        text = self.swap(text, "name: checks\n", flow)
         return self.repo(text, stamp=None if ready is None else json.dumps({"merge": {"readyChecks": ready}}))
 
     def test_a_test_step_the_ready_pass_reads_from_the_draft_run_is_no_gap(self):
@@ -2610,6 +2638,21 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 lines = self.judge(self.listed(**how), 1, "out", draft_skip="gap")
                 self.assertIn(name, lines["draft-skip"])
+        # The merge tool's own limits on what it reads from a draft run, from its constants.
+        folder = os.path.join(os.path.dirname(HERE), "merge")
+        sys.path.append(folder)
+        self.addCleanup(sys.path.remove, folder)
+        import merge
+        never = next(iter(merge._rp.DRAFT_READY_NOT_READ))
+        matrix = "    strategy:\n      matrix:\n        shard: [1, 2]\n"
+        for case, how, name in (
+                ("a workflow not named %s" % merge.Host.READY_FLOW, {"flow": "name: suite\n"}, "Unit tests"),
+                ("a workflow with no name", {"flow": ""}, "Unit tests"),
+                ("a row the merge tool never reads from a draft", {"ready": [never], "name": never}, never),
+                ("a matrix job, whose check rows carry other names", {"head": matrix}, "Unit tests")):
+            with self.subTest(case=case):
+                lines = self.judge(self.listed(**{"ready": ["Unit tests"], **how}), 1, "out", draft_skip="gap")
+                self.assertIn(name[:30], lines["draft-skip"])
         with self.subTest(case="a stamp that is not UTF-8 lists nothing"):
             repo = self.listed(None)
             _test_install.write(os.path.join(repo.root, ".github", "stamp.json"), b"\xff")
@@ -3029,6 +3072,30 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="a reader needs the output to be 'true' to run a test"):
             self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
             self.assertTrue(self.of_job(self.queue_lines(text), "reads"), "the reader's skipped test is not named")
+        # A script takes an `env:` value as it is, so an empty output there can skip the test and nothing judges it.
+        passes = self.banchi(self.QUEUE_TERM + self.BANCHI_RUN + ")")
+        shell = '        run: \'[ "$RUN" = true ] && npm test || echo skip\'\n'
+        reader = "      - name: The suite\n%s" + shell
+        step_env = "        env:\n          RUN: ${{ %s == 'false' }}\n"
+        across = "needs.already-passed.outputs.skip"
+        flag = self.flag_step("run", "RUN", across + " == 'false'") + '          [ "$RUN" = true ] && npm test || echo skip\n'
+        for case, head, steps in (
+                ("the same job, through a step's `env:`", "",
+                 lambda read: self.BANCHI_PASSED + reader % (step_env % (read or "steps.lookup.outputs.skip"))),
+                ("another job, through a step's `env:`", "    needs: already-passed\n",
+                 lambda read: reader % (step_env % (read or across))),
+                ("another job, through the job's `env:`",
+                 "    needs: already-passed\n    env:\n      RUN: ${{ %s == 'false' }}\n",
+                 lambda read: reader % ""),
+                ("a gate script that also tests the value itself", "    needs: already-passed\n",
+                 lambda read: flag.replace(across, read or across))):
+            for read, want in ((None, "unknown"), ("github.sha", "pass")):
+                with self.subTest(case=case, read=read or "the push-only output"):
+                    body = head % (read or across) if "%s" in head else head
+                    text = self.job(passes, "takes", body, run=None, more=HANG_DOWNLOAD + steps(read))
+                    lines = self.queue_lines(text)
+                    grades = {line.split(": ", 1)[1].split(" - ")[0] for line in lines}
+                    self.assertEqual("unknown" if "unknown" in grades else "pass", want, lines)
 
     def test_the_record_job_with_only_an_upload_behind_a_flag_passes(self):
         record = ("github.event_name != 'push' && needs.design-check.result == 'success' && "
@@ -3055,7 +3122,17 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         green_run = "github.event_name != 'push'"
         twice = 'echo "run=${RUN}" >> "$GITHUB_OUTPUT"\n          echo "run=false" >> "$GITHUB_OUTPUT"'
         behind_if = 'if [ -n "$X" ]; then\n            echo "run=${RUN}" >> "$GITHUB_OUTPUT"\n          fi'
+        write = 'echo "run=${RUN}" >> "$GITHUB_OUTPUT"\n          %s'
+        for case, later in (("a later line that names another output", 'echo "sha=abc" >> "$GITHUB_OUTPUT"'),
+                            ("a later plain line", "echo done")):
+            with self.subTest(case=case):
+                flag = self.flag_step("run", "RUN", green_run, write=write % later)
+                self.judge(self.repo(self.banchi(flag=flag)), 2, "unknown", queue_ready="pass", draft_skip="unknown")
         for case, how in (
+                *(("a later line that can write the name: " + later,
+                   {"flag": self.flag_step("run", "RUN", green_run, write=write % later)})
+                  for later in ('python3 scope.py >> "$GITHUB_OUTPUT"', 'echo "$LINE" >> "$GITHUB_OUTPUT"',
+                                'printf "%s=%s\\n" run false >> "$GITHUB_OUTPUT"')),
                 ("banchi as it stands: the classifier's answer is unread", {}),
                 ("false on a queue run", {"run": "github.event_name == 'push'"}),
                 ("the name written twice", {"flag": self.flag_step("run", "RUN", green_run, write=twice)}),
