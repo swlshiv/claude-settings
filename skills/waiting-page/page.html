@@ -1576,6 +1576,7 @@ body.sheet-open { overflow: hidden; }
 /* The bar while the key is refused. Paste new key stands where Send stood, at the right edge. */
 .bar .brow:has(.keybad) .send { margin-inline-start: auto; }
 .bar .st .keybad { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+.rs-lead.whole { white-space: pre-line; overflow-wrap: anywhere; }
 </style>
 
 <header class="hdr"><div class="in">
@@ -1733,10 +1734,20 @@ const pickKeys = (it) => { const r = recOf(it); return isMulti(it) ? (validKeys(
 const optName = (it, key) => pickName(it, key) || letterOf(it, key);
 const namesOf = (it, l) => { const n = l.map((k) => optName(it, k)); return it.ranked === true || n.length < 2 ? n.join(", ") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]; };
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]);
+// The one list of what needs a send, and of the words that point at sending. Where no send is taken, h() draws each of these hidden, so a new one
+// goes here. Words typed into a box that sends are drawn as text instead (sendBox, renderAskList).
+const SENDS = [
+  ".changebtn", "[id^='keptchange-']", "[id^='keptreply-']", "[id^='keptclose-']", "[id^='add-send-']", "[id^='b-send-']", ".csend-why",
+  ".parkbtn", ".pkb", ".donebtn", ".overturn", ".dismiss", ".restore", ".undo", "[id^='undo-']", "[id^='rsreply-']", "[id^='rsu-']", "[id^='rsx-']", ".endrow", ".replyform",
+  ".readybox", ".sub", ".pk-hint", ".pk-why", ".pk-acts:not(:has(> :not(button)))", ".sendrow:not(:has(.nonebtn))",
+].join(", ");
+// The same for what the file's own markup holds, which h() does not draw (renderAskForm).
+const SENDS_STATIC = "#askFab, #askNew, #askSend, .asks-head p";
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v === true) n.setAttribute(k, ""); else if (v !== false && v != null) n.setAttribute(k, v); }
   for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  if (noSends() && n.matches(SENDS)) n.hidden = true;
   return n;
 }
 function saveDraft() { try { localStorage.setItem(hereKey("waiting.draft"), JSON.stringify(state.draft)); } catch (e) {} }
@@ -1916,11 +1927,13 @@ const metaSettled = () => feed.meta || feed.metaFailed;
 // The repo split reads the meta only when it arrived before the page settled. A meta that arrives after a failed read or after the wait below is ignored
 // here until reload, so no drawn card or head moves; the identity (brand, name in the header) still reads it.
 const metaKnown = () => feed.meta && !feed.metaFailed;
-// GET /state says whether this address takes sends (core.mjs takesSends). Each control that sends asks this. Only a no hides it: with no field,
+// GET /state says whether this address takes sends (core.mjs takesSends). Only a no hides a control that sends (SENDS): with no field,
 // as on the claude.ai page, an older Worker or a page mark it could not read, the Worker decides at the send.
 const noSends = () => feed.takesSends === false;
 // Words typed into a box that sends, shown where that box would be when no send is taken.
 const heldWords = (text) => h("div", { class: "msgrow msgbox" }, h("p", { class: "msgtext" }, h("b", {}, "Not sent:"), " " + text));
+// A box that sends, or the words typed into it when no send is taken.
+const sendBox = (box, text) => (!noSends() ? box : text ? heldWords(text) : null);
 // A store that goes quiet is time-limited at about 10 s (db.d.ts). When items are in and the meta has neither arrived nor failed by then, the page treats the
 // meta as failed. The timer starts once, with the first items, and is cleared when the meta settles.
 const META_WAIT_MS = 10000;
@@ -2529,8 +2542,8 @@ function setSend(b, why, it) {
 }
 // The card's own Send and its reason. A press with nothing to send shows the reason, for a screen with no hover.
 function cardSend(it) {
-  const why = h("p", { class: "csend-why", id: "sendwhy-" + it.id, hidden: noSends() });
-  const b = h("button", { class: "btn csend", type: "button", id: "b-send-" + it.id, "aria-label": "Send No. " + it.n + " only", hidden: noSends() }, "Send");
+  const why = h("p", { class: "csend-why", id: "sendwhy-" + it.id });
+  const b = h("button", { class: "btn csend", type: "button", id: "b-send-" + it.id, "aria-label": "Send No. " + it.n + " only" }, "Send");
   b.addEventListener("click", () => {
     if (!noSendWhy(it)) { sendAll([it], it); return; }
     const row = b.parentNode; row.classList.add("tip"); setTimeout(() => row.classList.remove("tip"), 3000);
@@ -3032,20 +3045,20 @@ async function closeKept(it) {
 }
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
-  const asking = !noSends() && (!!state.replying[it.id] || !!typedAdd(it));
+  const asking = !!state.replying[it.id] || !!typedAdd(it);
   const ta = asking ? h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) }) : null;
   const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const reply = asking
-    ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, hidden: noSends(), onclick: () => addToQuestion(it) }, "Send reply")
-    : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), hidden: noSends(), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
+    ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, onclick: () => addToQuestion(it) }, "Send reply")
+    : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
   if (ta) {
     ta.value = state.add[it.id] || "";
     reply.idle = idle; reply.disabled = idle();
     ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); reply.disabled = idle(); renderRail(); renderBar(); });
   }
-  return [threadEl(it, false, [], ta ? [h("div", { class: "msgrow msgbox" }, ta)] : noSends() && typedAdd(it) ? [heldWords(typedAdd(it))] : [], rec),
+  return [threadEl(it, false, [], [sendBox(ta && h("div", { class: "msgrow msgbox" }, ta), typedAdd(it))].filter(Boolean), rec),
     h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply,
-      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, hidden: noSends(),disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
+      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
@@ -3081,7 +3094,7 @@ function lineBody(it, a, msgs, kept) {
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
   ta.value = state.add[it.id] || "";
   const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
-  const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), hidden: noSends(),onclick: () => addToQuestion(it) }, "Send");
+  const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
   go.idle = idle;
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
@@ -3093,7 +3106,7 @@ function lineBody(it, a, msgs, kept) {
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
     kept ? keptBand(it, kept) : null,
-    threadEl(it, same, sent, [waiting, !noSends() ? h("div", { class: "msgrow msgbox" }, ta) : typedAdd(it) ? heldWords(typedAdd(it)) : null].filter(Boolean), kept),
+    threadEl(it, same, sent, [waiting, sendBox(h("div", { class: "msgrow msgbox" }, ta), typedAdd(it))].filter(Boolean), kept),
     state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
     go);
 }
@@ -3221,7 +3234,7 @@ function buildCard(it) {
   if (soloOf(it)) return soloCard(it);
   if (isRuling(it)) return buildRuling(it);
   if (withTriage(it) && !keptChange(it)) return buildLine(it);
-  const changed = keptChange(it), back = !changed && keptBack(it) ? keptOf(it) : null;
+  const changed = noSends() ? null : keptChange(it), back = !changed && keptBack(it) ? keptOf(it) : null;
   const T = tierOf(it), byWait = isByWait(it), saved = isSaved(it) || byWait, d = eff(it) || {}, rc = rcOf(it), sunk = isSunk(it);
   // A sunk card holds nothing up, so it drops its tier class.
   const card = h("article", { class: "card" + (sunk ? "" : " " + T) + (saved ? " answered" : " twoline") + (outsideFilter(it) ? " outside" : ""), id: "item-" + it.id, "aria-labelledby": "t-" + it.id, "data-seen": isSeen(it) ? "true" : null });
@@ -3310,7 +3323,7 @@ function buildCard(it) {
   if (state.notice[it.id]) card.append(h("p", { class: "status", role: "status" }, state.notice[it.id]));
   if (back) { card.append(...keptBackEls(it, back).filter(Boolean)); return card; }
   // A sunk card changed on the page (a Change keeps it in the Answered section) folds every part the owner answers with, behind one control. An item the owner still owes never folds. Outside the fold: the top row, title, stakes, context and the Lands-in line.
-  let ncmd = 0; const fold = sunk && !changed ? [] : null, put = (...n) => (fold ? fold.push(...n) : card.append(...n));
+  let ncmd = 0; const fold = sunk && !changed ? [] : null, put = (...n) => { const els = n.filter(Boolean); if (fold) fold.push(...els); else card.append(...els); }; // a part with nothing to draw is null
   const multi = isMulti(it);
   const ready = h("p", { class: "ready" + (multi ? " multi" : "") + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it));
   const readyRow = h("div", { class: "readybox" }, ready, readyFits(it).map((t) => h("p", { class: "readyfit", "aria-hidden": "true" }, t)));
@@ -3357,7 +3370,7 @@ function buildCard(it) {
     if (ub) { if (foldLocked(it)) ub.setAttribute("aria-disabled", "true"); else ub.removeAttribute("aria-disabled"); }
     renderRail(); renderBar();
   });
-  put(threadEl(it, false, [], [nb]), row(main));
+  put(threadEl(it, false, [], [sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
   return card;
@@ -3892,7 +3905,6 @@ const WHY_NOID = "The page's writer has not prepared this line yet. Paste your a
 function pkToggle(p, it, act, why, key) {
   const label = ACT_NAME[act], a = { type: "button", class: "btn pkb " + (act === "unpark" ? "alt" : "dash"), id: "pk-" + act + "-" + key, "aria-label": label + " " + p.ref };
   if (why) { a["aria-disabled"] = "true"; a["aria-describedby"] = "pk-why-" + key; } else { a["aria-pressed"] = String((state.draft[it.id] || {}).act === act); a.onclick = () => pressPark(it, act); }
-  a.hidden = noSends();
   return h("button", a, h("span", { class: "off" }, label), h("span", { class: "on", "aria-hidden": "true" }, "✓ " + label));
 }
 // The second row of a parked line: its age, then the writer's signal. The page draws the signal and judges nothing.
@@ -3914,13 +3926,13 @@ function pkLine(p, it, routed, index) {
   let acts, why = "";
   if (routed) acts = [h("span", { class: "ans filed" }, ACT_DONE[routed.act])];
   else if (sv) acts = [h("span", { class: "ans", title: "Sent " + fmt(sv.at) + ". Goes to " + it.owner + "." }, ACT_SENT[sv.act] || "Sent", " ", h("span", { class: "t" }, fmt(sv.at, false))),
-    h("button", { class: "btn quiet changebtn", type: "button", id: "pk-change-" + key, "aria-label": "Change " + p.ref, hidden: noSends(), onclick: () => changePark(it, sv) }, "Change")];
+    h("button", { class: "btn quiet changebtn", type: "button", id: "pk-change-" + key, "aria-label": "Change " + p.ref, onclick: () => changePark(it, sv) }, "Change")];
   else { why = it ? "" : WHY_NOID; acts = ACTS.map((a) => pkToggle(p, it, a, why, key)); }
   return h("li", { class: "pk" + (act === "drop" ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
     h("div", { class: "pk-body" }, h("p", { class: "pk-txt" }, h("span", { class: "ref" }, p.ref + ":"), " ", h("span", { class: "nt" }, p.note)), pkMeta(p)),
     h("div", { class: "pk-acts", id: "pk-acts-" + key }, acts),
     // The reason an act is off is text on the line, so a phone sees it with no hover and nothing clips it.
-    why ? h("p", { class: "pk-why", id: "pk-why-" + key, hidden: noSends() }, why) : null,
+    why ? h("p", { class: "pk-why", id: "pk-why-" + key }, why) : null,
     it && state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null);
 }
 function parkedEl() {
@@ -3928,7 +3940,7 @@ function parkedEl() {
   Object.values(state.routed).sort((a, b) => a.i - b.i).forEach((r) => { const el = pkLine(r.p, null, r); rows.splice(Math.min(r.i, rows.length), 0, el); routedWatch.observe(el); });
   if (!rows.length) return null;
   return h("section", { class: "parked", id: "parked", "aria-labelledby": "pk-h" }, h("h2", { id: "pk-h" }, "Parked by you"),
-    h("p", { class: "pk-hint", hidden: noSends() }, "Unpark puts a line back in the work. Drop ends it. Each waits for Send, as an answer does."), h("ul", { class: "pk-list" }, rows));
+    h("p", { class: "pk-hint" }, "Unpark puts a line back in the work. Drop ends it. Each waits for Send, as an answer does."), h("ul", { class: "pk-list" }, rows));
 }
 // A routed line keeps its height while it is in view, so the Ask box below does not jump. Off screen it goes; above the view, the scroll follows.
 const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
@@ -4116,14 +4128,14 @@ function replyRow(r, named) {
     focusRow(b ? b.id : "tabQ");
   };
   const words = it ? stripWords(it) : null, pending = it ? words.after : t.reps.filter((a) => !askReply(a));
-  const off = !!it && blocked(it), boxOpen = open && !off && stripBox(key).open;
+  const off = !!it && blocked(it), boxOpen = open && !off && !noSends() && stripBox(key).open;
   // A refused send whose box is shut is told on the row.
   const err = boxOpen ? "" : it && stripRoute(it) !== "about" ? stripBox(key).err : repOf(t ? t.id : key).err;
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
+        h("span", { class: "rs-lead" + (noSends() && unsent ? " whole" : "") }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
           : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
@@ -4136,10 +4148,10 @@ function replyRow(r, named) {
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
       boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
-        h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, hidden: noSends(),onclick: () => openStripBox(r) }, "Reply"),
+        h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
-        h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, hidden: noSends(), onclick: unread }, "Mark unread"),
-        h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, hidden: noSends(), onclick: close }, "Close")),
+        h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
+        h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
 }
 // The strip is out of view while its foot is above the header's, or its tab is hidden.
@@ -4204,7 +4216,7 @@ function renderRail() {
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
-    h("div", { class: "sub" + (ready ? "" : " none"), hidden: noSends() }, h("i", { class: "sw" }), ready + " ready to send"),
+    h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
   // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
@@ -5024,7 +5036,7 @@ function replyForm(t) {
   const form = h("form", { class: "askform replyform", id: p + "f-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: p + "t-" + k }, "Your reply"), ta,
     h("div", { class: "askrow" }, h("p", { class: "askhint", id: p + "h-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
       h("button", { class: "btn quiet rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
-      h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, hidden: noSends(),onclick: () => t.send() }, "Send reply")));
+      h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, onclick: () => t.send() }, "Send reply")));
   form.tgt = t;
   return form;
 }
@@ -5075,8 +5087,9 @@ function renderAskForm() {
   // A button already there stays, so a press that is under way is not lost to a repaint each second.
   if (slotKids.length !== slot.children.length || slotKids[0] !== slot.firstElementChild) slot.replaceChildren(...slotKids);
   $("askAdd").disabled = state.db === false || !typed || over;
-  // The two ways into the sheet, its Send and the words that invite an ask.
-  for (const el of [$("askFab"), $("askNew"), $("askSend"), document.querySelector(".asks-head p")]) el.hidden = noSends();
+  // The two ways into the sheet, its Send and the words that invite an ask. A sheet open when sends stop is shut, and its words show in the Ask area.
+  for (const el of document.querySelectorAll(SENDS_STATIC)) el.hidden = noSends();
+  if (noSends() && !$("askSheet").hidden) closeSheet();
   $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over;
   const lbl = $("askSendLbl"), want = n > 1 ? "Send " + n + " asks" : "Send ask";
   if (lbl.textContent !== want) lbl.textContent = want;
@@ -5108,7 +5121,7 @@ function paintLine(box, sp, reply, uid = "askUndo") {
   const fa = document.activeElement, hadUndo = fa && fa.id === uid;
   box.dataset.sig = sig;
   const old = box.querySelector(":scope > .sline:not(.dline)"); if (old) old.remove();
-  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt", type: "button", id: uid, onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
+  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt undo", type: "button", id: uid, onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
   if (hadUndo && $(uid)) $(uid).focus({ preventScroll: true });
 }
 function renderLine() {
@@ -5282,13 +5295,16 @@ function renderAskList() {
     const threads = askThreads();
     // The read threads are worked out once per load, and those are off the page. A thread with a waiting reply shows again.
     if (s.hid === null) s.hid = new Set(threads.filter(askRead).map((t) => t.id));
-    const shown = threads.filter((t) => !(s.hid.has(t.id) && (askRead(t) || (!!s.gone[t.id] && !askWaitsIn(t)))));
+    // Where no send is taken, a thread holding a typed reply stays, so its words show.
+    const shown = threads.filter((t) => (noSends() && repOf(t.id).text.trim()) || !(s.hid.has(t.id) && (askRead(t) || (!!s.gone[t.id] && !askWaitsIn(t)))));
     const groups = ASK_GROUPS.flatMap(([g, word]) => {
       const rows = shown.filter((t) => askGroup(t) === g);
       return rows.length ? [h("h3", { class: "askg", id: "askg-" + g }, word), h("ol", { class: "asklist", "aria-labelledby": "askg-" + g }, rows.map(askItem))] : [];
     });
     root.replaceChildren(...(groups.length ? groups : [h("p", { class: "empty" }, noSends() ? ASK_NONE : ASK_EMPTY)]));
   }
+  // The sheet is out of reach where no send is taken, so a new ask typed in it, and the list not sent, show here.
+  if (noSends()) root.prepend(...[$("askText").value, ...stackLive().map((r) => r.edit ?? r.text)].map((w) => w.trim()).filter(Boolean).map(heldWords));
   const n = askWaiting(), ct = $("askCount");
   ct.hidden = !n; ct.textContent = n ? String(n) : ""; ct.setAttribute("aria-label", n + (n === 1 ? " ask waiting" : " asks waiting") + " for an answer");
   // The cards were rebuilt, so each thread's forms and result line are set again before focus returns.
@@ -5354,7 +5370,7 @@ function askFoldedMine(r) {
 /* The read mark and Mark unread: one write of `dismissed`, on the thread's root ask or on an item, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
 // The label of a press that waits for its write sits in the box of the widest label, so the button does not move.
 // One press for Mark read and Mark unread: label is the name of the thing it acts on.
-const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, hidden: noSends(), onclick, ...extra },
+const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
   h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
 const restoreBtn = (t) => markPress("quiet restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
@@ -5399,7 +5415,7 @@ const restoreAsk = (k) => writeDismissed(k, null);
 function askReplyEnd(t) {
   const k = t.id;
   return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(askTarget(k))
-    : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, hidden: noSends(),"aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
+    : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
       askRead(t) ? restoreBtn(t) : null));
 }
 function askItem(t) {
@@ -5411,6 +5427,8 @@ function askItem(t) {
     if (op) markAskRead(k);
   };
   const answered = askReply(t), when = fmt(t.answered) || "", latest = askLatest(t);
+  // A reply typed here and not sent shows on the thread, folded or open.
+  const typed = noSends() ? repOf(k).text.trim() : "", held = typed ? heldWords(typed) : null;
   if (answered && !isOpen()) {
     // A fold changes only at a load or a press, so a thread with replies keeps the fold it first drew, and a new answer to a reply does not unfold it.
     if (t.reps.length && !(k in s.open)) s.open[k] = false;
@@ -5421,7 +5439,7 @@ function askItem(t) {
         h("span", { class: "freply" }, shortReply(answered)), h("span", { class: "fgo" }, "Show answer"))
       : h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press },
         askShape(t), h("span", { class: "ftext" }, t.text), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
-    return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), askRowLine(t));
+    return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), held, askRowLine(t));
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
     answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
@@ -5429,7 +5447,7 @@ function askItem(t) {
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, h("p", { class: "atext" }, t.text),
-    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, latest ? askReplyEnd(t) : null);
+    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, held, latest ? askReplyEnd(t) : null);
 }
 function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderStrip(); renderRail(); renderBar(); }
 
