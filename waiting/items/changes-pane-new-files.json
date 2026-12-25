@@ -3,6 +3,12 @@
   "context": "Goal: You see everything Claude changed.\nProblem (risk): Showing new files sends their text to a small model, and the secret check can miss some secrets.\nBased on (notes): The pane's own guide on main says files not yet added to git are not shown.\nBased on (notes): The same guide says a secret in a form the check does not know is not caught.\nDeparts from: main lists only files git already follows \u2014 option a adds new files and option b adds a count of them.\nWaiting on: the change is not started; a session builds your pick.",
   "home": "cloud-mod-bands-missing",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-25T01:26:38.027Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "whats this for"
+  },
   "n": 1356,
   "options": [
     {
@@ -34,6 +40,8 @@
   "rankAt": "2026-12-24T22:09:00Z",
   "rankWhy": "A smaller gap than the secret filter.",
   "recommended": "a",
+  "replied": "2026-12-24T19:27:00-06:00",
+  "reply": "It is for the /plain-diff pane (the changes pane): a list of the files Claude changed, each with a plain note and the changed lines. Brand-new files are left out today, so you do not see what was created. Showing them means a small model reads some of their text to write the note.",
   "repo": "swlshiv/claude-settings",
   "short": "New files in the pane",
   "shown": [

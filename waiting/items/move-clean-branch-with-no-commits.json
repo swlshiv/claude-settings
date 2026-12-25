@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T19:15:00-06:00",
+  "closed": "2026-12-24T19:27:00-06:00",
   "context": "Goal: a session starts on today's rules, not on old ones.\nProblem (rule): Your written shape updates only the default branch, and today's main folder is on another branch.\nBased on (measured): On Dec 24 at 18:35 the main folder here was 256 commits behind, on branch main-734siu with no commits of its own.\nBased on (measured): 14 worktrees used 1.4 GB with 55 GB free in this cloud machine; your Mac is not measured.\nDeparts from: main only prints a behind line \u2014 this moves the folder, and adds idle branches to your shape.\nWaiting on: nothing stopped; a session does the probe and tests first, as you asked.\nThe folder update was built once (pull request 3141) and closed on Nov 19 with old drafts.",
   "home": "step fast-forward-clean-start",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "No, only the default branch"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "At session start, also update a clean branch that has no commits of its own?",
   "why": "It fixes the case that was measured, and a branch with no commits loses no work."
 }

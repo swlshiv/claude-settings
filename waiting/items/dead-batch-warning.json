@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T22:09:00Z",
+  "closed": "2026-12-24T19:27:00-06:00",
   "context": "Goal: Every rule on the books can actually do something.\nProblem (rule): A written rule warns when a combined change is stuck for a day, but nothing ever tags one.\nBased on (notes): The tag the warning looks for did not exist on the project today.\nBased on (ruling): You removed the batch runner role on Dec 22, though sessions can still combine changes.\nDeparts from: main has the warning rule \u2014 option a deletes it and option b adds the missing tagging.\nWaiting on: nothing is stopped; a session changes it after your pick.",
   "home": "batch-label-setter",
   "kind": "decision",
@@ -40,7 +41,7 @@
       "label": "Make it work"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Delete a stuck-batch warning that can never go off?",
   "why": "It does nothing today, and combining changes is now occasional."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T16:22:58-06:00",
+  "closed": "2026-12-24T19:27:00-06:00",
   "context": "Goal: No leftover checks once your page no longer lives on Claude.\nProblem (rule): You approved some of these checks yourself, so removing them needs your word.\nBased on (read): The move plan on main keeps every old check live until the switch and then removes them (docs/decisions/page-moves-off-claude-artifacts.md).\nBased on (read): You can still comment on cards on the new page (skills/waiting-page/host/README.md).\nDeparts from: main checks that page answers are saved, blocks publishing an old page and watches the old comment threads \u2014 all three end at the switch.\nWaiting on: nothing is stopped until the switch; you answer next.",
   "home": "page-moves-off-artifacts",
   "kind": "decision",
@@ -26,6 +27,8 @@
   "rankAt": "2026-12-24T16:22:58-06:00",
   "rankWhy": "Needed only at cutover, which is several steps away.",
   "recommended": "a",
+  "replied": "2026-12-24T19:27:00-06:00",
+  "reply": "Recorded: the old checks go at the switch only if every repo, present and new, can make its page with no effort. Otherwise they stay.",
   "repo": "swlshiv/claude-settings",
   "short": "Old page checks",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "Keep them until the new page proves itself"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "When the page moves, remove the old page's checks right away?",
   "why": "After the switch these checks would watch a page nobody writes to."
 }

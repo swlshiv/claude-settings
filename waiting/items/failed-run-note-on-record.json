@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-24T19:27:00-06:00",
+  "context": "Goal: a failed run on the main code is seen by a session that can fix it.\nProblem (goal): A failed daily run only opens a GitHub issue that wakes no session.\nBased on (ruling): On Dec 16 you put the git mailbox work on hold, and a message would travel by it.\nBased on (notes): The alarm on main names the coordinator in an issue and wakes nobody.\nDeparts from: main only opens an issue \u2014 this adds a note on the roadmap branch that the page writer reads.\nWaiting on: the second half of the alarm plan; you answer, then a session builds it.\nYour idea: the failed run commits a note, and the next page writer tells you.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1385,
+  "options": [
+    {
+      "gain": "No timer and no mailbox, and you hear of it through the page writer.",
+      "how": "The failed run commits one note, and the page writer reads it when it next wakes.",
+      "id": "record-note",
+      "key": "a",
+      "label": "Yes, a note on the roadmap branch",
+      "lose": "Nobody is woken, so it waits until the page writer next runs."
+    },
+    {
+      "gain": "Nothing new to keep working.",
+      "how": "Nothing is added.",
+      "id": "issue-only",
+      "key": "b",
+      "label": "No, the GitHub issue is enough",
+      "lose": "A failed daily run can sit unseen."
+    }
+  ],
+  "rank": 60,
+  "rankAt": "2026-12-24T19:27:00-06:00",
+  "rankWhy": "It holds only the second half of one plan.",
+  "recommended": "a",
+  "ref": "your comment on card 1354 (a failed daily run leaves a note)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Failed run note",
+  "shown": [
+    {
+      "id": "record-note",
+      "key": "a",
+      "label": "Yes, a note on the roadmap branch"
+    },
+    {
+      "id": "issue-only",
+      "key": "b",
+      "label": "No, the GitHub issue is enough"
+    }
+  ],
+  "status": "open",
+  "title": "A failed daily run writes a note that the next page writer shows you. Build that?",
+  "why": "It is your idea, it costs one commit per failed run, and it uses a session that already runs."
+}

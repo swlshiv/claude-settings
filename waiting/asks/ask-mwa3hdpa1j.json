@@ -1,5 +1,6 @@
 {
   "at": "2026-11-10T02:52:36.382Z",
+  "dismissed": "2026-12-25T01:26:46.617Z",
   "id": "ask-mwa3hdpa1j",
   "reply": "Both queued (roadmap e4a786ba6, 20:53 CST). 1: the read is correct. page.html optPic caps a picture at 1x and 480 px tall, so a phone mockup draws about 0.57 scale, near 220 px wide. Filed as step page-pics-fill-card with your brief: fill the card width, shown at phone and desktop, light and dark. A designer goes first, since it changes a screen. 2: added as a second incident (Degen PR 577) to the existing step fix-check-chain, which already has a lane. Intake: claude-settings has a coordinator (session_013NEJL2hB1pLZPDpzas7VgB) and this triage session; send notes for claude-settings to either one.",
   "status": "closed",
