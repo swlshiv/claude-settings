@@ -6,4 +6,4 @@
 
 **Decision.** `main-branch-protection` (owner ruling r moves `main` to a ruleset, and the merge tool reads the ruleset first).
 
-**Retire.** `test_ruleset_readers.py` is written. It fails while any of the three sites names classic protection without the ruleset before it, and passes on today's text. The `hooks/guard_merge.py` docstring needs wording only.
+**Retire.** Write `test_ruleset_readers.py`: there is no such file yet. It fails while any of the three sites names classic protection without the ruleset before it, and passes on today's text. The `hooks/guard_merge.py` docstring needs wording only.

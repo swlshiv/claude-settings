@@ -3,9 +3,9 @@ name: compliance-check
 description: Use when the user asks how well a repo follows the global rules, or says "compliance check", "audit this repo against CLAUDE.md", or "bring this repo into shape". Not for ordinary code edits. Reads the repo, scores it per rule group, folder shape and screen readiness, and gives a ranked plan of lanes.
 ---
 
-Audit the current repo (the child) against the global rules (the parent). Read and report. The one file you write in the
-child is the scorecard of step 4, committed on a branch, never on its `main`. Never fetch or run a `--fix` there, and
-edit no other file.
+Audit the current repo (the child) against the global rules (the parent). Read and report. You write one file in the
+child, the scorecard of step 4. Commit it in a worktree of its own, on a new branch, and open a draft pull request. The
+strict command names the one other commit, for a private repo. Never fetch or run a `--fix` there, and edit nothing else.
 
 Most of claude-settings reaches a child with no act there. `arrives.md`, beside this file, says what does, and what a
 repo must hold for the rest. This check looks for the rest.
@@ -30,7 +30,8 @@ when both hold:
 
 1. The mechanism reaches the child. It is a guard rule, a hook that `settings.json` runs, or `merge/merge.py`. Or it is
    a check that the child's own CI runs through a shared action: `actions/code-check` holds
-   `building-comments-say-why`, and `actions/stamp` holds `git-slug-then-claim-number`. Any other `check` or `ci`
+   `building-comments-say-why`, `actions/stamp` holds `git-slug-then-claim-number`, and `actions/ste-lint` holds
+   `output-write-in-ste`. Any other `check` or `ci`
    mechanism reads claude-settings only. Probe the child for that rule, or list it as uncovered.
 2. The install on this machine is live. `python3 <parent>/lint/compliance_probes.py hooks <parent>` prints `in shape`;
    it reads `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`, the file `install.sh` writes. And
@@ -89,9 +90,10 @@ line per `n/a` and per `ran` reading, then a last line with the child and parent
 wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
 `strict: pass` exits 0. The command writes no file.
 
-A private repo with `requiredChecks` "none" cannot pass as it stands. Make the commit that turns CI on in the local clone,
-read the hand rows and run strict on that commit (decision `strict-run`). On a pass, tell the owner, and push it on his
-word (decision `private-repos-no-ci`).
+A private repo with `requiredChecks` "none" cannot pass as it stands. In a separate local
+clone, make the commit that turns CI on: the pull request and `merge_group` triggers, and `requiredChecks` `"first-proof"`.
+Read the hand rows and run strict on that commit (decision `strict-run`). Do not push it. On a pass, tell the owner, and
+push it on his word (decision `private-repos-no-ci`).
 
 ### Hand readings
 
