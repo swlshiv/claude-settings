@@ -19,7 +19,7 @@
 # Compile queue: the archive step of testflight and the build step of install run under `compile-queue run` (bin/compile-queue,
 #   beside this script), the one Mac-wide queue for compiles. The export step does not: it compiles nothing. A run with no queue
 #   (CI, a cloud session, not macOS, or no bin/compile-queue beside this script) runs xcodebuild at once. The queue has no default wait.
-#   Where the queue runs the build under its hang stop, the build step has no total-time cap. In CI, in a cloud session, with no queue
+#   Where the queue runs the build under its hang stop, the build step has no total-time cap. In CI, in a cloud session, off macOS, with no queue
 #   beside this script or with VERDICT_HANG_SECONDS=0, it is capped at 1800 s. STEP_TIMEOUT, or a caller's COMPILE_QUEUE_WAIT_S, still
 #   ends it sooner.
 # install: build each app in its own clone and install it on the phone (devicectl). Env: REINSTALL_HOME (clones + stamps),
@@ -390,7 +390,7 @@ run_app() {
   # --no-install installs nothing, so it builds generic and needs no phone.
   dest="id=$DEVICE_UDID"; (( noinstall )) && dest=generic/platform=iOS
   local build_cap=1800  # 0 sets no alarm: under the queue's hang stop, the queue wait and a slow build are no hang
-  if (( ${#queue[@]} )) && [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${CLAUDE_CODE_REMOTE:-} != true && ${VERDICT_HANG_SECONDS:-} != 0 ]]; then
+  if (( ${#queue[@]} )) && [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${CLAUDE_CODE_REMOTE:-} != true && ${VERDICT_HANG_SECONDS:-} != 0 && $(uname -s) == Darwin ]]; then
     build_cap=0
   fi
   step build "$build_cap" ${queue[@]+"${queue[@]}"} xcodebuild -scheme "$scheme" -configuration "$config" -destination "$dest" \
