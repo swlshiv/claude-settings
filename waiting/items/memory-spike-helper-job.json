@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-24T19:54:00-06:00",
   "context": "Goal: keep the Mac usable without losing helpers' work to a brief memory spike.\nProblem (rule): you ruled that critical memory counts as full, so changing how a helper is stopped needs your word.\nBased on (notes): a two-second spike stopped two helpers, and their proofs were lost.\nBased on (notes): the check acts on a single reading, and a stopped helper may first save its changed files.\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 options a and c let it carry on.\nWaiting on: nothing stopped; the session that owns the memory limit builds your pick.",
   "home": "memory-spike-stops-helpers",
   "kind": "decision",
@@ -34,6 +35,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "It can lose long work again.",
   "recommended": "a",
+  "replied": "2026-12-24T19:54:00-06:00",
+  "reply": "Settled by your 16:46 approval of the critical memory design: running helpers are not stopped, new ones are refused. Pull request 5780 builds it.",
   "repo": "swlshiv/claude-settings",
   "short": "Memory spike stop",
   "shown": [
@@ -53,7 +56,7 @@
       "label": "Only block new helpers"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a brief memory spike still end a working helper's job?",
   "why": "It survives a brief spike and still stops helpers if memory stays critical."
 }

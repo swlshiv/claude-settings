@@ -18,24 +18,6 @@
       "n": 1349,
       "note": "do a prior work scna on this "
     },
-    "memory-spike-helper-job": {
-      "at": "2026-12-25T01:44:35.573Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "memory-spike-helper-job",
-      "label": "comment",
-      "n": 1363,
-      "note": "i think this was already answered"
-    },
-    "silence-limit-for-new-tools": {
-      "at": "2026-12-25T01:44:35.573Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "silence-limit-for-new-tools",
-      "label": "comment",
-      "n": 1382,
-      "note": "ask 3 refuters"
-    },
     "start-pr-reason-tagging": {
       "at": "2026-12-24T23:47:40.282Z",
       "choice": "none",
@@ -909,64 +891,52 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
-    "memory-spike-helper-job": {
-      "added": "2026-12-24T22:12:00Z",
-      "context": "Goal: keep the Mac usable without losing helpers' work to a brief memory spike.\nProblem (rule): you ruled that critical memory counts as full, so changing how a helper is stopped needs your word.\nBased on (notes): a two-second spike stopped two helpers, and their proofs were lost.\nBased on (notes): the check acts on a single reading, and a stopped helper may first save its changed files.\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 options a and c let it carry on.\nWaiting on: nothing stopped; the session that owns the memory limit builds your pick.",
-      "home": "memory-spike-stops-helpers",
+    "failed-run-read-instead-of-note": {
+      "added": "2026-12-24T19:54:00-06:00",
+      "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): It reports that the merge tool already names a red daily run to the next session that merges.\nDeparts from: your pick has the failed run commit a note \u2014 this writes nothing and reads the run instead.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
+      "home": "step messaging-via-git-goes-to-the-ro",
       "kind": "decision",
-      "n": 1363,
+      "n": 1388,
       "options": [
         {
-          "gain": "A brief spike costs a retry instead of the whole job.",
-          "how": "The action is refused, the helper tries again, and it stops after three refusals.",
-          "id": "retry",
+          "gain": "No workflow change and no note to clear, and a run that never started shows too.",
+          "how": "The page writer reads the newest daily run when it wakes.",
+          "id": "read-run",
           "key": "a",
-          "label": "Retry, stop after three",
-          "lose": "The helper has to obey the message, so the stop is not forced."
+          "label": "Yes, just look at each wake",
+          "lose": "One read at every wake, even on green days."
         },
         {
-          "gain": "Memory is freed as soon as possible.",
-          "how": "The helper saves its changed files and stops at the first critical reading.",
-          "id": "instant",
+          "gain": "Nothing extra happens on green days.",
+          "how": "The failed run commits one note on the roadmap branch.",
+          "id": "write-note",
           "key": "b",
-          "label": "Stop at once",
-          "lose": "A brief spike still ends long jobs."
-        },
-        {
-          "gain": "No running job is lost to memory.",
-          "how": "No new helper starts, and running helpers are never stopped for memory.",
-          "id": "starts",
-          "key": "c",
-          "label": "Only block new helpers",
-          "lose": "Nothing frees memory if it stays critical."
+          "label": "No, keep the note",
+          "lose": "A run that never starts leaves no note."
         }
       ],
-      "rank": 2,
-      "rankAt": "2026-12-24T22:12:00Z",
-      "rankWhy": "It can lose long work again.",
+      "rank": 60,
+      "rankAt": "2026-12-24T19:54:00-06:00",
+      "rankWhy": "It holds only the second half of one plan.",
       "recommended": "a",
+      "ref": "the plan you asked for on card 1385 (the failed daily run)",
       "repo": "swlshiv/claude-settings",
-      "short": "Memory spike stop",
+      "short": "Look instead of note",
       "shown": [
         {
-          "id": "retry",
+          "id": "read-run",
           "key": "a",
-          "label": "Retry, stop after three"
+          "label": "Yes, just look at each wake"
         },
         {
-          "id": "instant",
+          "id": "write-note",
           "key": "b",
-          "label": "Stop at once"
-        },
-        {
-          "id": "starts",
-          "key": "c",
-          "label": "Only block new helpers"
+          "label": "No, keep the note"
         }
       ],
       "status": "open",
-      "title": "Should a brief memory spike still end a working helper's job?",
-      "why": "It survives a brief spike and still stops helpers if memory stays critical."
+      "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
+      "why": "It is smaller and also catches a run that never started."
     },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
@@ -1014,52 +984,37 @@
       "title": "Should your typed override also lift the block on stop-everything commands?",
       "why": "The damage from one wrong command cannot be undone."
     },
-    "silence-limit-for-new-tools": {
-      "added": "2026-12-24T19:15:00-06:00",
-      "context": "Goal: a stuck run still stops, with no fixed number that you did not choose.\nProblem (rule): Removing the 600 seconds needs a window for a tool that has no record yet, and you have not said what it is.\nBased on (read): The hang stop replaced the total time limits, and it still stops a run after 600 seconds of silence and no work.\nBased on (ruling): r3 (2026-11-10): each tool's window comes from its longest quiet gap in passing runs, with a generous margin such as 1.5 times.\nDeparts from: main uses one 600-second window for every tool \u2014 this gives each tool a measured one.\nWaiting on: the 600 stays until the measured windows are built; a session builds the gap report first.\nYou asked about the hang thing: it is built, and your measured design is not.",
-      "home": "step fixed-number-limits-census",
-      "kind": "decision",
-      "n": 1382,
-      "options": [
+    "put-checks-key-on-windows-and-cloud": {
+      "added": "2026-12-24T19:54:00-06:00",
+      "command": {
+        "mac": "test -s ~/.claude/state/hook-api-key && echo present || echo missing",
+        "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host \"saved $($p.Length) characters\"; Remove-Variable p, s"
+      },
+      "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).\nUse a separate key with a small spend limit for the cloud.\nSecurity warning: a cloud setting is plain text, so anyone who uses that environment, and Claude's own commands, can read the key.\nIf your cloud environment's network access is not Full, the key is reported to be refused and the checks fail there; set Full or skip the cloud.\nDo not use a network secret or the name ANTHROPIC_API_KEY.",
+      "home": "step headless-api-key",
+      "kind": "task",
+      "links": [
         {
-          "gain": "No typed number stays, and a new tool that hangs still stops.",
-          "how": "A new tool borrows the longest measured window until it has passing runs.",
-          "id": "longest-window",
-          "key": "a",
-          "label": "Use the longest window any tool has",
-          "lose": "A new hung tool waits as long as the slowest known one."
-        },
-        {
-          "gain": "A new tool is never stopped wrongly.",
-          "how": "A new tool runs with no stop until it passes once.",
-          "id": "no-stop",
-          "key": "b",
-          "label": "No silence stop until it has runs",
-          "lose": "A new tool that hangs runs until someone stops it."
+          "label": "Cloud environment settings",
+          "url": "https://claude.ai/code"
         }
       ],
-      "rank": 50,
-      "rankAt": "2026-12-24T19:15:00-06:00",
-      "rankWhy": "The limits work asks it.",
-      "recommended": "a",
-      "ref": "the 600-second hang stop (decision hang-stop) and your Nov 10 ruling R3 (measured silence windows)",
+      "minutes": 5,
+      "n": 1389,
+      "rank": 40,
+      "rankAt": "2026-12-24T19:54:00-06:00",
+      "rankWhy": "Money: the checks spend from another login where there is no key.",
+      "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
       "repo": "swlshiv/claude-settings",
-      "short": "Silence limit, new tool",
-      "shown": [
-        {
-          "id": "longest-window",
-          "key": "a",
-          "label": "Use the longest window any tool has"
-        },
-        {
-          "id": "no-stop",
-          "key": "b",
-          "label": "No silence stop until it has runs"
-        }
-      ],
+      "short": "Add the checks key",
       "status": "open",
-      "title": "A tool has no passing runs yet: how long may it stay silent?",
-      "why": "It keeps the stop and types no number."
+      "steps": [
+        "On the Windows PC, paste the command below into PowerShell, then paste the key when it asks. It should say about 100 characters.",
+        "In claude.ai/code, open your environment's settings and check that Network access is Full.",
+        "In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.",
+        "Tell me here when both are done, and a session tests that the key is used."
+      ],
+      "title": "Add the checks key on the Windows PC and in your cloud settings"
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",

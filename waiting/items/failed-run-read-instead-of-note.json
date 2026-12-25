@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-24T19:54:00-06:00",
+  "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): It reports that the merge tool already names a red daily run to the next session that merges.\nDeparts from: your pick has the failed run commit a note \u2014 this writes nothing and reads the run instead.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1388,
+  "options": [
+    {
+      "gain": "No workflow change and no note to clear, and a run that never started shows too.",
+      "how": "The page writer reads the newest daily run when it wakes.",
+      "id": "read-run",
+      "key": "a",
+      "label": "Yes, just look at each wake",
+      "lose": "One read at every wake, even on green days."
+    },
+    {
+      "gain": "Nothing extra happens on green days.",
+      "how": "The failed run commits one note on the roadmap branch.",
+      "id": "write-note",
+      "key": "b",
+      "label": "No, keep the note",
+      "lose": "A run that never starts leaves no note."
+    }
+  ],
+  "rank": 60,
+  "rankAt": "2026-12-24T19:54:00-06:00",
+  "rankWhy": "It holds only the second half of one plan.",
+  "recommended": "a",
+  "ref": "the plan you asked for on card 1385 (the failed daily run)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Look instead of note",
+  "shown": [
+    {
+      "id": "read-run",
+      "key": "a",
+      "label": "Yes, just look at each wake"
+    },
+    {
+      "id": "write-note",
+      "key": "b",
+      "label": "No, keep the note"
+    }
+  ],
+  "status": "open",
+  "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
+  "why": "It is smaller and also catches a run that never started."
+}

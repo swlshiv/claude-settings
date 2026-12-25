@@ -1,0 +1,32 @@
+{
+  "added": "2026-12-24T19:54:00-06:00",
+  "command": {
+    "mac": "test -s ~/.claude/state/hook-api-key && echo present || echo missing",
+    "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host \"saved $($p.Length) characters\"; Remove-Variable p, s"
+  },
+  "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).\nUse a separate key with a small spend limit for the cloud.\nSecurity warning: a cloud setting is plain text, so anyone who uses that environment, and Claude's own commands, can read the key.\nIf your cloud environment's network access is not Full, the key is reported to be refused and the checks fail there; set Full or skip the cloud.\nDo not use a network secret or the name ANTHROPIC_API_KEY.",
+  "home": "step headless-api-key",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Cloud environment settings",
+      "url": "https://claude.ai/code"
+    }
+  ],
+  "minutes": 5,
+  "n": 1389,
+  "rank": 40,
+  "rankAt": "2026-12-24T19:54:00-06:00",
+  "rankWhy": "Money: the checks spend from another login where there is no key.",
+  "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Add the checks key",
+  "status": "open",
+  "steps": [
+    "On the Windows PC, paste the command below into PowerShell, then paste the key when it asks. It should say about 100 characters.",
+    "In claude.ai/code, open your environment's settings and check that Network access is Full.",
+    "In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.",
+    "Tell me here when both are done, and a session tests that the key is used."
+  ],
+  "title": "Add the checks key on the Windows PC and in your cloud settings"
+}
