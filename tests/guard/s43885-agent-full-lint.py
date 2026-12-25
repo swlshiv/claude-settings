@@ -334,6 +334,8 @@ AL_STILL_ALLOWED = (
     ("a comment that holds a whole ci-job", "# bin/ci-job checks\npython3 hooks/test_limits.py"),
     ("a narrowed run in bash -c under compile-queue run",
      "compile-queue run -- bash -c 'GUARD_FAMILY=stream python3 hooks/test_guard.py'"),
+    ("a family named before a runner of bash -c",
+     "GUARD_FAMILY=stream compile-queue run -- bash -c 'python3 hooks/test_guard.py'"),
     ("a narrowed run in bash -c under red-run",
      "~/.claude/bin/red-run b9b0b88518 -- bash -c 'GUARD_FAMILY=stream python3 hooks/test_guard.py'"),
 )
