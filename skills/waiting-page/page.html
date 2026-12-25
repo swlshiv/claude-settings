@@ -468,6 +468,12 @@ mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: u
 .receipt .line .changebtn { grid-column: 3; grid-row: 1; }
 .receipt .line:has(.read) .changebtn { grid-row: 1 / span 2; }
 .receipt .line b { overflow-wrap: anywhere; color: var(--good); }
+/* On a phone the age words run under Change, so the longer words of a failed read do not wrap onto another line. */
+@media (max-width: 520px) {
+  .receipt .line .read[data-age] { grid-column: 2 / -1; }
+  .receipt .line:has([data-age]) .changebtn { grid-row: 1; }
+  .astate:has([data-age]) { min-height: 2lh; }
+}
 .receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
 /* A multi answer lists each pick with its letter and title, in order. */
 .receipt .picks { margin: 0; padding: 0 0 0 20px; list-style: none; display: grid; gap: 6px; counter-reset: pk; }
@@ -1787,6 +1793,9 @@ function fmt(iso, withDay = true) {
   const g = (t) => (p.find((x) => x.type === t) || {}).value;
   return (withDay ? g("month") + " " + g("day") + ", " : "") + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
 }
+// Days and times are US Central. The later scripts read these too.
+const CT = "America/Chicago";
+const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const span = (ms) => { const hrs = Math.round(Math.abs(ms) / 36e5); if (hrs < 1) return "under an hour"; if (hrs < 24) return hrs + (hrs === 1 ? " hour" : " hours"); const d = Math.round(hrs / 24); return d + (d === 1 ? " day" : " days"); };
 const validT = (iso) => !isNaN(Date.parse(iso));
 const waited = (iso) => (validT(iso) ? "waited " + span(Date.now() - Date.parse(iso)) : "");
@@ -2589,18 +2598,32 @@ function ruledOf(it) {
 // it to its own date.
 const AGE_FROM = Date.parse("2026-12-25T06:00:00Z");
 // The words for `id`, last sent at `at` (ms). "" when a receipt says it was handled, and on a page with no page mail. After a failed read the
-// age is the one at the last good read, which the words name.
+// age is the one at the last good read, which the words name, with its date when that was an earlier day. A send after that read has no age.
+// A no-break space keeps each number with its unit.
 function unpassedWords(id, at, handled) {
   const mail = state.db && state.db.pageMail;
   if (!mail || handled || !(at >= AGE_FROM) || at === Infinity) return "";
-  const asOf = mail.asOf(), ms = (asOf === null ? Date.now() : asOf) - at;
+  const asOf = mail.asOf();
+  if (asOf !== null && at > asOf) return "";
+  const ms = (asOf === null ? Date.now() : asOf) - at;
   const min = Math.floor(ms / 6e4), hrs = Math.floor(ms / 36e5);
-  const age = min < 1 ? "just sent" : min < 60 ? min + " min" : hrs <= 48 ? hrs + " h" : Math.floor(hrs / 24) + " days";
-  return (mail.open().has(id) ? "not picked up, " : "picked up, not passed on, ") + age + (asOf === null ? "" : ", as of " + fmt(asOf, false));
+  const age = min < 1 ? "just sent" : min < 60 ? min + "\u00a0min" : hrs <= 48 ? hrs + "\u00a0h" : Math.floor(hrs / 24) + "\u00a0days";
+  const read = asOf === null ? "" : ", " + ("as of " + fmt(asOf, dayKey(new Date(asOf)) !== dayKey(new Date()))).replace(/(?<!,) /g, "\u00a0");
+  return (mail.open().has(id) ? "not received yet, " : "received, not read yet, ") + age + read;
 }
+// The age words sit in a span of their own, so an age that moves sets its text and rebuilds nothing.
+function ageSpan(words, cls) {
+  const el = h("span", { class: cls, "data-age": true }, words());
+  el.ageWords = words;
+  return el;
+}
+const drawAges = (root) => root.querySelectorAll("[data-age]").forEach((el) => { const w = el.ageWords(); if (w && el.textContent !== w) el.textContent = w; });
 function itemUnpassed(it) {
   const a = savedOf(it);
-  if (!a || it.status === "closed" || a.act === "park") return "";
+  if (!a || a.act === "park") return "";
+  // A closed item shows none, save an overturned ruling that nobody has picked up.
+  const mail = state.db && state.db.pageMail;
+  if (it.status === "closed" && !(isRuling(it) && a.choice === OVERTURN && mail && mail.open().has(it.id))) return "";
   const at = askedAt(a), r = state.receipts[it.id] || {};
   return unpassedWords(it.id, at, ["read", "answered", "filed"].some((k) => Date.parse(r[k]) >= at));
 }
@@ -2623,7 +2646,7 @@ function receipt(it, noNote) {
   else { const o = (it.options || []).find((x) => x.key === sv.choice); what = "You chose " + (o ? letterOf(it, o.key) + ": " + o.label : "an option"); }
   return h("div", { class: "receipt" },
     h("div", { class: "line" }, glyph("done"), h("b", {}, picks ? what : what + "."),
-      waiting || (rc.read && !rc.filed) ? h("span", { class: "read" }, waiting || "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
+      waiting ? ageSpan(() => itemUnpassed(it), "read") : rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
       h("button", { class: "btn quiet changebtn", type: "button", onclick: () => { state.changing[it.id] = true; edited(); setDraft(it, sv.act === "park" ? { act: "park", note: ownNote(sv.note) || "" } : { choice: sv.commentOnly === true ? null : Array.isArray(sv.choice) ? sv.choice.slice() : sv.choice, note: ownNote(sv.note) || "", done: !!sv.done }); repaint(it); } }, "Change")),
     picks,
     !noNote && sv.note && sv.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + sv.note) : null);
@@ -2962,14 +2985,15 @@ function buildLine(it) {
     h("span", { class: "num" }, h("span", { class: "sr" }, "No. "), String(it.n)),
     h("span", { class: "wt", id: "t-" + it.id }, it.title),
     h("span", { class: "wlast" }, kept ? h("span", { class: "kp" }, standsShort(it, kept) + " ") : null, h("span", { class: "you" }, h("b", {}, "You:"), " " + last.text)),
-    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
+    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) && !(open && itemUnpassed(it)) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
     h("span", { class: "chev", "aria-hidden": "true" })));
   const fw = whyEl(it); if (fw) el.append(fw);
   if (open) el.append(lineBody(it, a, msgs, kept));
   return el;
 }
 function lineBody(it, a, msgs, kept) {
-  const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true, age = itemUnpassed(it);
+  const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
+  const age = itemUnpassed(it) ? ageSpan(() => itemUnpassed(it)) : null;
   // A last answer the writer copied from this same record is the message below, so the thread of the exchange before leaves it out.
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
@@ -2980,7 +3004,9 @@ function lineBody(it, a, msgs, kept) {
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
-  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (age ? ": " + age + "." : lane ? "." : "") : age ? "Waiting for triage to reply: " + age + "." : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
+  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {},
+    kept ? "Waiting for " + ownerName(it) + (age ? ": " : lane ? "." : "") : age ? "Waiting for triage to reply: " : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake."),
+    age, age ? "." : null, lane ? " It waits on lane " + lane + "." : null));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
@@ -3335,7 +3361,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), itemUnpassed(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), !!itemUnpassed(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3378,7 +3404,7 @@ function patch(old, nu) {
 }
 function cardFor(it) {
   const sig = signature(it), rec = cards[it.id];
-  if (rec && rec.sig === sig) return rec.el;
+  if (rec && rec.sig === sig) { drawAges(rec.el); return rec.el; } // a card off the page missed the reads since it was drawn
   const nu = buildCard(it);
   if (!rec) { cards[it.id] = { el: nu, sig }; return nu; }
   patch(rec.el, nu); rec.sig = sig; return rec.el;
@@ -5210,8 +5236,7 @@ function openAsk(k) {
 // What a record that waits says: not read yet, or read by the session that holds it.
 const askUnpassed = (a) => unpassedWords(a.id, ts(a.at), Date.parse(a.read) >= ts(a.at));
 const askWaitWords = (a) => {
-  const age = askUnpassed(a);
-  if (age) return ["Waiting for " + askWriter() + ": " + age + "."];
+  if (askUnpassed(a)) return ["Waiting for " + askWriter() + ": ", ageSpan(() => askUnpassed(a)), "."];
   return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
     ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
     : ["Waiting for " + askWriter() + " to read it."];
@@ -5226,7 +5251,7 @@ function askAnswer(a) {
 function askMine(r) {
   const answered = askReply(r);
   return [h("div", { class: "myreply", id: r.id },
-    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) ? null : h("span", {}, waited(r.at))),
+    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) || askUnpassed(r) ? null : h("span", {}, waited(r.at))),
     h("p", { class: "reply" }, r.text), answered ? null : h("p", { class: "astate" }, ...askWaitWords(r))), ...(answered ? askAnswer(r) : [])];
 }
 // A reply that waits, or has a new answer, shows under its folded thread, outside the fold.
@@ -5309,7 +5334,7 @@ function askItem(t) {
     return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), askRowLine(t));
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
-    answered ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
+    answered || askUnpassed(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
     answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
@@ -6417,12 +6442,13 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
-  // The age words move with time and with a failed read, which change no snapshot, so each read's end draws again what changed in them.
-  let ages = "";
+  // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when
+  // which records show words changed.
+  let aged = "";
   if (db.pageMail) db.pageMail.onRead(() => {
-    const now = JSON.stringify([state.items.map(itemUnpassed), askAll().map(askUnpassed)]);
-    if (now === ages) return;
-    ages = now; render(); renderAskList();
+    const now = JSON.stringify([[...state.items, ...state.rulings].filter(itemUnpassed).map((i) => i.id), askAll().filter(askUnpassed).map((a) => a.id)]);
+    if (now !== aged) { aged = now; render(); renderAskList(); }
+    drawAges(document);
   });
   // A failed read is named on the page until a snapshot of it arrives.
   const readFailed = (name) => () => { feed.failed.add(name); render(); };
@@ -6463,9 +6489,6 @@ const n0 = (n) => n.toLocaleString("en-US");
 const isNum = (v) => typeof v === "number" && isFinite(v);
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d : null; };
-// Days and times are US Central, as the rest of the page (fmt).
-const CT = "America/Chicago";
-const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const dayLabel = (d) => d.toLocaleDateString("en-US", { timeZone: CT, weekday: "short", month: "short", day: "numeric" });
 const hm = (d) => fmt(d.toISOString(), false).replace(/ \S+$/, "");
 const unknownRead = (r) => String(r).startsWith("unknown");
