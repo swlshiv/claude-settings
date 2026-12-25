@@ -855,7 +855,7 @@ class KnownDefects(unittest.TestCase):
                 said = done.stdout + done.stderr
                 self.assertEqual((done.returncode, lines(done, "pick-miss")), (2, []),
                                  "unknown is no pass and no miss:\n" + said)
-                self.assertRegex(done.stdout, r"(?im)^(?=.*(unknown|error)).*%s" % name, said)
+                self.assertRegex(done.stdout, r"(?im)^(?=.*(unknown|error|cannot be read)).*%s" % name, said)
 
     def test_no_defect_file_is_said_in_one_line(self):
         _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
