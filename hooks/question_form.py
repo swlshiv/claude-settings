@@ -226,7 +226,8 @@ def _effects_hit(pairs):
 # Decision question-form: each option's loss names its source, or says unmeasured plus what was checked and why that
 # gave no answer, so the owner can tell a measured cost from a guess. Gains stay unchecked. A page option holds it in
 # `source`; a chat description holds `Source: <source>` after its `Lose:`, to the end of that line. The source is a
-# citation, so the pointer, sentence and press checks and the word-overlap readers do not read it.
+# citation, so the pointer, sentence and press checks and the word-overlap readers do not read it. The box's
+# search-claim check does: a `none` written there is still a claim to the owner.
 SOURCE_FROM = "2026-12-24T19:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
 LOSE_LABEL = re.compile(r"\bLose:", re.I)
 SOURCE_TEXT = re.compile(r"\bSource:[ \t]*([^\n]*)", re.I)
@@ -4008,16 +4009,18 @@ def _all_strings(value):
             yield from _all_strings(v)
 
 
-def chat_units(tool_input) -> list:
+def chat_units(tool_input, sources=False) -> list:
     """(marker text, words text) for each question of a box with 2+ options: the question text that may carry the
     Unvetted line, and every string of the question, one per line (a `Based on` line starts its own line), for the
-    word overlap and the named-ruling read. A loss source is cut: a cited path's words are no part of the question."""
+    word overlap and the named-ruling read. A loss source is cut, since a cited path's words are no part of the
+    question; `sources` keeps it, for the search-claim check."""
     questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     units = []
     for q in questions if isinstance(questions, list) else []:
         options = q.get("options") if isinstance(q, dict) else None
         if isinstance(options, list) and len([o for o in options if isinstance(o, dict)]) >= 2:
-            units.append((str(q.get("question") or ""), "\n".join(_all_strings(_unsourced_question(q)))))
+            shown = q if sources else _unsourced_question(q)
+            units.append((str(q.get("question") or ""), "\n".join(_all_strings(shown))))
     return units
 
 
