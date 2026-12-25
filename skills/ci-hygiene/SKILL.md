@@ -113,7 +113,7 @@ lint is owed.
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
    gets the same stop. A third-party `uses:` step gets none. One stall still ends: a workflow with `actions/checkout` sets
    git's silence stop in its top-level `env:` (the same snippet), so a fetch that gets no byte for 600 s ends and checkout
-   tries again. A step whose line finds no `bin/hang-shell` gets a
+   tries again. It ends a dead connection, never a slow download. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
@@ -326,6 +326,7 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
+    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout-cone-mode: false`, then `/*` and `!/<folder>/`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own.
 22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
     and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
