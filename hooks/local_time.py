@@ -19,6 +19,9 @@ Modes:
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
+A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states the
+cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
+
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
@@ -486,6 +489,18 @@ def title_line(raw, titles=()):
         return None
 
 
+def checkout_move_line(raw):
+    """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
+    fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        text = clean_forward.forward(json.loads(raw.decode("utf-8")), prompt=True)
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: checkout move: %s" % e, file=sys.stderr)
+
+
 def _strings(obj):
     """Every string in a tool_response of any shape: a str, a list, a dict, nested."""
     if isinstance(obj, str):
@@ -838,6 +853,7 @@ def main(argv):
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
+                    checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:

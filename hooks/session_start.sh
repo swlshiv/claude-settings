@@ -1,7 +1,7 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume says if the recorded worktree is gone, and to retake a held hat. Names the clone to cd to from the live pin. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
-# In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch, or says it could not.
-# With no git tree, prints the role and self lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE, or says it could not. Always exits 0, nothing on stderr.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on each start, after one origin refresh per git store. A startup or resume fast-forwards a clean checkout. Grant lines print first, so a killed hook delivers them. On resume says if the recorded worktree is gone, and to retake a held hat. Names the clone to cd to from the live pin. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
+# In a git tree it patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch, or says it could not.
+# With no git tree, prints only role and self lines. In cloud, also writes PATH to CLAUDE_ENV_FILE, or says it could not. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -523,6 +523,15 @@ fi
 ro_fresh=""
 if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
   bounded_fetch "$toplevel" "$top_store" && ro_fresh=1
+fi
+# Step fast-forward-clean-start: a startup or resume start moves a clean checkout to the origin/main just fetched
+# (hooks/clean_forward.py, which holds the rules and the cost). Before the grant compare, so it reads the new HEAD.
+if [ -n "$ro_fresh" ] && { [ "$source" = startup ] || [ "$source" = resume ]; } && command -v python3 >/dev/null 2>&1; then
+  ff_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/clean_forward.py"
+  if [ -f "$ff_script" ]; then
+    ff_line=$(printf '%s' "$input" | python3 "$ff_script" 2>/dev/null)
+    [ -n "$ff_line" ] && printf '%s\n' "$ff_line"
+  fi
 fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
