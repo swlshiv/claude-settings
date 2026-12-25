@@ -1665,9 +1665,13 @@ class LintFamily(LintFamilyFixture):
         rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, job="checks", args=("--lint", "--base", "main"),
                                       other=[step("Shared ste-lint", uses=self.SHARED % "ste-lint")],
                                       extra=[("checks-2", "ubuntu-latest", family), *jobs])
+        sys.path.append(os.path.join(HERE, "..", "merge"))  # append: no module of the merge dir shadows one this suite imports
+        import merge  # noqa: E402  its FIX_TAIL is how lane lint knows a fix line from the `not run:` lines it cuts
         for job, action in outside.items():
             named = [ln for ln in lines if 'add "%s" to merge.lintJobs' % job in ln]
             self.assertEqual(len(named), 1, "job %s with %s has no line that names the fix\n%s" % (job, action, out))
+            self.assertTrue(named[0].startswith(merge.UNRUN_PREFIX) and named[0].endswith(merge.FIX_TAIL),
+                            "lane lint would not read this line as one that names a fix: %r" % named[0])
         self.assertEqual([ln for ln in lines if 'add "checks' in ln], [], out)
         self.assertEqual([ln for ln in unrun_lines(lines) if ln.startswith("not run: checks")], ["not run: checks-2: two tests"], out)
 

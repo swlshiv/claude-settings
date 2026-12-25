@@ -436,6 +436,15 @@ class PrBodyEscape(unittest.TestCase):
                 with self.subTest(gap=name, ends=ends):
                     ok, why = self.excused(text)
                     self.assertTrue(ok, "what stands above the footer hid the Drops-lines line: %r" % (why,))
+        # The posting route rewrites the attribution line into the footer, so the session link stands with no attribution above it.
+        S = self.SESSION
+        for name, body in (("footer below the link", "Summary.\n\n%s\n\n%s\n\n\n---\n%s" % (L, S, F)),
+                           ("crlf", "Summary.\r\n\r\n%s\r\n\r\n%s\r\n\r\n---\r\n%s\r\n" % (L, S, F)),
+                           ("footer above the link", "Summary.\n\n%s\n\n---\n%s\n\n%s\n" % (L, F, S)),
+                           ("footer above the trailer", "Summary.\n\n---\n%s\n\n%s\n\n%s\n" % (F, L, S))):
+            with self.subTest(link=name):
+                ok, why = self.excused(body)
+                self.assertTrue(ok, "a session link beside the posted footer hid the Drops-lines line: %r" % (why,))
 
     def test_a_trailer_above_prose_and_the_posting_footer_excuses_nothing(self):  # control
         L, F = self.LINE, self.FOOT
@@ -448,6 +457,13 @@ class PrBodyEscape(unittest.TestCase):
                                      "Summary.\n\n%s\n\n\n\nClosing prose.\n\n\n\n---\n%s\n" % (L, F),
                                      "Summary.\n\n%s\n\n\n\n\n\nClosing prose.\n\n\n\n\n\n---\n%s\n" % (L, F),
                                      "Summary.\n\n%s\n\n```\nx\n```\n\n---\n%s\n" % (L, F)])  # a fenced block set off by blank lines
+        # With the footer in the body, only a paragraph that holds the session link and nothing else is skipped.
+        S = self.SESSION
+        self.assert_nothing_excused(["Summary.\n\n%s\n\n%s\n\n---\n%s\n" % (L, last, F) for last in (
+            "The fix is described at %s" % S, "Session: %s" % S, "%s has the log" % S, "Closing prose.\n%s" % S,
+            "https://claude.ai/code/notes")]
+            + ["Summary.\n\n%s\n\nClosing prose.\n\n%s\n\n---\n%s\n" % (L, S, F),  # the trailer in the middle of the body
+               "Summary.\n\n%s\n\n---\n%s\n\nClosing prose.\n\n%s\n" % (L, F, S)])
 
     # Claude's session URL line follows the attribution: as its own paragraph, or on the attribution's next line. The URL is
     # no prose, so the key line above the attribution still counts, as it does without the URL.
