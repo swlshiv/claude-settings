@@ -370,10 +370,10 @@ MUTATIONS = [
      "test_refusal_dirty_worktree"),
     ("refusal: a live session no longer keeps its worktree",
      "sweep",
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
      "test_refusal_live_session_worktree"),
@@ -398,9 +398,9 @@ MUTATIONS = [
     ("refusal: an unreadable branch subject reaps instead of keeping",
      "sweep",
      '    if label is None:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      '    if False:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
     # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
@@ -443,7 +443,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -476,7 +476,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -882,6 +882,98 @@ MUTATIONS = [
      '            entry.get("locked_reason") or "", False) is not True):\n',
      "test_a_cut_short_finished_dead_host_tree_is_restored_by_the_next_end",
      "linux"),
+    ("cut-short restore: no marker is needed",
+     "sweep",
+     '    if not admin or not os.path.isfile(os.path.join(admin, REMOVAL_MARKER)):\n',
+     '    if not admin:\n',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: any dirty line is taken",
+     "sweep",
+     'not all(line.startswith((" D ", "??")) for line in dirty)',
+     'False',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: an untracked path stops it",
+     "sweep",
+     'line.startswith((" D ", "??"))',
+     'line.startswith(" D ")',
+     "test_a_confirmed_sweep_repairs_a_half_removed_tree_and_removes_it_with_no_archive"),
+    ("cut-short restore: no deletion is needed",
+     "sweep",
+     '\n'
+     '            or not any(line.startswith(" D ") for line in dirty)):',
+     '):',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a lock no longer stops it",
+     "sweep",
+     '    if locked is None or (locked and finish_gated_lock_verdict(\n',
+     '    if False and (locked and finish_gated_lock_verdict(\n',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: a live session no longer stops it",
+     "sweep",
+     '    if git_reads.worktree_live_session(path) is not False:\n'
+     '        return\n'
+     '    inside',
+     '    inside',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: a process inside no longer stops it",
+     "sweep",
+     '    if inside != []:\n'
+     '        return\n'
+     '    if full_sweep',
+     '    if full_sweep',
+     "test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process"),
+    ("cut-short restore: an archive opt-out no longer stops it",
+     "sweep",
+     '_archive_opt_out(where, path)[0] or ',
+     '',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a hidden edit no longer stops it",
+     "sweep",
+     ' or _hidden_edit_keep(path)):',
+     '):',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: it runs before the other checks",
+     "sweep",
+     '    dirty_tree = bool(entry.get("archive_dirty") and dirty)\n',
+     '    dirty_tree = bool(entry.get("archive_dirty") and dirty)\n'
+     '    if dirty_tree and entry.get("restore_cut_short"):\n'
+     '        _restore_cut_short(where, entry, True)\n',
+     "test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read"),
+    ("cut-short restore: a preview writes back",
+     "sweep",
+     '    if confirm:  # `decide_worktree` uses it',
+     '    if True:  # `decide_worktree` uses it',
+     "test_a_preview_writes_nothing_back_into_a_half_removed_tree"),
+    ("cut-short restore: the second judging writes back again",
+     "sweep",
+     'dict(entry, restore_cut_short=False)',
+     'entry',
+     "test_a_write_back_that_fails_is_not_tried_again"),
+    ("cut-short restore: a refused remove keeps its marker",
+     "sweep",
+     '            _drop_marker_of_intact_tree(path, ',
+     '            (path, ',
+     "test_a_remove_git_refused_leaves_no_marker_so_a_later_deletion_is_archived"),
+    ("cut-short restore: the marker goes though files are gone",
+     "sweep",
+     ' or set(listed.stdout.split(b"\\0")) - before - {b""}:',
+     ':',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
+    ("cut-short restore: files missing before the remove count as its damage",
+     "sweep",
+     ' - before - ',
+     ' - ',
+     "test_a_remove_git_refused_leaves_no_marker_so_a_later_deletion_is_archived"),
+    ("cut-short restore: a failed after-read drops the marker",
+     "sweep",
+     '    if listed is None or listed.returncode != 0 or set(',
+     '    if listed is not None and set(',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
+    ("cut-short restore: a tree with no .git drops its marker",
+     "sweep",
+     '        return  # git would answer for the repository above this folder\n',
+     '        pass\n',
+     "test_a_remove_that_fails_half_way_keeps_its_marker"),
     # `decide_listener`'s own three refusals, same shape as the branch/worktree refusals
     # above: each one is a keep this sweep must never lose, proven by mutating it out and
     # watching a REAL fixture listener (janitor/test_sweep.py's ListenerDecisionTests, a real
@@ -1214,8 +1306,8 @@ MUTATIONS = [
      'test_trash_folder_is_kept_for_uncommitted_work_beside_such_a_record'),
     ('build dirs trash failed read: a failed dirty read of a trash name reads as clean',
      'sweep',
-     '    if dirty is None or live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
-     '    if live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     '    if dirty is None:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
+     '    if False:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
      'test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none'),
 
     # The trash sweep's nested-repo walk (has_nested_git) and the status-line placement (_own_trash_lines).

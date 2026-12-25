@@ -43,7 +43,7 @@ PIN_TREE = re.compile(r"(?P<clone>.+)" + re.escape(LIVE_PIN_SUFFIX) + r"(?P<stam
 # The script a clone holds that makes the pin. A folder counts as a pin only when the clone beside it holds this file.
 PIN_SCRIPT = os.path.join("merge", "install_from_main.sh")
 
-# The rule of the Stop check that holds a turn open while a ready, green pull request is not in the merge queue
+# The rule of the Stop check that asks a session to queue its own ready, green pull request that it has not queued
 # (hooks/stall_watch.py). lint/rule_audit.py lists it, so the owner's `override green-unqueued 2h` grants.
 GREEN_UNQUEUED_RULE = "green-unqueued"
 # What hooks/ci_wake.py adds to the green line of a ready pull request (%s is its number): the next step.

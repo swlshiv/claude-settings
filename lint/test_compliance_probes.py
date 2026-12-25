@@ -1009,6 +1009,49 @@ class Ios(unittest.TestCase):
                              "      - run: make app-build\n  all-jobs-passed:\n")
             self.assertEqual(self.grade(repo, "ci checks"), "pass")
 
+    def test_no_pull_request_workflow_waits_only_for_a_private_repo_with_no_required_check(self):
+        on = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+
+        def private(repo, visibility="private", required="none"):
+            extras = {"kinds": {}}
+            if os.path.isfile(os.path.join(repo.root, ".claude", "layout-extras.json")):
+                extras = json.loads(self.text(repo, ".claude/layout-extras.json"))
+            repo.write(".claude/layout-extras.json", json.dumps(dict(extras, visibility=visibility)))
+            return repo.write(".github/stamp.json", json.dumps({"merge": {"requiredChecks": required}}))
+
+        repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+        self.assertEqual(self.line(repo, "ci checks"),
+                         "ci checks: known gap - waits for compliance: private repo, no required check")
+        code, out = repo.run("ios")
+        self.assertEqual(code, 0, out)
+        for case, state in (("public", {"visibility": "public"}), ("a required check", {"required": "first-proof"})):
+            with self.subTest(case=case):
+                repo = private(self.edit(self.gold(), self.FLOW, on, ""), **state)
+                self.red(repo, "ci checks: gap - no pull_request workflow")
+        with self.subTest(case="private, with a pull_request workflow that compiles nothing"):
+            repo = private(self.edit(self.gold(), self.FLOW, "run: make app-build", "run: echo skipped"))
+            self.red(repo, "ci checks: gap - no workflow compiles the app")
+
+    def test_a_macos_label_is_read_from_a_list_or_a_mapping_over_several_lines(self):
+        def matrix(body):
+            return self.edit(self.gold(), self.FLOW, "runs-on: macos-26\n",
+                             "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n" + body)
+
+        for case, make in (
+                ("a flow list over several lines",
+                 lambda: matrix("        os: [\n          macos-latest,\n        ]\n")),
+                ("a block list under os:",
+                 lambda: matrix('        os:\n          # the runner\n          - "macos-latest"\n')),
+                ("a block list under labels:",
+                 lambda: self.edit(self.gold(), self.FLOW, "runs-on: macos-26\n",
+                                   "runs-on:\n      group: big\n      labels:\n        - macos-latest\n")),
+                ("a flow mapping in a list", lambda: matrix("        include:\n          - {os: macos-latest}\n"))):
+            with self.subTest(case=case):
+                self.red(make(), "ci runner: gap - %s: macos-latest" % self.FLOW)
+        with self.subTest(control="a list under another key"):
+            repo = matrix("        os:\n          - ubuntu-latest\n        title:\n          - macos-latest\n")
+            self.assertNotIn("macos-latest", self.line(repo, "ci runner"))
+
     def test_ui_tests_on_each_pull_request_are_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "run: make app-build",
                          "run: xcodebuild test -project native/Tally.xcodeproj -scheme Tally")
@@ -2518,6 +2561,30 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 lines = self.judge(self.linted(command, files), 1, "out", draft_skip="gap")
                 self.assertIn("style", lines["draft-skip"])
 
+    def test_a_make_prerequisite_and_an_npm_pre_or_post_script_are_read(self):
+        for case, command, files in (
+                ("a Make prerequisite", "make lint", {"Makefile": "lint: unit\n\truff check .\nunit:\n\tnpm test\n"}),
+                ("an npm pre script", "npm run lint",
+                 {"package.json": json.dumps({"scripts": {"prelint": "npm test", "lint": "eslint ."}})}),
+                ("an npm post script", "npm run lint",
+                 {"package.json": json.dumps({"scripts": {"lint": "eslint .", "postlint": "npm test"}})})):
+            with self.subTest(case=case):
+                self.judge(self.linted(command, files), 1, "out", draft_skip="gap")
+
+    def test_a_make_rule_line_with_a_slash_that_names_a_walked_target_is_not_read(self):
+        makefile = "lint:\n\truff check .\nlint sub/all: unit\nunit:\n\tnpm test\n"
+        self.judge(self.linted("make lint", {"Makefile": makefile}), 2, "unknown", draft_skip="unknown")
+        with self.subTest(control="the line names no walked target"):
+            makefile = "lint:\n\truff check .\nout/all: unit\nunit:\n\tnpm test\n"
+            self.judge(self.linted("make lint", {"Makefile": makefile}), 0, "in shape", draft_skip="pass")
+
+    def test_an_npm_script_is_read_in_the_steps_working_directory(self):
+        step = "      - run: npm run lint\n        working-directory: app\n"
+        text = self.job(self.green(), "style", "", run=None, more=step + HANG_DOWNLOAD)
+        repo = self.repo(text).write("package.json", json.dumps({"scripts": {"lint": "eslint ."}}))
+        repo.write("app/package.json", json.dumps({"scripts": {"lint": "playwright test"}}))
+        self.judge(repo, 1, "out", draft_skip="gap")
+
     def test_a_run_step_that_does_not_resolve_is_unknown_and_named(self):
         for case, command, files in (
                 ("a script that is not read", "python3 scripts/records.py", {}),
@@ -2771,6 +2838,19 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(self.narrowed(**how)), 2, "unknown", queue_ready="unknown")
 
+    def test_an_env_expression_is_a_guessed_output_only_when_it_reads_one(self):
+        step = "      - if: env.W == 'true'\n        run: npm test\n"
+        guess = "steps.env-W.outputs.value == 'true'"
+        for expr, want in (("github.event_name", "env.W == 'true'"),
+                           ("github.ref == 'x' && 'a' || 'b'", "env.W == 'true'"),
+                           ("steps.d.outputs.slow", guess),
+                           ("needs.scope.outputs.slow", guess),
+                           ("needs.scope.result", guess)):
+            with self.subTest(expr=expr):
+                text = "env:\n  W: ${{ %s }}\njobs:\n  j:\n    steps:\n%s" % (expr, step)
+                flow = load_probes().CiWorkflow(text, unlabeled=True)
+                self.assertEqual(flow.step_if("j", step, "pull_request", False), want)
+
     def matrix_job(self, step_if, shards="        shard: [1, 2, 3]\n"):
         """A needed job `shards` with that matrix, whose one heavy step runs under `step_if`."""
         body = "    if: ${{ !github.event.pull_request.draft }}\n    strategy:\n      matrix:\n" + shards
@@ -2807,6 +2887,9 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                            ("all but the queue", "github.event_name != 'merge_group' && github.ref == 'refs/heads/x'")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
+        with self.subTest(case="a plain `if:` that goes on to a deeper line"):
+            expr = "github.event_name == 'push'\n          || github.ref != 'refs/heads/x'"
+            self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
         for name in ("p", '"p"'):
             with self.subTest(case="plainly for a push, with an output that the rollup's chain reads", id=name):
                 step = "      - id: %s\n        if: github.event_name == 'push'\n        run: npm test\n" % name
@@ -2891,6 +2974,20 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                                                "      - run: |\n          merge_group:\n"))):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 1, "out", queue_ready="gap")
+        text = self.swap(green, "  merge_group:\n", "")
+        with self.subTest(case="a private repo with no required check and no pull_request trigger waits"):
+            off = self.swap(green, self.ON_GOOD, "on:\n  workflow_dispatch:\n")
+            code, out = self.repo(off, stamp=self.NONE, extras=self.PRIVATE).run("ci")
+            self.assertEqual([line.split(" (")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")],
+                             ["  queue-ready: known gap - waits for compliance: private repo, no required check"], out)
+            self.assertEqual(code, 0, out)
+        for case, stamp, extras in (("public", self.NONE, '{"visibility": "public"}'),
+                                    ("private with a required check", '{"merge": {"requiredChecks": "first-proof"}}',
+                                     self.PRIVATE),
+                                    ("private with no required check, its CI on for pull requests", self.NONE,
+                                     self.PRIVATE)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", queue_ready="gap")
 
     def test_a_rollup_that_is_false_on_merge_group_is_a_gap(self):
         rollup = ("    if: ${{ always() && (github.event_name == 'workflow_dispatch' || "
@@ -3093,6 +3190,20 @@ class ChildCiSharedChecks(ChildCiSteps, unittest.TestCase):
                                           "      - run: |\n          echo 'uses: %s'\n" % self.ZIZMOR))):
             with self.subTest(case=case):
                 self.lacks(text, ("zizmor",))
+        for ref in ("0123abcd" * 5, "main"):
+            with self.subTest(says_the_ref=ref):
+                lines, out = self.item(self.green(shared=others + (self.ZIZMOR.replace("@stable", "@" + ref),)), self.FULL)
+                self.assertIn("pinned at %s, not @stable" % ref, "\n".join(lines), out)
+
+    def test_a_step_that_never_runs_calls_no_check_and_a_local_action_does(self):
+        others = (self.STE, self.CITES, self.CODE)
+        with self.subTest(case="an `if: false` step"):
+            self.lacks(self.step(self.green(shared=others), "      - if: false\n        uses: %s\n" % self.ZIZMOR),
+                       ("zizmor",))
+        with self.subTest(case="a local action that a step uses"):
+            action = "runs:\n  using: composite\n  steps:\n    - uses: %s\n" % self.ZIZMOR
+            self.passes(others + ("./.github/actions/lint",),
+                        files=dict(self.FULL, **{".github/actions/lint/action.yml": action}))
 
     def test_a_check_that_the_shape_has_no_use_for_is_not_asked(self):
         with self.subTest(case="a workflow alone needs zizmor alone"):
@@ -3727,6 +3838,56 @@ class ChildLag(unittest.TestCase):
         self.clean("an unread command beside a test step", workflow=unread,
                    merge={"requiredChecks": "none", "readyChecks": ["Checks", "Unit tests"]})
 
+    def merge_item(self, workflow):
+        """The one `no test on merge` item line of a child with requiredChecks "none" and no listed step."""
+        _, out = self.child(merge={"requiredChecks": "none", "readyChecks": None}, workflow=workflow).run("lag")
+        items = [line for line in out.splitlines() if line.startswith("  no test on merge: ")]
+        self.assertEqual(len(items), 1, "no single `no test on merge` item: %r" % out)
+        return items[0]
+
+    def test_the_merge_item_says_which_test_steps_can_be_listed(self):
+        step = "jobs:\n  checks:\n    steps:\n      - %srun: python3 -m unittest\n%s"
+        named = "name: Unit tests\n        "
+
+        def env(value):
+            return "        env:\n          SHARD: %s\n" % value
+
+        def when(expr):
+            return "        if: %s\n" % expr
+
+        for case, workflow in (
+                ("a named test step", step % (named, "")),
+                ("a step with no name", step % ("", "")),
+                ("a plain env value", step % (named, env("1"))),
+                ("an if: that reads a scope output", step % (named, when("needs.scope.outputs.tests == 'true'"))),
+                ("one step that runs beside one that does not",
+                 step % (named, env("${{ matrix.shard }}")) + "      - name: Lint tests\n        run: python3 -m unittest\n")):
+            with self.subTest(can_be_listed=case):
+                line = self.merge_item(workflow)
+                for word in ("name", "matrix", "strategy", "needs", "merge.readyChecks"):
+                    self.assertIn(word, line, "the item does not say what works")
+                for part in ("env", "script"):  # an `if:` on a needs output is fine: the bar is on these two
+                    self.assertRegex(line, r"\b%s\b" % part, "the item bars more of a step than its env and script")
+                self.assertNotIn("cannot run", line)
+        for case, workflow in (
+                ("a matrix env value", step % (named, env("${{ matrix.shard }}"))),
+                ("a strategy env value", step % (named, env("${{ strategy.job-total }}"))),
+                ("a needs env value", step % (named, env("${{ needs.scope.outputs.shard }}"))),
+                ("an if: that bin/ci-job cannot read", step % (named, when("needs.changes.outputs.tests != 'false'"))),
+                ("a matrix value in the script",
+                 step.replace("unittest", "unittest ${{ matrix.shard }}") % (named, ""))):
+            with self.subTest(cannot_run=case):
+                self.assertIn("cannot run", self.merge_item(workflow),
+                              "the item does not say that ci-job cannot run the only test step")
+
+    def test_the_duo_item_takes_the_pose_ids_from_the_layout(self):
+        repo = self.child(files=(("ios/project.yml", "targets:\n  App:\n    platform: iOS\n"),),
+                          extras={"kind": "ios", "devices": ["phone-width", "iphone-regular"]})
+        with mock.patch.object(layout, "DUO_FOLDED", "phone-width", create=True), \
+                mock.patch.object(layout, "DUO_UNFOLDED", "iphone-regular", create=True):
+            code, out = in_process(repo.root, "lag", load_probes())
+        self.assertEqual((code, out.startswith("lag: in shape")), (0, True), "the ids are typed in the probe: %r" % out)
+
     def test_a_claude_settings_file_fetched_at_a_fixed_commit(self):
         run = LAG_STEPS + "      - run: curl -fsSL %s -o l.py\n" % LAG_RAW
         ref = LAG_STEPS + ("      - uses: actions/checkout@v4\n        with:\n          repository: swlshiv/claude-settings\n"
@@ -3759,6 +3920,11 @@ class ChildLag(unittest.TestCase):
                       workflow=LAG_STEPS + above + "      - run: true\n" + fetch)
         self.one_item("a block above that gives no reason", "ci.yml",
                       workflow=LAG_STEPS + "      # fetch the lint script\n" + fetch)
+        for comment, listed in (("# pinned: signing keys", True), ("# pinned: keys", True), ("# pinned:", False),
+                                ("# pinned so ci", False)):
+            with self.subTest(comment=comment):
+                _, out = self.child(workflow=LAG_STEPS + "      - run: curl %s  %s\n" % (LAG_RAW, comment)).run("lag")
+                self.assertEqual("pinned on purpose" in out, listed, out)
         # The reason may sit above the first line of the step that holds the pin.
         step = ("      - name: Shared resources\n        env:\n          CS: %s\n"
                 "        run: |\n          curl -fsS -O \"$CS\"\n" % LAG_RAW)
@@ -8233,6 +8399,49 @@ def run_route(number, status):
     return json_route(200, {"id": number, "status": status, "conclusion": "success" if status == "completed" else None})
 
 
+def jobs_route(number, jobs, total=None):
+    """The jobs list of run `number` in GitHub's shape. `jobs`: (name, started, completed) with each time as MM:SS past
+    10:00, or (name, None, None) for a skipped job. `total`: a total_count past the jobs sent."""
+    at = lambda clock: clock and "2026-12-20T10:%sZ" % clock
+    return json_route(200, {"total_count": total or len(jobs), "jobs": [
+        # copy-of: tests/guard/s43884-run-cancel.py: GitHub names these job fields, and that guard fixture module is no import for a lint suite
+        {"id": number * 100 + i, "run_id": number, "name": name, "status": "completed",
+         "conclusion": "success" if start else "skipped", "started_at": at(start), "completed_at": at(end)}
+        for i, (name, start, end) in enumerate(jobs)]})
+
+
+def jobs_path(number):
+    return "%s%d/jobs?per_page=100" % (RUNS_PATH, number)
+
+
+# `suite (1)` is the last to end in both runs: 277 s with a lead of 127 s over `lint`, then 343 s with a lead of 133 s.
+# `build` runs longest in run 11 and ends early. The rollup waits on every job, so it ends after them all.
+RUN_JOBS = {
+    11: (("lint", "00:00", "03:00"), ("suite (1)", "00:30", "05:07"), ("build", "00:00", "01:00"),
+         ("e2e", None, None), ("all-jobs-passed", "05:10", "05:15")),
+    12: (("all-jobs-passed", "06:15", "06:20"), ("suite (1)", "00:30", "06:13"), ("lint", "00:00", "04:00"),
+         ("build", "00:00", "01:00")),
+}
+LAST_JOB = 'pass - "suite (1) ends last in both runs" (runs 11, 12)'
+# A run where `lint` ends last: 360 s, with a lead of 53 s over `suite (1)`.
+LINT_LAST = (("suite (1)", "00:30", "05:07"), ("lint", "00:00", "06:00"), ("all-jobs-passed", "06:05", "06:10"))
+# Two run kinds, each with a job that the other kind lacks. That job ends last in its own kind.
+DRAFT_RUN = (("lint", "00:00", "03:00"), ("draft-tests", "00:10", "04:00"), ("all-jobs-passed", "04:05", "04:10"))
+QUEUE_RUN = (("lint", "00:00", "03:00"), ("queue-tests", "00:05", "08:00"), ("all-jobs-passed", "08:05", "08:10"))
+# `suite` is the start of the name `suite (1)`. `suite (1)` ends last in the first of these runs, `suite` in the second.
+SHARD_LAST = (("suite", "00:00", "03:00"), ("suite (1)", "00:30", "05:07"))
+BARE_LAST = (("suite", "00:00", "06:00"), ("suite (1)", "00:30", "05:07"))
+
+
+def job_routes(**changed):
+    """The run and jobs routes of runs 11 and 12. `changed`: `run11` or `run12` to the jobs that run lists instead."""
+    routes = {}
+    for number, jobs in RUN_JOBS.items():
+        routes[RUNS_PATH + str(number)] = run_route(number, "completed")
+        routes[jobs_path(number)] = jobs_route(number, changed.get("run%d" % number, jobs))
+    return routes
+
+
 class HandRows(StrictSteps, unittest.TestCase):
     """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
     checks. Most cases read a fixture parent, so a case states which rows exist."""
@@ -8313,16 +8522,57 @@ class HandRows(StrictSteps, unittest.TestCase):
     def test_two_finished_runs_are_read(self):
         parent = self.parent()
         routes = {RUNS_PATH + str(n): run_route(n, "completed") for n in (11, 12)}
-        result = self.runs_result(parent, "11, 12", routes, {"GITHUB_TOKEN": "test-token"})
+        asked = []
+        result = self.runs_result(parent, "11, 12", routes, {"GITHUB_TOKEN": "test-token"}, asked=asked)
         self.passed(result, 6)
+        self.assertFalse([url for url in asked if "/jobs" in url], "a row with no job check read the jobs: %r" % asked)
+        with self.subTest(case="ci-longest-job: the named job ends last, and its seconds and lead are printed"):
+            asked = []
+            code, lines, _ = self.runs_result(self.longest_parent(), "11, 12", job_routes(),
+                                              {"GITHUB_TOKEN": "test-token"}, "ci-longest-job", LAST_JOB, asked)
+            self.assertEqual(code, 0, lines)
+            self.assertTrue(lines[-1].startswith("%s6 read by hand; child " % self.PASS), lines)
+            said = "\n".join(line for line in lines[:-1] if "ci-longest-job" in line)
+            self.assertIn("suite (1)", said, "no line names the job the run waits on: %r" % lines)
+            for seconds, what in ((277, "run 11 seconds"), (127, "run 11 lead"), (343, "run 12 seconds"),
+                                  (133, "run 12 lead")):
+                self.assertRegex(said, r"(?<![0-9])%d ?s(?![a-z])" % seconds, "the line lacks the %s: %r" % (what, lines))
+            want = [RUNS_PATH + "11", RUNS_PATH + "12", jobs_path(11), jobs_path(12)]
+            self.assertEqual(sorted(url[len(GITHUB_API):] for url in asked), sorted(want),
+                             "strict did not read just the cited runs and one page of each run's jobs")
+        # Each entry of `last`: the job one run ends on, its seconds and its lead over the next job.
+        for case, quote, routes, last in (
+                ("the cited runs end on different jobs, and the quote names both",
+                 "suite (1) and lint each end last in a run", job_routes(run12=LINT_LAST),
+                 (("suite (1)", 277, 127), ("lint", 360, 53))),
+                ("each run kind has its own last job, and the quote names both",
+                 "draft-tests and queue-tests each end their run", job_routes(run11=DRAFT_RUN, run12=QUEUE_RUN),
+                 (("draft-tests", 230, 60), ("queue-tests", 475, 300))),
+                ("the quote names a job and a second job whose name starts with it",
+                 "suite (1) and suite each end last in a run", job_routes(run11=SHARD_LAST, run12=BARE_LAST),
+                 (("suite (1)", 277, 127), ("suite", 360, 53)))):
+            with self.subTest(case="ci-longest-job: " + case):
+                code, lines, _ = self.runs_result(self.longest_parent(), "11, 12", routes, {"GITHUB_TOKEN": "test-token"},
+                                                  "ci-longest-job", 'pass - "%s" (runs 11, 12)' % quote)
+                self.assertEqual(code, 0, "a quote that names each job a cited run ends on was not proven: %r" % lines)
+                for name, seconds, lead in last:
+                    said = [line for line in lines[:-1] if name in line and
+                            all(re.search(r"(?<![0-9])%d ?s(?![a-z])" % n, line) for n in (seconds, lead))]
+                    self.assertTrue(said, "no line gives %s its %d s and its %d s lead: %r" % (name, seconds, lead, lines))
 
-    def runs_result(self, parent, ids, routes, env):
+    def longest_parent(self):
+        """The fixture parent with its longest-job row under the id that strict checks against the runs' jobs."""
+        skill = FIXTURE_CI_SKILL.replace("hand:longest-job", "hand:ci-longest-job")
+        self.assertNotEqual(skill, FIXTURE_CI_SKILL, "the fixture text moved")
+        return self.parent(ci_skill=skill)
+
+    def runs_result(self, parent, ids, routes, env, rid="longest-job", reading=None, asked=None):
         repo = Repo(self, origin=True)
         repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
-        read_by_hand(repo, parent.root, {"longest-job": 'pass - "both runs took 4 minutes" (runs %s)' % ids})
+        read_by_hand(repo, parent.root, {rid: reading or 'pass - "both runs took 4 minutes" (runs %s)' % ids})
         repo.git("push", "-q", "origin", "main")
         repo.git("remote", "set-url", "origin", "https://github.com/%s.git" % FACTS_LIVE_REPO)
-        with github_reads_to_stub(self, routes):
+        with github_reads_to_stub(self, routes, asked=asked):
             return self.strict(repo, parent=parent.root, env=env)
 
     def test_a_runs_reading_that_the_api_does_not_prove_is_unknown(self):
@@ -8336,6 +8586,24 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("no token", "11, 12", done, None, r"token")):
             with self.subTest(case=case):
                 self.refused(self.runs_result(parent, ids, routes, env), "longest-job", reason)
+        waited = self.longest_parent()
+        for case, reading, routes, reason in (
+                ("the named job is not last in one run", LAST_JOB, job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names two jobs and leaves out one that a run ends on",
+                 'pass - "suite (1) and build take the longest" (runs 11, 12)', job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names only a job whose name starts with the last job's name",
+                 LAST_JOB, job_routes(run11=BARE_LAST, run12=BARE_LAST), r"\bsuite\b(?! \(1\))"),
+                ("the named job is last in no run", 'pass - "build is the longest job" (runs 11, 12)', job_routes(),
+                 r"suite \(1\)"),
+                ("the reading names no job of the runs", 'pass - "the tests end last here" (runs 11, 12)', job_routes(),
+                 r"suite \(1\)"),
+                ("the jobs of a run cannot be read", LAST_JOB,
+                 dict(job_routes(), **{jobs_path(12): json_route(500, {})}), r"\b500\b|jobs"),
+                ("the jobs list is cut short", LAST_JOB,
+                 dict(job_routes(), **{jobs_path(12): jobs_route(12, RUN_JOBS[12], total=150)}), r"jobs")):
+            with self.subTest(case="ci-longest-job: " + case):
+                self.refused(self.runs_result(waited, "11, 12", routes, token, "ci-longest-job", reading),
+                             "ci-longest-job", reason)
 
     def test_a_reading_the_tool_cannot_verify_is_unknown(self):
         parent = self.parent()
