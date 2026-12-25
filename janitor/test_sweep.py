@@ -12856,24 +12856,309 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertEqual(len(lines), 1, "one report line for %s: %r" % (os.path.basename(path), lines))
         self.assertTrue(lines[0].endswith(" " + reason), "the reason is not %r: %s" % (reason, lines[0]))
 
-    def conflicted(self, name):
-        """A pushed agent tree left in the middle of a merge that conflicts: its index holds an unmerged path."""
+    # ---- a stopped merge, and other stopped work
+
+    TOKEN_LINE = "key = " + "ghp_" + "Ab3" * 12 + "\n"  # assembled, so this file holds no token shape
+
+    def change(self, where, files):
+        """One commit in WHERE that writes each of FILES, or removes it when its text is None. Only those
+        paths are staged: `add -A` in the primary checkout would commit the agent trees as gitlinks."""
+        for name, text in files.items():
+            if text is None:
+                self.vcs(where, "rm", "-q", "--", name)
+            else:
+                write(os.path.join(where, name), text)
+                self.vcs(where, "add", "--", name)
+        self.vcs(where, "commit", "-q", "-m", " ".join(files))
+
+    def vcs(self, where, *args):
+        done = run_vcs(where, *IDENT, *args)
+        require(done.returncode == 0, "git %r in %r failed: %s" % (args, where, done.stderr.strip()))
+        return done.stdout.strip()
+
+    def on_main(self, files):
+        """FILES committed to main and pushed, before the agent tree is made."""
+        self.change(self.repo, files)
+        self.vcs(self.repo, "push", "-q", "origin", "main")
+
+    def conflicted(self, name, theirs=None, ours=None, pushed=False, args=(), clean=False):
+        """A pushed agent tree left with an open merge of branch `rival-<name>`. THEIRS and OURS are the files each
+        side commits (`change`); by default both add `<name>.txt`, which conflicts. PUSHED puts the rival branch on
+        origin. CLEAN: the merge ARGS stop it before its commit with no conflict; else it must conflict."""
         tree = self.agent(name)
-        require(run_vcs(self.repo, "checkout", "-q", "-b", "rival-" + name).returncode == 0, "no rival branch")
-        self.commit(self.repo, name + ".txt", "rival\n")
-        require(run_vcs(self.repo, "checkout", "-q", "main").returncode == 0, "checkout of main failed")
-        merged = run_vcs(tree, *IDENT, "merge", "-q", "rival-" + name)
-        require(merged.returncode != 0 and run_vcs(tree, "ls-files", "-u").stdout.strip(),
-                "the merge left no unmerged path")
+        if ours:
+            self.change(tree, ours)
+            self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+        self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
+        self.change(self.repo, theirs or {name + ".txt": "rival\n"})
+        if pushed:
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+        self.vcs(self.repo, "checkout", "-q", "main")
+        merged = run_vcs(tree, *IDENT, "merge", "-q", *args, "rival-" + name)
+        require((merged.returncode == 0) == clean and bool(run_vcs(tree, "ls-files", "-u").stdout.strip()) != clean
+                and run_vcs(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0,
+                "%s: no open merge of the wanted kind: %s" % (name, merged.stderr.strip()))
         return tree
 
-    def test_an_unmerged_path_keeps_the_tree_as_dirty(self):
-        tree = self.conflicted("conflict")
-        for flags in ((), ("--confirm",)):
-            with self.subTest(flags=flags):
-                out = self.run_sweep(5, flags=flags)
+    def disk_files(self, tree):
+        """{path: bytes, line ends made one kind} for every file in TREE that the index lists or git does not ignore."""
+        found = {}
+        listed = self.vcs(tree, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        for name in sorted({item for item in listed.split("\0") if item}):
+            with contextlib.suppress(FileNotFoundError):
+                with open(os.path.join(tree, name), "rb") as handle:
+                    found[name] = handle.read().replace(b"\r\n", b"\n")
+        return found
+
+    def archive_parents(self, name):
+        """The parent shas of origin's archive/<name>, [] when origin has no such ref."""
+        got = run_vcs(self.bare(self.repo), "rev-list", "--parents", "-n", "1", "refs/heads/archive/" + name)
+        return got.stdout.split()[1:] if got.returncode == 0 else []
+
+    def test_an_unmerged_path_is_archived_with_its_merge_parent_then_removed(self):
+        """A content conflict in f.txt and a modify/delete conflict in g.txt. The merged commit is on origin,
+        below the tip of its branch there."""
+        self.on_main({"g.txt": "base\n"})
+        tree = self.conflicted("conflict", ours={"f.txt": "ours\n", "g.txt": "ours g\n"},
+                               theirs={"f.txt": "theirs\n", "g.txt": None, "from-rival.txt": "clean\n"}, pushed=True)
+        head, merged = self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
+        self.vcs(self.repo, "checkout", "-q", "rival-conflict")
+        self.change(self.repo, {"later.txt": "later\n"})
+        self.vcs(self.repo, "push", "-q", "origin", "rival-conflict")
+        self.vcs(self.repo, "checkout", "-q", "main")
+        write(os.path.join(tree, "untracked.txt"), "new, not added\n")
+        # how git lists an unmerged path against HEAD: plain M for the content conflict, and nothing for the
+        # modify/delete one, whose file on disk equals HEAD's
+        listed = self.vcs(tree, "diff", "HEAD", "--name-status", "--no-renames")
+        self.assertEqual(sorted(listed.splitlines()), ["A\tfrom-rival.txt", "M\tf.txt"])
+        disk, stages = self.disk_files(tree), self.vcs(tree, "ls-files", "-u")
+        require(b"<<<<<<<" in disk["f.txt"], "f.txt holds no conflict markers")
+
+        out = self.run_sweep(5)
+        self.assertRemoved(tree, out)
+        ref = "refs/heads/archive/wt-conflict"
+        for name, content in disk.items():
+            got = subprocess.run([VCS, "-C", self.bare(self.repo), "show", "%s:%s" % (ref, name)], capture_output=True)
+            self.assertEqual(got.stdout.replace(b"\r\n", b"\n"), content, "the archive's %s is not the disk file" % name)
+        parents = self.archive_parents("wt-conflict")
+        self.assertEqual(parents[:1], [head], "the archive does not sit on the tree's HEAD")
+        self.assertIn(merged, parents, "the merged commit is not a parent of the archive commit")
+
+        message = self.vcs(self.bare(self.repo), "log", "-1", "--format=%B", ref)
+        self.assertIn("stopped merge", message.lower())
+        self.assertIn(head, message)
+        self.assertIn(merged, message)
+        commands = [shlex.split(line) for line in re.findall(r"`(git [^`]+)`", message)]
+        self.assertTrue(commands, "the message gives no restore command in backticks: " + message)
+        again = os.path.join(self.base, "again")
+        self.vcs(self.repo, "fetch", "-q", "origin")
+        where = self.repo
+        for words in commands:
+            words = [word.replace("<dir>", again).replace("<archive>", "origin/archive/wt-conflict")
+                     for word in words[1:]]
+            done = run_vcs(where, *IDENT, *words)
+            # the merge stops on its conflicts, which exits 1
+            allowed = (0, 1) if "merge" in words else (0,)
+            self.assertIn(done.returncode, allowed, "restore command %r failed: %s" % (words, done.stderr))
+            self.assertTrue(os.path.isdir(again), "the first restore command made no folder at <dir>")
+            where = again
+        self.assertEqual(self.disk_files(again), disk, "the restore words do not give back the files")
+        self.assertEqual(self.vcs(again, "ls-files", "-u"), stages, "the restore words do not give back the stages")
+
+    def test_a_staged_uncommitted_merge_keeps_its_merge_parent(self):
+        """Nothing conflicts and nothing is committed. `-s ours` leaves the files and the index equal to HEAD,
+        so only MERGE_HEAD says the merge is there."""
+        stop = ("--no-commit", "--no-ff")
+        rows = (("staged", stop, True), ("ours", stop + ("-s", "ours"), True),
+                ("stagedlocal", stop, False), ("ourslocal", stop + ("-s", "ours"), False))
+        made = {}
+        for name, args, pushed in rows:
+            tree = self.conflicted(name, theirs={name + "-in.txt": "in\n"}, pushed=pushed, args=args, clean=True)
+            made[name] = tree, self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
+        out = self.run_sweep(5)
+        for name, _args, pushed in rows:
+            tree, head, merged = made[name]
+            with self.subTest(tree=name):
+                if pushed:
+                    self.assertRemoved(tree, out)
+                    parents = self.archive_parents("wt-" + name)
+                    self.assertEqual(parents[:1], [head], "the archive does not sit on the tree's HEAD")
+                    self.assertIn(merged, parents, "the merged commit is not a parent of the archive commit")
+                else:
+                    self.assertKept(tree, out)
+                    self.assertReason(tree, out, "dirty: origin does not hold the merge head")
+
+    def test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree(self):
+        ctl = self.agent("ctl")  # removed in the same run, so a run that did nothing cannot pass
+        lines = "".join("line %d\n" % n for n in range(12))
+        self.on_main({"moved.txt": lines, "key.pem": "base\n"})
+        sides = dict(ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"}, pushed=True)
+        kept = {}
+
+        kept["unpushed"] = self.conflicted("unpushed"), "dirty: origin does not hold the merge head"
+
+        gone = self.conflicted("gone", **sides)
+        self.vcs(self.bare(self.repo), "update-ref", "-d", "refs/heads/rival-gone")
+        kept["gone"] = gone, "dirty: origin does not hold the merge head"
+
+        renamed = self.conflicted("renamed", ours={"moved.txt": None, "moved2.txt": "ours\n" + lines},
+                                  theirs={"moved.txt": "theirs\n" + lines}, pushed=True)
+        kept["renamed"] = renamed, "dirty: a conflict stage of moved2.txt is in neither parent"
+
+        pem = self.conflicted("pem", ours={"key.pem": "ours\n"}, theirs={"key.pem": "theirs\n"}, pushed=True)
+        kept["pem"] = pem, "dirty: secret-named file key.pem"
+
+        disk = self.conflicted("disk", **sides)
+        write(os.path.join(disk, "f.txt"), self.TOKEN_LINE)
+        kept["disk"] = disk, "dirty: a github-token shape in file f.txt"
+
+        staged = self.conflicted("staged", **sides)
+        write(os.path.join(staged, "s.txt"), self.TOKEN_LINE)
+        self.vcs(staged, "add", "--", "s.txt")
+        write(os.path.join(staged, "s.txt"), "clean on disk\n")
+        kept["staged"] = staged, "dirty: a github-token shape in file s.txt"
+
+        sub = self.conflicted("sub", **sides)
+        shas = (self.head(ctl), self.head(sub), self.head(self.repo))
+        entries = "".join("160000 %s %d\tsub\n" % (sha, stage) for stage, sha in enumerate(shas, 1))
+        fed = subprocess.run([VCS, "-C", sub, "update-index", "--index-info"], capture_output=True,
+                             input=entries.encode("ascii"))
+        require(fed.returncode == 0 and " 2\tsub" in self.vcs(sub, "ls-files", "-u"), "no submodule stages")
+        os.makedirs(os.path.join(sub, "sub"))
+        kept["sub"] = sub, "dirty: a submodule or a nested repository holds work the archive cannot copy"
+
+        out = self.run_sweep(5)
+        self.assertRemoved(ctl, out)
+        for name, (tree, reason) in kept.items():
+            with self.subTest(tree=name):
                 self.assertKept(tree, out)
-                self.assertReason(tree, out, "dirty: the index holds an unmerged path")
+                self.assertReason(tree, out, reason)
+                self.assertIsNone(self.archive_sha(self.repo, "wt-" + name), "a push reached the archive")
+
+    def test_a_stopped_merge_is_kept_when_origin_cannot_be_read(self):
+        """Only the reads made once the dirty state is looked at fail: the run's earlier reads of origin answer."""
+        tree = self.conflicted("noread", theirs={"noread.txt": "theirs\n"}, pushed=True)
+        judging, real = [], sweep._archive_opt_out
+
+        def opt_out(*args):
+            judging.append(True)
+            return real(*args)
+
+        def fail(argv, cwd):
+            return bool(judging) and _git_command(argv) == "ls-remote"
+
+        with mock.patch.object(sweep, "_archive_opt_out", opt_out):
+            out = self.run_sweep(5, fail=fail, watch=_git_children)
+        self.assertTrue(judging, "scope: the dirty state was not judged")
+        self.assertKept(tree, out)
+        self.assertReason(tree, out, "dirty: origin's branches could not be read")
+
+    def stopped(self, name, operation):
+        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index."""
+        target = name + "-s.txt"
+        self.on_main({target: "base\n"})
+        tree = self.agent(name)
+
+        def stops(*args):
+            run_vcs(tree, *IDENT, *args)  # each of these stops, most with a failing exit
+
+        def commits(*texts):
+            for text in texts:
+                self.change(tree, {target: text})
+            self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+
+        def rival():
+            self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
+            self.change(self.repo, {target: "rival\n"})
+            self.vcs(self.repo, "checkout", "-q", "main")
+
+        if operation == "rebase":
+            stops("rebase", "-x", "exit 1", "HEAD~1")
+            marks = ("rebase-merge",)
+        elif operation == "rebase-autostash":
+            write(os.path.join(tree, target), "only in the autostash\n")
+            stops("rebase", "--autostash", "-x", "exit 1", "HEAD~1")
+            marks = ("rebase-merge/autostash",)
+        elif operation == "cherry-pick":
+            stops("cherry-pick", "HEAD")  # empty, so it stops with nothing changed
+            marks = ("CHERRY_PICK_HEAD",)
+        elif operation == "revert":
+            commits("one\n", "two\n")
+            stops("revert", "--no-edit", "HEAD~1")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
+            marks = ("REVERT_HEAD",)
+        elif operation == "am":
+            commits("ours\n")
+            rival()
+            folder = os.path.join(self.base, name + "-patch")
+            self.vcs(self.repo, "format-patch", "-1", "rival-" + name, "-o", folder)
+            stops("am", os.path.join(folder, os.listdir(folder)[0]))
+            marks = ("rebase-apply/applying",)
+        elif operation == "bisect":
+            stops("bisect", "start")
+            marks = ("BISECT_LOG",)
+        else:  # a merge's autostash
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+            write(os.path.join(tree, name + ".txt"), "only in the autostash\n")
+            stops("merge", "--autostash", "--no-commit", "--no-ff", "-s", "ours", "rival-" + name)
+            marks = ("MERGE_AUTOSTASH",)
+        admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
+        require(all(os.path.exists(os.path.join(admin, mark)) for mark in marks),
+                "%s left no %r" % (operation, marks))
+        require(not self.vcs(tree, "status", "--porcelain"), "%s left the tree dirty" % operation)
+        return tree
+
+    def test_stopped_work_keeps_the_tree_dirty_or_clean(self):
+        ctl = self.agent("ctl")
+        rows = (("rebase", "a rebase is in progress"), ("rebase-autostash", "a rebase is in progress"),
+                ("cherry-pick", "a cherry-pick is in progress"), ("revert", "a revert is in progress"),
+                ("am", "an am is in progress"), ("bisect", "a bisect is in progress"),
+                ("merge-autostash", "a merge autostash is held"))
+        kept = []
+        for operation, reason in rows:
+            for state in ("clean", "dirty"):
+                name = "%s-%s" % (operation, state)
+                tree = self.stopped(name, operation)
+                if state == "dirty":
+                    write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+                kept.append((name, tree, reason))
+        out = self.run_sweep(5)
+        self.assertRemoved(ctl, out)
+        for name, tree, reason in kept:
+            with self.subTest(tree=name):
+                self.assertKept(tree, out)
+                self.assertReason(tree, out, reason)
+
+    def test_a_merge_that_changes_after_the_archive_keeps_the_tree(self):
+        def resolve(tree):
+            self.vcs(tree, "add", "--", "f.txt")
+
+        def another_head(tree):
+            admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
+            write(os.path.join(admin, "MERGE_HEAD"), self.head(self.repo) + "\n")
+
+        changes = {}
+        for name, change in (("resolved", resolve), ("rehead", another_head)):
+            tree = self.conflicted(name, ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"}, pushed=True)
+            changes[_norm_path(tree)] = (tree, name, change)
+        real, archived = sweep.archive_dirty_tree, []
+
+        def archive_then_change(root, path, decision):
+            done = real(root, path, decision)
+            if done and _norm_path(path) in changes:
+                changes[_norm_path(path)][2](path)
+                archived.append(_norm_path(path))
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_change):
+            out = self.run_sweep(5)
+        for key, (tree, name, _change) in changes.items():
+            with self.subTest(change=name):
+                self.assertIn(key, archived, "the stopped merge was not archived. Report: "
+                              + self.lines_about(out, os.path.basename(tree)))
+                self.assertKept(tree, out)
+                self.assertIn("the tree changed after the archive", self.lines_about(out, os.path.basename(tree)))
 
     def test_a_failed_read_keeps_the_tree_and_is_named(self):
         """Each row fails one git read, for one tree. The tree stays, on the preview and on --confirm, and
@@ -12995,7 +13280,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
                 self.assertKept(conflict, out)
                 self.assertKept(blind, out)
-                self.assertReason(conflict, out, "dirty: the index holds an unmerged path")
+                self.assertReason(conflict, out, "dirty: origin does not hold the merge head")
                 self.assertReason(blind, out, "unreadable-subject: git status could not be read")
                 told = [line for line in out.splitlines() if "git fetch failed:" in line]
                 self.assertEqual(len(told), 1, "the failed fetch is told once for the repository: %r" % told)
