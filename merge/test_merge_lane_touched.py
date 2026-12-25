@@ -518,6 +518,41 @@ class TouchedTests(tl.LaneFixture):
 
 
 
+    CHILD_WORKFLOW = ("name: checks\non: pull_request\njobs:\n  touched:\n    runs-on: ubuntu-latest\n    steps:\n"
+                      "      - uses: swlshiv/claude-settings/actions/touched-tests@stable\n        with:\n          profile: home\n")
+
+    def child_lane(self, test_tail, workflow=CHILD_WORKFLOW):
+        """A child repo: main has no .github/scripts/touched-tests.py, and its workflow names the REPLAY_PROFILES entry `home`. lane-h
+        edits tools/test_probe.py, a test of that profile, which runs `test_tail` after it logs its run."""
+        write = {".github/workflows/lane-touched-tests.yml": workflow} if workflow else {}
+        self.push_tree_change("main", write=write, remove=[".github/scripts/touched-tests.py"])
+        self.push_commit("lane-h", {"tools/test_probe.py": logged_test(self.touched_log, "tools/test_probe.py", test_tail)})
+        self.use_ci_job(tl.PASSING, 0)
+
+    def test_a_child_with_no_selector_of_its_own_runs_its_edited_test_by_the_shared_one(self):
+        self.child_lane("")
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 0, "a child with no selector of its own did not pass its touched test (rc %r): %s" % (rc, text))
+        self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)
+        lines = tl.pass_lines(text)
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(pass_has_counts(lines[0], 1, 0), "the PASS line does not name 1 run and 0 skipped: " + lines[0])
+
+    def test_a_child_with_no_selector_of_its_own_fails_on_its_failing_edited_test(self):
+        self.child_lane("raise AssertionError('the child test fails')\n")
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 1, text)
+        self.assertTrue(any("FAIL" in line and "tools/test_probe.py" in line for line in text.splitlines()),
+                        "the refusal does not name the child's failing test: " + text)
+        self.assertIn("the child test fails", text)
+
+    def test_a_child_with_no_selector_and_no_profile_stays_unknown(self):  # control: green on the old code
+        self.child_lane("", workflow=None)
+        rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
+        self.assertEqual(rc, 1, text)
+        self.assertRegex(text, r"(?i)unknown", text)
+        self.assertEqual(tl.pass_lines(text), [], text)
+
     def push_tree_change(self, branch, write=None, remove=()):
         """Push one commit on `branch`, made from origin/main: each path of `remove` deleted with git rm, each of `write` ({path: text}) written.
         -> the pushed sha."""
