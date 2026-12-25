@@ -186,8 +186,9 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
-  if (clock) await page.clock.setFixedTime(new Date(clock));
-  if (timers) await page.clock.install();
+  // With timers, clock is where the fake clock starts, and it moves on. Alone, it is the one time the page reads.
+  if (clock && !timers) await page.clock.setFixedTime(new Date(clock));
+  if (timers) await page.clock.install(clock ? { time: new Date(clock) } : {});
   if (host && host.served) await page.addInitScript(() => { window.__blocked = []; document.addEventListener("securitypolicyviolation", (e) => window.__blocked.push(e.violatedDirective + " " + e.blockedURI)); });
   await page.goto(ORIGIN);
   // A hosted page is loaded once its first read has settled; a case then asserts what it drew. A served one is asserted
@@ -856,6 +857,119 @@ test("a receipt older than the answer is ignored: a changed answer reads sent", 
   assert.equal(await c.locator(".receipt .read").count(), 0);
   assert.doesNotMatch(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /, sent$/);
+});
+
+// ---------------------------------------------------------------- the hosted page: how long a sent answer has waited
+
+// NOW is 12:00 CST. Each live answer is after any start date the page may hold back old answers by.
+const WAIT_NOW = "2027-02-01T18:00:00Z", WAIT_SENT = "2027-02-01T16:00:00Z", WAIT_READ = "2027-02-01T16:30:00Z";
+const AGE_A = mk("age-open", 611), AGE_B = mk("age-taken", 612), AGE_C = mk("age-other", 613);
+const sentAt = (it, at = WAIT_SENT, over = {}) => ({ ...held(it, "a", at), ...over });
+// An answer the writer has taken is in the view and no longer in the mail. An open one is in the mail alone.
+const waitStore = ({ items, taken = {}, mail = [], receipts = {}, asks = {} }) => hostStore({ view: { ...viewOf({ items, answers: taken, asks }), receipts }, mail });
+const openWait = (t, store, opts = {}) => openHost(t, store, { clock: WAIT_NOW, ...opts });
+// The words in the slot of "Read by triage" on a sent card, and "" when the slot is not drawn.
+const slotOf = (page, it) => page.evaluate((id) => ((document.querySelector("#item-" + id + " .receipt .read") || {}).textContent || "").trim(), it.id);
+const slotIs = (page, it, re) => holds(page, ([id, src]) => new RegExp(src).test(((document.querySelector("#item-" + id + " .receipt .read") || {}).textContent || "").trim()), [it.id, re.source]);
+const assertSlot = async (page, it, re, why) => assert.ok(await slotIs(page, it, re), `${why}: the slot of No. ${it.n} reads "${await slotOf(page, it)}"`);
+const NOT_TAKEN = /^not picked up, 2 h$/, NOT_PASSED = /^picked up, not passed on, 2 h$/, AGE_WORDS = /picked up/;
+
+test("hosted page: a sent answer whose mail is still open says not picked up, with its age", async (t) => {
+  const page = await openWait(t, waitStore({ items: [AGE_A], mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)] })); if (!page) return;
+  assert.ok(await answerIs(page, AGE_A, "a"), "setup: the open mail's answer is not on the card");
+  await assertSlot(page, AGE_A, NOT_TAKEN, "an answer in open mail for 2 h does not say so");
+});
+
+test("hosted page: a taken answer with no receipt says picked up, not passed on, with its age", async (t) => {
+  const page = await openWait(t, waitStore({ items: [AGE_B], taken: { [AGE_B.id]: sentAt(AGE_B) } })); if (!page) return;
+  assert.ok(await answerIs(page, AGE_B, "a"), "setup: the view's answer is not on the card");
+  await assertSlot(page, AGE_B, NOT_PASSED, "a taken answer with no receipt does not say it was not passed on");
+});
+
+test("hosted page: a read, answered or filed receipt ends the not passed on words", async (t) => {
+  const read = mk("age-read", 614), answered = mk("age-answered", 615), filed = mk("age-filed", 616);
+  const items = [AGE_B, read, answered, filed];
+  const taken = Object.fromEntries(items.map((it) => [it.id, sentAt(it)]));
+  const receipts = { [read.id]: { read: WAIT_READ }, [answered.id]: { answered: WAIT_READ }, [filed.id]: { filed: WAIT_READ } };
+  const page = await openWait(t, waitStore({ items, taken, receipts })); if (!page) return;
+  await assertSlot(page, AGE_B, NOT_PASSED, "control: the taken answer with no receipt does not say it was not passed on");
+  assert.match(await slotOf(page, read), /^Read by test thread /, "the answer read after it was sent lost its Read by words");
+  assert.equal(await card(page, answered).locator(".receipt").count(), 1, "setup: the answered card draws no receipt");
+  assert.doesNotMatch(await card(page, answered).textContent(), AGE_WORDS, "an answered receipt did not end the words");
+  await mustHave(page, `#lrow-${filed.id}`, "the one line of the filed answer");
+  await page.click(`#lrow-${filed.id}`);
+  assert.doesNotMatch(await page.locator(`#line-${filed.n}`).textContent(), AGE_WORDS, "a filed receipt did not end the words");
+});
+
+test("hosted page: a read receipt older than a follow-up does not end the not passed on words", async (t) => {
+  const followup = sentAt(AGE_A, "2027-02-01T13:00:00Z", { followup: true, note: "Why red?", messages: [{ text: "And the other shade?", at: "2027-02-01T15:00:00Z" }] });
+  const page = await openWait(t, waitStore({ items: [AGE_A], taken: { [AGE_A.id]: followup }, receipts: { [AGE_A.id]: { read: "2027-02-01T14:00:00Z" } } })); if (!page) return;
+  await need(page.locator(`#wl-${AGE_A.id}`), "setup: the follow-up has no line in Waiting on triage");
+  await page.locator(`#wl-${AGE_A.id}`).click();
+  await need(page.locator(`#wlb-${AGE_A.id} .msgrow.await`), "setup: the open line has no waiting row");
+  assert.match(await page.locator(`#wlb-${AGE_A.id} .msgrow.await`).textContent(), /picked up, not passed on, \d+ h/, "a read from before the follow-up counts as passed on");
+});
+
+test("hosted page: an open read mark does not turn a taken answer into not picked up", async (t) => {
+  const passed = mk("age-marked", 617);
+  const mark = (id, it) => mailFile(id, { kind: "read", body: { coll: "items", id: it.id, dismissed: WAIT_READ, at: WAIT_READ } });
+  const store = waitStore({ items: [AGE_B, passed], taken: { [AGE_B.id]: sentAt(AGE_B), [passed.id]: sentAt(passed) }, receipts: { [passed.id]: { read: WAIT_READ } }, mail: [mark("m-mark-b", AGE_B), mark("m-mark-p", passed)] });
+  const page = await openWait(t, store); if (!page) return;
+  await assertSlot(page, AGE_B, NOT_PASSED, "a taken answer with an open read mark does not say it was not passed on");
+  assert.match(await slotOf(page, passed), /^Read by test thread /, "a read mark raised the words on a passed on answer");
+});
+
+test("hosted page: a new Send says not picked up at once, and its Undo takes the words away", async (t) => {
+  const store = waitStore({ items: [AGE_B], taken: { [AGE_B.id]: sentAt(AGE_B) }, receipts: { [AGE_B.id]: { read: WAIT_READ } } });
+  const page = await openWait(t, store); if (!page) return;
+  assert.match(await slotOf(page, AGE_B), /^Read by test thread /, "setup: the earlier answer does not read as read");
+  await card(page, AGE_B).getByRole("button", { name: "Change" }).click();
+  await choose(page, AGE_B, "b");
+  await send(page);
+  await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await assertSlot(page, AGE_B, /^not picked up/, "a card just sent does not say its answer is not picked up");
+  await pressUndo(page);
+  assert.ok(await answerIs(page, AGE_B, "a"), "setup: Undo did not bring the earlier answer back");
+  assert.doesNotMatch(await card(page, AGE_B).textContent(), AGE_WORDS, "the words stay after Undo");
+});
+
+test("hosted page: an open answer from before the start date shows no age", async (t) => {
+  const old = mk("age-old", 618);
+  const page = await openWait(t, waitStore({ items: [AGE_A, old], mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT), pageMail("m-age-old", old, "a", HELD_AT)] })); if (!page) return;
+  await assertSlot(page, AGE_A, NOT_TAKEN, "control: the new open answer does not show its age");
+  assert.ok(await answerIs(page, old, "a"), "setup: the old answer is not on the card");
+  assert.doesNotMatch(await card(page, old).textContent(), AGE_WORDS, "an answer from before the start date shows an age");
+});
+
+test("hosted page: an ask says not picked up, then picked up, not passed on, by its own read field", async (t) => {
+  const ask = (id, over = {}) => ({ id, text: "Question " + id, at: WAIT_SENT, owner: "triage", ...over });
+  const fresh = ask("ask-age-open"), taken = ask("ask-age-taken"), read = ask("ask-age-read", { read: WAIT_READ });
+  const store = waitStore({ items: [AGE_C], asks: { [taken.id]: taken, [read.id]: read }, mail: [mailFile("m-ask-age", { kind: "ask", body: fresh })] });
+  const page = await openWait(t, store); if (!page) return;
+  const state = (a) => page.locator(`#row-${a.id} p.astate`);
+  for (const a of [fresh, taken, read]) await need(state(a), `setup: the ask ${a.id} draws no waiting line`);
+  assert.match(await state(fresh).textContent(), /not picked up, 2 h/, "an ask in open mail does not say it is not picked up");
+  assert.match(await state(taken).textContent(), /picked up, not passed on, 2 h/, "a taken, unread ask does not say it was not passed on");
+  assert.doesNotMatch(await state(read).textContent(), AGE_WORDS, "a read ask still shows the words");
+});
+
+test("hosted page: time passing on 304 replies alone moves the words", async (t) => {
+  const store = waitStore({ items: [AGE_A], mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)] });
+  const page = await openWait(t, store, { timers: true }); if (!page) return;
+  await assertSlot(page, AGE_A, NOT_TAKEN, "setup: the card does not show its age at load");
+  await page.clock.setSystemTime(new Date("2027-02-01T19:00:00Z"));
+  assert.ok(await poll(page), "no poll an hour on");
+  assert.equal(store.seen.at(-1).status, 304, "setup: the unchanged store did not answer 304");
+  await assertSlot(page, AGE_A, /^not picked up, 3 h$/, "a 304 an hour on did not move the age");
+});
+
+test("hosted page: after a failed read, the age words say as of the last good read", async (t) => {
+  const store = waitStore({ items: [AGE_A], mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)] });
+  const page = await openWait(t, store, { timers: true }); if (!page) return;
+  await assertSlot(page, AGE_A, NOT_TAKEN, "setup: the card does not show its age at load");
+  store.fail = "502";
+  assert.ok(await poll(page), "no poll after 30 s");
+  await assertSlot(page, AGE_A, /as of .*12:00/, "after a failed read the card does not say as of the last good read");
 });
 
 test("times are 24-hour Chicago time with the zone named", async (t) => {
