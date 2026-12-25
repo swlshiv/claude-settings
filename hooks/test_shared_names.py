@@ -430,6 +430,50 @@ def case_precompact_builds_its_digest_without_shared_names():
         done.returncode, os.path.isfile(digest), done.stderr[-160:])
 
 
+# The send tools in the order send_remedy() prints them.
+SEND_ORDER = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
+
+
+def case_transcript_keeps_the_send_tools_with_a_missing_or_old_shared_names():
+    """lint/_transcript.py loads before its sibling is installed: with shared_names.py absent, or an old one that holds no
+    send table, SEND_TOOLS still names the three sends and send_remedy() still answers."""
+    problems = []
+    for label, old in (("absent", None), ("old", "")):
+        scratch = os.path.join(RUN, "transcript-shared-" + label)
+        hooks = _hooks_without_shared_names(scratch)
+        if old is not None:
+            with open(os.path.join(hooks, "shared_names.py"), "w", encoding="utf-8") as handle:
+                handle.write(old)
+        lint = os.path.join(scratch, "lint")
+        shutil.copytree(os.path.join(os.path.dirname(HERE), "lint"), lint, ignore=shutil.ignore_patterns("__pycache__"))
+        done = subprocess.run([sys.executable, "-c",
+                               "import json, sys; sys.path.insert(0, sys.argv[1]); import _transcript; "
+                               "_transcript.send_remedy(); print(json.dumps(list(_transcript.SEND_TOOLS)))", lint],
+                              capture_output=True, text=True, cwd=scratch)
+        if done.returncode != 0 or json.loads(done.stdout) != list(SEND_ORDER):
+            problems.append("%s: rc=%s stdout=%r stderr=%r" % (label, done.returncode, done.stdout[:200],
+                                                               done.stderr[-200:]))
+    return not problems, "; ".join(problems) or "the three sends, absent or old"
+
+
+def case_page_publish_verbs_have_one_home():
+    """shared_names.PAGE_PUBLISH_VERBS is read by the guard's PAGE_TOOLS and the page script's PUBLISH_VERBS. edit_version
+    stays out of PAGE_TOOLS: refusing it would be a new refusal."""
+    for folder in (os.path.join(os.path.dirname(HERE), "lint"),
+                   os.path.join(os.path.dirname(HERE), "skills", "waiting-page")):
+        if folder not in sys.path:
+            sys.path.append(folder)
+    import guard_pages
+    import session_lists
+    verbs = set(getattr(_shared(), "PAGE_PUBLISH_VERBS", ()))
+    want_tools = {"Artifact", "mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version"}
+    ok = ({"publish_files", "publish_version"} <= verbs and verbs <= set(session_lists.PUBLISH_VERBS)
+          and set(session_lists.PUBLISH_VERBS) == {"publish_files", "publish_version", "edit_version"}
+          and set(guard_pages.PAGE_TOOLS) == want_tools)
+    return ok, "PAGE_PUBLISH_VERBS=%r PUBLISH_VERBS=%r PAGE_TOOLS=%r" % (
+        sorted(verbs), session_lists.PUBLISH_VERBS, guard_pages.PAGE_TOOLS)
+
+
 # The four hook modules that may hold a config dir copy (debt config-dir-copies). HOOKS_UNDER_TEST, when set,
 # names a fixture copy of hooks/, so the scan can be shown red on a copy outside the fallback.
 CONFIG_DIR_MODULES = ("daily_note.py", "override.py", "swlshiv_precompaction.py", "sim_boot_record.py")
@@ -722,6 +766,9 @@ CASES = [
      case_widening_definition_holds_the_three_sentences),
     ("(t) is_lane_create_session reads a lane start by its brief line alone",
      case_brief_line_marks_a_lane_start),
+    ("(u) _transcript keeps SEND_TOOLS with shared_names.py absent or old",
+     case_transcript_keeps_the_send_tools_with_a_missing_or_old_shared_names),
+    ("(v) shared_names holds PAGE_PUBLISH_VERBS, the one publish list", case_page_publish_verbs_have_one_home),
 ]
 
 

@@ -16,7 +16,8 @@ from guard import role_key  # noqa: E402  the guard's own role reader
 from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
 from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
 from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
-from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
+from _transcript import SEND_TOOLS  # noqa: E402  the session sends, each of which may carry a lane brief
+from guard_merge import PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
 from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
@@ -37,7 +38,7 @@ def _is_build_spawn(tool, tool_input):
     Task call needs no Prior work line; a Workflow script gets its lines from _workflow_with_default_lines."""
     if is_lane_create_session(tool, tool_input):
         return True
-    if tool == BRIEF_TOOL:
+    if tool in SEND_TOOLS:
         lines = [line.strip() for line in str(tool_input.get("message") or "").splitlines() if line.strip()]
         if lines and lines[0].startswith(LANE_GRANT_MARKER):
             lines = lines[1:]
@@ -130,7 +131,7 @@ def with_prior_work(tool, tool_input, rule=None):
         return dict(tool_input, script=script) if script != tool_input["script"] else tool_input
     if not _is_build_spawn(tool, tool_input):
         return tool_input
-    key = "message" if tool == BRIEF_TOOL else "prompt"
+    key = "message" if tool in SEND_TOOLS else "prompt"
     text = tool_input.get(key)
     if isinstance(text, str) and PRIOR_WORK_WORDS.search(text):
         return tool_input
