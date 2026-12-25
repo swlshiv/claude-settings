@@ -34,7 +34,7 @@ session transcripts, not a repo.
 | Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored <!-- hand:lane-worktrees --> |
 | Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes. A brief or plan that cannot be read is named, and is unknown (exit 2) unless a cap is found <!-- probe:lanecap --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
-| Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
+| Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"`. A hook that reads the tree it sits in runs through `run-hook.sh` (Hook runner, below) <!-- probe:hookpaths --> |
 | CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
@@ -311,6 +311,14 @@ both sides, since a cloud install rewrites it. Both sides print as key-sorted JS
 difference. A difference prints as a unified diff, each line indented two spaces: `clone` is `-`, `live` is `+`.
 For in shape and out, the first line after the verdict is `  trusts: clone (<root>/settings.json); live (<live>) is the copy checked`, where `<live>` is `~/.claude/settings.json` or `<dir>/settings.json`, the file read. The clone is the trusted side, since `install.sh` writes the live file from it. A clone with no `settings.json` is n/a. The probe is `unknown` when the live file is missing, or when either file cannot be read, is not UTF-8 or is not JSON. It is also `unknown` when either file is not a JSON object, or its `hooks` is not an object. A file with no `hooks` key compares as empty hooks. `in shape` compares the entries. It does not look for the script of each entry.
 
+## Hook runner
+
+`"$CLAUDE_PROJECT_DIR"` stays the folder where the session started. In a worktree, a hook anchored by it alone runs that
+tree's script, and reads that tree. `run-hook.sh`, beside this file, runs the script of the checkout that the current
+folder is in, only when that checkout is the launch repo or one of its worktrees. In every other case it runs its own
+copy. A child keeps it as `scripts/run-hook.sh`, executable, and names each hook
+in `.claude/settings.json` as `"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh <script> [args]`.
+
 ## Facts
 
 `$PY $P/lint/compliance_probes.py facts .` reads each `Facts:` line of the child's records and asks GitHub whether it is
@@ -321,7 +329,9 @@ them it is `unknown`. A false fact is a gap. The fix is the record: state what i
 
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
-draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
+draft, or runs a script on macOS there, is a gap. Off a Mac, a step whose name `merge.readyChecks` lists for its job is
+meant to run on a draft, and is no gap. That holds only where the merge tool reads it: a workflow named `checks`, a job
+with no matrix, and not a row it never reads from a draft. A job is light when each step it runs on a draft is a bookkeeping
 action, the `queue-scope` action at `@stable`, or a detect step: its script makes an output that gates other work, and
 each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
 `read`, or `bash` or `python3` running a script under
@@ -332,7 +342,10 @@ too (`CI_DRAFT_LIGHT_USES`), and so is a `run:` step when each command it resolv
 resolved to a test or a build is a gap. Any other action or `run:` step on a draft is unknown: read it for the hand row
 `ci-heavy-on-draft`. Also unknown is an `if:` whose answer depends on the value of an output that is not known. An output is known
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
-action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown, but
+for one on `merge_group`: an earlier step with an `id` and an `env:` value that is a test, whose script writes
+`echo "name=${VAR}" >> "$GITHUB_OUTPUT"` once, with only plain commands before it. Each later line writes a fixed text
+under another name, or only tests and prints. The probe judges that test.
 
 `shared-checks` asks for the shared actions at `@stable`: `ste-lint` and `claude-md-cites` of a repo with Markdown,
 `zizmor` of a repo with a workflow, `code-check` of a repo with code the action reads. A missing one is a gap.
@@ -352,13 +365,20 @@ workflow, a remote action and a local action that no job uses are not read.
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
 that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
 bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
-for after `failure()` or `cancelled()` is excused. So are a step for a push only whose outputs nothing reads, a step
+for after `failure()` or `cancelled()` is excused, and a setup, artifact or cache action is light here
+(`CI_PROVES_NOTHING`). So are a step that no queue run starts, a step
 that one leg of a literal matrix runs, and a step narrowed by a scope output that an empty or `true` answer runs, where
 the job that computes it expands a base that is set on `merge_group` (the pass line says its script is not read). A diff base
 that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
 the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
 `GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and
 `git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
+No queue run starts a step whose `&&` chain, with no `||` and no grouping, holds `github.event_name == 'push'`, or, in a
+workflow with no `workflow_call`, `github.event_name == 'workflow_dispatch'` or `inputs.<name>`. Its outputs are empty
+there: it is excused when only `if:` and `strategy:` read them, or an `env:` value that the probe judges:
+one of a step that no queue run starts, or of a gate whose script only writes it as above, tests it and prints. Any
+other `env:` read is unknown. A job `outputs:` map hands a read on, so its readers are followed over any number of jobs.
+The line for a job names its first such step, its `if:` and, where one is known, the edit that clears it.
 The module docstring holds the rest.
 
 | Exit | Group line |

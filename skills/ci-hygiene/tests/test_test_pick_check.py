@@ -54,6 +54,7 @@ SCRIPT = os.path.join(SKILL, "pick_check.py")
 sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 sys.path.insert(0, SKILL)
+import _test_install  # noqa: E402  the installed copy and its pointer clone
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  the home of WHOLE_TREE_SUITES
 import pick_check  # noqa: E402
@@ -1149,6 +1150,26 @@ class UnknownIsNotAPass(unittest.TestCase):
         done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
         self.assertEqual(lines(done, "missing-test"), ["src/one.py: t/test_gone.py"], done.stdout + done.stderr)
         self.assertNotEqual(done.returncode, 0, done.stdout)
+
+
+class InstalledCopy(unittest.TestCase):
+    """An installed copy holds no testing/ folder, so a run from it hands over to the pointer clone's script."""
+
+    def test_a_run_from_an_installed_copy_runs_the_clones_script(self):
+        copy = _test_install.installed_copy(RUN_FOLDER)
+        script = "skills/ci-hygiene/pick_check.py"
+        for pointer, args in (("good", ["--root", "a child"]), ("none", ["--root", RUN_FOLDER])):
+            with self.subTest(pointer=pointer):
+                env = _test_install.pointer_env(RUN_FOLDER, script, pointer)
+                done = subprocess.run([sys.executable, os.path.join(copy, *script.split("/")), *args], env=env,
+                                      cwd=RUN_FOLDER, capture_output=True, text=True, timeout=120)
+                said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+                if pointer == "good":
+                    self.assertEqual((done.returncode, done.stdout),
+                                     (_test_install.STUB_EXIT, "CLONE %r\n" % args), done.stderr[-600:])
+                else:
+                    self.assertEqual((done.returncode, len(said)), (2, 1), said[-5:])
+                    self.assertIn("claude-settings", said[0])
 
 
 if __name__ == "__main__":

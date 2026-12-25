@@ -5,6 +5,8 @@ Other files reach these names through `guard`.
 """
 import os
 import re
+import subprocess
+import sys
 
 import guard_core
 from guard_core import (
@@ -106,6 +108,24 @@ def pointer_checkout() -> str:
     if not os.path.isdir(target):
         return ""
     return os.path.normcase(os.path.realpath(target))
+
+
+def run_from_pointer(script):
+    """For `script` run as a program from a copy with no docs/children.txt (an installed copy holds no CLAUDE.md,
+    docs/ or testing/): run the same file of the pointer checkout with the same arguments, and exit with its code. With
+    no readable pointer to a clone that holds it, say so on one line and exit 2. From a checkout, return at once."""
+    own = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    if os.path.isfile(os.path.join(own, "docs", "children.txt")):
+        return
+    rel = os.path.relpath(os.path.realpath(script), own)
+    clone = pointer_checkout()
+    if not (clone and os.path.isfile(os.path.join(clone, "docs", "children.txt"))
+            and os.path.isfile(os.path.join(clone, rel))):
+        print("%s: run it from the claude-settings clone; this installed copy lacks its files, and no @<clone>/CLAUDE.md "
+              "line in the config folder names a clone that can be read" % os.path.basename(script), file=sys.stderr)
+        sys.exit(2)
+    # nowindow: the clone's script writes to this process's own terminal
+    sys.exit(subprocess.call([sys.executable, os.path.join(clone, rel), *sys.argv[1:]]))
 
 
 POINTER_EDIT_REASON = (

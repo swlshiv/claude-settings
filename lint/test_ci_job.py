@@ -3729,14 +3729,16 @@ class CodeCheckFromCopiedInstall(Job):
     def empty_pointer_install(self):
         """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action.
         It also holds what the claude-md-cites probes read from the copy: rule text, an output style, the layout extras that
-        put records in docs/decisions, and one record there. A row that adds a record writes beside it, never makes the folder."""
+        put records in docs/decisions, one record there, and an empty docs/children.txt, without which run_from_pointer takes
+        the copy as incomplete. A row that adds a record writes beside it, never makes the folder."""
         os.makedirs(os.path.join(self.root, "empty-checkout"))
         ci_job, cfg = self.install(os.path.join(self.root, "empty-checkout"))
         with open(os.path.join(cfg, "CLAUDE.md"), "a", encoding="utf-8", newline="\n") as f:
             f.write(self.COPY_RULES)  # appended after the pointer, which still names the empty checkout
         for rel, text in ((("output-styles", "shiv-stylisms.md"), self.COPY_STYLE),
                           ((".claude", "layout-extras.json"), '{"rolled-out": true, "kinds": {}}\n'),
-                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD)):
+                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD),
+                          (("docs", "children.txt"), "")):
             os.makedirs(os.path.join(cfg, *rel[:-1]), exist_ok=True)
             with open(os.path.join(cfg, *rel), "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
