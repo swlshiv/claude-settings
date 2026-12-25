@@ -567,7 +567,7 @@ READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft r
 READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished. The `checks` run on GitHub covers them where the head has one; the rest run here, after the load brake's wait, when you run this again once the draft run ends."
 
 READY_BUSY_UNFINISHED_FMT = ("merge: the `checks` run of the draft on {sha} is not finished and {busy}, so #{n} stays a draft and nothing was pushed. The run covers the ready rows on GitHub: "
-                             "run this again when it ends (no CPU wait, no tree and no ci-job run started here).")
+                             "run this again when it ends (no CPU or memory wait, no tree and no ci-job run started here).")
 
 
 def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, load=None):
