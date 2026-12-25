@@ -363,19 +363,11 @@ def ah_crash_copy():
 
 @ah_timed
 def _ah_held_refuses_bash():
-    """Owed, then spawned in the background, then held: the owed refusal and the Stop block tell the session to end its
-    turn after such a spawn, and the held refusal says the agent is still running."""
-    folder, cfg, where, flag, why = ah_setup("held-bash", [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)])
+    """RED: after an Audit: spawn whose agent runs, the flag holds and Bash is refused: end your turn."""
+    folder, cfg, where, flag, why = ah_setup("held-bash", [ah_spawn("t1", AH_RUNNING)])
     if why:
         return False, why
-    why = ah_owed_refusal(folder, cfg, where, AH_OWED_BACKGROUND)
-    if why:
-        return False, why
-    blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
-    if not blocked:
-        return False, "setup: the Stop with an owed audit does not block: %s" % reason[:120]
-    why = ah_owed_words(reason, AH_OWED_BACKGROUND, "the owed Stop block")
-    why = why or ah_spawn_held(folder, cfg, where, flag) or ah_held_refusal(folder, cfg, where)
+    why = ah_spawn_held(folder, cfg, where, flag) or ah_held_refusal(folder, cfg, where)
     return (False, why) if why else (True, "a running Audit: spawn holds the flag, and Bash is refused until its agent ends")
 
 
@@ -443,6 +435,10 @@ def _ah_stop_passes_while_held():
     blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
     if not blocked or "Audit:" not in reason:
         return False, "control: Stop did not block for the owed audit before the spawn: %r" % reason[:120]
+    # Both owed texts tell the session to end its turn after a background spawn.
+    why = ah_owed_words(reason, AH_OWED_BACKGROUND, "the owed Stop block") or ah_owed_refusal(folder, cfg, where, AH_OWED_BACKGROUND)
+    if why:
+        return False, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
