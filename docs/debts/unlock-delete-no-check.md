@@ -1,6 +1,6 @@
 # The unlock DELETE has no landed check
 
-**What.** After retry-net-method-safe, a 5xx on the lock-release DELETE stops the unlock with a network stop, and the lock stays until it expires. Before, it was retried 3 times.
+**What.** After retry-net-method-safe, a 5xx on the lock-release DELETE stops the unlock with a network stop, and the lock stays until a later run proves its holder gone, or someone unlocks it. Before, it was retried 3 times.
 
 **Where.** `merge/merge_lock.py`, `GhLock.release` and `GhLock.unlock` (the DELETE of the lock ref).
 
