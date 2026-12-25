@@ -33,6 +33,7 @@ import {
   modelPrompt,
   modelText,
   noteFromMessages,
+  norm,
   parseDiff,
   parseNewFiles,
   sanitizeForCode,
@@ -128,7 +129,8 @@ async function newFiles($, root, room) {
   const isPlainDir = async dir => {
     if (!dirs.has(dir)) {
       const out = await $.process.run(['git', ...gitPrefixArgs(root, dir)]).catch(() => ({ exitCode: 128, stdout: '' }))
-      dirs.set(dir, out.exitCode === 0 && out.stdout.replace(/\r?\n$/, '') === `${dir}/`)
+      const [top = '', prefix = ''] = out.stdout.split(/\r?\n/)
+      dirs.set(dir, out.exitCode === 0 && norm(top) === norm(root) && prefix === `${dir}/`)
     }
     return dirs.get(dir)
   }

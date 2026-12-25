@@ -179,7 +179,7 @@ export function trimNote(text) {
 }
 
 // Paths as text: slashes forward, drive letter lower case, no trailing slash. Case kept otherwise.
-const norm = p => String(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ':').replace(/\/+$/, '')
+export const norm = p => String(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase() + ':').replace(/\/+$/, '')
 
 // Claude's own words about one file: the text of the last assistant turn that edited it.
 // `messages` is $.session.messages(): rows of { role, text, toolUses, toolResults? }.
@@ -292,9 +292,9 @@ export function parseNewFiles(stdout, isCut) {
 export const gitNewDiffArgs = (root, name) =>
   gitArgs('-C', root, '-c', 'core.quotepath=off', 'diff', '--no-index', ...DIFF_FLAGS, '--', '/dev/null', name === '-' ? './-' : name)
 
-// The folder git finds itself in, from the repo root. git resolves a symlink or junction first, so a
-// folder behind one does not answer with its own name.
-export const gitPrefixArgs = (root, dir) => gitArgs('-C', `${root}/${dir}`, 'rev-parse', '--show-prefix')
+// The checkout and folder git finds itself in, on two lines. git resolves a symlink or junction first,
+// so a folder behind one does not answer with this root and its own name.
+export const gitPrefixArgs = (root, dir) => gitArgs('-C', `${root}/${dir}`, 'rev-parse', '--show-toplevel', '--show-prefix')
 
 // The one-line header. A cut git result is never shown as a complete count.
 export const headerLine = ({ files, add, del, truncated, unread }) => {
