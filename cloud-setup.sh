@@ -83,12 +83,16 @@ run_install() {
 }
 
 # A failed install leaves a session with no rules and no guard, and nothing tells it. So the verdict $1 goes into the
-# global rules file, only when there is none. install.sh backs it up and writes its pointer on a later good run. No line
-# of it may start with `@`: a later read would take it for an installed pointer.
+# global rules file when there is none, or is appended when the file holds only the pointer of an install that did not
+# finish (install.sh writes it before agents/). install.sh replaces it on a later good run. No line of the notice may
+# start with `@`: a later read would take it for an installed pointer.
 failed_notice() {
-  [ ! -e "$CLAUDE_DIR/CLAUDE.md" ] && [ ! -L "$CLAUDE_DIR/CLAUDE.md" ] || return 0
+  if [ -e "$CLAUDE_DIR/CLAUDE.md" ] || [ -L "$CLAUDE_DIR/CLAUDE.md" ]; then
+    [ ! -f "$CLAUDE_DIR/agents/builder.md" ] && [ "$(grep -c '' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null)" = 1 ] \
+      && grep -q '^@.*/CLAUDE\.md$' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null || return 0
+  fi
   mkdir -p "$CLAUDE_DIR" 2>/dev/null || return 0
-  printf '%s\n' "The claude-settings install failed in this environment (verdict: $1; log: $LOG). Say this to the user first. No claude-settings rule or guard is active in this session. Rerun the setup: run cloud-setup.sh of $REPO again, or start a new environment." >"$CLAUDE_DIR/CLAUDE.md"
+  printf '%s\n' "The claude-settings install failed in this environment (verdict: $1; log: $LOG). Say this to the user first. No claude-settings rule or guard is active in this session. Rerun the setup: run cloud-setup.sh of $REPO again, or start a new environment." >>"$CLAUDE_DIR/CLAUDE.md"
 }
 
 main() {

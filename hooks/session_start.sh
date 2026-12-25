@@ -593,11 +593,11 @@ if [ -n "$gm_out" ]; then
 fi
 
 
-# A child repo of the owner: the names of the standing grants that hold in every repo, and what its setup lacks
+# A child repo of the owner: the names of claude-settings' standing grants, and what its setup lacks
 # (hooks/child_start.py, which prints nothing in any other repo; roadmap step c-lag). One python start per start in a git
 # tree, run under the watchdog of the other reads (bounded_run); a run that does not finish is said to be unknown. No
 # network and no kept file: its output goes to the run's temp folder. Added time, median of 7 runs on a 4-core Linux
-# cloud machine, Dec 24, 2026: 0.48 s in banchi.
+# cloud machine, Dec 24, 2026: 0.45 s in banchi.
 read_pointer
 cl_out="${ss_tmp:+$ss_tmp/cl}"
 if [ -n "$cl_out" ] && command -v python3 >/dev/null 2>&1; then
@@ -606,7 +606,8 @@ if [ -n "$cl_out" ] && command -v python3 >/dev/null 2>&1; then
   while IFS= read -r cl_line; do
     printf '%s\n' "$cl_line"
   done <"$cl_out"
-  [ "$cl_rc" -eq 0 ] || printf 'child repo: unknown, the setup check did not finish (exit %s)\n' "$cl_rc"
+  # A run that stopped may not have read whose repo this is, so the line calls it no child.
+  [ "$cl_rc" -eq 0 ] || printf 'repo setup check: unknown, it did not finish (exit %s)\n' "$cl_rc"
 fi
 
 

@@ -71,7 +71,7 @@ not repeat its steps.
 
 ### The strict command
 
-`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard` and `lag` (each `lag` item is graded by another group or is a fact outside the child's tree), and the copy
 probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.

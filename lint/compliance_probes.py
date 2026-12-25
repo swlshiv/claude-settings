@@ -204,16 +204,19 @@ lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, of
   none with "rolled-out": true; an iOS or screen repo with no `kind` (a screen file under docs/, artifacts/, the
   waiting-data folder or a test folder does not count); an iOS repo whose devices lack a Duo pose; no
   .github/stamp.json, or no merge key in it; `merge.requiredChecks` "none" with a test file and neither readyChecks nor
-  lintSuites; a tracked workflow or script that fetches a claude-settings file at a fixed 40-hex commit (a URL, a `ref:`
-  or an env value; a `uses:` line is ci's); a readyChecks name that no workflow step has. A pinned line whose own comment
-  says `pin` and at least three more words is shown as `pinned on purpose` and is not an item. claude-settings and another
+  lintSuites, or only listed steps that run no test or build (ci_heavy's read, a `make` target by its recipe; a listed
+  command that cannot be read, with no test step beside it, is unknown); a tracked workflow or script that fetches a
+  claude-settings file at a fixed 40-hex commit (a URL, a `ref:` or an env value; a `uses:` line is ci's); a readyChecks
+  name that no workflow step has. A pinned line whose comment, on it or directly above, says `pin` and at least three
+  more words is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
   (ui_files), it adds the row for the STE lint's gap on UI files, a known gap.
 strict: every group but scorecard and lag, and lint/find_copies.py, over one child in this process (decision
-  `strict-run`). lag is not counted yet, so strict neither runs nor prints it.
+  `strict-run`). strict does not run lag: each of its items is graded by another group or is a fact outside the child's
+  tree.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -3456,6 +3459,7 @@ LAG_REPOSITORY = re.compile(r"""^\s*(?:-\s+)?repository:\s*["']?""" + LAG_SETTIN
 LAG_ASSIGNED = re.compile(r"""\b(\w+)\s*[:=]\s*["']?""" + LAG_HEX)
 LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.I)
 LAG_WHY = re.compile(r"\bpin(s|ned)?\b", re.I)
+LAG_MAKE_VAR = re.compile(r"^(?:export[ \t]+)?(\w+)[ \t]*[?:]?=[ \t]*(.*?)[ \t]*$", re.M)
 
 
 def lag_code_line(rel, line):
@@ -3487,18 +3491,35 @@ def lag_with_block(codes, at):
     return block
 
 
+def lag_script_text(root, rel):
+    """The text of a tracked script, None for a binary or deleted file. A workflow that is not UTF-8 is CannotRun; any
+    other script is read with its bad bytes replaced, so a pin in it is still seen."""
+    try:
+        with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+            raw = handle.read()
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        raise CannotRun("%s cannot be read: %s" % (rel, one_line(err)))
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        if WORKFLOW.match(rel):
+            raise CannotRun("%s cannot be read as UTF-8" % rel)
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", "replace")
+    return None if b"\0" in raw else raw.decode("utf-8", "replace")
+
+
 def lag_pins(root, files):
-    """[(file, line number, True when its comment says why)] of each fetch of a claude-settings file at a fixed commit."""
+    """[(file, line number, True when its comment says why)] of each fetch of a claude-settings file at a fixed commit.
+    The comment is the line's own, with the comment-only lines directly above it."""
     found = []
     for rel in files:
         if not LAG_SCRIPT.search(rel) or LAG_NOT_SCRIPT.search(rel) or TEST_PATH.search(rel):
             continue
-        text = read(root, rel)
-        if text is None:
-            if WORKFLOW.match(rel):
-                raise CannotRun("%s cannot be read as UTF-8" % rel)
-            continue  # a binary file in a script folder
-        if not re.search(LAG_HEX, text):
+        text = lag_script_text(root, rel)
+        if text is None or not re.search(LAG_HEX, text):
             continue
         lines = [lag_code_line(rel, line) for line in text.split("\n")]
         codes = [code.rstrip() for code, _ in lines]
@@ -3513,7 +3534,10 @@ def lag_pins(root, files):
                 hits.add(at)
             hits.update(assigned[name] for name in LAG_BUILT.findall(code) if name in assigned)
         for at in sorted(hits):
-            comment = lines[at][1]
+            comment, above = lines[at][1], at - 1
+            while above >= 0 and not codes[above] and lines[above][1]:
+                comment = lines[above][1] + " " + comment
+                above -= 1
             found.append((rel, at + 1, bool(LAG_WHY.search(comment)) and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4))
     return found
 
@@ -3532,10 +3556,72 @@ def lag_json(path, shown):
     return data
 
 
-def lag_missing_checks(root, files, names):
-    """The readyChecks `names` that no workflow step has: `<job>:<step>` names its job, a bare name is a step of any."""
+def lag_make_runs_test(root, targets, seen):
+    """True, False or None (not read) for `make <targets>`, from the recipes of the root Makefile."""
+    text = read(root, "Makefile")
+    if text is None or not targets:
+        return None
+    values = dict(LAG_MAKE_VAR.findall(text))
+    answers = []
+    for target in targets:
+        if target in seen:
+            continue
+        seen.add(target)
+        rule = re.search(r"^%s[ \t]*:(?![:=])([^\n]*)((?:\n(?:\t[^\n]*|#[^\n]*|[ \t]*(?=\n)))*)" % re.escape(target),
+                         text, re.M)
+        if rule is None:
+            answers.append(None)
+            continue
+        needs = rule.group(1).split("#")[0].split()
+        if needs:
+            answers.append(lag_make_runs_test(root, needs, seen))
+        for line in rule.group(2).split("\n"):
+            if line.startswith("\t"):
+                line = re.sub(r"\$[({](\w+)[)}]", lambda m: values.get(m.group(1), m.group(0)), line.strip().lstrip("@-+"))
+                answers.append(lag_script_runs_test(root, line, seen))
+    return True if True in answers else None if None in answers else False
+
+
+def lag_script_runs_test(root, script, seen):
+    """True when a command of the shell text `script` is shown to test or build (ci_heavy's read), None when a command
+    cannot be read, else False."""
+    answers = []
+    for segment in split_segments(strip_heredoc_bodies(script)):
+        words = segment_tokens(strip_redirections(segment))
+        if words is None:
+            answers.append(None)
+            continue
+        while words and (words[0] in CI_SHELL_WORDS or ASSIGNMENT.match(words[0])):
+            words = words[1:]
+        if not words:
+            continue
+        if words[0] == "make":
+            targets = [w for w in words[1:] if not w.startswith("-") and "=" not in w]
+            answers.append(None if "-C" in words else lag_make_runs_test(root, targets, seen))
+        elif words[0].startswith("$"):
+            answers.append(None)
+        else:
+            answers.append(any(not CI_NOT_HEAVY.fullmatch(hit) for hit in cpu_heavy_hits([segment])))
+    return True if True in answers else None if None in answers else False
+
+
+def lag_step_runs_test(root, step):
+    """True, False or None (not read): whether the workflow step runs a test or a build."""
+    from workflow_steps import step_value
+    if ci_runs_edited_tests(step, False):
+        return True
+    script = ci_script(step)
+    if script.strip():
+        return lag_script_runs_test(root, script, set())
+    uses = ci_scalar(step_value(step, "uses"))
+    return False if CI_DRAFT_LIGHT_USES.fullmatch(uses) or uses.startswith(CI_LIGHT_USES) else None
+
+
+def lag_steps(root, files):
+    """({name: [step blocks]}, why a workflow was not read, or None): `<job>:<step>` names its job, a bare name is a step
+    of any job."""
     from workflow_steps import step_value, workflow_parts
-    steps, unread = set(), None
+    steps, unread = {}, None
     for rel in files:
         if not WORKFLOW.match(rel):
             continue
@@ -3549,19 +3635,17 @@ def lag_missing_checks(root, files, names):
                     raise ValueError("job %s: its steps are at an indent that is not read" % job)
                 for step in raw:
                     name = ci_scalar(step_value(step, "name"))
-                    steps.update((name, "%s:%s" % (job, name)))
+                    for key in (name, "%s:%s" % (job, name)):
+                        steps.setdefault(key, []).append(step)
         except ValueError as err:
             unread = "%s cannot be read: %s" % (rel, one_line(err))
-    missing = [name for name in names if name not in steps]
-    if missing and unread:
-        raise CannotRun(unread)
-    return missing
+    return steps, unread
 
 
 def lag_items(root):
-    """([item lines], [pinned-on-purpose lines]) of a child repo of the owner."""
+    """([item lines], [lines that are no item: pinned on purpose, unknown]) of a child repo of the owner."""
     files = tracked(root)
-    items, purposed = [], []
+    items, purposed, unread = [], [], None
 
     def item(name, why):
         items.append("  %s: %s" % (name, why))
@@ -3608,18 +3692,33 @@ def lag_items(root):
         for key, value in (("readyChecks", ready), ("lintSuites", suites)):
             if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
                 raise CannotRun(".github/stamp.json: merge.%s is not a list of names" % key)
-        if (merge.get("requiredChecks") == "none" and not ready and not suites
+        steps, unread_flow = lag_steps(root, files)
+        missing = [name for name in ready or [] if name not in steps]
+        if missing and unread_flow:
+            raise CannotRun(unread_flow)
+        if (merge.get("requiredChecks") == "none"
                 and any(LAG_NAMED_TEST.search(f) or TEST_PATH.search(f) and LAG_CODE.search(f) for f in files)):
-            item("no test on merge", 'requiredChecks is "none" and there is no readyChecks or lintSuites, so a merge runs '
-                 "no test - list the test steps in merge.readyChecks")
-        for name in lag_missing_checks(root, files, ready or []):
+            listed_steps = [*(ready or []), *(suites or [])]
+            answers = [lag_step_runs_test(root, step) for name in listed_steps for step in steps.get(name, [])]
+            if unread_flow and any(name not in steps for name in listed_steps):
+                answers.append(None)
+            if True not in answers and None in answers:
+                unread = "no test on merge: a listed step's command cannot be read"
+            elif True not in answers:
+                item("no test on merge", 'requiredChecks is "none" and no step of readyChecks or lintSuites runs a test, so '
+                     "a merge runs no test - list the test steps in merge.readyChecks")
+        for name in missing:
             item("readyChecks", "no workflow step is named '%s' - name a step that exists" % name)
     for rel, number, why in lag_pins(root, files):
         if why:
             purposed.append("  pinned on purpose: %s:%d" % (rel, number))
         else:
-            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why it is "
-                 "pinned in a comment on that line" % (rel, number))
+            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why with the "
+                 'word "pinned" in a comment on that line or directly above' % (rel, number))
+    if unread and not items:
+        raise CannotRun(unread)
+    if unread:
+        purposed.append("  unknown: %s" % unread)
     return items, purposed
 
 
