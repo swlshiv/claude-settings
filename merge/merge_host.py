@@ -1584,7 +1584,7 @@ class Host:
         if why:
             return None, why
         refused_late, unread = [], []
-        after_one = "one merge call was sent and did not merge it, and no further one was sent"
+        after_one = "what was sent did not merge it, and no further merge call was sent"
 
         def unchanged():  # before a resend of the PUT, after a wait that can last 900 s: read the pull request again
             try:
@@ -1638,8 +1638,6 @@ class Host:
                 self.merged_at = d.get("merged_at")
                 return oid, ""
             raise _m.Stop(f"#{n} is merged at {str(head)[:9]}, not at the proven head {sha[:9]}: not this run's merge. Nothing was reverted {_m.REFUSED_CITE}.\n{out}")
-        if state == "CLOSED":
-            return None, f"#{n} is closed, and was not merged {_m.REFUSED_CITE}."  # no gh text: after a network error it says to run again
         if state == "OPEN":
             held = self.main_merge_of(taken, sha)
             if held:
@@ -1648,7 +1646,8 @@ class Host:
                 raise _m.NetStop(f"the merge call of #{n} did not merge it by the pull request's read, and main cannot be read to tell whether the merge landed. Nothing was reverted. Check {taken} for the merge of #{n}: "
                               f"if it is there, do the after-merge steps by hand; if not, run again {_m.REFUSED_CITE}.\n{out}")
         if lost:
-            raise _m.NetStop(f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
+            raise _m.NetStop(f"#{n} is closed, and was not merged. Nothing was reverted {_m.REFUSED_CITE}." if state == "CLOSED"  # no gh text: it says to run again
+                             else f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
         if not c:  # exit 0 and still OPEN: not a refusal (a queued merge, or a lagging read). The claim stays.
             raise _m.NetStop(f"the merge call of #{n} exited 0, but the pull request still reads OPEN. Nothing was reverted. Check the pull request #{n} on GitHub: "
                           f"if it merged, do the after-merge steps by hand; if it is open, run again {_m.REFUSED_CITE}.\n{view}")
