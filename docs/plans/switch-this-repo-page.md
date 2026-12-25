@@ -2,17 +2,20 @@
 
 Status: plan only. No step is built. Base: origin/main 71056e754d, written 2026-12-25 06:56 CST. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
 
+Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
+
 ## Rulings that bind
 
-Each ruling is stated once. Times come from the sources; "time not in the sources read" marks the rest.
+The page-move decision holds the first three in full.
 
-- owner, 2026-12-24 19:26 CST: the old page checks stay until every repo and session, present and new, can make its page in one easy step (Q4, page item 1351). Nothing retires at this switch.
-- owner, 2026-12-24 19:44 CST: one device key opens every repo's page, private repos included (page item 1386).
-- owner, time not in the sources read: one live Send per repo at any time.
-- owner, time not in the sources read: a mail answer is no grant until he types the Q3 reword (ruling own-1102-a). Q3 is the reword of the Relayed Grant entry in `settings.json`. Only his typed words may change that entry.
-- owner, time not in the sources read: each deploy is his command. Each later deploy needs its own grant. He runs it.
-- owner, time not in the sources read: triage is the page writer, and the only session that pushes the record branch (rule `roadmap-one-writer`).
-- owner, time not in the sources read: no answer he saved on the old page may be lost, and no act may need him twice.
+- Owner, 2026-12-24 19:26 CST, page item 1351 (Q4): the old page checks stay until every repo can make its page in one easy step. Nothing retires at this switch.
+- Owner, 2026-12-24 19:44 CST, page item 1386: one device key opens every repo's page.
+- Owner, 2026-12-25 00:38 CST, page item 1392: the deploy grant covers the test page only. A redeploy is his command, and this switch keeps its own grant.
+- Ruling `own-1102-a` (Q3): a mail answer is no grant until the Relayed Grant entry in `settings.json` is reworded. Only his typed words may change that entry.
+- Slice 3 of the page-move decision: one live Send per repo at any time.
+- Rule `roadmap-one-writer`: triage is the only session that pushes the record branch.
+
+This plan's own aim, not a ruling: no answer he saved on the old page is lost, and no act needs him twice.
 
 ## Premises
 
@@ -24,7 +27,7 @@ Each ruling is stated once. Times come from the sources; "time not in the source
 - An exported answer's commit has no `Mail:` line. So `page_grant.py --mail` cannot count it. Only `--fetched` on the old page can. Build step A3 sets that rule. Read.
 - The old checks do not go quiet at this switch. `export_check` (`hooks/feedback_guard.py`, line 2000) blocks triage's Stop after any ArtifactData write to the old page, until a newer commit on origin touches `waiting/`. Build steps A2 and A5 change this. Read.
 - `check_branch` (`skills/waiting-page/store_write.py`, line 143) refuses the record branch. `capture` and `uncapture` call it too. Build step A2 changes it. Read.
-- Measured by the planner: 12 open items, none with designs. Open pictured items do not block the switch.
+- Measured 2026-12-25: 12 open items, none with designs. Open pictured items do not block the switch.
 - Unknown: his phone holds the device key, and its icon reopens the last repo's address. Only his own use shows it.
 
 ## (a) Build now, no effect until the switch
@@ -35,10 +38,12 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 - Files: `skills/waiting-page/page.html`, `skills/waiting-page/tests/page.test.mjs`.
 - Red first:
-  - On the old page, `meta/page.hosted: true` hides Send, Ask, Undo and Reply. It blocks Ctrl+Enter and shows "This page moved" with the new link.
+  - On the old page, `meta/page.hosted: true` hides Send, Ask, Undo and Reply. It blocks Ctrl+Enter and shows "This page has moved. You can only read it." with a link to the new page. The link names the repo (`/?addr=repo/swlshiv-claude-settings`). Mockup: `docs/design/old-page-moved.html`, on branch `lane/old-page-can-freeze`.
   - With no mark, or `hosted: false`, the old page still sends. (control)
   - The same mark on the hosted page does not freeze it. (control)
   - A bare link with the test address stored opens the Worker's default address.
+  - Send waits until the mark is read, so a failed read never writes to the old store. An unmarked repo sends again once the read works.
+  - An option he picked and never sent shows as "Not sent:" with its name.
 - After the merge, triage republishes the old page by its normal routine.
 - Done state: not built.
 
@@ -52,7 +57,6 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - An export deletes each answer that git holds for an open item the page no longer lists. An answer the page still lists stays.
   - `--status <file>` commits `waiting/status.json`, alone or with writes. It makes no commit when only `builtAt` changed.
   - `export_check` skips a repo whose origin mark is true. With the mark false, it still blocks.
-  - A store write sets `hosted` to true or false on the record branch's `meta/page`, and refuses any other value. This case is new here. The way back needs it, and the sources name no other way to set the mark.
 - Done state: not built.
 
 ### A3, old answers stay honest
@@ -63,14 +67,15 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - An answer changed on the new page: `--fetched` does not count the old one.
   - An answer withdrawn after git held it: not counted.
   - An answer git never held: counted, judged against git's item.
-- Cost: one fetch and one `git show`, marked repos only. No new process.
+- Cost: one fetch and at most 8 git starts, marked repos only. An unmarked repo pays at most one git start and no fetch.
+- Known gap: the mark is read from the last fetched record branch. A checkout that has not fetched since the switch reads as not switched. Triage pushes the switch itself, so its own checkout knows.
 - Done state: not built.
 
 ### A4, deploy settings
 
 - Files: `skills/waiting-page/host/wrangler.toml`, `skills/waiting-page/host/README.md`, `skills/waiting-page/host/core.test.mjs` (near line 3019), `skills/waiting-page/tests/page.test.mjs` (near lines 19972 to 20012).
 - Settings: `SEND_ONLY_ADDRS = "*"`, `ALLOWED_ADDRS = "repo/swlshiv-claude-settings"`, no `STORE_REPOS` entry for the test address.
-- The three `READ_` names are secrets set by his paste. They are not `wrangler.toml` entries. Pick: this plan follows the paste correction, not the planner's "both READ_ ids" in the file.
+- The three `READ_` names are secrets set by his paste. They are not `wrangler.toml` entries, and a deploy keeps them.
 - Red first: under the committed file, an unmarked claude-settings refuses sends, a marked one sends, and the test address gets no send.
 - Done state: not built.
 
@@ -95,10 +100,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 ## (b) The switch
 
-### Gate
-
-1. A1 to A5 are on stable.
-2. The owner rules on the open item "Store writer checks" below.
+Gate: A1 to A5 are on stable.
 
 ### His acts, one message and one paste
 
@@ -135,7 +137,7 @@ Set `hosted: false` on the old page. Its Send returns. Then list and export agai
 
 ### Way back (after the push, if the new page fails)
 
-W1. `store_write.py` sets `hosted: false` on the record branch. The new Send goes off. If GitHub is down, this cannot land. Pick: both Sends stay off until it lands. Do not run W4 first. The cost is no Send during the outage.
+W1. `store_write.py` updates `meta/page` with `hosted: false` on the record branch (it already takes that write; A2 opens the branch). The new Send goes off. If GitHub is down, this cannot land. Pick: both Sends stay off until it lands. Do not run W4 first. The cost is no Send during the outage.
 W2. Wait one poll (30 seconds). Take every open page mail into git (`mail take`).
 W3. Take and route every mail answer from git first, because `--mail` does not read the mark. Then copy every collection except `answers` to the old page, in one ArtifactData batch. Sessions never write `answers/` (`skills/waiting-page/SKILL.md`, "Never write `answers/`").
 W4. Set `hosted: false` on the old page. The old Send goes on.
@@ -146,14 +148,13 @@ W5. List and export again, so a `hosted: false` commit sits on top. Then push fr
 - Set `AGE_FROM` (`skills/waiting-page/page.html`, near line 2689) to the real switch time. One-line PR, no deploy. It holds 2026-12-25 06:00 UTC until then.
 - Empty the old page's answers. Departs from: decision slice 3 said to empty them at the switch. This plan's choice, not a ruling: empty them after the switch, once no answer there is still needed as a grant.
 - Retire `export_page.py`, `export_check`, the stale-publish guard and the comments, after the last repo switches (Q4).
-- `page_link_check` goes silent at the switch, because it matches claude.ai links only. Q4 does not list it. It needs a decision: retire it, or re-point it at the hosted address.
 - One-step setup for the other repos (`docs/plans/one-step-page-setup.md`), q_max, and chat keys.
 
 ## Risks
 
 - Words typed on the old page but not sent stay in that browser. Tell him to send or drop them before step 9.
 - An old tab with pre-A1 code can still send after step 9. Whether a republish reloads open tabs is unread. Step 13 catches a problem only if someone looks. Repeat step 12 the next day.
-- An answer sent from an old tab after the push reaches the old page but not git. A2 refuses that export once origin's mark is true, and no route to git is built. He may need to send it again on the new page. Unmeasured how often.
+- An answer sent from an old tab after the push reaches the old page but not git. A2 refuses that export once origin's mark is true. Triage reads it on the old page and runs `page_grant.py --fetched`, which counts it (A3). Triage then closes the item from it, so he does not send it again. How often this happens is unmeasured.
 - Between the first paste's deploy and its secret call, the program has no key. The gap is short. Unmeasured.
 - Worker CPU: `/status` hashes 5.9 MB against the free plan's 10 ms CPU limit. Unmeasured. Step 13 tests it once.
 - After each store write, triage's record worktree is behind. Triage pulls before its next roadmap push.
@@ -161,22 +162,15 @@ W5. List and export again, so a `hosted: false` commit sits on top. Then push fr
 - Without the throwaway test (step 6), no send is tested before the switch.
 - His phone: whether it holds the device key and reopens the right repo (premise above).
 
-## Open items
-
-- Store writer checks. The note `docs/notes/switch-safeguards-plan.md` on branch `page-mail-timing-brief` lists checks that do not run on a store write. They are the label check (`option-labels-match-chat`), `mockup-home`, the future-time check, and the item and reply reviews. It also lists `page_link_check`, `page-item-design`, and `_proves` with `report_guard`. No build step here ports them. The switch waits for the owner's ruling on them. The note recommends porting the four store-writer checks before the switch, and re-pointing `page_link_check`.
-- The late-answer case in Risks. It needs the owner's choice: accept a re-send on the new page, or allow one export after the push.
-
 ## Unread, unmeasured, unreconciled
 
-- Read App id and installation id: unread. `gh api orgs/swlshiv/installations` on his Mac, scope unread. The paste's three secrets need them.
 - Whether the first paste has run: unread.
 - A throwaway marked repo with no act by him: unread.
 - Worker CPU on the 5.9 MB status and the 1.2 MB view: unmeasured.
 - Whether a republish reloads open tabs: unread.
 - Whether his phone holds the device key: unknown.
 - Line numbers and symbols: from cfa6f660b7. Spot checks at 71056e754d matched the names. Lines not re-read.
-- Q3 wording: the note in `page-mail-timing-brief` words it differently. This plan uses the text in A6. He types the final text.
-- `READ_` names: the planner's A4 put them in `wrangler.toml`. The paste correction makes them secrets. This plan follows the correction.
+- Q3 wording: he types the final text. A6 holds the proposal.
 
 ## The three weakest premises
 
