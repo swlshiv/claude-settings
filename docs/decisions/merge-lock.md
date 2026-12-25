@@ -6,8 +6,9 @@ One lock holds each base branch while a merge run works on it. Without a merge q
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when
-  readable) and `session` (80 characters at most). `confirm` sets the holder before the take. Code:
-  `lock_message`.
+  readable) and `session` (80 characters at most). A Mac also writes `machine` (a short hash of the hardware
+  id, `compile_queue.host_hash`) and `start` (the start time of the process, only when readable). `confirm`
+  sets the holder before the take. Code: `lock_message`.
 - **Time limit.** The take sets the expiry to 20 minutes after the take (`LOCK_TTL_SECONDS`, 1200 s),
   at every `merge.deadlineMinutes`. The value is unmeasured. A lock past its expiry is free. Another
   run may take it. `LOCK_MAX_HOLD` (6 h from the take) bounds the extensions only.
@@ -18,11 +19,16 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   alone. No lint or suite run extends the lock: they run before the take. On a queue run no lock is held at the undo check before the claim or in the fresh-base proof, so the calls do nothing there. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
   the lock has expired, when the new expiry passes 6 h from the take, or when the push fails.
 - **Take over.** A live lock stops the run (`Held`). The exception is a holder whose pid is gone on the
-  same host, platform and boot. Then one line says the take goes on. A holder that cannot be checked reads
+  same host, platform and boot. On a Mac, a lock with a `machine` line is judged by that line in place of the
+  host name: its holder is dead when its pid is gone, after a reboot too, or names a process with another
+  start time. A start time that cannot be read counts as alive. Then one line says the take goes on. A holder that cannot be checked reads
   as unknown. Its lock stops the run, and the message says to ask the owner before `merge --unlock`. A live
   lock under the old name `refs/merge-lock/<base>` always stops the run on `GitLock`. `GhLock` does not
   read the old name. Code: `holder_state`,
   `refuse_or_take_over`, `refuse_old_lock`.
+- **Lost lock.** Before the claim push, in the fresh-base proof, before the merge call and before the
+  enqueue call, the run reads that the ref still holds its last commit (`Lock.check_held`). If it does not,
+  the run stops as a network stop, and a pushed claim stays.
 - **Backends.** `GitLock` runs when `CLAUDE_CODE_REMOTE` is `true`. It takes and swaps the lock with leased
   pushes. `GhLock` runs otherwise. It takes and swaps the lock with the GitHub API. Code: `default_lock`.
 - **Under a merge queue (2026-12-12).** owner, 2026-12-12 17:00 CST: the only merge lock is the second or two it takes to enqueue. The rule that follows:
@@ -51,10 +57,14 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   merge lock through the whole after-merge run, install included (the install ran 13 s at the median and 62 s at
   the 95th percentile over 531 runs since 2026-12-01), so a second enqueue was refused for that long.
 - **Release.** The run's `finally` releases its lock. The release removes the ref only while the ref holds
-  one of this run's commits. A release that fails prints one line. It stops nothing.
+  one of this run's commits. Both backends retry a release that meets a network error. After each wait, a
+  rate limit's included, `GhLock` reads the ref again and resends its delete only while the ref holds one of
+  this run's commits. A release that fails prints one line. It stops nothing.
 - **Unlock.** `merge --unlock [branch]` removes the lock for the branch, or for the default branch when no
-  branch is named. It removes the lock whether its holder is live or not. It prints "removed", or "nothing
-  to remove" when no lock is there.
+  branch is named. It removes the lock whether its holder is live or not. It leaves a lock that another run
+  took after its read: `GitLock` leases the delete to the commit it read, and `GhLock` reads the ref again
+  just before the delete and before each resend of it (a take between such a read and its delete is still
+  removed). It prints "removed", or "nothing to remove" when no lock is there.
 
 Stops, by name. Each name is a row label of the refusal-vs-rule sweep, a plan record. The code
 carries no such label. The code raises the exception named in each item.
@@ -67,8 +77,9 @@ carries no such label. The code raises the exception named in each item.
   extension would pass 6 h, or the push failed.
 - Rate wait unextendable (sweep row `rate-wait-unextendable`; `NetStop`): a GitHub rate-limit wait needs
   the lock extended first, and the extension fails. Code: `retry_net`.
+- Lock lost (`NetStop`): the ref no longer holds this run's last commit.
 - Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
-  released-commit push fails too.
+  released-commit push fails too. An unlock also refuses when another run took the lock after its read.
 
 Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, record numbers are claimed at merge and CI writes the index page). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 

@@ -1929,6 +1929,12 @@ def extend_lock(lock, wait):
     if extend:
         extend(wait)
 
+def require_lock(lock):
+    """Before the claim push, in the fresh-base proof and before the merge or enqueue call: stop unless the merge lock is still this run's. A lock with no check_held is left alone."""
+    check = getattr(lock, "check_held", None)
+    if check:
+        check()
+
 def wait_claimed_head(host, n, sha, branch):
     """Wait, bounded, for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds. No check is waited on."""
     fresh = host.pr(n)

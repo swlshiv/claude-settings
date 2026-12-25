@@ -67,6 +67,15 @@ def lock_message(ttl, now, holder=None):
     if holder:
         lines += [f"pr: {holder['pr']}", "branch: " + " ".join(str(holder["branch"]).split()), f"host: {_m.socket.gethostname()}", f"platform: {_m.sys.platform}",
                   f"pid: {_m.os.getpid()}", f"started: {int(now)}"]
+        if _m.sys.platform == "darwin":
+            import compile_queue  # hooks/compile_queue.py: the one home of the machine hash and the pid-and-start-time compare
+            lines.append(f"machine: {compile_queue.host_hash()}")  # a hash, so no lock holds a hardware id
+            try:
+                start = compile_queue.start_time(_m.os.getpid())
+            except (OSError, AttributeError):  # the platform read itself is missing: no start line, as for any unreadable read
+                start = ""
+            if start:
+                lines.append("start: " + start)
         boot = boot_stamp()
         if boot:
             lines.append("boot: " + boot)
@@ -102,13 +111,23 @@ def holder_text(b, held, now):
 
 def holder_state(held):
     """-> "alive", "dead" or "unknown" for the holder of a lock `held` (read()'s (sha, expiry, message)). Dead only for a pid on this host, platform and boot:
-    a lock with no boot line, or one from another boot, reads unknown."""
+    a lock with no boot line, or one from another boot, reads unknown. A Mac lock with a `machine` line differs: that hardware id names the host, so a reboot
+    proves death too, and a live pid with another start time (a reused pid) is dead. A start time that cannot be read counts as alive."""
     f = dict(_m.re.findall(r"^(\w+): (.*)$", held[2], _m.re.M))
     started_ok = _m.re.fullmatch(r"[0-9]{1,10}", f.get("started", ""))  # a garbled field means a forged lock: trust none of it
     pid = int(f["pid"]) if _m.re.fullmatch(r"[0-9]{1,10}", f.get("pid", "")) else 0
-    if f.get("host") == _m.socket.gethostname() and f.get("platform") == _m.sys.platform and started_ok and 0 < pid < 2 ** 31:  # a pid from another OS reads nothing
-        if _m.pid_alive(pid):
+    mac = _m.sys.platform == "darwin" and "machine" in f  # a lock from an older merge.py names its Mac by hostname alone
+    start = f.get("start", "") if mac else ""
+    if mac:
+        import compile_queue  # hooks/compile_queue.py: the one home of the machine hash and the pid-and-start-time compare
+        here = f["machine"] == compile_queue.host_hash() and bool(_m.re.fullmatch(r"[0-9]{0,20}", start))
+    else:
+        here = f.get("host") == _m.socket.gethostname()
+    if here and f.get("platform") == _m.sys.platform and started_ok and 0 < pid < 2 ** 31:  # a pid from another OS reads nothing
+        if _m.pid_alive(pid) and (not start or compile_queue.alive({"pid": pid, "start": start})):
             return "alive"
+        if mac:
+            return "dead"
         return "dead" if same_boot(f.get("boot", ""), boot_stamp()) else "unknown"
     return "unknown"
 
@@ -142,7 +161,7 @@ def release_on_signals():
             _m.signal.signal(n, h)
 
 class Lock:
-    """What both backends share: a release that reports and never raises (it runs in a `finally`)."""
+    """What both backends share: the check that the lock is still this run's, and a release that reports and never raises (it runs in a `finally`)."""
     until = holder = began = tree = message = None  # holder: set by confirm before acquire; a dict of pr, branch, session. until: the published expiry, set once the lock is held
     mine = frozenset()  # the lock commits this run made: the take, then one per extension, added before its push or PATCH
 
@@ -172,6 +191,12 @@ class Lock:
             raise _m.NetStop(f"cannot extend the merge lock on {self.base} for a wait of {wait} s, so the run stops in place of waiting on a lock that could expire {_m.LOCK_CITE}. Run again. {e}") from e
         self.sha, self.message, self.until = sha, msg, expiry_of(msg)
 
+    def check_held(self):
+        """NetStop unless the ref still holds this run's last commit: someone may have run --unlock and another run taken the lock. No-op while no lock is held.
+        A NetStop, so a claim already pushed stays."""
+        if self.until is not None and self.ref_sha(self.base) != self.sha:
+            raise _m.NetStop(f"the merge lock on {self.base} is not this run's any more: someone removed it or another run took it {_m.LOCK_CITE}. Run again.")
+
     def release(self, b, token):
         left = f" It expires in {max(0, self.until - self.now()):.0f}s." if self.until else ""
         try:
@@ -193,17 +218,23 @@ class GitLock(Lock):
     def __init__(self, root, now=_m.time.time, pause=_m.time.sleep):
         self.root, self.now, self.pause = root, now, pause
 
-    def read(self, b, ref=None):
+    def ref_sha(self, b, ref=None):
+        """-> the commit the lock ref names on origin, or None."""
         ref = ref or lock_ref(b)
         c, out, _ = _m.retry_net(lambda: _m.git(self.root, "ls-remote", "origin", ref), self.pause, what=f"the lock read {ref}")
         if c:
             raise (_m.NetStop if _m.is_net(c, out) else _m.Stop)("cannot read the merge lock " + _m.LOCK_CITE + ": " + out)
-        if not out:
+        return out.split()[0] if out else None
+
+    def read(self, b, ref=None):
+        ref = ref or lock_ref(b)
+        sha = self.ref_sha(b, ref)
+        if not sha:
             return None
         if _m.git(self.root, "fetch", "-q", "origin", ref)[0]:
-            return out.split()[0], float("inf"), ""
+            return sha, float("inf"), ""
         msg = _m.git(self.root, "log", "-1", "--format=%B", "FETCH_HEAD")[1]
-        return out.split()[0], expiry_of(msg), msg
+        return sha, expiry_of(msg), msg
 
     def acquire(self, b, ttl):
         ref = lock_ref(b)
@@ -256,23 +287,28 @@ class GitLock(Lock):
 
     def delete(self, b, token):
         ref = lock_ref(b)
-        c, out = _m.git(self.root, "push", "-q", f"--force-with-lease={ref}:{token}", "origin", f":{ref}")
+        lease = f"--force-with-lease={ref}:{token}"  # a lock another run took is never touched
+        c, out, _ = _m.retry_net(lambda: _m.git(self.root, "push", "-q", lease, "origin", f":{ref}"), self.pause, what=f"the lock release {ref}")
         if not c:
             return c, out
-        c2, out2 = self.released(b, f"--force-with-lease={ref}:{token}")  # the same lease: a lock another run took is never touched
-        return (0, out2) if not c2 else (c, out + "\n" + out2)
+        c2, out2, _ = _m.retry_net(lambda: self.released(b, lease), self.pause, what=f"the lock release {ref}")
+        if not c2 or self.ref_sha(b) != token:  # the second: an earlier try landed and its reply was lost
+            return 0, out2
+        return c, out + "\n" + out2
 
     def unlock(self, b):
-        """-> True when it removed or expired a lock, False when no lock was there."""
+        """-> True when it removed or expired a lock, False when no lock was there. The delete is leased to the commit read here, so a lock another run
+        took since that read stays."""
         ref = lock_ref(b)
         cur = self.read(b)
         if not cur or cur[1] <= 0:  # no ref, or a lock already released to expires 0
             return False
-        c, out = _m.git(self.root, "push", "-q", "origin", f":{ref}")
+        lease = f"--force-with-lease={ref}:{cur[0]}"
+        c, out = _m.git(self.root, "push", "-q", lease, "origin", f":{ref}")
         if c and "does not exist" in out:  # gone since the read
             return False
         if c:
-            c2, out2 = self.released(b, f"--force-with-lease={ref}:{cur[0]}")
+            c2, out2 = self.released(b, lease)
             if c2:
                 raise _m.Stop("unlock failed " + _m.LOCK_CITE + ": " + out + "\n" + out2)
         return True
@@ -283,7 +319,7 @@ class GhLock(Lock):
         self.now, self.pause = now, pause
         self.cwd = cwd  # where `gh` runs: {owner}/{repo} in a route names the repo of this directory
 
-    def api(self, *a, once=False, idempotent=False, landed=None):
+    def api(self, *a, once=False, idempotent=False, landed=None, resend=None):
         """The one home of every lock `gh api` call. A rate limit, or a network error on a GET, an `idempotent` call or a write whose `landed` check says it did not land, is retried NET_RETRIES times with `self.pause`
         (the ladder or GitHub's reset time on a rate limit), then the last (code, output) returns: the caller raises NetStop when is_net says so.
         Every call asks for the headers (-i), and retry_net drops the block. Once this run holds the lock, extend_for pushes the expiry past each rate wait.
@@ -291,10 +327,11 @@ class GhLock(Lock):
         ponytail: no retry where merge.no_retry says so, as in Host.gh. Before the lock is held, a rate wait follows the ladder: 60 + 300 + 900 s = 21 minutes per call at most, and the lock is not yet ours to extend."""
         path = next((x for x in a if x.startswith("repos/")), " ".join(a))
         retries = 0 if once or _m.no_retry() else _m.NET_RETRIES
-        c, out, _ = _m.retry_net(lambda: _m.sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, self.extend_for, _m.net_method(a), idempotent, landed)
+        c, out, _ = _m.retry_net(lambda: _m.sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, self.extend_for, _m.net_method(a), idempotent, landed, None, resend)
         return c, out
 
-    def read(self, b):
+    def ref_sha(self, b):
+        """-> the commit the lock ref names, or None."""
         c, sha = self.api(f"repos/{{owner}}/{{repo}}/git/ref/{lock_ref(b)[5:]}", "--jq", ".object.sha")
         if c:
             if _m.is_net(c, sha):  # first: a 5xx reply whose url holds "404" is no proof the lock is gone
@@ -302,6 +339,12 @@ class GhLock(Lock):
             if "404" in sha or "Not Found" in sha:
                 return None
             raise _m.Stop("cannot read the merge lock " + _m.LOCK_CITE + ": " + sha)
+        return sha.strip()
+
+    def read(self, b):
+        sha = self.ref_sha(b)
+        if not sha:
+            return None
         c, out = self.api(f"repos/{{owner}}/{{repo}}/git/commits/{sha}", "--jq", ".message")
         if _m.is_net(c, out):  # an unread expiry is no lock that never expires
             raise _m.NetStop("cannot read the merge lock commit " + _m.LOCK_CITE + ": " + out)
@@ -361,13 +404,41 @@ class GhLock(Lock):
         A network error or rate limit is never "gone", though its text may hold "404" (a user id, a request id)."""
         return not _m.is_net(1, out) and ("404" in out or "Not Found" in out or "does not exist" in out)
 
+    def delete_ref(self, b, ours, landed=None):
+        """DELETE the lock ref. After each wait, a rate limit's included, the ref is read again, and the DELETE is resent only while `ours` takes what it holds.
+        -> (code, output, whether the last such read found the ref still ours, what it held). A failed re-read raises, with no resend."""
+        seen = [True, None]
+        def resend():
+            seen[1] = self.ref_sha(b)
+            seen[0] = ours(seen[1])
+            return seen[0]
+        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}", landed=landed, resend=resend)
+        return c, out, seen[0], seen[1]
+
     def delete(self, b, token):
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
-        return (0, out) if c and self.gone(out) else (c, out)
+        """A release that meets a network error is retried."""
+        def ours(sha):  # an extension before a rate wait moves the ref to a later commit of this run
+            return sha == token or sha in self.mine
+        def landed():  # a lost reply may have removed the ref, and another run taken the lock since: resend only while it is this run's
+            try:
+                return not ours(self.ref_sha(b))
+            except _m.Stop:
+                return None
+        c, out, kept, _ = self.delete_ref(b, ours, landed)
+        return (0, out) if c and (not kept or self.gone(out)) else (c, out)  # off the ref: this run's lock is released
 
     def unlock(self, b):
-        """-> True when it removed the lock, False when no lock was there."""
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
+        """-> True when it removed the lock, False when no lock was there. The ref is read again just before the delete and before each resend, and a lock
+        another run took since the first read stays. ponytail: a take between such a read and its DELETE is still removed; the API has no leased delete."""
+        taken = "another run took the merge lock since it was read, so it is left as is " + _m.LOCK_CITE + ". Run merge --unlock again only if no run holds it."
+        judged = self.ref_sha(b)
+        if self.ref_sha(b) != judged:
+            raise _m.Stop(taken)
+        c, out, kept, held = self.delete_ref(b, lambda sha: sha == judged)
+        if c and not kept:
+            if held is None:
+                return False  # someone else removed it during the wait
+            raise _m.Stop(taken)
         if c and _m.is_net(c, out):
             raise _m.NetStop("unlock failed " + _m.LOCK_CITE + ", still failing. Run again: " + out)
         if c and not self.gone(out):
