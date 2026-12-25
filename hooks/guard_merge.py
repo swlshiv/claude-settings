@@ -527,7 +527,7 @@ def _gh_only_reads(segment: str) -> bool:
     if git:
         return git[0] in READ_ONLY_GIT_WORDS + ("add",) and not any(arg.startswith("--output") for arg in git[1])
     index = resolve_command(tokens) if tokens else None
-    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS + ("wc",)
+    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS
 
 
 def _gh_call_file(name: str, what: str, folder, call):

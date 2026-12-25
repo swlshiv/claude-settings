@@ -2318,7 +2318,7 @@ def judge(payload) -> None:
     # step 3 of the handoff prompt asks for: a spawn whose brief opens with `Audit:`. The spawn passes this rule
     # and is marked in AUDIT_SPAWN_PASSED. main() marks the flag sent when judge() returns, or when a later rule crashes
     # after the mark (main() fails open on a crash, so the spawn runs). A later refusal marks nothing. A sent flag holds
-    # every other call until the audit agent ends (guard_handoff.audit_hold_judge). A failed import allows.
+    # every write, send, merge and unknown call until the audit agent ends (guard_handoff.audit_hold_judge). A failed import allows.
     try:
         from reread_check import audit_pending, audit_spawn
     except Exception:

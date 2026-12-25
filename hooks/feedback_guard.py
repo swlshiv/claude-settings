@@ -230,7 +230,7 @@ import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step fi
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, READ_VERBS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, the template dir and the read verbs
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -279,7 +279,6 @@ STANDING = re.compile(_WORD % (_STANDING_ACT + "|" + _STANDING_SCOPE), re.IGNORE
 CLOSED_TOKEN = re.compile(r"(?<!\S)\[closed\](?!\S)")
 # A grant's [ruling] home may also be one of these root files, when git tracks it on some branch.
 GRANT_ROOT_HOMES = ("settings.json", ".claude/CLAUDE.md")
-READ_VERBS = ("get", "list", "query")  # the ArtifactData reads whose result holds the documents
 HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer emits
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
