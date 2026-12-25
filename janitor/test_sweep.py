@@ -16503,7 +16503,8 @@ class DerivedDataReapTests(unittest.TestCase):
         case reaches the real machine's servers or temp folders."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
-                                         "now": self.now, "link_names": [], "eperm_pids": []})
+                                         "now": self.now, "link_names": [], "eperm_pids": [],
+                                         "other_user_pids": [], "real_reap": False})
         env = dict(os.environ)
         env.update(TMPDIR=self.temp, TEMP=self.temp, TMP=self.temp, HOME=self.home, USERPROFILE=self.home,
                    CLAUDE_CONFIG_DIR=self.cfg, JANITOR_RUN_LOG=self.run_log)
