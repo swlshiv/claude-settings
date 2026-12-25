@@ -368,7 +368,8 @@ def shell_hit(call) -> None:
     where = drive_form_cwd(call.cwd)
     foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
     # `$(( ))` arithmetic runs no command, so its text is left out.
-    for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
+    data = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
+    for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
         hit = _git_move_hit(text, where, foreign)
         if hit:
             guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, hit)

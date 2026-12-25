@@ -2106,7 +2106,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # file outside its own session's scratchpad, here or in an ssh remote command.
     if readonly_agent(payload):
         # `$(( ))` arithmetic runs no command, so its text is left out; its `>` is a comparison.
-        for text in [raw, *substitution_commands(raw, stripped, arithmetic=False)]:
+        data = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
+        for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
                 refuse(tool, "deny", "readonly-shell-write", READONLY_SHELL_WRITE_REASON, matched)
