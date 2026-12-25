@@ -1131,7 +1131,8 @@ def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
 
 # What every refusal of the rule tells its caller, the session or an agent.
 NO_OWN_CHECK = "Queue the pull request; add no check of your own."
-MERGE_QUEUE_PROOF = "The merge queue's run is the proof. " + NO_OWN_CHECK
+MERGE_QUEUE_PROOF = ("The merge queue's run is the proof, or the pull request's own run where main has no queue. "
+                     + NO_OWN_CHECK)
 
 
 AGENT_FULL_LINT_REASON = (

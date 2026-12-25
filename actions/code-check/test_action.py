@@ -6,7 +6,7 @@ Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode 
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
 lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
-A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
+A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .jsx file's broken import is red, and its markup, extensionless and JSON imports are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail.
@@ -172,10 +172,11 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_language_with_no_row_is_red(self):
-        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n"})
+        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n", "infra/main.tf": "locals {}\n"})
         self.assertNotEqual(rc, 0, out)
-        self.assertIn("no row", out)
-        self.assertIn("main.rs", out)
+        for name in ("main.rs", "infra/main.tf"):
+            with self.subTest(file=name):
+                self.assertTrue(one_line_with(out, name, "no row"), "%s does not read as a gap:\n%s" % (name, out))
 
     def test_web_app_data_and_image_files_have_rows(self):
         # A web app repo's own non-code files: env template, worktree list, web manifest, CSV fixture, images.
@@ -187,10 +188,23 @@ class CodeCheck(unittest.TestCase):
 
     def test_archive_sheet_model_and_node_config_files_have_rows(self):
         # A data app repo's binary and dotfile kinds; .nvmrc and .npmrc match by whole name, as .gitignore does.
-        rc, out = check({".code-check.json": config([]), "data/a.csv.gz": "x", "reports/r.xlsx": "x",
-                         "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n", ".npmrc": "save-exact=true\n"})
+        # .gitkeep and .keep are a whole dotfile name or an extension, and both forms have a row.
+        files = {"data/a.csv.gz": "x", "reports/r.xlsx": "x", "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n",
+                 ".npmrc": "save-exact=true\n", "App/Info.plist": "<plist/>\n", "logs/.gitkeep": "", "tmp/.keep": "",
+                 "tmp/dir.keep": "", "data/rows.tsv": "a\tb\n", "rules/names.regex": "^a$\n",
+                 "App/Package.resolved": "{}\n", "deploy/app.service": "[Unit]\n"}
+        rc, out = check({".code-check.json": config([]), **files})
+        for name in files:
+            with self.subTest(file=name):
+                self.assertFalse(one_line_with(out, name, "no row"), "%s reads as a gap:\n%s" % (name, out))
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("no row", out)
+
+    def test_jinja_template_reads_as_skipped_with_its_reason(self):
+        rc, out = check({".code-check.json": config([]), "deploy/a.conf.j2": "{% if a %}b{% endif %}\n"})
+        for layer in ("typecheck", "lint", "format"):
+            with self.subTest(layer=layer):
+                self.assertIn("jinja %s: skipped, no template linter adopted" % layer, out)
+        self.assertEqual(rc, 0, out)
 
     def test_unknown_shebang_with_no_row_is_red(self):
         rc, out = check({".code-check.json": config([]), "bin/tool": "#!/usr/bin/env ruby\nputs 1\n"})
@@ -377,9 +391,11 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn(layer, row, name)
                 self.assertTrue(row["gold"][layer], name)
                 cell = row[layer]
-                self.assertEqual(len(cell), 1, name)
+                self.assertEqual(len({"run", "skip"} & set(cell)), 1, name)
+                self.assertLessEqual(set(cell), {"run", "skip"} | ({"select"} if "run" in cell else set()), name)
                 if "skip" in cell:
                     self.assertTrue(cell["skip"].strip() and "\n" not in cell["skip"], name)
+        self.assertEqual(std["languages"]["python"]["lint"].get("select"), ["F", "E9"])
         self.assertEqual(std["languages"]["astro"]["typecheck"], {"run": "astro-check"})
         for tool in ("ruff", "mypy", "shellcheck-py", "typescript", "@astrojs/check"):
             self.assertRegex(std["tools"][tool], r"^\d+\.\d+\.\d+(\.\d+)?$")
@@ -462,14 +478,24 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("gone.mjs", out)
+        # A .jsx file alone, with no .mjs beside it: it must be read, not passed over as having nothing to run.
+        rc, out = check({".code-check.json": config([]),
+                         "page.jsx": 'import App from "./gone.jsx";\nexport default () => <App />;\n'})
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(one_line_with(out, "page.jsx", "gone.jsx"), "the broken .jsx import is not named:\n" + out)
 
     @NEEDS_TSC
     def test_mjs_named_import_the_sibling_does_not_export_is_red(self):
         rc, out = check({".code-check.json": config([]), "lib.mjs": "export const a = 1;\n",
-                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n'})
+                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n',
+                         "page.jsx": 'import { c } from "./lib.mjs";\nexport default () => <p>{c}</p>;\n',
+                         "index.jsx": "export const a = 1;\n",
+                         "sub/p.jsx": 'import { nope } from "..";\nexport default () => <p>{nope}</p>;\n'})
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("lib.mjs", out)
+        self.assertTrue(one_line_with(out, "page.jsx", "lib.mjs"), "the missing export in the .jsx file is not named:\n" + out)
+        self.assertTrue(one_line_with(out, "sub/p.jsx", "nope"), 'the missing export of ".." is not named:\n' + out)
 
     @NEEDS_TSC
     def test_mjs_side_effect_import_of_missing_file_is_red(self):
@@ -482,7 +508,19 @@ class CodeCheck(unittest.TestCase):
     def test_mjs_imports_that_resolve_or_are_out_of_scope_are_green(self):
         # Node builtins, a bare package that is not installed, a JSON file with an import attribute, a .cjs file by
         # default import, and a type error (checkJs reports it; the import check drops it): none is a broken import.
+        # A .jsx file is bundled, not run by Node: markup, a JSON import with no attribute, an extensionless import and an
+        # import of a stylesheet or image that exists pass.
+        view = ('import React from "react";\n'
+                'import data from "./d.json";\n'
+                'import View from "./view";\n'
+                'import "./page.css";\n'
+                'import logo from "./logo.svg";\n'
+                'import raw from "./logo.svg?raw";\n'
+                'const n = 1;\nn.foo;\n'
+                'export default () => <View data={data} react={React}><p>Don\'t {n}{logo}{raw}</p></View>;\n')
         rc, out = check({".code-check.json": config([]), "d.json": '{"a": 1}\n',
+                         "view.jsx": "export default ({ children }) => <div>{children}</div>;\n", "page.jsx": view,
+                         "page.css": "p {}\n", "logo.svg": "<svg/>\n",
                          "c.cjs": "module.exports = { a: 1 };\n",
                          "app.mjs": ('import fs from "node:fs";\n'
                                      'import x from "somepkg";\n'
@@ -498,7 +536,8 @@ class CodeCheck(unittest.TestCase):
         rc, out = check({".code-check.json": config([]),
                          "app.js": 'import { x } from "./gone.js";\nexport default x;\n',
                          "app.cjs": 'const { y } = require("./gone.cjs");\nmodule.exports = y;\n'})
-        self.assertIn("javascript typecheck", out, out)
+        self.assertTrue(one_line_with(out, "javascript typecheck: skipped", ".js"),
+                        "no line says that .js and .cjs are not read:\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_mjs_import_check_fails_closed_when_tsc_cannot_start(self):
@@ -566,7 +605,11 @@ class CodeCheck(unittest.TestCase):
         forms = {"sat.mjs": ("const c = {} satisfies object;\nexport default c;\n", "TS8037"),
                  "en.mjs": ("enum E {}\n", "TS8006"),
                  "ifc.mjs": ("interface I {}\n", "TS8006"),
-                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006")}
+                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006"),
+                 # JSX no bundler can build. An unclosed fragment also prints TS1005.
+                 "tag.jsx": ("export default () => <div></span>;\n", "TS17002"),
+                 "two.jsx": ("export default () => {\n  return <a/><b/>;\n};\n", "TS2657"),
+                 "frag.jsx": ("export default () => <>\n", "TS1005")}
         _, out = check({".code-check.json": config([]), "x.mjs": "export class X {}\n",
                         **{name: text for name, (text, _) in forms.items()}})
         for name, (_, code) in forms.items():
@@ -809,6 +852,87 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy==", asked(calls), out)
         self.assertEqual(rc, 1, out)
         self.assertIn("mypy found problems", out, out)
+
+
+# A bare except (E722) is in ruff's default set and in neither F nor E9, so it shows which set ran.
+STYLE_PY = "def f():\n    try:\n        pass\n    except:\n        pass\n"
+UNDEFINED_PY = "print(nope)\n"
+
+
+class RuffRuleSet(unittest.TestCase):
+    """The shared set F, E9 runs only where no tracked ruff config names select, extend-select, ignore or extend-ignore."""
+
+    def ran(self, files, rc_want):
+        rc, out = check({".code-check.json": config([]), **files})
+        self.assertEqual(rc, rc_want, out)
+        return out
+
+    def said(self, out):
+        """The runner's own lines, without ruff's output or the ::error copies of it."""
+        return "\n".join(row for row in out.splitlines() if row.startswith("code-check:"))
+
+    def shared_line(self, out):
+        self.assertTrue(one_line_with(self.said(out), "ruff", "F", "E9"), "no line says the shared set ran:\n" + out)
+
+    def own_line(self, out, name):
+        self.assertTrue(one_line_with(self.said(out), "ruff", name), "no line says %s chose the set:\n%s" % (name, out))
+        self.assertFalse(one_line_with(self.said(out), "E9"), "a line says the shared set ran:\n" + out)
+
+    def test_no_config_runs_the_shared_set_and_passes_a_style_matter(self):
+        self.shared_line(self.ran({"a.py": STYLE_PY}, 0))
+
+    def test_no_config_still_fails_an_undefined_name(self):
+        out = self.ran({"a.py": UNDEFINED_PY}, 1)
+        self.assertIn("F821", out)
+        self.shared_line(out)
+
+    def test_configs_that_name_no_set_run_the_shared_set(self):
+        unused = "import os\n" + STYLE_PY  # F401 is in the shared set, so only the per-file line lets this pass.
+        for name, text, source in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n', STYLE_PY),
+                                   ("ruff.toml", "line-length = 120\n", STYLE_PY),
+                                   ("ruff.toml", '[lint.per-file-ignores]\n"a.py" = ["F401"]\n', unused),
+                                   ("docs/pyproject.toml", "[project\n", STYLE_PY)):  # does not parse, names no ruff
+            with self.subTest(config=name, text=text):
+                self.shared_line(self.ran({name: text, "a.py": source}, 0))
+
+    def test_own_ignore_is_kept(self):
+        for name, text, key in (("ruff.toml", '[lint]\nignore = ["F401"]\n', "lint.ignore"),
+                                ("pyproject.toml", '[tool.ruff]\nextend-ignore = ["F401"]\n', "extend-ignore")):
+            with self.subTest(key=key):
+                out = self.ran({name: text, "a.py": "import os\n"}, 0)
+                self.own_line(out, name)
+                self.assertTrue(one_line_with(self.said(out), name, key), "no line names %s:\n%s" % (key, out))
+
+    def test_own_wider_select_is_kept(self):
+        out = self.ran({"ruff.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "ruff.toml")
+
+    def test_own_narrower_select_is_kept(self):
+        out = self.ran({"pyproject.toml": '[tool.ruff.lint]\nselect = ["E9"]\n', "a.py": UNDEFINED_PY}, 0)
+        self.own_line(out, "pyproject.toml")
+
+    def test_own_extend_select_alone_is_left_untouched(self):
+        out = self.ran({".ruff.toml": '[lint]\nextend-select = ["B"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, ".ruff.toml")
+
+    def test_nested_config_with_a_select_is_left_untouched(self):
+        out = self.ran({"sub/pyproject.toml": '[tool.ruff]\nselect = ["E", "F"]\n', "sub/b.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "sub/pyproject.toml")
+
+    def test_select_in_an_extended_file_is_kept(self):
+        out = self.ran({"ruff.toml": 'extend = "base.toml"\n', "base.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "base.toml")
+
+    def test_config_that_does_not_parse_fails_and_is_named(self):
+        # No Python sits under docs/, so ruff itself never reads these files.
+        for name, text in (("docs/ruff.toml", "select = [\n"), ("docs/pyproject.toml", "[tool.ruff\n")):
+            with self.subTest(config=name):
+                out = self.ran({name: text, "a.py": GOOD_PY}, 1)
+                self.assertTrue(one_line_with(out, name), out)
 
 
 class CodeCheckCommandLineLength(unittest.TestCase):

@@ -635,6 +635,7 @@ notice_fault() {
   elif ! grep -qi 'fail' "$md"; then echo "it does not say the install failed"
   elif ! grep -qE '/[^[:space:]]+\.log' "$md"; then echo "it names no log path"
   elif ! grep -qi 'guard' "$md"; then echo "it does not say that no guard is active"
+  elif ! grep -qiF 'no claude-settings rule' "$md"; then echo "with no pointer, it does not say that no rule is active"
   elif grep -qE '^[[:space:]]*@.*CLAUDE\.md' "$md"; then echo "a line of it looks like a pointer"
   fi
 }
@@ -719,6 +720,12 @@ caseN3() {
     md="$c/cfg/CLAUDE.md"
     if ! grep -qF -- "${v#claude-settings setup: }" "$md" || ! grep -qi 'fail' "$md" || ! grep -qi 'guard' "$md"; then
       bad "$name" "no notice beside the pointer of an unfinished install (verdict: $v): $(brief "$md")"
+      continue
+    fi
+    # The pointer loads the rules, so the notice may not say that none is active.
+    if grep -qiF 'no claude-settings rule' "$md" || ! grep -qi 'did not finish' "$md" || ! grep -qi 'agents' "$md" \
+      || ! grep -qi 'hooks' "$md" || ! grep -qi 'may be missing' "$md"; then
+      bad "$name" "beside the pointer, it does not say that guards, agents and hooks may be missing: $(brief "$md")"
       continue
     fi
     add_checkout "$c"

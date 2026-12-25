@@ -41,7 +41,7 @@
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
                           unless HEAD is the Head of an earlier record on the PR (the newest, or an older one when the new record carries its rounds; see older_start_record), read from the PR's issue comments since the PR opened, and that record
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
-                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). --post also posts the printed review log as a PR comment by REST (exit 1 when
+                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). It also refuses (exit 2) a FAIL fix check in a log whose top round is above that of every earlier record up to the newest one naming HEAD: post the failed fix check as its own log, then the new round's log with no --fix-check. --post also posts the printed review log as a PR comment by REST (exit 1 when
                           the post fails), and skips the post when the newest review log on the PR already reads the same.
                           The fix verifier's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
                           The first round takes its row's model, or `unknown`; a first-round model
@@ -1058,8 +1058,9 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
 READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane marks by `merge <pr> --ready`, which sends the mark by REST, route pr-ready-gh-api-cloud; "
                 "where that run cannot send the mark, the lane hands it to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
-DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
-                "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
+DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true, or by "
+                "`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/convert_to_draft`; on a computer by `gh pr ready --undo` "
+                "(route pr-draft-mcp-cloud, route pr-draft-gh-api-cloud, route pr-draft-gh-cli-local)")
 
 def sibling_module(name):
     """-> merge/<name>.py. Loaded when used, not at the top: it imports nothing from this file, which may be the running script."""
@@ -2711,6 +2712,14 @@ def run_main(argv, host=None, lock=None, hosts=None):
                                 "Its top round must be above the top round of every log already there, or equal to it at the last round. Then run this fix verifier command again. ")
                     print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, or have two parents that both descend from that Head, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + late + REVIEW_CITE, file=sys.stderr)
                     return 2
+                named = [i for i, e in enumerate(earlier) if e and e["head"] == a.fix_check[0]]
+                stood = earlier[:named[-1] + 1] if named else [last]  # the rounds as they stood at HEAD: a log with only a Fix check line rests on the rounds of the logs before it. With no log here (a replacement), its source's
+                if a.fix_check[3] == "FAIL" and new_top > top_round(stood):  # a FAIL reads as the last word, so no later fix verifier can follow it: it gets its own log
+                    print(f"merge: --fix-check: this log holds a failed fix check from {a.fix_check[0][:9]} and a newer round, so it would read the FAIL as the last word. Post two logs. "
+                          "First, the failed fix check: the earlier rounds as they stood and the same --fix-check FAIL, with --head the head that the fix check read. "
+                          "Then the new round: every round line and no Fix check line (no --fix-check), with --head the head it read. "
+                          "With the new round's log already posted, post nothing more, because that round answers the failed fix check. " + REVIEW_CITE, file=sys.stderr)
+                    return 2
             say(body.rstrip("\n"))
             if not a.post:
                 print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)
@@ -3292,6 +3301,7 @@ cut_local = _al.cut_local
 after_merge = _al.after_merge
 finish_after_merge = _al.finish_after_merge
 after_merge_lock = _al.after_merge_lock
+page_is_hosted = _al.page_is_hosted
 after_landed = _al.after_landed
 JUDGE_FLAGS_MARKER = _al.JUDGE_FLAGS_MARKER
 save_judge_flags = _al.save_judge_flags

@@ -100,8 +100,8 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
 - The check reads the transcript only: no process, no network, no file write (the cost case).
 
 The green, unqueued check of the same mode (rule green-unqueued, the GU cases): a PR this session marked ready, green and
-not in the merge queue, blocks the Stop, stop_hook_active or not. It makes at most one gh read per Stop, and only while
-something is owed.
+that this session has not queued, blocks the Stop, stop_hook_active or not. It reads gh only while something is owed: the
+owed PRs newest first, until one is askable.
 """
 
 import ast
@@ -8167,18 +8167,21 @@ def gu_no_demand(items, **how):
 def GU01_green_ready_pr_with_no_confirm_blocks_and_names_the_call():
     """GU01. green-unqueued: a green ready PR with no confirm blocks and names merge N --confirm, in a cloud session and a
     local one, for the wake line of any PostToolUse hook. The text says this session has not queued it, tells the session
-    to finish an owed review and to run no check of its own, and names the owner's typed override as his hold only. It
-    offers no --undo and claims no other hold"""
+    to finish an owed review and to run no check of its own. Before the merge call it names the owner's hold, a return to
+    draft. It says never to hold on the session's own judgment, names the owner's typed override and offers no --undo"""
     repo = gu_repo()
     problems = []
     for remote in (True, False):
         run_problems, reason, _ = gu_run(gu_owed(repo), remote=remote)
         problems += run_problems
         for piece in ("PR %s" % CI_PR, "merge %s --confirm" % CI_PR, "this session has not queued it", "review",
-                      "no check of your own", "owner", "override green-unqueued 2h"):
+                      "no check of your own", "If the owner told you to hold it", "override green-unqueued 2h",
+                      "return it to draft", "never hold it on your own judgment"):
             problems += expect(piece in reason, f"remote={remote}: the block lacks {piece!r}: {reason!r}")
         for piece in ("only its refusal", "it is not in the merge queue", "--undo"):
             problems += expect(piece not in reason, f"remote={remote}: the block holds {piece!r}: {reason!r}")
+        hold, merge = reason.find("return it to draft"), reason.find("merge %s --confirm" % CI_PR)
+        problems += expect(hold < merge, f"remote={remote}: the merge call stands before the owner's hold: {reason!r}")
     said = "CI green on %s: no failing jobs; run merge %s --confirm" % (CI_SHA, CI_PR)
     other_tool = [gu_owed(repo)[0], wake(said, "mcp__github__update_pull_request")]
     return problems + ["another tool's wake: " + p for p in gu_demand(other_tool)]
@@ -8230,7 +8233,8 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
                ("merged by the tool", gu_call(repo, MERGED_AS_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by the queue", gu_call(repo, MERGED_BY_QUEUE_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by hand", [shell("gh pr merge %s --squash" % CI_PR)]), ("closed", [shell("gh pr close %s" % CI_PR)]),
-               ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]))
+               ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]),
+               ("returned to draft by MCP", [mcp_pr(MCP_READY, draft=True)]))
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
     for label, closer in closers:
         problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo) + closer + [prompt("go on")])]
