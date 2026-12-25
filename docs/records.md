@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 173466d49b27114290bfd463cd9aaba6736504d5
+Built from commit 493b074568c5e598a33b41cd99ddc302fe2864c9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -980,7 +980,9 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `merge-queue-trial-day` | Runbook: the merge queue | [`docs/plans/merge-queue-trial-day.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-queue-trial-day.md) |
 | `merge-tool-finishes` | Plan: the merge tool finishes its ready and review steps | [`docs/plans/merge-tool-finishes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-tool-finishes.md) |
 | `messaging-prs` | Messaging pull requests | [`docs/plans/messaging-prs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/messaging-prs.md) |
+| `missed-answer-check` | Plan: missed-answer check on the hosted page | [`docs/plans/missed-answer-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/missed-answer-check.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/o10-session-questions-page.md) |
+| `one-step-page-setup` | Plan: one-step page setup for every repo | [`docs/plans/one-step-page-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/one-step-page-setup.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/pointer-system.md) |
 | `r42-part2-design` | R42 part 2: per-lane merges, test after merge, stable branch | [`docs/plans/r42-part2-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/r42-part2-design.md) |
 | `refusal-vs-rule` | Plan: each refusal matches its rule | [`docs/plans/refusal-vs-rule.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/refusal-vs-rule.md) |
