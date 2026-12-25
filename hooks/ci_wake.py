@@ -25,7 +25,8 @@ and names the failed jobs known so far. A red line is followed by up to MAX_DETA
 first failed job's log (merge.py `failing_log_lines`, each cut to DETAIL_WIDTH characters, timestamp and colour codes
 removed), or one `log unread: <reason>` line when that log could not be read or holds no failing line.
 Then it exits 2 once, which wakes the session. A repo with no active workflow, whose PR adds no
-.github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no active workflow`. The
+.github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no active workflow`. So does a head
+whose tracked workflows all read and can start no run for it (`no_run_can_start`). The
 Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and reads a PR's state with
 `gh`, at most twice, only for a check-in not yet fired or a desktop Auto-fix ask (stall_watch `stop`). A workflow
 list with stderr output reads unknown, and the watch runs. It prints nothing and exits 0 when no watch starts, for a
@@ -88,7 +89,8 @@ or, for a background confirm, when neither shows by the deadline; a foreground c
 background one when a group run shows or it wakes on a drop). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
-A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
+A checkout with no workflow file starts none either (a local read), and neither does a merge commit that starts no
+watched push run (`no_run_can_start`, after the config read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
 merge tool leaves it out of its verdict, so a hung one holds no wake). A failed job in a run that goes on ends nothing: the merge tool
@@ -953,7 +955,7 @@ def branch_matches(branch, patterns):
 
 
 def push_starts(filters, branch):
-    """False only when the `push` filters, as compliance_probes.ci_triggers reads them, keep out a push to `branch`. A
+    """False only when the `push` filters, as workflow_steps.ci_triggers reads them, keep out a push to `branch`. A
     `paths` filter keeps nothing out here."""
     if "unread" in filters:
         return True
@@ -974,7 +976,7 @@ def no_run_can_start(sha, cwd, branch, merged=False, ignore=()):
     try:
         if lint not in sys.path:
             sys.path.append(lint)
-        from compliance_probes import ci_block, ci_triggers, uncommented   # the one home of the trigger reader, a large module
+        from workflow_steps import ci_block, ci_triggers, uncommented   # the one home of the trigger reader
         root = checkout_root(cwd)
         as_utf8 = {"encoding": "utf-8", "errors": "replace"}
         listed = git_read(["ls-tree", "-z", "--name-only", sha, "--", ".github/workflows/"], root, "workflow list", **as_utf8)
