@@ -39,19 +39,21 @@ design: screen readiness against docs/design/. The shoot config names the screen
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
 lanecap: a guessed lane cap in a brief or a plan (rule parallelism-no-guessed-lane-cap). A line that
   cites its owner or ruling source, "(owner, ...)" or "owner ... <date>", passes. A cap inside a pair
-  of quotes is cited, and passes.
+  of quotes is cited, and passes. With no hit, a brief or plan file that cannot be read makes the group unknown.
 playwright: a Playwright install that also runs apt (`--with-deps`, `install-deps`) in a workflow, an
   action, a Makefile, a shell script, a Dockerfile, a justfile, a Taskfile, a dev container file or a
   package.json script. The runner image already has Chromium's libraries, and that apt step once
   timed a job out on a slow mirror. The shared actions/playwright-setup runs no apt for Chromium.
   WebKit and Firefox opt in through its `system-deps` input, which this probe does not flag.
-  Comments do not count.
+  Comments do not count. With no hit, a file it reads that cannot be read makes the group unknown; a file under
+  .devcontainer that is not text is skipped.
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
-  iOS app is n/a. Comments do not count.
+  iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
+  one that turns on an `if:`, a command or a Make variable that cannot be resolved.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
@@ -1006,7 +1008,9 @@ def probe_playwright(root):
             continue
         body = read(root, rel)
         if body is None:
-            unread.append(rel)
+            import check_glossary  # the one home of what reads as not text
+            if not (".devcontainer/" in rel and check_glossary.binary(rel, root)):
+                unread.append(rel)
             continue
         if manifest:
             try:
@@ -1072,6 +1076,9 @@ MAKE_REF = re.compile(r"\$[({]([A-Za-z_][\w.-]*)[)}]")
 MAKE_COMMENT = re.compile(r"(?<!\\)#.*")  # Make cuts a `#` comment from an assignment; `\#` is a literal `#`
 MAKE_RECIPE_PREFIXES = "@-+"  # a recipe line may open with these: silent, ignore errors, always run
 PARAM_DEFAULT = re.compile(r"^\$\{\w+:?[-=]([^}]*)\}$")  # `${XCB:-xcodebuild}`: the default is the command when XCB is unset
+MAKE_INCLUDE = re.compile(r"^ *[-s]?include\s", re.M)
+MAKE_SHELL_TOOL = r"(?<!\$)\$[({]shell\s.*[)}]"  # a tool a command prints, so it cannot be read
+MAKE_UNSET_TOOL = r"(?<!\$)\$[({][A-Za-z_][\w.-]*[)}]"  # left by expand_make_vars: an included file may set it
 DEV_TEAM = re.compile(r"\bDEVELOPMENT_TEAM\s*[:=]\s*[\"']?[A-Z0-9]")
 
 
@@ -1256,6 +1263,15 @@ def compiles_app(script):
         for run in xcodebuild_runs(script))
 
 
+def unread_command(script):
+    """True when a command of `script` is named by a `${{ }}` expression that stayed in it, so what runs is not read."""
+    for words in command_words(script):
+        first = next((w for w in words if w not in LOOP_KEYWORDS and not ASSIGNMENT.match(w)), "")
+        if first.startswith("${{"):
+            return True
+    return False
+
+
 def env_values(text, indent):
     """{name: value} of the one-line entries of the `env:` map whose key sits at `indent` spaces."""
     from all_jobs_passed_rules import yaml_scalar
@@ -1266,22 +1282,23 @@ def env_values(text, indent):
 
 
 def ready_scripts(text):
-    """(scripts, unread) of one uncommented workflow. `scripts`: each `run:` script that can start on a ready pull
-    request with no label, with each `env:` value put in place of its name. A job or step whose `if:` cannot be told
-    counts. `unread`: True when the `on:`, the jobs or a job's steps have a shape that is not read."""
+    """(scripts, gated, unread) of one uncommented workflow. `scripts`: each `run:` script that can start on a ready
+    pull request with no label, with each `env:` value put in place of its name. A job or step whose `if:` depends on an
+    output counts. `gated`: (job, script) of each script behind an `if:` that is not read. `unread`: True when the
+    `on:`, the jobs or a job's steps have a shape that is not read."""
     events = ci_triggers(text)
     names = ci_job_names(text)
     if events is None:
-        return [], True
+        return [], [], True
     if "pull_request" not in events:
-        return [], False
+        return [], [], False
     if names is None:
-        return [], True
+        return [], [], True
     types = events["pull_request"]
     kinds = [k for k in (CI_EVENT_TYPES[:3] if types is None else types) if k in CI_EVENT_TYPES]
     flows = [(kind, CiWorkflow(text, (kind,), True)) for kind in kinds]
     shared = env_values(text, 0)
-    scripts, unread = [], False
+    scripts, gated, unread = [], [], False
     for job in names:
         for kind, flow in flows:
             if flow.runs(job, "pull_request", False) is False:
@@ -1289,15 +1306,21 @@ def ready_scripts(text):
             steps = flow.steps(job)
             unread = unread or (not steps and re.search(r"^    steps:", flow.block(job), re.M) is not None)
             job_env = {**shared, **env_values(flow.block(job), 4)}
+            hidden = flow.job_unread(job, "pull_request", False)
             for step in steps:
-                if flow.step_runs(job, step, "pull_request", False) is False:
+                state = flow.step_runs(job, step, "pull_request", False)
+                if state is False:
                     continue
                 values = {**job_env, **env_values(step, 8)}
                 script = strip_heredoc_bodies(ci_script(step))
                 script = ENV_REF.sub(lambda m: values.get(m.group(1) or m.group(2) or m.group(3), m.group(0)), script)
-                if script and script not in scripts:
+                if not script:
+                    continue
+                if hidden or state is None and flow.step_unread(job, step, "pull_request", False):
+                    gated.append((job, script))
+                elif script not in scripts:
                     scripts.append(script)
-    return scripts, unread
+    return scripts, gated, unread
 
 
 def xcodegen_tests(text):
@@ -1500,11 +1523,16 @@ def comment_blocks(text):
 
 
 def sdk_statement(root, files, flows, label):
-    """The first tracked file that states why the repo picks `label`, else None: one comment block of a workflow, or one
-    paragraph of a decision record."""
+    """(file, lost). `file`: the first tracked file that states why the repo picks `label`, else None: one comment block
+    of a workflow, or one paragraph of a decision record. `lost`: with no file, those that cannot be read, so one may
+    hold the statement."""
+    lost = []
     for rel in flows:
-        if any(states_sdk(label, block) for block in comment_blocks(read(root, rel) or "")):
-            return rel
+        text = read(root, rel)
+        if text is None:
+            lost.append(rel)
+        elif any(states_sdk(label, block) for block in comment_blocks(text)):
+            return rel, []
     try:
         homes = tuple(where.strip("/") + "/" for where in layout.candidates(root, "decisions"))
     except layout.LayoutError as err:
@@ -1512,11 +1540,14 @@ def sdk_statement(root, files, flows, label):
     for rel in files:
         if not (rel.startswith(homes) and rel.endswith(".md")):
             continue
-        text = read(root, rel) or ""
+        text = read(root, rel)
+        if text is None:
+            lost.append(rel)
+            continue
         # Only a record that holds both is split, so another record's open fence does not stop the group.
         if states_sdk(label, text) and any(states_sdk(label, unit) for _, unit in paragraphs(text, rel)):
-            return rel
-    return None
+            return rel, []
+    return None, lost
 
 
 def probe_ios(root):
@@ -1562,8 +1593,17 @@ def probe_ios(root):
         # The recipes are expanded, so a variable reads as its value. Only an unset SHIP or IOS_SHIP may stand unread.
         wrapped = [t for t, job in (("phone", "install"), ("testflight", "testflight"))
                    if t in make and not re.search(r"((?<![\w-])ios-ship|\$[({](IOS_)?SHIP[)}])\s+%s\b" % job, make[t])]
-        item("ship path", "gap" if wrapped else "pass",
-             "Makefile target does not call ios-ship: %s" % ", ".join(wrapped) if wrapped else "phone and testflight call ios-ship")
+        tools = [MAKE_SHELL_TOOL] + [MAKE_UNSET_TOOL] * bool(MAKE_INCLUDE.search("\n".join(uncommented(makefile or ""))))
+        opaque_tools = [t for t in wrapped if re.search(r"(?:%s)\s+%s\b" % (
+            "|".join(tools), "install" if t == "phone" else "testflight"), make[t])]
+        wrapped = [t for t in wrapped if t not in opaque_tools]
+        if wrapped:
+            item("ship path", "gap", "Makefile target does not call ios-ship: %s" % ", ".join(wrapped))
+        elif opaque_tools:
+            item("ship path", "unknown", "Makefile target calls a tool through a variable that cannot be resolved: %s"
+                 % ", ".join(opaque_tools))
+        else:
+            item("ship path", "pass", "phone and testflight call ios-ship")
     item("project file", "partial" if pbx else "pass",
          "%s is tracked; use a project.yml and XcodeGen" % ", ".join(pbx) if pbx else "XcodeGen: %s" % ", ".join(specs))
     item("kit package", "pass" if packages else "partial",
@@ -1587,13 +1627,18 @@ def probe_ios(root):
         {r for line in MACOS_IMAGE.finditer(text[f]) for r in re.findall(MACOS_LABEL, line.group())})]
     on_pin = [r for _, r in images if r == IOS_RUNNER or r.startswith(IOS_RUNNER + "-")]
     # One statement of the SDK serves every workflow that names the label.
-    stated = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    found = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    stated = {r: where for r, (where, _) in found.items()}
+    hidden = sorted({f for where, lost in found.values() if not where for f in lost})
     floating = ["%s: %s" % (f, r) for f, r in images if r not in on_pin and not stated.get(r)]
     unstated = sorted(r for r, where in stated.items() if not where)
     pinned = any(RUNS_ON.search(text[f]) and MACOS_IMAGE.search(text[f]) for f in flows)
     exempt_sdk, exempt_problem = ci_exemption(root, files)
     if exempt_problem:
         item("ci runner", "gap", exempt_problem)
+    elif floating and hidden and all(newer_xcode(r) for _, r in images if r not in on_pin and not stated.get(r)):
+        item("ci runner", "unknown", "%s cannot be read, so the SDK statement for %s may be there"
+             % (", ".join(hidden), ", ".join(unstated)))
     elif floating:
         hint = "".join("; to keep %s, say why in one workflow comment block or one decision record paragraph that holds"
                        " %s and the word SDK" % (label, label) for label in unstated)
@@ -1604,23 +1649,33 @@ def probe_ios(root):
     on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
     package_wants = (("runs the package tests", tests_package),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
-    ready, unshaped = [], []
+    ready, gated, unshaped, opaque = [], [], [], []
     for f in on_pr:
-        found, unsure = ready_scripts(text[f])
+        found, behind, unsure = ready_scripts(text[f])
         ready += found
+        gated += [(f, job, script) for job, script in behind]
         unshaped += [f] * unsure
+        opaque += [f] * any(unread_command(script) for script in found + [script for _, script in behind])
 
-    def missing(wants):
+    def missing(wants, scripts=ready):
         return ([] if on_pr else ["no pull_request workflow"]) + [
-            "no workflow " + what for what, test in wants if not any(test(script) for script in ready)]
+            "no workflow " + what for what, test in wants if not any(test(script) for script in scripts)]
 
     # A valid form waives the app compile only; the package tests and the pull_request workflow stay required.
-    lacks = missing(package_wants + (() if exempt_sdk else compile_wants))
+    wants = package_wants + (() if exempt_sdk else compile_wants)
+    lacks = missing(wants)
     app_compile_missing = bool(exempt_sdk) and not lacks and missing(compile_wants)
     if exempt_problem:
         item("ci checks", "gap", exempt_problem)
     elif lacks and unshaped:
         item("ci checks", "unknown", "%s has a shape that is not read, and %s" % (", ".join(unshaped), "; ".join(lacks)))
+    elif lacks and opaque:
+        item("ci checks", "unknown", "%s runs a command from an expression that is not read, and %s"
+             % (", ".join(opaque), "; ".join(lacks)))
+    elif lacks and not missing(wants, ready + [script for _, _, script in gated]):
+        jobs = sorted({"%s: job %s" % (f, job) for f, job, script in gated
+                       if any(test(script) and "no workflow " + what in lacks for what, test in wants)})
+        item("ci checks", "unknown", "%s runs behind an `if:` that is not read, and %s" % (", ".join(jobs), "; ".join(lacks)))
     elif lacks:
         item("ci checks", "gap", "; ".join(lacks), flows, absent=True)
     elif app_compile_missing:
@@ -2505,6 +2560,11 @@ CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
 CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
                         r"|needs\.[\w-]+\.result\b|needs\.scope\.outputs\.\w+|(?:always|success|failure|cancelled)\(\)"
                         r"|contains\b|True\b|False\b|==|!=|&&|\|\||!|\(|\)|,)*")
+# What is fixed on a ready pull request: its ref is no branch, and it is not merged.
+CI_PR_REF_TEST = re.compile(r"github\.ref\s*(==|!=)\s*'refs/heads/[^']*'")
+CI_PR_MERGED_TEST = re.compile(r"github\.event\.pull_request\.merged\b(?:\s*(==|!=)\s*(true|false)\b)?")
+CI_ENV_TEST = re.compile(r"(?<![\w.])env\.(\w+)")
+CI_FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded `if:` that `uncommented` joined
 CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_ref\b|github\.event\.before\b"
                          r"|github\.event\.merge_group\.base_(?:sha|ref)\b")
 CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
@@ -2628,6 +2688,29 @@ def ci_triggers(text):
     return events
 
 
+def ci_facts(inner, event, actions, unlabeled):
+    """`inner`, an `if:` expression, with what is known of an unlabeled run, and of a ready pull request, put in."""
+    if not unlabeled:
+        return inner
+    inner = LABEL_TEST.sub("False", inner)
+    if event == "pull_request" and set(actions or ()) <= set(CI_EVENT_TYPES):
+        inner = CI_PR_REF_TEST.sub(lambda m: str(m.group(1) == "!="), inner)
+        inner = CI_PR_MERGED_TEST.sub(lambda m: str(bool(m.group(1)) and (m.group(1) == "==") == (m.group(2) == "false")), inner)
+    return inner
+
+
+def ci_literals(inner):
+    """`inner` with each `true` and `false` outside quotes as Python writes it."""
+    return re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
+
+
+def ci_unread(expr, event, actions=None, unlabeled=False):
+    """True when `expr` has a form that is not read, whatever values the outputs it names take."""
+    from all_jobs_passed_rules import unwrap
+    inner = ci_facts(unwrap(expr) or "", event, actions, unlabeled)
+    return not inner or not CI_IF_FORM.fullmatch(ci_literals(CI_OUTPUT_REF.sub("needs.scope.outputs.o", inner)))
+
+
 def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
     """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
     `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
@@ -2638,8 +2721,7 @@ def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, un
     inner = unwrap(expr)
     if not inner:
         return None
-    if unlabeled:
-        inner = LABEL_TEST.sub("False", inner)
+    inner = ci_facts(inner, event, actions, unlabeled)
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     # Both queue states, each with its own values: the outputs of one run stay together.
     fixed = [[known(ref, queued) if known else None for ref in refs] for queued in (False, True)]
@@ -2648,7 +2730,7 @@ def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, un
     values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
     for number, ref in enumerate(refs):
         inner = re.sub(re.escape(ref) + r"(?![\w-])", "needs.scope.outputs.o%d" % number, inner)
-    inner = re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
+    inner = ci_literals(inner)
     if not CI_IF_FORM.fullmatch(inner):
         return None
     actions = actions or (("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened"))
@@ -2937,7 +3019,54 @@ class CiWorkflow:
         if not found:
             return ""
         after = next((line for line in block[found.end():].split("\n")[1:] if line.strip()), "")
-        return None if after.startswith("     ") else yaml_scalar(found.group(1)) or None
+        return None if after.startswith("     ") else yaml_scalar(self.unfolded(found.group(1))) or None
+
+    def unfolded(self, expr):
+        """An `if:` without the mark of a folded block, on the unlabeled reads."""
+        return CI_FOLD_MARK.sub("", expr) if self.unlabeled else expr
+
+    def step_if(self, job, step, event, draft):
+        """The step's `if:`, or None. On the unlabeled reads each `env.NAME` that the file sets and that can be read
+        stands as its value: the text, `'true'` or `'false'` for a fixed test, else an output of a step that is guessed."""
+        from all_jobs_passed_rules import step_key
+        expr = step_key(step, "if")
+        if expr is None or not self.unlabeled:
+            return expr
+        env = {**env_values(self.text, 0), **env_values(self.block(job), 4), **env_values(step, 8)}
+
+        def value(found):
+            text = env.get(found.group(1))
+            whole = CI_EXPR.fullmatch(text or "")
+            if not whole:
+                return found.group(0) if text is None or "${{" in text or "'" in text else "'%s'" % text
+            inner = whole.group(1).strip()
+            if ci_unread(inner, event, self.actions, self.unlabeled):
+                return found.group(0)
+            answer = None
+            if re.search(r"==|!=", inner) and not re.search(r"(&&|\|\|)\s*'|'\s*(&&|\|\|)", inner):  # a test, no chosen text
+                answer = ci_eval(inner, event, draft, dict.fromkeys(self.ancestors(job), "success"),
+                                 self.known(job, event, draft), self.actions, self.unlabeled)
+            return "steps.env-%s.outputs.value" % found.group(1) if answer is None else "'%s'" % str(answer).lower()
+
+        return CI_ENV_TEST.sub(value, self.unfolded(expr))
+
+    def step_unread(self, job, step, event, draft):
+        expr = self.step_if(job, step, event, draft)
+        return expr is not None and ci_unread(expr, event, self.actions, self.unlabeled)
+
+    def job_unread(self, job, event, draft):
+        """True when it cannot be told that `job` starts because an `if:` of it, or of a job it needs, is not read. An
+        `if:` that only depends on an output is read."""
+        from test_windows_split import condition_of
+        if self.runs(job, event, draft) is not None:
+            return False
+        for name in [job, *self.ancestors(job)]:
+            if self.runs(name, event, draft) is None:
+                expr = self.condition(name)
+                if expr is None or any(self.block(need) is None for need in self.needs(name)) \
+                        or expr and ci_unread(condition_of(expr), event, self.actions, self.unlabeled):
+                    return True
+        return False
 
     def runs(self, job, event, draft):
         """True, False or None (cannot tell): does `job` start on a run of `event`?"""
@@ -2970,8 +3099,7 @@ class CiWorkflow:
         return step_blocks(steps_part(self.block(job)))
 
     def step_runs(self, job, step, event, draft):
-        from all_jobs_passed_rules import step_key
-        expr = step_key(step, "if")
+        expr = self.step_if(job, step, event, draft)
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
                                                  self.known(job, event, draft), self.actions, self.unlabeled)
 
