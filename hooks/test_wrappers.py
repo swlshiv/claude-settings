@@ -582,7 +582,7 @@ def split_tree(mutant):
     """A scratch folder holding guard.py and its guard_* siblings, the way mutate_guard copies them.
     With `mutant`, the sibling guard_core.py (created if absent) ends in SPLIT_MUTANT, so a load that
     takes split_segments from that sibling shows it. Without it, the sibling is left as it is."""
-    tree = tempfile.mkdtemp(prefix="guard-split-")
+    tree = os.path.join(tempfile.mkdtemp(prefix="guard-split-"), "hooks")
     guard_tree(tree)
     if mutant:
         with open(os.path.join(tree, "guard_core.py"), "a", encoding="utf-8") as handle:
@@ -616,7 +616,7 @@ def split_mutant_case():
     try:
         run = drive_test_guard(tree)
     finally:
-        shutil.rmtree(tree, ignore_errors=True)
+        shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
     row = split_row(run)
     if run.returncode == 1 and row and row.startswith("FAIL"):
         return True, "the mutant sibling's split_segments reached the check: " + row[:100]
@@ -630,7 +630,7 @@ def split_control_case():
     try:
         run = drive_test_guard(tree)
     finally:
-        shutil.rmtree(tree, ignore_errors=True)
+        shutil.rmtree(os.path.dirname(tree), ignore_errors=True)
     row = split_row(run)
     if run.returncode == 0 and row and row.startswith("PASS"):
         return True, "the unmutated copy passes the check"

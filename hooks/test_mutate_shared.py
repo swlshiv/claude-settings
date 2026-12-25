@@ -340,8 +340,9 @@ class GuardTreeImportsTests(unittest.TestCase):
     limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
-        dest = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, dest, True)
+        root = tempfile.mkdtemp()  # guard_tree writes bin/verdict beside dest, so dest sits one folder down
+        self.addCleanup(shutil.rmtree, root, True)
+        dest = os.path.join(root, "hooks")
         mutate_shared.guard_tree(dest)
         shutil.copy(os.path.join(HOOKS, "config_watch.py"), dest)
         for module in ("guard", "config_watch"):
@@ -526,8 +527,8 @@ class SafeNameTests(unittest.TestCase):
         """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
         the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
         characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
-        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
-        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        (b) Production: the temp folder, then main's folder with PROD_WORK_PREFIX, then `w`, then the root. Here it runs to
+        205 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
         is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
         temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
         stem, read = guard_root_stem_length(), longest_guard_read_path()
@@ -543,7 +544,7 @@ class SafeNameTests(unittest.TestCase):
         self.assertLessEqual(path, WIN_PATH_LIMIT,
                              "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
                              % (path, label, WIN_PATH_LIMIT))
-        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail + len("/w"))
         self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
                              "a production guard-root path is %d characters, for the label %r, over the limit %d "
                              "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
