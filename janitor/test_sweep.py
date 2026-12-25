@@ -13134,13 +13134,18 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.change(self.repo, {target: text})
             self.vcs(self.repo, "checkout", "-q", "main")
 
-        if operation == "rebase":
-            stops("rebase", "-x", "exit 1", "HEAD~1")
+        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone. No `-x`: it needs a shell
+            commits("ours\n")
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
             marks = ("rebase-merge",)
-        elif operation == "rebase-autostash":
-            write(os.path.join(tree, target), "only in the autostash\n")
-            stops("rebase", "--autostash", "-x", "exit 1", "HEAD~1")
-            marks = ("rebase-merge/autostash",)
+            args = ("rebase",)
+            if operation == "rebase-autostash":
+                write(os.path.join(tree, target), "only in the autostash\n")
+                marks, args = ("rebase-merge/autostash",), ("rebase", "--autostash")
+            stops(*args, "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
         elif operation == "cherry-pick":
             stops("cherry-pick", "HEAD")  # empty, so it stops with nothing changed
             marks = ("CHERRY_PICK_HEAD",)
