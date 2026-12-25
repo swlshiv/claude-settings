@@ -161,7 +161,7 @@ def retry_lock_loss(args, run, where=None, time_left=None):
     fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
     repeat. Any other failure returns as it is. The one home of that retry.
     When the retry also fails on a lock file git names, and `where` (the folder the fetch ran in) is given, a dead lock is cleared
-    (`_clear_dead_ref_locks`: a killed git left it) and the fetch runs again, while a pass cleared one, for the row REF_LOCK_CLEAR_ROW locks at most.
+    (`_clear_dead_ref_locks`: a killed git left it) and the fetch runs again, while a pass cleared one.
     `time_left` gives the seconds a caller's deadline leaves: with none left, nothing is retried or cleared.
     Cost: none on a run that loses no lock; one more `git fetch` start and one pause on a lost one. Processes are read
     (`git_processes`) only after the second loss, and only for a lock that is empty and old enough."""
@@ -174,23 +174,22 @@ def retry_lock_loss(args, run, where=None, time_left=None):
         time.sleep(FETCH_LOCK_PAUSE)
         result = run()
         tried = set()
+        # Ends with no count: each pass must remove a lock `tried` does not hold, and a lock made during the call is too young to remove.
         while where is not None and lost(result) and _clear_dead_ref_locks(where, "".join(result[1:]), tried):
             result = run()
     return result
 
 
-REF_LOCK_CLEAR_ROW = "ref-lock-clear-max"  # the row of hooks/limits.json: dead locks one call may try to clear
-REF_LOCK_DEAD_ROW = "ref-lock-dead-seconds"  # the row: an empty lock no older than this is never dead, a live git may be about to write it
 _REF_LOCK_NAMED = re.compile(r"Unable to create '(.+?\.lock)': File exists")
 _REPARSE_POINT = 0x400  # a Windows junction: lstat does not call it a link
 
 
 def _dead_lock_stat(common: str, path: str):
     """`path`'s lstat when it may be a dead ref lock: under `common`/refs/remotes with no link on the way, a regular empty
-    file older than the row REF_LOCK_DEAD_ROW. None otherwise, and for any failed read."""
+    file older than _nowindow.HANG_SECONDS_DEFAULT (a git silent and idle that long is stopped as hung, so it has no working
+    owner). None otherwise, and for any failed read."""
     try:
-        import limits
-        REF_LOCK_DEAD_SECONDS = limits.limit(REF_LOCK_DEAD_ROW)
+        REF_LOCK_DEAD_SECONDS = _nowindow.HANG_SECONDS_DEFAULT
         parts, folder = [], path
         while True:
             folder, name = os.path.split(folder)
@@ -233,19 +232,15 @@ def _may_be_held(processes, roots, mtime: float) -> bool:
 
 def _clear_dead_ref_locks(where: str, said: str, tried: set) -> int:
     """Remove each dead ref lock that git's output `said` names in the clone of `where`, and say so on stderr. -> the count
-    removed. `tried` holds the paths this call has tried, and grows no past the row REF_LOCK_CLEAR_ROW. Any failed read keeps the lock."""
+    removed. `tried` holds the paths this call has tried, a failed remove too, so none is tried twice. Any failed read keeps the lock."""
     cleared = 0
     try:
-        import limits
-        REF_LOCK_CLEAR_MAX = limits.limit(REF_LOCK_CLEAR_ROW)
         common = git_common_dir(where)
         checkouts = clone_checkouts(where)
         if not common or checkouts is None:
             return 0
         processes = None
         for named in dict.fromkeys(_REF_LOCK_NAMED.findall(said)):
-            if len(tried) >= REF_LOCK_CLEAR_MAX:
-                break
             path = os.path.abspath(os.path.join(where, named))
             seen = None if path in tried else _dead_lock_stat(common, path)
             if seen is None:
