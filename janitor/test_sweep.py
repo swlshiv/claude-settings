@@ -12882,12 +12882,21 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.vcs(self.repo, "push", "-q", "origin", "main")
 
     def conflicted(self, name, theirs=None, ours=None, pushed=False, args=(), clean=False,
-                   unrelated=False):
+                   unrelated=False, first=None):
         """A pushed agent tree left with an open merge of branch `rival-<name>`. THEIRS and OURS are the files each
         side commits (`change`); by default both add `<name>.txt`, which conflicts. PUSHED puts the rival branch on
         origin. CLEAN: the merge ARGS stop it before its commit with no conflict; else it must conflict. UNRELATED:
-        the rival branch shares no history with the tree."""
+        the rival branch shares no history with the tree. FIRST: the files of one more branch, `first-<name>`, merged
+        ahead of the rival in the same merge, so it has two merge heads."""
         tree = self.agent(name)
+        heads = ["rival-" + name]
+        if first:
+            self.vcs(self.repo, "checkout", "-q", "-b", "first-" + name)
+            self.change(self.repo, first)
+            if pushed:
+                self.vcs(self.repo, "push", "-q", "origin", "first-" + name)
+            self.vcs(self.repo, "checkout", "-q", "main")
+            heads.insert(0, "first-" + name)
         if ours:
             self.change(tree, ours)
             self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
@@ -12898,7 +12907,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.vcs(self.repo, "checkout", "-q", "main")
         if unrelated:
             args += ("--allow-unrelated-histories",)
-        merged = run_vcs(tree, *IDENT, "merge", "-q", *args, "rival-" + name)
+        merged = run_vcs(tree, *IDENT, "merge", "-q", *args, *heads)
         require((merged.returncode == 0) == clean and bool(run_vcs(tree, "ls-files", "-u").stdout.strip()) != clean
                 and run_vcs(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0,
                 "%s: no open merge of the wanted kind: %s" % (name, merged.stderr.strip()))
@@ -13005,7 +13014,17 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         for name, args, pushed in rows:
             tree = self.conflicted(name, theirs={name + "-in.txt": "in\n"}, pushed=pushed, args=args, clean=True)
             made[name] = tree, self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
+        octopus = self.conflicted("octopus", theirs={"octopus-in.txt": "in\n"}, first={"octopus-first.txt": "1\n"},
+                                  pushed=True, args=stop, clean=True)
+        heads = [self.vcs(self.repo, "rev-parse", side + "-octopus") for side in ("first", "rival")]
+        octopus_head, octopus_disk = self.head(octopus), self.disk_files(octopus)
         out = self.run_sweep(5)
+        with self.subTest(tree="octopus"):
+            self.assertRemoved(octopus, out)
+            parents = self.archive_parents("wt-octopus")
+            self.assertEqual(parents[:1], [octopus_head], "the archive does not sit on the tree's HEAD")
+            self.assertEqual(parents[-2:], heads, "not every merge head is a parent of the archive commit")
+            self.assert_restores("octopus", octopus_disk, "")
         for name, _args, pushed in rows:
             tree, head, merged = made[name]
             with self.subTest(tree=name):
@@ -13060,6 +13079,9 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         require(fed.returncode == 0 and " 2\tsub" in self.vcs(sub, "ls-files", "-u"), "no submodule stages")
         os.makedirs(os.path.join(sub, "sub"))
         kept["sub"] = sub, "dirty: a submodule or a nested repository holds work the archive cannot copy"
+
+        octopus = self.conflicted("octopus", first={"octopus-first.txt": "1\n"}, **sides)
+        kept["octopus"] = octopus, "dirty: the index holds an unmerged path"
 
         out = self.run_sweep(5)
         self.assertRemoved(ctl, out)
@@ -13143,6 +13165,11 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         elif operation == "bisect":
             stops("bisect", "start")
             marks = ("BISECT_LOG",)
+        elif operation == "merge":  # an open merge that changes no file and no index entry
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
+            stops("merge", "--no-commit", "--no-ff", "-s", "ours", "rival-" + name)
+            marks = ("MERGE_HEAD",)
         else:  # a merge's autostash
             rival()
             self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
@@ -13170,7 +13197,25 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 if state == "dirty":
                     write(os.path.join(tree, "scratch.txt"), "new, not added\n")
                 kept.append((name, tree, reason))
-        out = self.run_sweep(5)
+        unreadable = {}  # MERGE_HEAD of each of these trees refuses its read, on any OS and as any user
+        for state in ("clean", "dirty"):
+            name = "unreadable-" + state
+            tree = self.stopped(name, "merge")
+            if state == "dirty":
+                write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+            unreadable[_norm_path(os.path.join(self.vcs(tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))] = name
+            kept.append((name, tree, "unreadable-subject: " + sweep.NO_STOPPED))
+        refused = set()
+
+        def refuse(file, *args, **kwargs):
+            if isinstance(file, str) and _norm_path(file) in unreadable:
+                refused.add(unreadable[_norm_path(file)])
+                raise PermissionError(13, "Permission denied", file)
+            return open(file, *args, **kwargs)
+
+        with mock.patch.object(sweep, "open", refuse, create=True):
+            out = self.run_sweep(5)
+        self.assertEqual(refused, set(unreadable.values()), "scope: a marker was never read")
         self.assertRemoved(ctl, out)
         for name, tree, reason in kept:
             with self.subTest(tree=name):

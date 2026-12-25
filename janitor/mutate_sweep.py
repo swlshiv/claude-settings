@@ -2294,6 +2294,21 @@ MUTATIONS = [
      'return decision.get("archive_state") is not None and _fingerprint(path, excludes) == decision["archive_state"]',
      'return True',
      'test_a_merge_that_changes_after_the_archive_keeps_the_tree'),
+    ('stopped merge: an unreadable marker is no stopped operation',
+     'sweep',
+     '        return None\n    why = ""\n',
+     '        return "", []\n    why = ""\n',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a conflicted octopus is checked against one head',
+     'sweep',
+     'if len(merge_heads) != 1:',
+     'if False:',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: only the first merge head is a parent',
+     'sweep',
+     'for merged in merge_heads:\n',
+     'for merged in merge_heads[:1]:\n',
+     'test_a_staged_uncommitted_merge_keeps_its_merge_parent'),
 ]
 
 
