@@ -71,6 +71,8 @@ BAD = "This step is not unsafe."
 BASE_FILES = {"a.md": "# T\n\nShort line.\n"}
 STEP_ENV = ("EVENT_NAME", "BASE_REF", "DEFAULT_BRANCH", "REF_NAME", "SCOPE", "FAIL", "PATHS_GLOB",
             "EXCLUDE", "CHANGED_PATHS_GLOB", "DECISIONS_DIR", "STE_EXCLUDE_FILE", "TREE_CITES", PIN_NOTE_ENV)
+# The line, and the summary line, of a run that found no file in scope.
+NONE_CHANGED = re.compile(r"^(ste-lint: )?no [^\n]*\bchanged\.?$", re.I | re.M)
 FINDING = re.compile(r"^\S.*:\d+: [A-Z]+\d+ ")
 
 # Test temp files (decision test-temp-standard): one run folder for this run, from the repo's one helper.
@@ -339,7 +341,7 @@ def run_pair(change, base=BASE_FILES, exclude=EXCLUDE_TEXT, command_env=None, su
 def parts(out):
     """What a job log shows about scope: the header, the scoped files, the failing findings, the verdict."""
     lines = out.splitlines()
-    head = next((l for l in lines if " file(s) in scope," in l or l == "ste-lint: no markdown changed"), "")
+    head = next((l for l in lines if " file(s) in scope," in l or NONE_CHANGED.match(l)), "")
     files = []
     if head:
         for l in lines[lines.index(head) + 1:]:
@@ -714,7 +716,7 @@ at_base, status, rc, out = uncommitted_run(edit_data)
 check("uncommitted control scope: HEAD is origin/main, data.txt is modified, no markdown is",
       at_base and " M data.txt" in status and ".md" not in status, status)
 check("uncommitted control: no markdown changed still passes with exit 0",
-      rc == 0 and "ste-lint: no markdown changed" in out and "Traceback" not in out, out)
+      rc == 0 and NONE_CHANGED.search(out) and "Traceback" not in out, out)
 at_base, status, rc, out = uncommitted_run(edit_new)
 check("untracked scope: HEAD is origin/main and new-note.md is untracked, not ignored",
       at_base and "?? new-note.md" in status, status)
@@ -725,7 +727,7 @@ at_base, status, rc, out = uncommitted_run(edit_ignored)
 check("ignored control scope: HEAD is origin/main and .gitignore matches ignored-note.md",
       at_base and "!! ignored-note.md" in status, status)
 check("ignored control: a markdown file .gitignore matches is not linted, plain PASS with exit 0",
-      rc == 0 and "ste-lint: no markdown changed" in out and "ignored-note.md" not in out and "Traceback" not in out, out)
+      rc == 0 and bool(NONE_CHANGED.search(out)) and "ignored-note.md" not in out and "Traceback" not in out, out)
 
 
 # Another git process holds .git/index.lock (an agent's `git add`) while the tree is dirty. The step must not go silent:
@@ -1157,7 +1159,7 @@ check("root push scope: HEAD has no parent and the tree is clean",
       len(root.get("parents", [])) == 1 and root.get("status") == "", str(root))
 check("root push: exits 1, since HEAD~1 was never read (decision ci-unknown-is-red)", rc == 1, out)
 check("root push: the output says `stale-cites: unknown,` in lower case", "stale-cites: unknown," in out, out)
-check("root push: no `no markdown changed` line, since HEAD~1 was never read", "no markdown changed" not in out, out)
+check("root push: no `no markdown changed` line, since HEAD~1 was never read", not NONE_CHANGED.search(out), out)
 check("root push: an ste-lint unknown line names the missing HEAD~1",
       any(l.startswith("ste-lint: unknown") and "HEAD~1" in l for l in out.splitlines()), out)
 check("root push, full clone: the step never runs git fetch --unshallow", not any(
@@ -1196,7 +1198,7 @@ check("bad pathspec: exits 1, since the read is unknown", rc == 1, out)
 check("bad pathspec: one ste-lint line says unknown",
       any(l.startswith("ste-lint: unknown") for l in out.splitlines()), out)
 check("bad pathspec: no `no markdown changed` line, since the changed files were not read",
-      "no markdown changed" not in out, out)
+      not NONE_CHANGED.search(out), out)
 check("bad pathspec: no ste-lint PASS verdict", "ste-lint: PASS" not in out, out)
 rc, out = run("changed", "false", base=BAD_PATHSPEC_BASE, change=bad_pathspec_change)
 check("bad pathspec, fail=false: exits 1, since fail=false mutes findings only", rc == 1, out)
@@ -1234,7 +1236,7 @@ for how in ("missing", "dir"):
           sum(l.startswith("ste-lint: unknown") for l in out.splitlines()) == 1, out)
     check("index %s: no PASS line, from ste-lint or stale-cites" % how,
           "ste-lint: PASS" not in out and "stale-cites: PASS" not in out, out)
-    check("index %s: no `no markdown changed` line" % how, "no markdown changed" not in out, out)
+    check("index %s: no `no markdown changed` line" % how, not NONE_CHANGED.search(out), out)
     rc, out = run("changed", "false", base=UNCOMMITTED_BASE, change=edit_draft, after=index_replaced(how))
     check("index %s, fail=false: exits 1, since fail=false mutes findings only" % how, rc == 1, out)
 
@@ -1253,14 +1255,14 @@ with scratch("summary") as s:
     rc, out = run("changed", change=unrelated_change, GITHUB_STEP_SUMMARY=summary)
     text = open(summary, encoding="utf-8").read() if os.path.exists(summary) else ""
 check("no merge base summary: the step summary has its STE lint section", "### STE lint" in text, text)
-check("no merge base summary: it does not say `No markdown changed`", "No markdown changed" not in text, text)
+check("no merge base summary: it does not say `No markdown changed`", not NONE_CHANGED.search(text), text)
 check("no merge base summary: it says unknown", "unknown" in text.lower(), text)
 with scratch("summary") as s:
     summary = os.path.join(s, "sum")
     rc, out = run("changed", change=add_notes, GITHUB_STEP_SUMMARY=summary)
     text = open(summary, encoding="utf-8").read() if os.path.exists(summary) else ""
 check("summary control: a committed non-markdown change with a merge base says `No markdown changed.`",
-      "No markdown changed." in text, text)
+      bool(NONE_CHANGED.search(text)), text)
 
 
 # Shadowed imports. The step runs from the linted repo's root, so a planted json.py, json/ package or
@@ -1804,7 +1806,7 @@ for fail in ("true", "false"):
     check("scope all, fail=%s: git ls-files refuses the glob, so the step exits 1 with one ste-lint unknown line" % fail,
           rc == 1 and len(unknown_lines(out)) == 1, out)
     check("scope all, fail=%s: no `no markdown changed` line, since no file was read" % fail,
-          "no markdown changed" not in out, out)
+          not NONE_CHANGED.search(out), out)
 rc, out = run("all", PATHS_GLOB="**/*.md")
 check("scope all control: the glob that lists a.md lints it, exits 0 and names no unknown read",
       rc == 0 and "a.md:5: STE013" in out and not unknown_lines(out), out)
@@ -1827,7 +1829,7 @@ def code_change(work):
 
 rc, out = run("changed", "false", change=code_change, stubs={"stale": (STALE_UNKNOWN_2, STALE_PASS)})
 check("code-only change, range stale-cites UNKNOWN, fail=false: no markdown changed, and the step exits non-zero",
-      rc != 0 and "no markdown changed" in out and stub_printed(STALE_UNKNOWN_2, out), out)
+      rc != 0 and bool(NONE_CHANGED.search(out)) and stub_printed(STALE_UNKNOWN_2, out), out)
 
 
 def unreadable_exclude(work):
@@ -2076,6 +2078,34 @@ with scratch("calls") as d:
     check("screen, linter processes: each of six files is linted once, in at most one process per kind",
           rc == 0 and passed == sorted(SIX) and 1 <= len(calls) <= 3, "%s\n%s" % (calls, out))
 
+# A renamed file is compared with its old name: only the lines the change edited are new.
+def renamed(old, new, added):
+    def change(work):
+        git(work, "mv", old, new)
+        write(work, new, added, "a")
+        git(work, "commit", "-qam", "renamed")
+    return change
+
+
+FILLER = "".join("Line %d is short.\n" % n for n in range(1, 9))
+for old, new, kept, added, code in (
+        ("old.md", "new.md", BAD, "In conclusion, the plan works.", "STE011"),
+        ("App/Old.swift", "App/New.swift", 'Text("%s")' % LONG, 'Text("In order to stop, press it.")', "STE011")):
+    body = kept + "\n" + FILLER.replace("\n", "\n\n" if old.endswith(".md") else "\n")
+    at = body.count("\n") + 1
+    rc, out, _ = screen_run(renamed(old, new, added + "\n"), base={**BASE_FILES, old: body})
+    check("renamed %s: the changed line fails the step, and the old bad line does not" % new,
+          rc == 1 and parts(out)["files"] == [new] and len(parts(out)["findings"]) == 1
+          and parts(out)["findings"][0].startswith("%s:%d: %s " % (new, at, code)), out)
+
+# git quotes a diff header whose name holds a double quote or a backslash. Its changed lines still fail.
+if os.name == "nt":
+    print("skip - quoted names: Windows allows neither character in a file name")
+else:
+    for name in ('say "hi".md', "back\\slash.md"):
+        rc, out = run("changed", base={**BASE_FILES, name: "# Q\n"}, change=commit_files({name: "# Q\n\n" + BAD + "\n"}))
+        check("name %s: its changed bad line fails the step" % name, rc == 1 and "%s:3: STE013 " % name in out, out)
+
 # Temp files: every path the step makes is gone when it exits, however it ends. Each case checks, in order, that the run
 # reached the exit it names (the green control: rc and a marker line), that the shim logged at least one path (a case
 # that logs none fails, so the check cannot pass empty), and that no logged path or other file in the step's temp folder
@@ -2108,7 +2138,7 @@ else:
     temp_case("temp: lint fail, three files", 1, "ste-lint: FAIL", "changed", base={"a.md": "# A\n"},
               change=three_files)
     temp_case("temp: lint fail, fail=false", 0, "ste-lint: PASS", "changed", "false", change=default_change)
-    temp_case("temp: no markdown changed, exit at the no-file return", 0, "ste-lint: no markdown changed", "changed",
+    temp_case("temp: no markdown changed, exit at the no-file return", 0, "ste-lint: no ", "changed",
               change=non_md)
     temp_case("temp: no markdown changed, stale-cites FAIL, exit at the no-file return", 1, "stale-cites: FAIL",
               "changed", change=non_md, stubs={"stale": (STALE_FAIL, STALE_PASS)})
