@@ -27,6 +27,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.append(os.path.join(REPO, "testing"))
 import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
+import shared_names  # noqa: E402  stdlib only
 from shared_names import LANE_BRIEF_LINE, lane_brief_first_line, step_lease_name  # noqa: E402  their one home; stdlib only
 
 RUN_FOLDER = _test_temp.run_folder()
@@ -354,6 +355,19 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn("Input Needed", line, "the lease line does not tell the lane to put the failed take's line under Input Needed")
         self.assertIn("and stop", line, "the lease line does not tell the lane to stop after a failed take")
 
+    def test_the_line_before_the_brief_tells_the_session_to_attach_the_mailbox_and_wait_for_mail(self):
+        # A session that create_session starts holds only its source_url's repository, so its mail reads "unknown" until it attaches
+        # the mailbox itself (owner, 03:01 and 03:02 CST Dec 25, 2026: "session mailbox", in each session a session starts).
+        for repo, brief in ((OWNER_REPO, "Do the task.\n"), ("compassdc/q_max", "Do the task.\n"), (OWNER_REPO, "")):
+            with self.subTest(repo=repo, brief=brief):
+                lines = self.start("--repo", repo, brief_text=brief)["prompt"].splitlines()
+                self.assertGreater(len(lines), 4, "the prompt ends at the lease line: nothing tells the session to attach the mailbox")
+                line = lines[4]
+                for part in ("`add_repo`", "owner `swlshiv`", "repo `session-mailbox`", "access `push`"):
+                    self.assertIn(part, line, "the prompt's fifth line does not name %s" % part)
+                self.assertLess(line.index("`add_repo`"), line.index("mail wait"), "the wait for mail comes before the attach")
+                self.assertEqual(lines[5:], brief.splitlines(), "the brief does not follow the mailbox line")
+
     def test_a_topic_that_starts_with_a_dash_is_passed_as_topic_equals_so_the_lease_tool_reads_it_as_the_value(self):
         fields = self.start("--repo", OWNER_REPO, topic="-x")
         lines = fields["prompt"].splitlines()
@@ -527,6 +541,14 @@ class SharedConstants(unittest.TestCase):
             source = handle.read()
         self.assertIn(LANE_SWITCH_TEXT.split("%")[0], source,
                       "hooks/shared_names.py holds no 'git switch -c lane/' text, so the prompt's switch line has no shared home")
+
+    def test_the_mailbox_name_is_the_one_that_settings_give_every_session(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as handle:
+            address = json.load(handle)["env"]["MAILBOX_REPO"]
+        self.assertEqual("https://github.com/%s.git" % getattr(shared_names, "MAILBOX_SLUG", None), address,
+                         "a lane start names another mailbox than the one the mail tool reads")
+        with open(os.path.join(REPO, "hooks", "session_start.sh"), encoding="utf-8") as handle:
+            self.assertIn("`%s`" % shared_names.MAILBOX_SLUG, handle.read(), "the start line for mail names another mailbox")
 
     def test_the_helper_takes_the_step_lease_name_from_shared_names(self):
         self.assertIn("step_lease_name", imported_from_shared_names(HELPER),
