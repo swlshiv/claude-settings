@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """code-check: one type check and one bug lint per language, read from lint/code_check_standard.json (the one home of the table).
     python3 code_check.py [--root DIR] [--base REF] [--main REF] [--list-lines]
-Ruff runs the python lint cell's `select`, unless a tracked ruff config names select or extend-select: then the repo's own.
+Ruff runs the python lint cell's `select`, unless a tracked ruff config names select, extend-select, ignore or
+extend-ignore: then the repo's own.
 Fails when a tracked file has a language with no row, when a row is malformed, when a tool finds a bug, or when the
 repo's mypy list (.code-check.json, "mypy_modules") lost a module since --base or since --main, the current default
 branch (the exclude list likewise only shrinks). A module renamed since that ref must be listed at its new path.
@@ -519,13 +520,27 @@ def per_chunk(prefix, files):
 
 
 RUFF_FILES = ("ruff.toml", ".ruff.toml", "pyproject.toml")
+# --select on the command line also drops a repo's own ignore list, so each of these is a choice. per-file-ignores is not.
+RUFF_CHOICE_KEYS = ("select", "extend-select", "ignore", "extend-ignore")
+
+
+def no_ruff_table(path):
+    """A pyproject.toml whose text never says ruff is no ruff config, so it is not parsed. A file that cannot be read is
+    not one of these: the caller reports it."""
+    if os.path.basename(path) != "pyproject.toml":
+        return False
+    try:
+        with open(path, "rb") as f:
+            return b"ruff" not in f.read()
+    except OSError:
+        return False
 
 
 def ruff_choice(root, names):
     """(chose, problem) for the ruff configs among the tracked `names`: chose says which config names its own rules
     ("path names lint.select"), or None; problem names a config that could not be read, which is never "no choice".
     An `extend` target counts as part of the config that extends it, since ruff takes its select from there."""
-    todo = [n for n in names if os.path.basename(n) in RUFF_FILES]
+    todo = [n for n in names if os.path.basename(n) in RUFF_FILES and not no_ruff_table(os.path.join(root, n))]
     if not todo:
         return None, None
     try:
@@ -545,7 +560,7 @@ def ruff_choice(root, names):
             if os.path.basename(path) == "pyproject.toml":
                 table = table.get("tool", {}).get("ruff", {})
             for prefix, t in (("", table), ("lint.", table.get("lint", {}))):
-                for key in ("select", "extend-select"):
+                for key in RUFF_CHOICE_KEYS:
                     if key in t:
                         chose = chose or "%s names %s%s" % (name, prefix, key)
             base = table.get("extend")
@@ -571,7 +586,8 @@ def run_ruff(ctx):
     else:
         select = ",".join(ctx["std"]["languages"]["python"]["lint"]["select"])
         flags += ["--select", select]
-        print("code-check: ruff rules: the shared set %s, since no tracked ruff config names select or extend-select" % select)
+        print("code-check: ruff rules: the shared set %s, since no tracked ruff config names %s or %s"
+              % (select, ", ".join(RUFF_CHOICE_KEYS[:-1]), RUFF_CHOICE_KEYS[-1]))
     return ("ruff", per_chunk(tool(ctx["std"], "ruff") + flags, files))
 
 
