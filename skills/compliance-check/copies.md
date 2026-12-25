@@ -10,7 +10,7 @@ Run it from the child's root. `$P` is the parent clone.
 python3 $P/lint/find_copies.py . --parent $P
 ```
 
-| Exit | Score for the Building group |
+| Exit | Score for the Copies group |
 | --- | --- |
 | 0 | in shape: no copies |
 | 1 | partial: each line is a copy |

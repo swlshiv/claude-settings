@@ -327,7 +327,7 @@ class Design(unittest.TestCase):
         self.assertIn("screens named: gap - no .claude/shoot.json", out)
         self.assertIn("screenshot command: partial - own command, not the shared shoot: Makefile target screenshot\n", out)
         self.assertIn("token file: gap - no tokens file", out)
-        self.assertIn("ui copy: known gap", out)
+        self.assertIn("ui copy: pass", out)
         self.assertTrue(out.startswith("design: out"), out)
 
     def assert_gap(self, bad, key=None):
@@ -382,16 +382,93 @@ class Design(unittest.TestCase):
 
     def test_two_token_sources_are_partial(self):
         repo = Repo(self).write("App.swift").write(".claude/shoot.json", SHOOT)
-        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/A.svelte").write("web/B.astro")
+        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/B.astro")
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
-        self.assertIn("\n  ui copy: n/a - ", out, "a child with no UI file still shows a ui copy gap")
-        copy = next(line for line in out.splitlines() if line.startswith("  ui copy: "))
-        self.assertNotIn("no UI file", copy, "the line says the child has no UI file, and it has screen files")
-        self.assertRegex(copy, r"\bread", "the line does not say the lint reads no file of this kind")
-        for kind in (".swift", ".svelte", ".astro"):
-            self.assertIn(kind, copy, "the line does not name a screen kind it found")
+
+    BAD_SWIFT = 'Text("In order to save, press it.")\n'
+    CLEAN_SWIFT = 'Text("Press the key to save.")\n'
+    BAD_PAGE = "<p>In order to save, press it.</p>\n"
+
+    def screen_repo(self):
+        """A child with every other design item in shape, so the group score follows the ui copy grade."""
+        return Repo(self).write(".claude/shoot.json", SHOOT).write("src/tokens.css")
+
+    @staticmethod
+    def copy_line(out):
+        return next((line for line in out.splitlines() if line.startswith("  ui copy: ")), out)
+
+    def test_ui_copy_errors_are_a_gap_naming_file_and_line(self):
+        for rel, text, line in (("ios/App.swift", "// view\n" + self.BAD_SWIFT, 2),
+                                ("web/B.astro", "---\n---\n" + self.BAD_PAGE, 3)):
+            with self.subTest(rel):
+                code, out = self.screen_repo().write(rel, text).run("design")
+                self.assertRegex(self.copy_line(out), r"ui copy: gap - .*%s\D{1,8}%d\b" % (re.escape(rel), line))
+                self.assertTrue(out.startswith("design: out"), out)
+                self.assertEqual(code, 1, out)
+
+    def test_clean_ui_copy_passes_and_names_what_no_reader_covers(self):
+        code, out = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).run("design")
+        copy = self.copy_line(out)
+        self.assertIn("ui copy: pass - ", copy)
+        for unread in (r"\.js\b", r"\.ts\b", r"(?i)brace"):
+            self.assertRegex(copy, unread)
+        self.assertTrue(out.startswith("design: in shape"), out)
+        self.assertEqual(code, 0, out)
+
+    def test_ui_copy_that_cannot_be_read_is_unknown(self):
+        for rel, content in (("web/A.svelte", b"<p>Save.</p>\n"), ("ios/Bad.swift", b'Text("Save.")\n\xff\xfe\n')):
+            with self.subTest(rel):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel)
+                with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                    handle.write(content)
+                code, out = repo.run("design")
+                self.assertRegex(self.copy_line(out), r"ui copy: unknown - .*%s" % re.escape(os.path.splitext(rel)[1]))
+                self.assertTrue(out.startswith("design: unknown"), out)
+                self.assertNotEqual(code, 0, out)
+
+    # A line of the group output that says a kind of text is not read.
+    UNREAD = r"(?i)not read|unread|no reader|reads no"
+
+    def test_ui_copy_names_each_kind_of_text_it_does_not_read(self):
+        for name, rel, text, kind in (
+                ("text in a .tsx variable", "web/A.tsx",
+                 'const label = "In order to save.";\nexport const A = () => <p>{label}</p>;\n', r"(?i)variable"),
+                ("a Vue script", "web/A.vue",
+                 '<script>\nconst label = "In order to save."\n</script>\n<template><p>{{ label }}</p></template>\n', r"(?i)vue\b.*script|<script>"),
+                ("a one-word Swift string", "ios/B.swift", 'Text("Utilize")\n', r"(?i)(one|single)[- ]word"),
+                ("a storyboard", "ios/Main.storyboard", '<label text="In order to save."/>\n', r"(?i)storyboard")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                said = [line for line in out.splitlines() if re.search(self.UNREAD, line)]
+                self.assertTrue([line for line in said if re.search(kind, line)], "no row names %s as unread:\n%s" % (name, out))
+
+    def test_ui_copy_reads_or_names_plist_usage_strings_and_key_only_catalog_entries(self):
+        for name, rel, text, told in (
+                ("an Info.plist usage string", "ios/Info.plist",
+                 '<?xml version="1.0"?>\n<plist version="1.0"><dict><key>NSCameraUsageDescription</key>\n'
+                 '<string>In order to scan, allow the camera.</string></dict></plist>\n', r"\.plist|(?i:usage (description|string))"),
+                ("a key-only .xcstrings entry", "ios/Localizable.xcstrings",
+                 '{"sourceLanguage": "en", "strings": {"In order to save, press it.": {}}}\n',
+                 r"ui copy: gap - .*\.xcstrings|(?i:\bkeys?\b)")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                self.assertRegex(out, told)
+
+    def test_ui_copy_reads_app_screen_files_only(self):
+        for rel in ("docs/mock.html", ".mockups/a.html", "ios/AppTests/Fake.swift", "web/App.test.tsx", "gen/Skip.swift"):
+            text = {".swift": self.BAD_SWIFT, ".html": self.BAD_PAGE,
+                    ".tsx": "const x = " + self.BAD_PAGE}[os.path.splitext(rel)[1]]
+            for app, grade in (("ios/App.swift", "pass"), (None, "n/a")):
+                with self.subTest(rel=rel, app=app):
+                    repo = self.screen_repo().write(".ste-lint-exclude", "gen/Skip.swift\n").write(rel, text)
+                    if app:
+                        repo.write(app, self.CLEAN_SWIFT)
+                    out = repo.run("design")[1]
+                    self.assertIn("ui copy: %s - " % grade, self.copy_line(out))
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
@@ -4830,6 +4907,7 @@ class Scorecard(unittest.TestCase):
         with open(flow, encoding="utf-8") as handle:
             ios.write(".github/workflows/ios.yml", handle.read().replace("runs-on: macos-26", "runs-on: macos-latest"))
         outs = [r.run(g)[1] for r, g in ((repo, "layout"), (repo, "design"), (repo, "lanecap"), (repo, "playwright"), (ios, "ios"))]
+        outs.append("ci: in shape\n  pull-request: known gap - waits (a.yml)\n")  # these fixtures print no known gap
         _, body = self.run_card(Repo(self), "".join(outs))
         rows = [line for line in body.splitlines() if line.startswith("| ")]
         grades = set()
@@ -4860,16 +4938,11 @@ class Scorecard(unittest.TestCase):
         _, body = self.run_card(Repo(self), "Layout: out - a | b - c (d) e (src)\n")
         self.assertIn("| Layout | out | in shape | a \\| b - c (d) e | src |", body)
 
-    def test_a_child_with_no_ui_file_gets_no_ui_row(self):
-        _, body = self.run_card(Repo(self).write("src/a.py").write("README.md"), self.LINES)
+    def test_a_ui_file_gets_no_second_row(self):
+        # The design group's own ui copy line is the one row: the scorecard adds none.
+        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
         self.assertIn("| Layout | out |", body)
         self.assertNotIn("| STE lint on UI files |", body)
-
-    def test_ui_file_gap_is_a_known_gap_row(self):
-        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
-        row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
-        self.assertIn("| partial | in shape |", row)
-        self.assertIn("known gap", row)
 
     def test_utf8_stdin_keeps_an_em_dash_under_a_cp1252_locale(self):
         # The probes write UTF-8, so the pipe holds UTF-8 bytes. PYTHONIOENCODING=cp1252 makes a text read of stdin
