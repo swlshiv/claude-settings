@@ -27,16 +27,6 @@
       "n": 1349,
       "note": "do a prior work scna on this "
     },
-    "child-repos-shared-test-pick": {
-      "at": "2026-12-24T23:47:40.282Z",
-      "choice": "a",
-      "followup": true,
-      "item": "child-repos-shared-test-pick",
-      "label": "A: Yes, each repo may take it",
-      "n": 1372,
-      "note": "that do be the whole point is having shared test pickers (but ofc each repo may have repo specific tests but those can also have a map for them and proper splitting etc ",
-      "optionId": "may-take"
-    },
     "ci-watcher-budget": {
       "at": "2026-12-24T23:51:09.987Z",
       "choice": "none",
@@ -1131,60 +1121,6 @@
       "title": "Should the changes pane also show brand-new files?",
       "why": "Seeing what was created is the point of the pane."
     },
-    "child-repos-shared-test-pick": {
-      "added": "2026-12-24T17:08:00-06:00",
-      "context": "Goal: every repo runs the tests a change can break, from one shared tool.\nProblem (rule): taking the shared picker changes what your other repos' checks run, so only you can allow it.\nBased on (notes): the plan in draft pull request 5250 leaves this choice to you.\nBased on (notes): on Dec 22 you wrote that the improved checks would later be ported to your other repos (step test-map-design).\nDeparts from: main gives the other repos no shared test picker \u2014 option a lets each repo take it.\nWaiting on: degen's strict test run; a session builds after you pick.",
-      "home": "test-map-design",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-24T23:47:40.282Z",
-        "choice": "a",
-        "followup": true,
-        "note": "that do be the whole point is having shared test pickers (but ofc each repo may have repo specific tests but those can also have a map for them and proper splitting etc "
-      },
-      "n": 1372,
-      "options": [
-        {
-          "gain": "One improvement helps every repo.",
-          "how": "Each repo can switch to the shared picker.",
-          "id": "may-take",
-          "key": "a",
-          "label": "Yes, each repo may take it",
-          "lose": "A bug in the picker reaches every repo that took it."
-        },
-        {
-          "gain": "A bad pick stays in one repo.",
-          "how": "The picker stays in the settings repo for now.",
-          "id": "not-yet",
-          "key": "b",
-          "label": "Not yet",
-          "lose": "Each other repo tunes its tests by itself."
-        }
-      ],
-      "rank": 61,
-      "rankAt": "2026-12-24T17:08:00-06:00",
-      "rankWhy": "Another repo's test run waits on the plan.",
-      "recommended": "a",
-      "replied": "2026-12-25T00:03:06Z",
-      "reply": "Your yes is recorded. The test map plan (draft pull request 5250) finds a repo's own test files on every run, so nobody lists them. A repo takes it only once its CI is on, runs all tests daily, replays past failures with no miss, and saves real time. The plan has no general way yet for a repo to add its own pick rule, so the builder must settle that. Nothing is built for other repos yet, and no session holds that build.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Shared test picker",
-      "shown": [
-        {
-          "id": "may-take",
-          "key": "a",
-          "label": "Yes, each repo may take it"
-        },
-        {
-          "id": "not-yet",
-          "key": "b",
-          "label": "Not yet"
-        }
-      ],
-      "status": "open",
-      "title": "May your other repos use the same shared test picker?",
-      "why": "Your Dec 22 note points toward porting the checks to them."
-    },
     "ci-watcher-budget": {
       "added": "2026-12-24T17:43:00-06:00",
       "context": "Goal: a session hears its checks finish, and no limit stays that you did not choose.\nProblem (rule): on Nov 6 you named the watcher an exception to your timer rule, and you have not said whether that covers its time budget.\nBased on (notes): the watcher stops after 3300 seconds and says the run is still going (hooks/ci_wake.py).\nBased on (read): the record of your Nov 6 pick states that budget (docs/decisions/ci-wait-reads-run-status.md:41).\nDeparts from: main keeps the budget \u2014 No removes it and needs a new design.\nWaiting on: nothing stopped; the limits work goes on around it.",
@@ -2157,7 +2093,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-25T00:21:52.254Z",
+    "lastSend": "2026-12-25T00:24:31.665Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -2180,10 +2116,6 @@
     },
     "block-unchecked-causes": {
       "read": "2026-12-25T00:03:44Z"
-    },
-    "child-repos-shared-test-pick": {
-      "filed": "2026-12-25T00:03:06Z",
-      "read": "2026-12-25T00:03:06Z"
     },
     "ci-watcher-budget": {
       "read": "2026-12-25T00:03:44Z"
