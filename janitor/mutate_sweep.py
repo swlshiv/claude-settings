@@ -123,6 +123,19 @@ SUITE_FOR_TARGET = {
 # module that holds the primitive sweep.py calls and never re-implements (see the module docstring
 # above).
 MUTATIONS = [
+    # ---- commits of another remote stay off origin ----
+    ('other remote: any second remote keeps an unpushed tree',
+     'sweep',
+     'if branch and "refs/heads/" + branch in heads:',
+     'if len(git_reads._git(path, "remote").stdout.split()) > 1:',
+     'test_commits_that_origin_and_another_remote_both_hold_are_archived',
+     'posix'),
+    ('other remote: a failed read of the remotes reads as no remote head',
+     'sweep',
+     'if remotes is None or remotes.returncode != 0:',
+     'if remotes is None:',
+     'test_a_failed_read_keeps_a_tree_over_another_remotes_history',
+     'posix'),
     # ---- a tracked file under assume-unchanged or skip-worktree keeps its tree ----
     ('hidden edit: the judge sends a reap on unasked',
      'sweep',

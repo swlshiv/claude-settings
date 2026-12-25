@@ -6902,6 +6902,40 @@ class _BareOriginReads:
                     "done\nexit 0\n" % (branch, body))
         os.chmod(path, 0o755)
 
+    def add_ledger(self, repo):
+        """A second remote `ledger`, a bare repository holding one commit on main that origin does not hold.
+        Returns that commit's sha; `refs/remotes/ledger/main` names it."""
+        base = repo.rstrip("/\\")
+        bare, side = base + "-ledger.git", base + "-ledger-wt"
+        for args in (("init", "-q", "--bare", bare), ("remote", "add", "ledger", bare),
+                     ("worktree", "add", "-q", "--detach", side, "main")):
+            done = run_vcs(repo, *args)
+            require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
+        write(os.path.join(side, "private.txt"), "private\n")
+        run_vcs(side, "add", "private.txt")
+        made = run_vcs(side, *IDENT, "commit", "-q", "-m", "private")
+        require(made.returncode == 0, "private commit failed: " + made.stderr)
+        sha = self.head(side)
+        pushed = run_vcs(side, "push", "-q", "ledger", "HEAD:refs/heads/main")
+        require(pushed.returncode == 0, "push to ledger failed: " + pushed.stderr)
+        require(run_vcs(repo, "worktree", "remove", "--force", side).returncode == 0, "side tree not removed")
+        require(run_vcs(repo, "rev-parse", "refs/remotes/ledger/main").stdout.strip() == sha, "no ledger/main ref")
+        require(not self.on_origin(repo, sha), "origin already holds the ledger commit")
+        return sha
+
+    def on_ledger(self, path):
+        """Move the tree at PATH forward to ledger/main."""
+        done = run_vcs(path, "merge", "-q", "--ff-only", "ledger/main")
+        require(done.returncode == 0, "fast-forward to ledger/main failed: " + done.stderr)
+
+    def track_ledger(self, path):
+        done = run_vcs(path, "branch", "-q", "--set-upstream-to=ledger/main")
+        require(done.returncode == 0, "set-upstream to ledger/main failed: " + done.stderr)
+
+    def on_origin(self, repo, sha):
+        """True when origin's object store holds SHA, reachable from a ref or not."""
+        return run_vcs(self.bare(repo), "cat-file", "-e", sha).returncode == 0
+
     def push_elsewhere(self, repo):
         """A second bare copy of REPO's origin, for a push URL that is not the fetch URL. Returns
         `(key, url)`: `archive_refs(key)` reads the copy, and URL is its path."""
@@ -7726,6 +7760,43 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         self.assert_own_left(own)
         self.assertKept(other)
         self.assertEqual(self.archive_refs(self.primary), ["lane-own"], "another tree was pushed")
+
+    def test_agent_end_pushes_nothing_of_another_remote(self):
+        private = self.add_ledger(self.primary)
+        arms = {}  # arm -> (tree, the commit that must not reach origin)
+        for arm in ("onledger", "upstream", "clean", "dirty"):  # "onledger" first: its commit is every ledger arm's parent
+            own = self.add(arm)
+            if arm == "upstream":
+                self.unpushed(own)
+                self.track_ledger(own)
+                arms[arm] = (own, self.head(own))
+                continue
+            self.on_ledger(own)
+            if arm != "onledger":  # "onledger": HEAD itself is on ledger only
+                self.unpushed(own)
+            if arm != "clean":
+                self.untracked(own)
+            if arm == "onledger":
+                arms[arm] = (own, private)
+                continue
+            made = run_vcs(own, *IDENT, "commit", "-q", "--allow-empty", "-m", arm)  # a sha of its own per arm
+            require(made.returncode == 0, "commit failed: " + made.stderr)
+            arms[arm] = (own, self.head(own))
+        for arm, (own, sha) in arms.items():
+            with self.subTest(arm=arm):
+                before = self.archive_refs(self.primary)
+                self.fire(arm, own)
+                self.assertFalse(self.on_origin(self.primary, sha), "%s: the commit reached origin. %s"
+                                 % (arm, self.reason_for(own)))
+                self.assertEqual(self.archive_refs(self.primary), before, "%s: an archive was pushed" % arm)
+                self.assert_own_left(own)
+                if arm != "onledger":  # a HEAD on a tracking ref has nothing to push, so no reason is owed
+                    self.assertIn("ledger", str(self.row_for_tree(own).get("notArchived")),
+                                  "the own row does not name the other remote")
+        control = self.add("plain")
+        self.unpushed(control)
+        self.fire("plain", control)  # control: the same hook archives a commit over origin's main
+        self.assertEqual(self.archive_sha(self.primary, "lane-plain"), self.head(control), self.reason_for(control))
 
     def test_agent_end_failed_push_keeps_its_tree(self):
         own = self.add("nopush")
@@ -11955,6 +12026,93 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         for tree, sha in shas.items():
             self.assertArchived(tree, sha, out)
             self.assertEqual(run_vcs(self.repo, "cat-file", "-e", sha + "^{commit}").returncode, 0)
+
+    # ---- commits of another remote never reach origin
+
+    def over_ledger(self, name, dirty=False):
+        """An agent tree with a local commit over ledger/main (`add_ledger` first); DIRTY adds uncommitted files."""
+        path = self.agent(name, "merged")
+        self.on_ledger(path)
+        self.commit(path, name + ".txt")
+        if dirty:
+            write(os.path.join(path, "scratch.txt"), "new, not added\n")
+        return path
+
+    def assertHeldOffOrigin(self, path, sha, out):
+        """Origin holds neither SHA nor an archive of the tree at PATH, which stands, and its line names `ledger`."""
+        name, why = self.branch_of[path], self.lines_about(out, os.path.basename(path))
+        self.assertFalse(self.on_origin(self.repo, sha), "a ledger commit reached origin. Report: " + why)
+        self.assertIsNone(self.archive_sha(self.repo, name), "archive/%s was pushed. Report: %s" % (name, why))
+        self.assertKept(path, out)
+        self.assertIn("ledger", why, "the reason does not name the other remote")
+
+    def test_an_unpushed_commit_over_another_remotes_history_stays_off_origin(self):
+        self.add_ledger(self.repo)
+        trees = {"clean": self.over_ledger("c"), "dirty": self.over_ledger("d", dirty=True)}
+        shas = {arm: self.head(tree) for arm, tree in trees.items()}  # per arm: one leak fails one arm
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        for arm, tree in trees.items():
+            with self.subTest(arm=arm):
+                self.assertHeldOffOrigin(tree, shas[arm], out)
+        self.assertArchived(*control, out)
+
+    def test_an_upstream_on_another_remote_stays_off_origin(self):
+        self.add_ledger(self.repo)
+        trees = {"clean": self.agent("up", "local"), "dirty": self.dirty_agent("upd")}
+        for tree in trees.values():
+            self.track_ledger(tree)
+        shas = {arm: self.head(tree) for arm, tree in trees.items()}
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        for arm, tree in trees.items():
+            with self.subTest(arm=arm):
+                self.assertHeldOffOrigin(tree, shas[arm], out)
+        self.assertArchived(*control, out)
+
+    def test_commits_that_origin_and_another_remote_both_hold_are_archived(self):
+        private = self.add_ledger(self.repo)
+        shared = run_vcs(self.repo, "push", "-q", "origin", private + ":refs/heads/shared")
+        require(shared.returncode == 0 and self.on_origin(self.repo, private), "origin does not hold the commit")
+        clean = self.over_ledger("b")
+        sha = self.head(clean)
+        dirty = self.agent("bd", "merged")
+        self.on_ledger(dirty)
+        write(os.path.join(dirty, "scratch.txt"), "new, not added\n")
+        out = self.run_sweep(5)
+        self.assertArchived(clean, sha, out)
+        parent = run_vcs(self.bare(self.repo), "rev-parse", "-q", "--verify", "refs/heads/archive/wt-bd^")
+        self.assertEqual(parent.stdout.strip(), private, "the dirty tree on a shared HEAD was not archived. "
+                         "Report: " + self.lines_about(out, "agent-bd"))
+        self.assertRemoved(dirty, out)
+
+    def test_a_failed_read_keeps_a_tree_over_another_remotes_history(self):
+        private = self.add_ledger(self.repo)
+        tree = self.over_ledger("fr")
+        control = self.unpushed_control()
+        fired = []
+
+        def remotes_fail(argv, cwd):
+            hit = _git_command(argv) == "remote" and argv[-1] == "remote"
+            fired.extend([True] if hit else [])
+            return hit
+
+        broken = os.path.join(self.repo, ".git", "refs", "remotes", "ledger", "broken")
+        with self.subTest(read="the remotes"):
+            out = self.run_sweep(5, fail=remotes_fail, watch=_git_children)
+            self.assertTrue(fired, "scope: the sweep never listed the remotes")
+            self.assertFalse(self.on_origin(self.repo, private), "a ledger commit reached origin")
+            self.assertKept(tree, out)
+        with self.subTest(read="the other remote's history"):
+            write(broken, "1" * 40 + "\n")
+            require(run_vcs(self.repo, "for-each-ref", "refs/remotes/ledger").returncode != 0,
+                    "the ledger history still reads")
+            out = self.run_sweep(5)
+            os.remove(broken)
+            self.assertFalse(self.on_origin(self.repo, private), "a ledger commit reached origin")
+            self.assertKept(tree, out)
+        out = self.run_sweep(5)  # control: with every read answering, a tree with no ledger history goes
+        self.assertArchived(*control, out)
 
     # ---- (l) what keeps an unpushed tree, with nothing pushed
 
@@ -16232,8 +16390,8 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
 
     # ---- the run
 
-    def sweep(self, roots, confirm=True):
-        """One sweep over ROOTS, the synthetic clock five hours on (the idle rule reads it), the fake gh
+    def sweep(self, roots, confirm=True, hours=5):
+        """One sweep over ROOTS, the synthetic clock HOURS on (the idle rule reads it), the fake gh
         first on PATH, and the GitHub environment names stripped. Returns the report text."""
         out = io.StringIO()
         real = time.time
@@ -16247,7 +16405,7 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
         env = {"PATH": self.sweep_path(),
                "JANITOR_RUN_LOG": self.run_log, "GIT_TERMINAL_PROMPT": "0"}
         with mock.patch.dict(os.environ, env), _machine_quiet(), _process_table({}), \
-                mock.patch("time.time", lambda: real() + 5 * 3600), \
+                mock.patch("time.time", lambda: real() + hours * 3600), \
                 mock.patch.object(sweep, "print_sweep_report", tee), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             for key in ("GH_REPO", "GH_HOST", "GH_TOKEN"):
@@ -16894,6 +17052,20 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
                          "archive/lane-c1 holds a gitignored file")
         self.assertEqual(self.archive_parent(repo, "lane-c1"), tip,
                          "archive/lane-c1 is not the branch plus one commit")
+
+    def test_a_dirty_tree_on_another_remotes_head_stays_off_origin(self):
+        repo = self.repo("lg")
+        private = self.add_ledger(repo)
+        tree = self.tree(repo, "lg")
+        self.on_ledger(tree)
+        self.dirty(tree)
+        twin = self.twin(repo, "lg")
+        self.dirty(twin)  # control: the same dirty state on origin's main is archived
+        out = self.sweep([repo], hours=30)  # its HEAD is not merged, so only 24 idle hours lets it reach the archive
+        self.assertFalse(self.on_origin(repo, private), "a ledger commit reached origin: " + str(self.row(out, tree)))
+        self.expect_kept(tree, repo, "lane-lg", "HEAD is on ledger only")
+        self.assertIn("ledger", self.row(out, tree) or "", "the reason does not name the other remote")
+        self.expect_archived(twin, repo, "lane-lg-twin", "control: HEAD on origin")
 
     def test_2a_every_file_deleted_in_the_index_is_recorded_as_a_delete(self):
         repo = self.repo("c2a")
