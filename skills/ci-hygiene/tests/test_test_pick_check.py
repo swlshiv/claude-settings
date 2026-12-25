@@ -820,8 +820,7 @@ class WhichProfile(ReportCase):
 
 def defect(ident, path, suite, argv=None):
     """One entry of `.github/known-defects.json`: the defect of `path` that the run of `suite` catches."""
-    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b",
-            "argv": argv or ["python3", suite], "classify": "fail_line"}
+    return dict(id=ident, name=ident, file=path, old="a", new="b", argv=argv or ["python3", suite], classify="fail_line")
 
 
 def dotted(ident, path, suite):
