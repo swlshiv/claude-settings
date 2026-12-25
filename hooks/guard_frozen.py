@@ -1556,7 +1556,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         for word in words:
             if word.startswith("-") or REDIRECT.fullmatch(word):
                 continue
-            if not word or word in (">", ">>"):
+            if not word or word in (">", ">>", '""'):   # `""` is data or a `cp` source taken out above: no path
                 continue
             if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 return word

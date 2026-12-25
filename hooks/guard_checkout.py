@@ -922,6 +922,8 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, u
         if not folder:
             continue
         for verb, args in verbs:
+            if args in (["-h"], ["--help"]):
+                continue   # git prints the verb's help and changes nothing
             if verb == "stash" and stash_action(args) in STASH_READ_ACTIONS:
                 continue
             if verb == "clean" and not clean_deletes_files(args):
