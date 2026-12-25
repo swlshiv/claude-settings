@@ -13,7 +13,7 @@ Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: de
 
 ## Status
 
-Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
 
 Limits of the command:
 
@@ -80,7 +80,7 @@ His words set four conditions for a named exception:
 
 A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. No degen row exists until both refuters agree.
 
-The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
+The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
 
 | Field | Holds |
 | --- | --- |
