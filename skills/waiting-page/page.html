@@ -468,6 +468,14 @@ mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: u
 .receipt .line .changebtn { grid-column: 3; grid-row: 1; }
 .receipt .line:has(.read) .changebtn { grid-row: 1 / span 2; }
 .receipt .line b { overflow-wrap: anywhere; color: var(--good); }
+/* On a phone the age words run under Change, so the longer words of a failed read do not wrap onto another line. */
+@media (max-width: 520px) {
+  .receipt .line .read[data-age] { grid-column: 2 / -1; }
+  /* Change keeps its 44px tap height and gives it up in the layout, so the words sit under the choice. */
+  .receipt .line:has([data-age]) .changebtn { grid-row: 1; margin-block: -11px; }
+  .receipt .line:has([data-age]) .changebtn:focus-visible { outline-offset: -9px; }
+  .astate:has([data-age]), .msgrow.await:has([data-age]) > span { min-height: 2lh; }
+}
 .receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
 /* A multi answer lists each pick with its letter and title, in order. */
 .receipt .picks { margin: 0; padding: 0 0 0 20px; list-style: none; display: grid; gap: 6px; counter-reset: pk; }
@@ -1503,7 +1511,6 @@ body.sheet-open { overflow: hidden; }
 .keybox label { font-size: 14px; font-weight: 600; }
 /* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
 .keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-/* The result line stays in the tree to be read out, and takes no room until it has words. */
 .keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
 .keybox input:focus-visible { border-color: var(--acc); }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
@@ -1788,6 +1795,9 @@ function fmt(iso, withDay = true) {
   const g = (t) => (p.find((x) => x.type === t) || {}).value;
   return (withDay ? g("month") + " " + g("day") + ", " : "") + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
 }
+// Days and times are US Central. The later scripts read these too.
+const CT = "America/Chicago";
+const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const span = (ms) => { const hrs = Math.round(Math.abs(ms) / 36e5); if (hrs < 1) return "under an hour"; if (hrs < 24) return hrs + (hrs === 1 ? " hour" : " hours"); const d = Math.round(hrs / 24); return d + (d === 1 ? " day" : " days"); };
 const validT = (iso) => !isNaN(Date.parse(iso));
 const waited = (iso) => (validT(iso) ? "waited " + span(Date.now() - Date.parse(iso)) : "");
@@ -2586,13 +2596,51 @@ function ruledOf(it) {
   const ks = pickKeys(it) || [], lab = (k) => String(((it.options || []).find((o) => o.key === k) || {}).label || k);
   return { letters: ks.map((k) => letterOf(it, k)).join(", "), label: ks.length ? ks.map(lab).join(" and ") : "an option" };
 }
+// The hosted page says how long a sent answer or ask has waited. One sent before this time shows no age. The switch to the new page sets
+// it to its own date.
+const AGE_FROM = Date.parse("2026-12-25T06:00:00Z");
+// The words for `id`, last sent at `at` (ms). "" when a receipt says it was handled, and on a page with no page mail. After a failed read the
+// age is the one at the last good read, which the words name, with its date when that was an earlier day. A send after that read has no age.
+// A no-break space keeps each number with its unit.
+function notReadWords(id, at, handled) {
+  const mail = state.db && state.db.pageMail;
+  if (!mail || handled || !(at >= AGE_FROM) || at === Infinity) return "";
+  const asOf = mail.asOf();
+  if (asOf !== null && at > asOf) return "";
+  const ms = (asOf === null ? Date.now() : asOf) - at;
+  const min = Math.floor(ms / 6e4), hrs = Math.floor(ms / 36e5);
+  const age = min < 1 ? "just sent" : min < 60 ? min + "\u00a0min" : hrs <= 48 ? hrs + "\u00a0h" : Math.floor(hrs / 24) + "\u00a0days";
+  const read = asOf === null ? "" : ", " + ("as of " + fmt(asOf, dayKey(new Date(asOf)) !== dayKey(new Date()))).replace(/(?<!,) /g, "\u00a0");
+  return (mail.open().has(id) ? "not received yet, " : "received, not read yet, ") + age + read;
+}
+// The age words sit in a span of their own, so an age that moves sets its text and rebuilds nothing.
+function ageSpan(words, cls) {
+  const el = h("span", { class: cls, "data-age": true }, words());
+  el.ageWords = words;
+  return el;
+}
+const drawAges = (root) => root.querySelectorAll("[data-age]").forEach((el) => { const w = el.ageWords(); if (w && el.textContent !== w) el.textContent = w; });
+// Which records show age words, as last drawn. A read's end draws again when that moved, so words a Send drew count too.
+const drawnAges = { items: "", asks: "" };
+const agedIds = (list, words) => (state.db && state.db.pageMail ? String(list.filter(words).map((r) => r.id)) : "");
+const agedItems = () => agedIds([...state.items, ...state.rulings], itemNotReadWords);
+const agedAsks = () => agedIds(askAll(), askNotReadWords);
+function itemNotReadWords(it) {
+  const a = savedOf(it);
+  if (!a || a.act === "park") return "";
+  // A closed item shows none, save an overturned ruling that nobody has received.
+  const mail = state.db && state.db.pageMail;
+  if (it.status === "closed" && !(isRuling(it) && a.choice === OVERTURN && mail && mail.open().has(it.id))) return "";
+  const at = askedAt(a), r = state.receipts[it.id] || {};
+  return notReadWords(it.id, at, ["read", "answered", "filed"].some((k) => Date.parse(r[k]) >= at));
+}
 // Saved answers from before the page stopped preselecting carry this as their note. It is no note of the owner's, so no receipt shows it.
 const LEGACY_NOTE = "accepted pick";
 // A saved note as the owner's own: the old placeholder reads as no note. The Copy line and Change take their saved note through it.
 const ownNote = (n) => n === LEGACY_NOTE ? "" : n;
 // noNote: the owner's note is held by the fold of a card in the Answered section, so the answer line shows without it.
 function receipt(it, noNote) {
-  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {};
+  const sv = savedOf(it) || lastOf(it), rc = savedOf(it) ? rcOf(it) : {}, waiting = itemNotReadWords(it);
   let what, picks = null;
   if (sv.act === "park") what = ACT_DONE.park;
   else if (isRuling(it) && sv.choice === OVERTURN) { const r = ruledOf(it); what = "You overturned " + (r.letters ? r.letters + ": " : "") + r.label; }
@@ -2605,7 +2653,7 @@ function receipt(it, noNote) {
   else { const o = (it.options || []).find((x) => x.key === sv.choice); what = "You chose " + (o ? letterOf(it, o.key) + ": " + o.label : "an option"); }
   return h("div", { class: "receipt" },
     h("div", { class: "line" }, glyph("done"), h("b", {}, picks ? what : what + "."),
-      rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
+      waiting ? ageSpan(() => itemNotReadWords(it), "read") : rc.read && !rc.filed ? h("span", { class: "read" }, "Read by " + it.owner + " " + fmt(rc.read, false)) : null,
       h("button", { class: "btn quiet changebtn", type: "button", onclick: () => { state.changing[it.id] = true; edited(); setDraft(it, sv.act === "park" ? { act: "park", note: ownNote(sv.note) || "" } : { choice: sv.commentOnly === true ? null : Array.isArray(sv.choice) ? sv.choice.slice() : sv.choice, note: ownNote(sv.note) || "", done: !!sv.done }); repaint(it); } }, "Change")),
     picks,
     !noNote && sv.note && sv.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + sv.note) : null);
@@ -2944,7 +2992,7 @@ function buildLine(it) {
     h("span", { class: "num" }, h("span", { class: "sr" }, "No. "), String(it.n)),
     h("span", { class: "wt", id: "t-" + it.id }, it.title),
     h("span", { class: "wlast" }, kept ? h("span", { class: "kp" }, standsShort(it, kept) + " ") : null, h("span", { class: "you" }, h("b", {}, "You:"), " " + last.text)),
-    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
+    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) && !(open && itemNotReadWords(it)) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
     h("span", { class: "chev", "aria-hidden": "true" })));
   const fw = whyEl(it); if (fw) el.append(fw);
   if (open) el.append(lineBody(it, a, msgs, kept));
@@ -2952,6 +3000,7 @@ function buildLine(it) {
 }
 function lineBody(it, a, msgs, kept) {
   const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
+  const age = itemNotReadWords(it) ? ageSpan(() => itemNotReadWords(it)) : null;
   // A last answer the writer copied from this same record is the message below, so the thread of the exchange before leaves it out.
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
@@ -2962,7 +3011,9 @@ function lineBody(it, a, msgs, kept) {
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   const sent = kept ? [] : msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
-  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (lane ? "." : "") : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
+  const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {},
+    kept ? "Waiting for " + ownerName(it) + (age ? ": " : lane || (state.db && state.db.pageMail) ? "." : "") : age ? "Waiting for triage to reply: " : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake."),
+    age, age ? "." : null, lane ? " It waits on lane " + lane + "." : null));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
@@ -3331,7 +3382,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), !!itemNotReadWords(it), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3374,7 +3425,7 @@ function patch(old, nu) {
 }
 function cardFor(it) {
   const sig = signature(it), rec = cards[it.id];
-  if (rec && rec.sig === sig) return rec.el;
+  if (rec && rec.sig === sig) { drawAges(rec.el); return rec.el; } // a card off the page missed the reads since it was drawn
   const nu = buildCard(it);
   if (!rec) { cards[it.id] = { el: nu, sig }; return nu; }
   patch(rec.el, nu); rec.sig = sig; return rec.el;
@@ -3827,8 +3878,8 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
   if (above) window.scrollBy(0, document.documentElement.scrollHeight - before);
 }));
 
-/* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
-// kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
+/* ---------- Replies strip: each reply he has not read or answered since, one row, above the tiers ---------- */
+// kept: rows opened this visit, each drawn until Close or until he answers its question. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
 // box: each row's reply box, by row key: { open, err, note }.
 const strip = { kept: {}, open: {}, box: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
@@ -3881,6 +3932,16 @@ function unsentWords(r) {
   const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
   return String(raw || "").trim();
 }
+// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+function actedAt(r) {
+  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
+  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+}
+// True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
+function rowReceipt(key) {
+  const s = askState, a = s.sent, where = "@" + key;
+  return (s.busy && s.busyAt === where) || (!!a && a.where === where && (a.busy || undoLeft(a) > 0));
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
@@ -3888,7 +3949,16 @@ function replyRows() {
   // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
   if (routeSure() && !askState.busy)
     all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
-  return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
+  const shown = all.filter((r) => {
+    if (unsentWords(r)) return true;
+    // A reply he has since answered leaves, read or not. One with no time cannot be compared, so it stays.
+    if (!r.at || actedAt(r) <= r.at) return r.unread || strip.kept[r.key];
+    if (strip.kept[r.key] && rowReceipt(r.key)) return true;
+    // A later reply brings the row back folded and new.
+    delete strip.open[r.key]; delete strip.kept[r.key]; delete strip.box[r.key];
+    return false;
+  });
+  return shown.sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3937,7 +4007,8 @@ function stripTarget(r) {
       box.err = ""; box.note = "";
       await sendAll([it], it, true);
       const a = document.activeElement;
-      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
+      // A sent reply takes its row away, so focus then goes to the strip, or to the tab above it.
+      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key) || (stripEl.isConnected ? stripEl : $("tabQ")); b.focus({ preventScroll: true }); }
     },
   };
 }
@@ -5174,6 +5245,7 @@ function renderAskList() {
   ct.hidden = !n; ct.textContent = n ? String(n) : ""; ct.setAttribute("aria-label", n + (n === 1 ? " ask waiting" : " asks waiting") + " for an answer");
   // The cards were rebuilt, so each thread's forms and result line are set again before focus returns.
   syncReplyForms(); renderLine(); watchNewAsks(); paintAskLines(); paintFab();
+  drawnAges.asks = agedAsks();
   if (keep) {
     const f = root.querySelector('[data-ask="' + CSS.escape(keep) + '"]') || $(keep);
     if (f) { f.focus({ preventScroll: true }); if (caret && f.tagName === "TEXTAREA") f.setSelectionRange(caret[0], caret[1]); }
@@ -5204,9 +5276,13 @@ function openAsk(k) {
   markAskRead(k);
 }
 // What a record that waits says: not read yet, or read by the session that holds it.
-const askWaitWords = (a) => (typeof a.owner === "string" && a.owner.trim() && validT(a.read)
-  ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
-  : ["Waiting for " + askWriter() + " to read it."]);
+const askNotReadWords = (a) => notReadWords(a.id, ts(a.at), Date.parse(a.read) >= ts(a.at));
+const askWaitWords = (a) => {
+  if (askNotReadWords(a)) return ["Waiting for " + askWriter() + ": ", ageSpan(() => askNotReadWords(a)), "."];
+  return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
+    ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
+    : ["Waiting for " + askWriter() + " to read it."];
+};
 // A session's answer to a record: who, when, the words, and where it was filed.
 function askAnswer(a) {
   const when = fmt(a.answered) || "", fl = typeof a.home === "string" && a.home.trim() ? a.home.trim() : "";
@@ -5217,7 +5293,7 @@ function askAnswer(a) {
 function askMine(r) {
   const answered = askReply(r);
   return [h("div", { class: "myreply", id: r.id },
-    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) ? null : h("span", {}, waited(r.at))),
+    h("p", { class: "lhead" }, answered ? null : glyph("wait"), h("span", {}, "Your reply" + (fmt(r.at) ? ", " + fmt(r.at) : "")), answered || !validT(r.at) || askNotReadWords(r) ? null : h("span", {}, waited(r.at))),
     h("p", { class: "reply" }, r.text), answered ? null : h("p", { class: "astate" }, ...askWaitWords(r))), ...(answered ? askAnswer(r) : [])];
 }
 // A reply that waits, or has a new answer, shows under its folded thread, outside the fold.
@@ -5300,7 +5376,7 @@ function askItem(t) {
     return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), askRowLine(t));
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
-    answered ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
+    answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
     answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
@@ -5443,7 +5519,8 @@ async function sendAsk(rk, row) {
     const marked = row ? row.key : rp ? "a-" + rk : "";
     if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
-    askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
+    // A strip row he answered stays only for its Undo, so the strip is drawn again when the count ends.
+    askTimer = setInterval(() => { const over = !s.sent || undoLeft(s.sent) <= 0; if (over) clearInterval(askTimer); renderAskForm(); if (over) renderStrip(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
@@ -5916,6 +5993,7 @@ function render() {
   $("dCount").textContent = nd || ""; $("tabD").hidden = !state.items.some((i) => designsOf(i).length);
   // The count box has a fixed width, so a count that grows moves no tab. It stays empty until the items load.
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
+  drawnAges.items = agedItems();
 }
 
 // The hosted page (marked by #hostConfig, which the Worker's GET / adds) has no artifact database. hostDb answers the calls the page makes on that
@@ -6138,8 +6216,12 @@ function hostDb(addr) {
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
   const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
   // Whether the latest /state read to end was good (applied, or a 304). An overtaken read says nothing.
-  let asking = false, good = false, ended = 0;
-  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; } };
+  let asking = false, good = false, ended = 0, goodAt = null;
+  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; if (ok) goodAt = Date.now(); } };
+  const told = []; // each is called when a read ends
+  // The answered items and the asks whose mail no writer has received: this device's mail on the list, and a send not yet on it.
+  const unreceived = () => new Set([...(raw ? openMail().filter((m) => m.from.startsWith("page/")) : []), ...kept.sends.filter((s) => !s.captured)]
+    .flatMap((m) => (m.kind === "answer" ? [m.re] : m.kind === "ask" ? [m.body.id] : [])));
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
@@ -6202,7 +6284,7 @@ function hostDb(addr) {
     } finally { asking = false; }
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
-  const read = async () => {
+  const readState = async () => {
     if (!heldKey()) return; // the key form is the page until a key is saved
     const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
     // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
@@ -6237,6 +6319,7 @@ function hostDb(addr) {
     etag = writes === before ? tag : null;
     askGone(known); // not awaited: what /state gave is drawn already
   };
+  const read = async () => { await readState(); told.forEach((f) => f()); };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
     if (polling) return;
@@ -6388,7 +6471,9 @@ function hostDb(addr) {
   };
   // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
   const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
-  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
+  // asOf: null while the latest read was good, else the time of the last good one.
+  const pageMail = { open: unreceived, asOf: () => (good ? null : goodAt), onRead: (f) => told.push(f) };
+  return { comments, pageMail, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
@@ -6401,6 +6486,13 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
+  // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when
+  // which records show words differs from what is drawn.
+  if (db.pageMail) db.pageMail.onRead(() => {
+    if (agedItems() !== drawnAges.items) render();
+    if (agedAsks() !== drawnAges.asks) renderAskList();
+    drawAges(document);
+  });
   // A failed read is named on the page until a snapshot of it arrives.
   const readFailed = (name) => () => { feed.failed.add(name); render(); };
   db.collection("items").onSnapshot((s) => {
@@ -6440,9 +6532,6 @@ const n0 = (n) => n.toLocaleString("en-US");
 const isNum = (v) => typeof v === "number" && isFinite(v);
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d : null; };
-// Days and times are US Central, as the rest of the page (fmt).
-const CT = "America/Chicago";
-const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const dayLabel = (d) => d.toLocaleDateString("en-US", { timeZone: CT, weekday: "short", month: "short", day: "numeric" });
 const hm = (d) => fmt(d.toISOString(), false).replace(/ \S+$/, "");
 const unknownRead = (r) => String(r).startsWith("unknown");
@@ -6829,6 +6918,8 @@ async function readStatus() {
   } catch (e) {}
   reading = false;
   const failed = () => { root.innerHTML = notRead(refused ? "Status not read: the key was refused." : "Status not read. Open this tab again to retry."); };
+  // The repo has no status file. `drawn` stays unset, so the next opening reads again.
+  if (got && got.none === true) { root.innerHTML = notRead("No status yet for this repo."); return; }
   if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
   try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
 }
