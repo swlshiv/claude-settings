@@ -13741,12 +13741,17 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     def test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole(self):
         branch = "topic-" + self.TOKEN
         named = self.free(branch, name="plain.txt", message="plain work")
+        value = "Tr0ub4" + "dor9x"
+        labelled = "topic-pass" + "word=" + value  # this shape matches the label alone
+        labelled_tip = self.free(labelled, name="label.txt", message="plain work")
         control = self.free("control")
         out = self.archiving()
         self.assertArchivedThenCut("control", control, out)
         self.assertEqual(self.local(branch), named, "the branch was deleted or moved")
         self.assertEqual(self.archive_refs(self.repo), ["control"], "a name with a token was pushed")
         self.assertNotIn(branch, out, "the report prints the whole name")
+        self.assertEqual(self.local(labelled), labelled_tip, "the branch with a labelled value was deleted or moved")
+        self.assertNotIn(value, out, "the report prints the value after the label")
 
     def test_a_token_in_a_commit_a_message_or_a_file_name_keeps(self):
         tips = {"in-line": self.free("in-line", text="token = %s\n" % self.TOKEN),
