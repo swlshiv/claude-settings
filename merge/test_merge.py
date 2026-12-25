@@ -12125,8 +12125,9 @@ class StaleMergeTrees(unittest.TestCase):
         link = os.path.join(self.tmpdir, "merge-wt-link")
         try:
             os.symlink(kept, link, target_is_directory=True)
-            os.symlink(kept, os.path.join(inner, "tree", "out"), target_is_directory=True)
             others.append(link)
+            if os.utime in os.supports_follow_symlinks:  # else (Windows) the link's own time stays new, and its folder rightly stays
+                os.symlink(kept, os.path.join(inner, "tree", "out"), target_is_directory=True)
         except OSError:  # Windows without the right to make a link
             pass
         for path in [kept, inner] + others:
