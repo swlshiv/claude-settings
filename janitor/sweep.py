@@ -4321,20 +4321,30 @@ def archive_own_tree(where: str, entry: dict):
     return {"archive": ref} if ref else {"notArchived": why}
 
 
-def _merge_message(branch: str, head: str, merge_heads, index_commit: str, stages):
+def _merge_message(path: str, branch: str, head: str, merge_heads, index_commit: str, stages):
     """The archive commit's message for a stopped merge: the commits, and restore commands that run as printed, the
     first in a clone, the rest in the folder it makes."""
     merged = " ".join(merge_heads)
+    # git refuses histories with no merge base unless told; a failed read prints the flag, which is then harmless
+    related = all(_git_ok(path, ["--no-replace-objects", "merge-base", head, other]) for other in merge_heads)
+    flags = ("" if related else "--allow-unrelated-histories ") + ("" if stages else "-s ours ")
     lines = ["Dirty state of %s, a stopped merge of %s into %s, archived by the janitor sweep before the tree was removed"
              % (branch, merged, head), "",
              "To restore, fetch origin, and run the first in the clone, the rest in <dir>. <archive> is this commit.",
              "`git worktree add --detach <dir> %s`" % head,
-             "`git merge --no-commit --no-ff %s%s`" % ("" if stages else "-s ours ", merged)]
-    if not stages:
-        lines.append("`git restore --source=%s --staged --worktree -- :/`" % ("<archive>^2" if index_commit else head))
-    elif index_commit:
-        lines.append("The index, without the unmerged paths, is the tree of <archive>^2.")
-    lines.append("`git restore --source=<archive> --worktree -- :/`")
+             "`git merge --no-commit --no-ff %s%s`" % (flags, merged)]
+    if stages:
+        # `git restore --source` stops on an unmerged path the source lacks. A patch from the merge's own tree
+        # (AUTO_MERGE) changes the files only, so the conflict stages stay.
+        lines += ["`git diff-tree -r -p --binary --output=janitor-restore.patch AUTO_MERGE <archive>`",
+                  "`git apply --allow-empty --whitespace=nowarn janitor-restore.patch`",
+                  "`git clean -fqx -- janitor-restore.patch`"]
+        if index_commit:
+            lines.append("These commands do not bring back changes staged beside the conflict. They are in the tree of "
+                         "<archive>^2, which is the index without the conflicted paths.")
+    else:
+        lines += ["`git restore --source=%s --staged --worktree -- :/`" % ("<archive>^2" if index_commit else head),
+                  "`git restore --source=<archive> --worktree -- :/`"]
     return "\n".join(lines)
 
 
@@ -4412,7 +4422,7 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
         parents += ["-p", index_commit]
     for merged in merge_heads:
         parents += ["-p", merged]
-    message = (_merge_message(branch, head_commit, merge_heads, index_commit, stages) if merge_heads
+    message = (_merge_message(path, branch, head_commit, merge_heads, index_commit, stages) if merge_heads
                else "Dirty state of %s, archived by the janitor sweep before the tree was removed" % branch)
     made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, *parents, "-m", message], ARCHIVE_IDENT)
     if not made or not made.strip():
