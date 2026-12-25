@@ -576,11 +576,24 @@ def _parent_pid(pid: int):
         return None
 
 
+def _started_later(parent_start: int, child_start: int) -> bool:
+    """True when the process named as a parent started after its child, so it is not the parent:
+    Windows keeps the number of an ended parent and may give it to a new process."""
+    gap_ms = parent_start - child_start
+    if sys.platform.startswith("win"):
+        return gap_ms > 0  # Windows stores each start in milliseconds
+    # The POSIX read is whole seconds, and Linux `ps` adds them to a boot time it reads again on each run, so a true
+    # parent can read one step after its child.
+    return gap_ms > limits.limit("ps-lstart-step") * 1000
+
+
 def own_agent_lock_verdict(reason: str):
     """True when REASON is an Agent-tool lock whose live holder is this process or one of its
     ancestors (the calling session's own Claude process). False for any other reason, or a holder
-    outside the ancestry. None when a pid read could not tell. The caller still owns the clean,
-    merged, idle, session and process checks: this reads the holder only."""
+    outside the ancestry. A parent number counts only when that process started no later than its
+    child (`_started_later`). None when a pid or start read could not tell. The caller still owns the
+    clean, merged, idle, session and process checks: this reads the holder only. Cost: one parent read
+    and one start read per step of the climb (on macOS and Linux each is a `ps` run)."""
     found = AGENT_LOCK_RE.match(reason or "")
     if not found:
         return False
@@ -589,6 +602,7 @@ def own_agent_lock_verdict(reason: str):
         return None if alive is None else False
     holder = int(found.group(1))
     current = os.getpid()
+    started = git_reads._process_start_ms(current)
     for _ in range(MAX_CLIMB):
         if current == holder:
             return True
@@ -597,7 +611,14 @@ def own_agent_lock_verdict(reason: str):
         parent = _parent_pid(current)
         if parent is None:  # Windows still names a parent that has ended: the ancestry ends there, and nothing was unread
             return None if pid_alive(current) else False
-        current = parent
+        parent_started = git_reads._process_start_ms(parent)
+        if parent_started is None:  # the parent is not running: the ancestry ends
+            return False
+        if git_reads.PROCESS_START_UNREADABLE in (started, parent_started):
+            return None
+        if started is None or _started_later(parent_started, started):
+            return False
+        current, started = parent, parent_started
     return None
 
 
@@ -3111,12 +3132,20 @@ def process_inside_reason(pids) -> str:
 
 
 def _descends_from(pid: int, ancestor: int) -> bool:
-    """True when ANCESTOR is on PID's parent chain. A parent that cannot be read ends the climb: not a descendant."""
-    current = pid
+    """True when ANCESTOR is on PID's parent chain. A parent or a start time that cannot be read ends the climb, and so
+    does a parent that started after its child (`_started_later`): not a descendant. A pid with no start to read is not
+    compared: the next parent read ends the climb."""
+    current, started = pid, git_reads._process_start_ms(pid)
     for _ in range(MAX_CLIMB):
         current = _parent_pid(current)
         if current is None or current <= 0:
             return False
+        parent_started = git_reads._process_start_ms(current)
+        if git_reads.PROCESS_START_UNREADABLE in (started, parent_started):
+            return False
+        if started is not None and parent_started is not None and _started_later(parent_started, started):
+            return False
+        started = parent_started
         if current == ancestor:
             return True
     return False
