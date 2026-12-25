@@ -21,10 +21,17 @@ directly in `docs/notes/` and never in a subfolder. The file holds one line, `- 
 check and say so under Deviations. The slug is lowercase letters, digits and hyphens, 32
 characters or fewer, and not digits only. Use no name from the Not cell of `GLOSSARY.md` in a
 file name. Never add or edit a note in the old file `docs/debts/notes.md`. Commit your files, then
-run these from the repo root, each through `~/.claude/bin/verdict`:
+run the checks from the repo root, each through `~/.claude/bin/verdict`. In claude-settings, run
 `python3 lint/check_record_slugs.py` (no file arguments; with arguments it checks length only),
 `python3 lint/check_glossary.py`, `python3 lint/ste_lint.py <your folder>` and
 `python3 lint/stale_cites.py --range origin/main...HEAD`.
+In any other repo, which holds none of these files, run them from the parent checkout: `<parent>` is
+the folder of the `CLAUDE.md` that the `@` line in `~/.claude/CLAUDE.md` names. Run
+`python3 "<parent>/lint/compliance_probes.py" slugs .`,
+`python3 "<parent>/lint/compliance_probes.py" words .`,
+`python3 "<parent>/lint/ste_lint.py" <your folder>` and
+`python3 "<parent>/lint/stale_cites.py" --range origin/main...HEAD`. Do not run the parent's
+`check_record_slugs.py` or `check_glossary.py` there: they read the parent's tree, not yours.
 
 Before you push, on every task, run `~/.claude/bin/cheap-lints --diff <the PR's base>`, the base the PR targets. It does not run `Rules and records move together`, which needs the PR body: when you change a decision record that a rule sentence cites, name the record under Input Needed. Fix each `fail` in your Markdown files and commit again. Report a `fail` in any other file, and report an `unknown` as unknown.
 

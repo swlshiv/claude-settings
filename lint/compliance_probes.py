@@ -2288,8 +2288,9 @@ def ci_block(text, key):
     return found.group(2), [line for line in body if line.strip()]
 
 
-def ci_list(inline, body):
-    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape."""
+def ci_list(inline, body, form=r"[\w-]+"):
+    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape, or for a name that
+    does not match `form`."""
     if inline.startswith("[") and inline.endswith("]"):
         words = inline[1:-1].split(",")
     elif inline:
@@ -2299,7 +2300,7 @@ def ci_list(inline, body):
         if len(words) != len(body):
             return None
     words = [word.strip().strip("\"'") for word in words if word.strip()]
-    return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
+    return words if all(re.fullmatch(form, word) for word in words) else None
 
 
 def ci_group_types(value, lines):
@@ -2335,8 +2336,10 @@ def ci_group_types(value, lines):
     return types
 
 
-def ci_triggers(text):
-    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
+def ci_triggers(text, push=None):
+    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read.
+    `push`: a dict that gets the filters of the `push` event, {key: patterns} for `branches`, `branches-ignore`, `tags` and
+    `tags-ignore`, or None under "unread" when the filters have a shape this does not read."""
     found = ci_block(text, "on")
     if found is None:
         return None
@@ -2357,6 +2360,8 @@ def ci_triggers(text):
             return None
         else:
             events[event].append(line)
+    if push is not None and "push" in events:
+        push.update(ci_push_filters(values["push"], events["push"]))
     for name, lines in events.items():
         if name == "merge_group":
             events[name] = ci_group_types(values[name], lines)
@@ -2377,6 +2382,33 @@ def ci_triggers(text):
                     return None
         events[name] = types
     return events
+
+
+def ci_push_filters(value, lines):
+    """The ref filters of a `push` event, from its inline `value` and its body `lines`, as ci_triggers gives them."""
+    unread = {"unread": None}
+    if value:
+        return {} if value in ("{}", "null", "~") and not lines else unread
+    found, at = {}, 0
+    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    while at < len(lines):
+        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
+        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
+            return unread
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
+                                         lines[at + 1:]))
+        key, inline = entry.groups()
+        if key in ("branches", "branches-ignore", "tags", "tags-ignore"):
+            flow = " ".join([inline, *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            # A YAML alias or anchor is not read: unquoted `*name` and `&name` stand for another line's value.
+            if any(word.lstrip("- [").startswith(("*", "&")) for word in [inline, *(line.strip() for line in under)]):
+                return unread
+            names = ci_list(flow, [], r"[^\s\[\]{}]+") if flow.startswith("[") else ci_list(inline, under, r"[^\s\[\]{}]+")
+            if names is None or (inline and under and not flow.startswith("[")):
+                return unread
+            found[key] = names
+        at += 1 + len(under)
+    return found
 
 
 def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):

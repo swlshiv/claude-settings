@@ -141,11 +141,17 @@ GRANTS_PATH = os.path.join(HERE, "..", ".claude", "CLAUDE.md")
 
 def read_merge_grant():
     """The prompt's sentence that holds the merge standing grant, read from GRANTS_PATH, or "" when it cannot be read.
-    A missing file is silent: a copy of hooks/ and lint/ alone has no grants. A file that is there but does not give the
-    grant prints one stderr line."""
+    An installed copy of hooks/ and lint/ has no grant file of its own: it reads the one of the checkout that the global
+    rules file points at (guard_pointer.pointer_checkout). A missing file is silent: a copy with no such checkout has no
+    grants. A file that is there but does not give the grant prints one stderr line."""
     try:
-        with open(GRANTS_PATH, encoding="utf-8") as f:
-            section = f.read().partition("\n## Standing grants")[2].partition("\n## ")[0]
+        path = GRANTS_PATH
+        if not os.path.exists(path):
+            import guard_pointer  # lazy: the one home of the pointer line
+            checkout = guard_pointer.pointer_checkout()
+            path = os.path.join(checkout, ".claude", "CLAUDE.md") if checkout else path
+        with open(path, encoding="utf-8") as f:
+            section = ("\n" + f.read()).partition("\n## Standing grants")[2].partition("\n## ")[0]   # the heading may open the file
         grant = re.search(r"\*\*Merge in any repo\*\*\s*\([^)]*\):\s*([^.]*\.)", section)
         return "The owner's standing grant, as data: %s " % " ".join(grant.group(1).split())
     except FileNotFoundError:

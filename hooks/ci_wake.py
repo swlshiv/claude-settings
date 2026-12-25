@@ -916,8 +916,9 @@ def pr_fields(p, merge=False):
     return out
 
 
-def git_read(args, cwd, what):
-    """One git child, windowless as gh()'s is. Raises Unknown, worded `<what> failed: <cause>`, when git cannot run."""
+def git_read(args, cwd, what, **how):
+    """One git child, windowless as gh()'s is. Raises Unknown, worded `<what> failed: <cause>`, when git cannot run.
+    how: more subprocess.run arguments."""
     try:
         import _nowindow
     except ImportError:
@@ -931,9 +932,72 @@ def git_read(args, cwd, what):
         import git_reads  # the one home of the hook's silence window
         bound = {"hang": git_reads.silence_window()}
     try:
-        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound)
+        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound, **how)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
+
+
+def branch_matches(branch, patterns):
+    """True when GitHub's filter `patterns` select `branch`, in order, a `!` pattern taking it out again. None when a pattern
+    holds a form this does not read (`?`, `+`, `[`, `\\`)."""
+    hit = False
+    for pattern in patterns:
+        wanted, glob = (False, pattern[1:]) if pattern.startswith("!") else (True, pattern)
+        if re.search(r"[?+\[\\]", glob):
+            return None
+        form = "".join(".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+                       for part in re.split(r"(\*\*|\*)", glob))
+        if re.fullmatch(form, branch):
+            hit = wanted
+    return hit
+
+
+def push_starts(filters, branch):
+    """False only when the `push` filters, as compliance_probes.ci_triggers reads them, keep out a push to `branch`. A
+    `paths` filter keeps nothing out here."""
+    if "unread" in filters:
+        return True
+    if "branches" in filters:
+        return branch_matches(branch, filters["branches"]) is not False
+    if "branches-ignore" in filters:
+        return branch_matches(branch, filters["branches-ignore"]) is not True
+    return not ("tags" in filters or "tags-ignore" in filters)   # tag filters alone: no branch push starts it
+
+
+def no_run_can_start(sha, cwd, branch, merged=False, ignore=()):
+    """True only when the workflow files that commit `sha` tracks all read, and none of them starts a run: for a PR head,
+    none has a pull_request or pull_request_target trigger, or a push trigger that covers `branch`. merged: `sha` is a
+    merge commit, so only a push to the base `branch` counts, and a workflow whose name `ignore` holds does not. False for
+    a commit that tracks no workflow file (no_workflows decides there) and for every read that cannot run: the commit is not
+    in the clone at `cwd`, a file is not UTF-8, an `on:` has a shape that is not read. Local git reads only."""
+    lint = os.path.join(HERE, "..", "lint")
+    try:
+        if lint not in sys.path:
+            sys.path.append(lint)
+        from compliance_probes import ci_block, ci_triggers, uncommented   # the one home of the trigger reader, a large module
+        root = checkout_root(cwd)
+        as_utf8 = {"encoding": "utf-8", "errors": "replace"}
+        listed = git_read(["ls-tree", "-z", "--name-only", sha, "--", ".github/workflows/"], root, "workflow list", **as_utf8)
+        flows = [n for n in listed.stdout.split("\0") if n.endswith((".yml", ".yaml"))]
+        if listed.returncode != 0 or not flows:
+            return False
+        for path in flows:
+            read = git_read(["cat-file", "blob", "%s:%s" % (sha, path)], root, "workflow read", **as_utf8)
+            if read.returncode != 0 or "\ufffd" in read.stdout:
+                return False
+            text = "\n".join(uncommented(read.stdout.lstrip("\ufeff")))
+            name = (ci_block(text, "name") or ("", []))[0].strip("\"'") or path
+            if merged and name in ignore:
+                continue
+            push = {}
+            events = ci_triggers(text, push)
+            if events is None or "push" in events and push_starts(push, branch):
+                return False
+            if not merged and ("pull_request" in events or "pull_request_target" in events):
+                return False
+        return True
+    except Exception:
+        return False   # not told: the watch runs
 
 
 def local_commit(rev, folder, what):
@@ -1042,7 +1106,7 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
         # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
         if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
             return None
-        if no_workflows(cwd, repo) and not adds_workflow(pr, repo, cwd):
+        if (no_workflows(cwd, repo) or no_run_can_start(sha, cwd, pr["headRefName"])) and not adds_workflow(pr, repo, cwd):
             return NO_CI_LINE % ident   # no CI to wait for; the line closes the Stop's CI wait
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
         line = verdict(sha, runs)
@@ -1241,6 +1305,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
+        if no_run_can_start(sha, cwd, pr["baseRefName"], merged=True, ignore=set(ignore)):
+            return None   # no push to the base starts a run that the verdict reads
         wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore))
         gaps = pauses()
         while True:
