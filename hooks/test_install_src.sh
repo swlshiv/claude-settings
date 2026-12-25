@@ -6553,6 +6553,107 @@ win_msys_keep1() { win_sh_case win_msys_keep1 MINGW64_NT-10.0-26200 foo "foo win
 # A preset value that already holds winsymlinks:nativestrict is not doubled.
 win_msys_once1() { win_sh_case win_msys_once1 MINGW64_NT-10.0-26200 winsymlinks:nativestrict; }
 
+# ---- win_appwarn1 to win_appwarn4: the store-app warning, on a Windows PC that has the store-style Claude app ---------
+# Ruling own-windows-warning-where-app: install.sh lands the warning, as a file under CLAUDE_DIR/rules, only where
+# `Get-AppxPackage -Name *Claude*` returns a result. The stub PowerShell answers in one of three ways: found prints a
+# package line and exits 0, none prints nothing and exits 0, fail prints an error and exits 1. Each call's arguments go
+# to ps-calls beside the stub. No real PowerShell is asked: the app check is unproven on a real Windows PC.
+# The fixture clone holds every tracked file of this repo, so no case names the source file of the warning.
+appwarn_fixture() {
+  aw_co="$work/$1-checkout"; aw_h=$(new_home); aw_cfg="$aw_h/.claude-cfg"; aw_bin="$work/$1-bin"
+  cp -R "$tarsrc" "$aw_co"
+  cp "$INSTALL_SH" "$aw_co/install.sh"
+  rm -f "$aw_co/package-lock.json"  # no npm ci, so no run reaches the network
+  ( cd "$aw_co" && git init -q -b master && git config user.email t@example.com && git config user.name t \
+      && git remote add origin https://github.com/swlshiv/claude-settings.git && git add -A && git commit -q -m fixture )
+  make_uname_stub "$aw_bin" "${3:-MINGW64_NT-10.0-26200}"
+  printf '%s\n' "$2" > "$aw_bin/ps-mode"
+  cat > "$aw_bin/powershell.exe" <<'STUB'
+#!/bin/sh
+d=${0%/*}
+printf '%s\n' "$*" >> "$d/ps-calls"
+case "$(cat "$d/ps-mode")" in
+  found) printf 'Name    : Claude\r\nVersion : 1.0.0.0\r\n' ;;
+  none) ;;
+  *) echo 'Get-AppxPackage : the stub fails' >&2; exit 1 ;;
+esac
+STUB
+  chmod +x "$aw_bin/powershell.exe"
+  for aw_n in powershell pwsh pwsh.exe; do cp "$aw_bin/powershell.exe" "$aw_bin/$aw_n"; done
+}
+appwarn_install() {
+  aw_out=$(cd "$aw_co" && env -i "$REG_STUB_ENV" PATH="$aw_bin:$PATH" HOME="$aw_h" CLAUDE_CONFIG_DIR="$aw_cfg" SHELL=/usr/bin/bash \
+    bash ./install.sh 2>&1 </dev/null); aw_rc=$?
+}
+# True when the run asked PowerShell for the Claude app package.
+appwarn_asked() { grep -i 'Get-AppxPackage' "$aw_bin/ps-calls" 2>/dev/null | grep -qF '*Claude*'; }
+# The files under CLAUDE_DIR/rules, one per line.
+appwarn_files() { for aw_f in "$aw_cfg"/rules/*; do [ ! -e "$aw_f" ] || printf '%s\n' "$aw_f"; done; }
+
+win_appwarn1() {
+  name="win_appwarn1: with the store app, a Windows install lands the warning under rules/, a rerun keeps it, and a Linux install asks nothing and lands none"
+  appwarn_fixture win_appwarn1 found
+  appwarn_install
+  first=$(appwarn_files)
+  if [ "$aw_rc" -ne 0 ]; then bad "$name" "install.sh exited $aw_rc: $aw_out"
+  elif ! appwarn_asked; then bad "$name" "install.sh never asked PowerShell for Get-AppxPackage -Name *Claude*"
+  elif [ -z "$first" ]; then bad "$name" "the app was found and no file landed under rules/"
+  elif ! cat $first | grep -qi 'AppData'; then bad "$name" "the landed warning does not name AppData: $first"
+  elif cat $first | grep -qiE 'registry|HKCU|HKEY'; then bad "$name" "the landed warning holds a registry line, which the Dec 15 probe showed false"
+  elif cat $first | grep -qE '[A-Za-z]:\\|/[a-z]/Users/|\\Users\\'; then bad "$name" "the landed warning holds a drive or user path of one machine"
+  else
+    appwarn_install
+    if [ "$aw_rc" -ne 0 ]; then bad "$name" "the rerun exited $aw_rc: $aw_out"
+    elif [ "$(appwarn_files)" != "$first" ]; then bad "$name" "the rerun did not keep the warning, now: $(appwarn_files)"
+    else
+      rm -rf "$aw_h" "$aw_co"
+      appwarn_fixture win_appwarn1-linux found Linux
+      appwarn_install
+      if [ "$aw_rc" -ne 0 ]; then bad "$name" "control: the Linux install exited $aw_rc: $aw_out"
+      elif [ -s "$aw_bin/ps-calls" ]; then bad "$name" "control: a Linux install ran PowerShell"
+      elif [ -n "$(appwarn_files)" ]; then bad "$name" "control: a Linux install landed $(appwarn_files)"
+      else ok "$name"; fi
+    fi
+  fi
+  rm -rf "$aw_h" "$aw_co"
+}
+
+# appwarn_absent_case NAME MODE WHAT: a Windows install whose app check answers MODE lands no warning and exits 0.
+appwarn_absent_case() {
+  name="$1: when $3, a Windows install asks, exits 0 and lands no warning"
+  appwarn_fixture "$1" "$2"
+  appwarn_install
+  if ! appwarn_asked; then bad "$name" "install.sh never asked PowerShell for Get-AppxPackage -Name *Claude*"
+  elif [ "$aw_rc" -ne 0 ]; then bad "$name" "install.sh exited $aw_rc: $aw_out"
+  elif [ ! -f "$aw_cfg/CLAUDE.md" ]; then bad "$name" "scope: the install landed no pointer: $aw_out"
+  elif [ -n "$(appwarn_files)" ]; then bad "$name" "a warning landed: $(appwarn_files)"
+  else ok "$name"; fi
+  rm -rf "$aw_h" "$aw_co"
+}
+win_appwarn2() { appwarn_absent_case win_appwarn2 none "the store app is not installed"; }
+win_appwarn3() { appwarn_absent_case win_appwarn3 fail "the app check fails"; }
+
+# The first install only learns the name the warning lands under. The person's own file sits there before the second
+# home's first run, the run that would otherwise back up and replace a person's file.
+win_appwarn4() {
+  name="win_appwarn4: a person's own file at the warning's name is left as it was, on the first run and on a rerun"
+  appwarn_fixture win_appwarn4 found
+  appwarn_install
+  first=$(appwarn_files | head -n 1)
+  if [ -z "$first" ]; then bad "$name" "scope: no warning landed, so there is no name to put a file at: $aw_out"
+  else
+    rm -rf "$aw_h"; aw_h=$(new_home); aw_cfg="$aw_h/.claude-cfg"
+    mine="$aw_cfg/rules/${first##*/}"
+    mkdir -p "$aw_cfg/rules"
+    printf 'my own rule\n' > "$mine"
+    appwarn_install; rc1=$aw_rc; appwarn_install
+    if [ "$rc1" -ne 0 ] || [ "$aw_rc" -ne 0 ]; then bad "$name" "install.sh exited $rc1 then $aw_rc: $aw_out"
+    elif [ -L "$mine" ] || [ "$(cat "$mine" 2>/dev/null)" != "my own rule" ]; then bad "$name" "the person's file was replaced or removed"
+    else ok "$name"; fi
+  fi
+  rm -rf "$aw_h" "$aw_co"
+}
+
 # ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
 # Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows (the rm shim).
 # The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
@@ -10792,6 +10893,10 @@ run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
 run win_bin1
+run win_appwarn1
+run win_appwarn2
+run win_appwarn3
+run win_appwarn4
 run linkfail_exit1
 run linkfail_marker1
 run localkeep1
