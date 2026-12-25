@@ -118,7 +118,7 @@ def lane_changes_the_tool(root, base, head):
     return any(f == w or (w.endswith("/") and f.startswith(w)) for f in changed.splitlines() for w in watched)
 
 SAVED_PASS_FOLDER = "lane-lint-pass"  # under the clone's git dir: one small file for each job that passed
-SAVED_PASS_MAX_BYTES = 65536  # the notes hold each `not run:` line, one per unrun step
+SAVED_PASS_MAX_BYTES = 65536  # time-pinned-ok: a byte cap on a saved record, no time; its notes hold one `not run:` line per unrun step
 SAVED_PASS_KEEP = 3  # the most saved results kept after a save: the new one and the newest others; older ones are deleted
 SAVED_PART_STALE_SECONDS = 3600  # a .part file this old is the leftover of a killed save; a younger one may be a live save's
 TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: this file, like merge/merge.py, sits two levels under it
@@ -413,17 +413,17 @@ TOUCHED_SELECTOR = ".github/scripts/touched-tests.py"  # the lint worktree's own
 TOUCHED_RUNNERS = {".py": _m.sys.executable, ".sh": "bash", ".mjs": "node", ".js": "node"}  # bash, not sh: the suites use bashisms
 TOUCHED_TAIL_LINES = 15  # last output lines a failing test shows; the whole log would bury the assertion
 SHARED_TOUCHED = ("actions", "touched-tests", "touched_tests.py")  # under TOOL_ROOT: the selector of a repo that has no TOUCHED_SELECTOR
-TOUCHED_ACTION = _m.re.compile(r"(?:\S*/)?actions/touched-tests(?:@\S*)?")
+PROFILE_ACTION = _m.re.compile(r"(?:\S*/)?actions/(?:touched-tests|mutation-report)(?:@\S*)?")  # each action whose `profile:` input is a REPLAY_PROFILES name
 UNRUN_SHOWN = 12  # the `not run:` lines a PASS prints before it counts the rest
 
 def pass_notes(notes):
     """`notes` as a PASS prints them: each other line, then the first UNRUN_SHOWN `not run:` lines and the count of the rest."""
     unrun = [n for n in notes if n.startswith(_m.UNRUN_PREFIX)]
-    more = [f"and {len(unrun) - UNRUN_SHOWN} more"] if len(unrun) > UNRUN_SHOWN else []
+    more = [f"and {len(unrun) - UNRUN_SHOWN} more"] if len(unrun) > UNRUN_SHOWN else []  # cut-ok: the line counts what the cut leaves out, in the words the lane was asked for; hooks/cut_list.py would change them (debt cut-lists-lack-totals)
     return [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *unrun[:UNRUN_SHOWN], *more]
 
 def touched_profile(wt):
-    """-> (the REPLAY_PROFILES name the workflows of `wt` give actions/touched-tests, None), or (None, why there is no one name). Every workflow is read."""
+    """-> (the REPLAY_PROFILES name the workflows of `wt` give a PROFILE_ACTION step, None), or (None, why there is no one name). Every workflow is read."""
     from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
     folder, names = _m.os.path.join(wt, ".github", "workflows"), set()
     try:
@@ -434,14 +434,23 @@ def touched_profile(wt):
                 text = f.read()
             for job in _m.re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], _m.re.M):
                 for st in step_blocks(job_block(text, job)):
-                    if TOUCHED_ACTION.fullmatch(drop_comment(step_key(st, "uses") or "").strip().strip("'\"")):
+                    if PROFILE_ACTION.fullmatch(drop_comment(step_key(st, "uses") or "").strip().strip("'\"")):
                         names.add(drop_comment(step_with(st).get("profile", "")).strip().strip("'\""))
     except (OSError, UnicodeError) as e:
         return None, f"a workflow cannot be read ({type(e).__name__}: {e})"
     names.discard("")
     if len(names) != 1:
-        return None, f"the workflows name {'no' if not names else 'more than one'} actions/touched-tests profile{': ' + ', '.join(sorted(names)) if names else ''}"
+        return None, f"the workflows name {'no' if not names else 'more than one'} REPLAY_PROFILES name on a touched-tests or mutation-report step{': ' + ', '.join(sorted(names)) if names else ''}"
     return names.pop(), None
+
+def installed_by_lint(wt, part):
+    """True when the folder `part` would link its install to is already a real folder of `wt`: the lint's own install step (npm ci) made it from the same
+    lockfile, and a link cannot go over it."""
+    name = part.get("link", "node_modules")
+    if not part.get("install") or not name:
+        return False
+    folder = _m.os.path.join(wt, _m.os.path.dirname(part.get("lockfile", "package-lock.json")), name)
+    return _m.os.path.isdir(folder) and not _m.os.path.islink(folder)
 
 def run_shared_touched(wt, paths):
     """run_touched_tests for a repo with no TOUCHED_SELECTOR: the edited tests among `paths`, picked, installed and run as actions/touched-tests does it,
@@ -458,6 +467,7 @@ def run_shared_touched(wt, paths):
         if profile is None:
             return 0, [], [none + f"the profile {name!r} that a workflow names is no REPLAY_PROFILES entry"]
         parts, picked = shared.picked_suites(wt, profile, {p: "M" for p in paths})
+        parts = [dict(part, install=None) if installed_by_lint(wt, part) else part for part in parts]
         ran, fails, unknowns = 0, [], []
         if not picked:
             return ran, fails, unknowns
