@@ -167,7 +167,7 @@ def sweep_dead_trees(root):
     temp = _m.os.path.realpath(_m.tempfile.gettempdir())
     prefixes = ("merge-wt-", "merge-fresh-")  # add_worktree's and merge/launch.py's folders
     shape = _m.re.compile("(?:" + "|".join(prefixes) + ")[a-z0-9_]{8}")  # a prefix and mkdtemp's 8 characters
-    holds = {"tree", "base-stamp.json"}  # all a maker puts in its folder; the second is the file merge_records.base_stamp_config writes
+    holds = {"tree", "base-stamp.json"}  # all a maker puts in its folder; the second is the file merge_records.base_stamp_config writes  # glossary-ok: the stamp tool in actions/stamp, not a Verified line
     def untouched(path, cutoff):
         """True when nothing at or under PATH was written since CUTOFF. A link is not followed. Raises OSError on a part it cannot read."""
         todo = [path]
