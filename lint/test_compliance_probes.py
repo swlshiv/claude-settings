@@ -7626,6 +7626,160 @@ class HandRows(StrictSteps, unittest.TestCase):
             self.assertFalse([line for line in lines[:-1] if rid in line and "unknown" in line], done.stdout)
 
 
+EXCEPTIONS = "lint/compliance_exceptions.json"
+EXCEPTION_GRANT = 'owner, 2026-12-24 19:32 CST: "ok ill allow a named execption"'
+QUEUE_GAP = "  queue-ready: gap - no trigger (a.yml)\n"
+TRIGGER_GAP = "  draft-skip: gap - no if (a.yml)\n"
+
+
+def exception(row, grade, repo="swlshiv/degen", grant=EXCEPTION_GRANT, **more):
+    """One row of the exception list."""
+    return dict({"row": row, "grade": grade, "repo": repo, "reason": "the split is done", "grant": grant}, **more)
+
+
+def shared_pick(*paths, skips="1 of 2"):
+    """The test-pick stub of a `shared` finding: the printed form of probe_test_pick, its list cut at 3 paths."""
+    shown = ", ".join("%s 4/4" % path for path in paths[:3])
+    count = "total: %d" % len(paths) if len(paths) <= 3 else "showing 3 of %d" % len(paths)
+    return ("test-pick: partial - skip-any: %s (pick_check.py)\n  shared: partial - %s; %s (pick_check.py)\n"
+            % (skips, shown, count), 1)
+
+
+class StrictExceptions(StrictSteps, unittest.TestCase):
+    """The named exceptions of `strict`: rows of the parent's lint/compliance_exceptions.json. Each case reads a fixture
+    parent, so it states the list and the registered children."""
+
+    def parent(self, *rows, raw=None):
+        repo = Repo(self)
+        for rel, text in zip(SKILL_FILES, (FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
+            repo.write(rel, text)
+        repo.write("docs/children.txt", "# name since\nswlshiv/degen 2026-10-10\nswlshiv/home 2026-10-28\n")
+        repo.write(EXCEPTIONS, json.dumps(list(rows)))
+        if raw is not None:
+            with open(os.path.join(repo.root, *EXCEPTIONS.split("/")), "wb") as handle:
+                handle.write(raw)
+            repo.git("add", EXCEPTIONS)
+        return repo.commit("parent")
+
+    def degen(self, *rows, change=None, raw=None, files=()):
+        """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
+        parent, repo = self.parent(*rows, raw=raw), Repo(self, origin=True)
+        repo.write("src/a.py")
+        for rel, text in files:
+            repo.write(rel, text)
+        repo.commit("base")
+        read_by_hand(repo, parent=parent.root, change=change)
+        repo.git("push", "-q", "origin", "main")
+        repo.git("remote", "set-url", "origin", "https://github.com/swlshiv/degen.git")
+        return repo, parent
+
+    def judge(self, repo, parent, **stubs):
+        return self.strict(repo, parent=parent.root, **stubs)[:2]
+
+    def excused(self, result, *named):
+        """Exit 0: one `excepted:` line for each of `named`, in any order, then the pass line. No other line."""
+        code, lines = result
+        self.assertEqual((code, len(lines)), (0, len(named) + 1), "want the excepted lines and a pass: %r" % (result,))
+        for word in named:
+            found = [line for line in lines[:-1] if word in line]
+            self.assertTrue(len(found) == 1 and found[0].startswith("excepted: ") and "(grant 2026-12-24" in found[0],
+                            "no excepted line with its grant date for %r: %r" % (word, lines))
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def still_missed(self, result, *named):
+        """Exit 1, and a line that is not `excepted:` holds each of `named`."""
+        code, lines = result
+        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
+        self.assertTrue(any(all(word in line for word in named) and not line.startswith("excepted:") for line in lines[:-1]),
+                        "no line that is not excepted names %r: %r" % (named, lines))
+        self.assertTrue(lines[-1].startswith(self.FAIL), lines)
+
+    def test_a_listed_row_excuses_its_miss_and_shows_it(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP + "  pull-request: known gap - waits (a.yml)\n", 1)}
+        change = {"waiter-loops": "gap - a waiter loop is left (docs/evidence.md:1)"}
+        repo, parent = self.degen(change=change)
+        code, lines = self.judge(repo, parent, **stubs)  # control: an empty list leaves each miss a miss
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "3 miss(es), 0 unknown;"), lines)
+        repo, parent = self.degen(exception("ci: queue-ready", "gap"), exception("ci: pull-request", "known gap"),
+                                  exception("hand: waiter-loops", "gap"), change=change)
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready", "pull-request", "waiter-loops")
+
+    def test_a_listed_row_excuses_no_other_grade_repo_or_item(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
+        repo, parent = self.degen(exception("ci: queue-ready", "gap"))
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready")  # control: the row as it stands
+        self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP + TRIGGER_GAP, 1)), "draft-skip")
+        with self.subTest(case="an unread item is neither excused nor stale"):
+            code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: unknown - unread (a.yml)\n", 2))
+            self.assertEqual(code, 2, lines)
+            self.assertNotIn("delete the row", "\n".join(lines))
+        for case, row in (("another grade", exception("ci: queue-ready", "known gap")),
+                          ("another repo", exception("ci: queue-ready", "gap", repo="swlshiv/home"))):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, **stubs), "queue-ready: gap")
+
+    def test_a_shared_row_excuses_only_the_files_it_names(self):
+        named = ["server/api.py", "server/my db.py"]
+        repo, parent = self.degen(exception("test-pick: shared", "partial", paths=named))
+        self.excused(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared")  # control: both listed files
+        for case, stub, word in (
+                ("a new shared file", shared_pick(*named, "server/media.py"), "server/media.py"),
+                ("a file cut from the printed list", shared_pick(*named, "server/api.py", "server/media.py"), "shared"),
+                ("a partial that skip-any earns by itself", shared_pick(*named, skips="0 of 2"), "test-pick: partial")):
+            with self.subTest(case=case):
+                self.still_missed(self.judge(repo, parent, test_pick=stub), word)
+        with self.subTest(case="a listed file under another grade"):
+            repo, parent = self.degen(exception("test-pick: shared", "gap", paths=named))
+            self.still_missed(self.judge(repo, parent, test_pick=shared_pick(*named)), "shared: partial")
+
+    def test_the_list_is_read_from_the_parent_never_the_child(self):
+        stubs = {"ci": ("ci: out\n" + QUEUE_GAP, 1)}
+        row = exception("ci: queue-ready", "gap")
+        repo, parent = self.degen(files=[(EXCEPTIONS, json.dumps([row]))])
+        self.still_missed(self.judge(repo, parent, **stubs), "queue-ready: gap")
+        repo, parent = self.degen(row)
+        self.excused(self.judge(repo, parent, **stubs), "queue-ready")
+
+    def test_a_row_whose_item_passes_is_stale(self):
+        for case, row, stubs in (
+                ("graded pass", exception("ci: queue-ready", "gap"), {"ci": ("ci: in shape\n  queue-ready: pass - ok\n", 0)}),
+                ("no line for the item", exception("test-pick: shared", "partial", paths=["server/api.py"]), {}),
+                ("hand row read as pass", exception("hand: waiter-loops", "gap"), {})):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, **stubs), row["row"], "delete the row")
+        with self.subTest(case="control: a row of another repo is not stale here"):
+            repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
+            code, lines = self.judge(repo, parent)
+            self.assertEqual((code, len(lines)), (0, 1), lines)
+
+    def test_a_bad_list_fails_and_names_the_fault(self):
+        good = exception("ci: queue-ready", "gap")
+        undated = exception("ci: queue-ready", "gap", grant='owner: "ok ill allow a named execption"')
+        cases = (
+            ("unknown group", {"rows": [exception("nosuch: item", "gap")]}, "nosuch"),
+            ("unknown hand id", {"rows": [exception("hand: nosuch-row", "gap")]}, "nosuch-row"),
+            ("repo not registered", {"rows": [exception("ci: queue-ready", "gap", repo="swlshiv/nosuch")]}, "swlshiv/nosuch"),
+            ("repo all", {"rows": [exception("ci: queue-ready", "gap", repo="all")]}, "all"),
+            ("empty grant", {"rows": [dict(good, grant="  ")]}, "grant"),
+            ("undated grant", {"rows": [undated]}, "grant"),
+            ("shared with no paths", {"rows": [exception("test-pick: shared", "partial")]}, "paths"),
+            ("not JSON", {"raw": b"[{"}, "JSON"),
+            ("empty file", {"raw": b""}, "JSON"),
+            ("not UTF-8", {"raw": b"[\xff]"}, ""))
+        for case, how, word in cases:
+            with self.subTest(case=case):
+                repo, parent = self.degen(*how.get("rows", ()), raw=how.get("raw"))
+                # A clean child, so that only the list can fail it.
+                self.still_missed(self.judge(repo, parent), "compliance_exceptions.json", word)
+        for case, row in (("an undated grant excuses nothing", undated), ("all excuses nothing", dict(good, repo="all"))):
+            with self.subTest(case=case):
+                repo, parent = self.degen(row)
+                self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

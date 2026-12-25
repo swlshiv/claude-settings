@@ -224,6 +224,7 @@ import argparse
 import ast
 import bisect
 import contextlib
+import datetime
 import difflib
 import functools
 import http.client
@@ -3579,8 +3580,9 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-def judge(group, text):
-    """The (class, line) rows of what `group` printed."""
+def judge(group, text, exceptions=None):
+    """The (class, line) rows of what `group` printed. `exceptions` (Exceptions) may turn an item's miss into an
+    `excepted` row."""
     verdict, rows, ungraded = None, [], []
     for line in text.splitlines():
         head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
@@ -3589,20 +3591,30 @@ def judge(group, text):
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
-            if grade_class(group, item.group(2)):
-                rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+            kind, key = grade_class(group, item.group(2)), "%s: %s" % (group, item.group(1).strip())
+            row = (kind, "%s: %s" % (group, one_line(line)))
+            if exceptions:
+                row = exceptions.apply(key, item.group(2), item.group(3).rstrip(), row)
+            if kind:
+                rows.append(row)
         elif group == "words" and line.startswith("unread: "):  # a file no read judged
             rows.append(("unknown", "%s: %s" % (group, one_line(line))))
         elif line[:1].isspace() and line.strip():
             ungraded.append("\n  " + one_line(line))
+    if exceptions and (verdict is None or verdict[0] == "unknown"):
+        exceptions.unread_groups.add(group)
     if verdict is None:
         return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
+    kinds = [kind for kind, _ in rows]
+    # Excused items carry the group's miss when no other item missed. A `test-pick` that skips for no change is
+    # `partial` by that alone, which no item line says.
+    carried = "excepted" in kinds and "miss" not in kinds and not (group == "test-pick" and "skip-any: 0 of " in verdict[1])
     # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
-    if verdict[0] and verdict[0] not in [kind for kind, _ in rows]:
+    if verdict[0] and verdict[0] not in kinds and not (verdict[0] == "miss" and carried):
         kind, line = verdict
         # The findings ride in the group's own row, so they show and the group counts once.
         rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
-    elif verdict[0] == "miss" and ungraded:
+    elif verdict[0] == "miss" and ungraded and "miss" in kinds:
         # The group line and its findings ride on the first graded miss, so they show and add nothing to the count.
         at = [kind for kind, _ in rows].index("miss")
         rows[at] = ("miss", verdict[1] + "".join(ungraded) + "\n" + rows[at][1])
@@ -3616,14 +3628,17 @@ def captured(run):
     return out.getvalue()
 
 
-def strict_group(group, root):
+def strict_group(group, root, exceptions=None):
     at = os.path.dirname(HERE) if group == "hooks" else root
     try:
-        return judge(group, captured(lambda: GROUPS[group](at)))
+        return judge(group, captured(lambda: GROUPS[group](at)), exceptions)
     except CannotRun as err:
-        return [("unknown", "%s: unknown - %s" % (group, one_line(err)))]
+        why = one_line(err)
     except (Exception, SystemExit) as err:
-        return [("unknown", "%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))]
+        why = "the probe crashed: %s" % one_line(repr(err))
+    if exceptions:
+        exceptions.unread_groups.add(group)
+    return [("unknown", "%s: unknown - %s" % (group, why))]
 
 
 def strict_copies(root):
@@ -3772,7 +3787,7 @@ def sleep_hits(root, card):
     return hits
 
 
-def strict_hand(root, repo):
+def strict_hand(root, repo, exceptions=None):
     """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""
     parent = os.path.dirname(HERE)
     marks = {}
@@ -3826,7 +3841,8 @@ def strict_hand(root, repo):
         else:
             grade, finding, source = got[0]
             if grade in HAND_MISS:
-                rows.append(("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source))))
+                row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
+                rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
             elif grade != "pass":
                 fault = "`%s` is no grade of a reading: pass, gap, partial or out" % grade
             elif finding.startswith("n/a:"):
@@ -3848,7 +3864,116 @@ def strict_hand(root, repo):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
         if fault:
             rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
+            if exceptions:
+                exceptions.unread.add("hand: %s" % rid)
     return rows, notes, len(marks)
+
+
+# The named exceptions of a strict run, beside this file (decision `strict-run`). Only the parent's copy is read.
+EXCEPTIONS_FILE = "compliance_exceptions.json"
+SHARED_ROW = "test-pick: shared"  # the one row that names files
+
+
+class Exceptions:
+    """The list's rows for one child, and what the run read of each row's item.
+
+    A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
+    in each run. A row of this child whose item passes is stale."""
+
+    def __init__(self, repo):
+        self.repo, self.rows, self.faults = repo, [], []
+        self.passed, self.missed, self.unread, self.unread_groups = set(), set(), set(), set()
+        try:
+            with open(os.path.join(HERE, EXCEPTIONS_FILE), "rb") as handle:
+                listed = json.loads(handle.read().decode("utf-8"))
+        except FileNotFoundError:
+            return  # no list reads as an empty one
+        except (OSError, ValueError) as err:
+            self.faults.append(" is not readable JSON: %s" % one_line(err))
+            return
+        if not isinstance(listed, list):
+            self.faults.append(" is not a JSON list")
+            return
+        for number, row in enumerate(listed, 1):
+            fault = self.fault(row)
+            if fault:
+                self.faults.append(" row %d: %s" % (number, fault))
+            elif repo and row["repo"].casefold() == repo.casefold():
+                self.rows.append(row)
+
+    @staticmethod
+    def fault(row):
+        """Why `row` is no exception row, or None."""
+        if not isinstance(row, dict):
+            return "not an object"
+        for name in ("row", "grade", "repo", "reason", "grant"):
+            if not isinstance(row.get(name), str) or not row[name].strip():
+                return "`%s` is missing or empty" % name
+        parent = os.path.dirname(HERE)
+        group, _, item = row["row"].partition(": ")
+        if group == "hand":
+            known = any(item in hand_rows(read(parent, rel) or "", heading, mark) for rel, heading, mark in HAND_FILES)
+        else:
+            known = bool(item) and group in GROUPS and group != "scorecard"
+        if not known:
+            return "no row is named `%s`" % row["row"]
+        if row["grade"] not in HAND_MISS:
+            return "grade `%s` is none of: %s" % (row["grade"], ", ".join(HAND_MISS))
+        import children  # the one home of the child list
+        path = os.path.join(parent, "docs", "children.txt")
+        try:
+            names = [name.casefold() for name, _ in children.parse(path, children.read_lines(path))]
+        except children.Refused as err:
+            return "the child list cannot be read: %s" % one_line(err)
+        if row["repo"].casefold() not in names:  # `all` is no child either
+            return "repo `%s` is not in docs/children.txt" % row["repo"]
+        if not grant_date(row["grant"]):
+            return "the grant has no date"
+        paths = row.get("paths")
+        if row["row"] == SHARED_ROW and not (isinstance(paths, list) and paths
+                                             and all(isinstance(p, str) and p for p in paths)):
+            return "`paths` does not name the files it excuses"
+        return None
+
+    def apply(self, key, grade, finding, row):
+        """`row`, the (class, line) of item `key` at `grade`, or the `excepted` row that replaces its miss."""
+        if row[0] != "miss":
+            (self.unread if row[0] == "unknown" else self.passed).add(key)
+            return row
+        self.missed.add(key)
+        for rule in self.rows:
+            if rule["row"] == key and rule["grade"] == grade and (key != SHARED_ROW or shared_within(finding, rule["paths"])):
+                return ("excepted", "excepted: %s (grant %s)" % (row[1], grant_date(rule["grant"])))
+        return row
+
+    def own_rows(self):
+        """The misses of the list itself: each faulty row, and each stale row of this child."""
+        lines = ["%s%s" % (EXCEPTIONS_FILE, fault) for fault in self.faults]
+        for rule in self.rows:
+            key = rule["row"]
+            group = key.partition(": ")[0]
+            if key not in self.missed | self.unread and (key in self.passed or group not in self.unread_groups):
+                lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
+        return [("miss", "exceptions: miss - " + line) for line in lines]
+
+
+def grant_date(grant):
+    """The date, with its time and zone where given, of a grant's text; or None."""
+    found = re.search(r"\b(\d{4}-\d{2}-\d{2})(?: \d{1,2}:\d{2}(?: [A-Z]{2,4}\b)?)?", grant)
+    if not found:
+        return None
+    try:
+        datetime.date.fromisoformat(found.group(1))
+    except ValueError:
+        return None
+    return found.group(0)
+
+
+def shared_within(finding, paths):
+    """True when every file a `shared` finding prints is in `paths`. A cut list hides files, so it is never within."""
+    listed, _, count = finding.removesuffix(" (pick_check.py)").rpartition("; ")
+    hits = [hit.rpartition(" ")[0] for hit in listed.split(", ")]
+    return count == "total: %d" % len(hits) and all(hit in paths for hit in hits)
 
 
 def main_strict(argv):
@@ -3869,11 +3994,14 @@ def main_strict(argv):
         if lacked != "0":
             rows.append(("unknown", "head: unknown - HEAD is behind origin/main by %s commit(s)" % lacked if lacked
                          else "head: unknown - git cannot count the commits of origin/main that HEAD lacks"))
+    exceptions = Exceptions(repo)
     try:  # read before a probe runs the child's own code, which can rewrite the scorecard
-        hand, notes, read_rows = strict_hand(root, repo)
+        hand, notes, read_rows = strict_hand(root, repo, exceptions)
     except Exception as err:
         hand, notes, read_rows = [("unknown", "hand: unknown - %s" % one_line(repr(err)))], [], 0
     rows += hand
+    if any(line.startswith("hand: unknown") for _, line in hand):
+        exceptions.unread_groups.add("hand")
     before, bytecode = dict(os.environ), sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True  # a probe's late import writes no cache either
@@ -3887,14 +4015,16 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         for group in GROUPS:
             if group != "scorecard":  # it reads stdin and writes the child's scorecard file
-                rows += strict_group(group, root)
+                rows += strict_group(group, root, exceptions)
         rows += strict_copies(root)
     finally:
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
+    rows += exceptions.own_rows()
     for line in [line for _, line in rows] + notes:
         print(line)
+    rows = [row for row in rows if row[0] != "excepted"]  # shown above, and neither a miss nor an unknown
     misses = sum(1 for kind, _ in rows if kind == "miss")
     if misses:
         last, code = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses), 1
