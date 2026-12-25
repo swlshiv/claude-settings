@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-24T21:09:00-06:00",
+  "context": "Goal: the waiting page moves off claude.ai to a place that lasts.\nProblem (rule): No deploy is granted yet, so your word is needed before the new page goes live.\nBased on (notes): The page-move lane reports the program passed a deploy dry run today.\nBased on (notes): It reports the test page sends only to its test address (skills/waiting-page/host/wrangler.toml).\nDeparts from: main has nothing deployed \u2014 this adds a live test page.\nWaiting on: the move waits; the lane gives you one command after your Yes.\nThe lane had this checked by a second agent that tries to refute it.",
+  "holds": "the page move waits on this.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1392,
+  "options": [
+    {
+      "gain": "You try the real page with your real cards.",
+      "how": "You paste one command, then open the page on your iPhone.",
+      "id": "deploy-test",
+      "key": "a",
+      "label": "Yes, I paste one command on my Mac",
+      "lose": "Until the switch there are two pages, and an answer tapped on the new one does not count."
+    },
+    {
+      "gain": "One page only.",
+      "how": "Nothing is deployed.",
+      "id": "not-yet",
+      "key": "b",
+      "label": "No, not yet",
+      "lose": "The move waits, and nothing about it is tested on a real phone."
+    }
+  ],
+  "rank": 14,
+  "rankAt": "2026-12-24T21:09:00-06:00",
+  "rankWhy": "It holds the page move.",
+  "recommended": "a",
+  "ref": "the move of the waiting page off claude.ai (decision page-moves-off-claude-artifacts)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Deploy test page",
+  "shown": [
+    {
+      "id": "deploy-test",
+      "key": "a",
+      "label": "Yes, I paste one command on my Mac"
+    },
+    {
+      "id": "not-yet",
+      "key": "b",
+      "label": "No, not yet"
+    }
+  ],
+  "status": "open",
+  "title": "Put the new waiting page live at its own address as a test?",
+  "why": "It tests the move on your phone before anything depends on it."
+}
