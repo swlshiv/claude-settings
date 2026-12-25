@@ -2669,13 +2669,13 @@ def _chat_question_hit(question, options):
                         for i, o in enumerate(options, 1)])
     if hit[0]:
         return hit
+    miss = departs_hit(text)
+    if miss:
+        return DEPARTS_RULE, miss
     for i, o in enumerate(options, 1):
         if not names_loss_source(_split_source(_option_text(o, "description"))[1]):
             return FORM_RULE, "option '%s' names no source for its loss: add `Source:` after `Lose:`" % (
                 _option_text(o, "label") or i)
-    miss = departs_hit(text)
-    if miss:
-        return DEPARTS_RULE, miss
     miss = _chat_sentence_miss(text, options)
     if miss:
         return FORM_RULE, miss
