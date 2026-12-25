@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 145b5abbb28a6a26a18e84aaa39a9424e0c1542d
+Built from commit b1446cc54022c9d8ba66c2d15675be1cd914d461
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -989,6 +989,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `restart-plan` | Restart plan: how claude-settings lands work after the freeze | [`docs/plans/restart-plan.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/restart-plan.md) |
 | `role-overhaul` | Role overhaul: plan (draft, not granted) | [`docs/plans/role-overhaul.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/role-overhaul.md) |
 | `shared-merge-tool` | Plan: the shared merge tool | [`docs/plans/shared-merge-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-merge-tool.md) |
+| `shared-test-picker` | One shared test picker for every repo | [`docs/plans/shared-test-picker.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-test-picker.md) |
 | `step-lease-readers` | Plan: find a session by lease or branch, not by tag | [`docs/plans/step-lease-readers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/step-lease-readers.md) |
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/stylisms-rules-table.md) |
 | `test-ci-standard` | Plan: how good tests and CI are made, how far the repos are, and how to close the gap | [`docs/plans/test-ci-standard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/test-ci-standard.md) |

@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit 145b5abbb28a6a26a18e84aaa39a9424e0c1542d
+Built from commit b1446cc54022c9d8ba66c2d15675be1cd914d461
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -46,9 +46,9 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit c3bb4b0e2c7a8cf0b121d1c9244d278ac676f740
+Built from store commit d3325f8a4555f51db6a12a0368ddbc9ea9ed615e
 
-Built from records commit 145b5abbb28a6a26a18e84aaa39a9424e0c1542d
+Built from records commit b1446cc54022c9d8ba66c2d15675be1cd914d461
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -98,6 +98,7 @@ Built from records commit 145b5abbb28a6a26a18e84aaa39a9424e0c1542d
 - record, no date: "Line endings." — rm-path-wrapper, no step
 - record, no date: "One copy, in `janitor/`." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Parent and child." — the-janitor-is-one-machine-wide-sweep, no step
+- record, no date: "A test run's leftover process is stopped once its folder is gone." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Stale registrations are pruned by git's own word." — the-janitor-is-one-machine-wide-sweep, no step
 - record, 2026-12-23: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
