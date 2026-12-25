@@ -1116,6 +1116,56 @@
       "title": "May a session turn on \"Allow auto-merge\" in mailaudit, so cloud sessions can queue its changes?",
       "why": "It matches your other repos, and the required check still holds every merge."
     },
+    "mailaudit-parked-design-features": {
+      "added": "2026-12-25T10:24:30Z",
+      "alone": true,
+      "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+      "context": "Goal: mailaudit holds only feature ideas you may still build\nProblem (goal): the folder holds 59 sets with 565 ideas that each wait for your yes or no, and no ruling of yours covers one\nBased on (notes): the compliance session reports pull request 505 records the folder as parked with no ruling\nDeparts from: main keeps the folder docs/design/design-churn/features \u2014 dropping it removes it from the tree, and git keeps the files\nWaiting on: nothing stopped; the compliance session acts on a drop",
+      "home": "mailaudit-parked-feature-sets",
+      "kind": "decision",
+      "n": 1401,
+      "options": [
+        {
+          "gain": "The ideas stay one click away.",
+          "how": "Nothing changes.",
+          "id": "keep-parked",
+          "key": "a",
+          "label": "Keep it parked",
+          "lose": "565 open ideas stay in the tree with no decision."
+        },
+        {
+          "gain": "The tree holds no pile of undecided ideas.",
+          "how": "A pull request removes it.",
+          "id": "drop",
+          "key": "b",
+          "label": "Drop the folder",
+          "lose": "Getting one back means a search in git."
+        }
+      ],
+      "port": false,
+      "rank": 80,
+      "rankAt": "2026-12-25T10:24:30Z",
+      "rankWhy": "Nothing waits on it.",
+      "recommended": "b",
+      "ref": "step:mailaudit-parked-feature-sets, 59 parked feature sets in mailaudit",
+      "repo": "swlshiv/mailaudit",
+      "short": "mailaudit feature ideas",
+      "shown": [
+        {
+          "id": "keep-parked",
+          "key": "a",
+          "label": "Keep it parked"
+        },
+        {
+          "id": "drop",
+          "key": "b",
+          "label": "Drop the folder"
+        }
+      ],
+      "status": "open",
+      "title": "Keep mailaudit's 59 sets of feature ideas parked, or drop the folder?",
+      "why": "Git keeps every file, so little is lost."
+    },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
       "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",

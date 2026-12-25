@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-25T10:24:30Z",
+  "alone": true,
+  "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+  "context": "Goal: mailaudit holds only feature ideas you may still build\nProblem (goal): the folder holds 59 sets with 565 ideas that each wait for your yes or no, and no ruling of yours covers one\nBased on (notes): the compliance session reports pull request 505 records the folder as parked with no ruling\nDeparts from: main keeps the folder docs/design/design-churn/features \u2014 dropping it removes it from the tree, and git keeps the files\nWaiting on: nothing stopped; the compliance session acts on a drop",
+  "home": "mailaudit-parked-feature-sets",
+  "kind": "decision",
+  "n": 1401,
+  "options": [
+    {
+      "gain": "The ideas stay one click away.",
+      "how": "Nothing changes.",
+      "id": "keep-parked",
+      "key": "a",
+      "label": "Keep it parked",
+      "lose": "565 open ideas stay in the tree with no decision."
+    },
+    {
+      "gain": "The tree holds no pile of undecided ideas.",
+      "how": "A pull request removes it.",
+      "id": "drop",
+      "key": "b",
+      "label": "Drop the folder",
+      "lose": "Getting one back means a search in git."
+    }
+  ],
+  "port": false,
+  "rank": 80,
+  "rankAt": "2026-12-25T10:24:30Z",
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "b",
+  "ref": "step:mailaudit-parked-feature-sets, 59 parked feature sets in mailaudit",
+  "repo": "swlshiv/mailaudit",
+  "short": "mailaudit feature ideas",
+  "shown": [
+    {
+      "id": "keep-parked",
+      "key": "a",
+      "label": "Keep it parked"
+    },
+    {
+      "id": "drop",
+      "key": "b",
+      "label": "Drop the folder"
+    }
+  ],
+  "status": "open",
+  "title": "Keep mailaudit's 59 sets of feature ideas parked, or drop the folder?",
+  "why": "Git keeps every file, so little is lost."
+}
