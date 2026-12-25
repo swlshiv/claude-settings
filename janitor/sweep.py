@@ -420,7 +420,7 @@ def decide_branch(where: str, base: str, branch: str, protected_prefixes, checke
     label = git_reads.branch_proof(where, base, branch,
                                None if batch is None else branch in batch["names"])
     if label is None:
-        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}
+        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}
     if label is False:
         return {"name": branch, "action": "keep", "reason": "only-copy"}
     if label == "on-remote" and _fetch_throttled(where):
@@ -739,7 +739,7 @@ def worktree_idle_seconds(path: str, now=None):
 
 UNMERGED_REASON = "unmerged: HEAD has a commit the default branch lacks"
 
-# What a failed read of a tree could not read. A keep from such a read says which one (`_blind`).
+# What a failed read could not read. A keep from such a read says which one (`_blind`).
 NO_STATUS = "git status could not be read"
 NO_IGNORED = "git status --ignored could not be read"
 NO_IDLE = "the idle time could not be read"
@@ -750,6 +750,16 @@ NO_DIRTY = "the dirty files could not be read"
 NO_UNPUSHED = "the unpushed commits could not be read"
 UNMERGED_PATH = "the index holds an unmerged path"
 NO_HIDDEN = "the files under assume-unchanged or skip-worktree could not be read"
+NO_PRIMARY = "the primary checkout could not be read"
+NO_SESSIONS = "the session records could not be read"
+NO_PROCESSES = "the process table could not be read"
+NO_PARENT = "the parent process could not be read"
+NO_OWNER = "the process owner could not be read"
+NO_UNCOMMITTED = "the uncommitted work could not be read"
+NO_FOLDER = "the folder could not be listed"
+NO_LOCK = "the lock could not be read"
+NO_OPTOUT = "the opt-out file could not be read"
+NO_TASK = "the agent's background task list could not be read"
 
 
 def _blind(path: str, what: str):
@@ -1090,7 +1100,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.
     live = git_reads.worktree_live_session(path, absent_is_out=True)
     if live is None:
-        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+        return _blind(path, NO_SESSIONS)
     if live:
         return {"path": path, "action": "keep", "reason": "live-session"}
     to_archive = False
@@ -1140,7 +1150,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # returning `(None, None)`) means keep-everything.
     inside, _unreadable = processes_in_before_removal(path, recheck_inside=host_lock)
     if inside is None:
-        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+        return _blind(path, NO_PROCESSES)
     if inside and host_lock:
         stops = host_child_stops(inside, int(AGENT_LOCK_RE.match(host_holder).group(1)), path,
                                  _own_chain_pids(), agent_tree_id(path))
@@ -1850,37 +1860,37 @@ def decide_listener(entry: dict):
     it; no live Claude session has a cwd in the same checkout (git_reads.py's own tested oracle,
     reused verbatim, never re-derived here); owned by the current user. Because the dirty and
     process checks run first, a session record whose folder is gone reads as not in the checkout
-    (`absent_is_out`). Any `None` along the way means keep, reported as `unreadable-subject`."""
+    (`absent_is_out`). Any `None` along the way means keep, reported as `unreadable-subject: <what>`."""
     pid = entry["pid"]
     base = dict(entry, command=process_command(pid))
 
     orphan = is_orphan(pid)
     if orphan is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_PARENT}
     if not orphan:
         return {**base, "action": "keep", "reason": "not-orphaned"}
 
     dirty = read_dirty(entry["checkout"])
     if dirty is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_STATUS}
     if dirty:
         return {**base, "action": "keep", "reason": "dirty"}
     inside, _unreadable = processes_in(entry["checkout"])
     if inside is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_PROCESSES}
     others = _pids_but_listener(inside, pid)
     if others:
         return {**base, "action": "keep", "reason": process_inside_reason(others)}
 
     live = git_reads.worktree_live_session(entry["checkout"], absent_is_out=True)
     if live is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_SESSIONS}
     if live:
         return {**base, "action": "keep", "reason": "live-session"}
 
     owner = is_current_user_process(pid)
     if owner is None:
-        return {**base, "action": "keep", "reason": "unreadable-subject"}
+        return {**base, "action": "keep", "reason": "unreadable-subject: " + NO_OWNER}
     if not owner:
         return {**base, "action": "keep", "reason": "not-current-user"}
 
@@ -1921,7 +1931,7 @@ def find_dead_rooted():
     checkout or worktree). `None` when the machine pid enumeration failed.
     Decision: {"pid", "command", "missing", "home", "action": "reap"|"keep", "reason"}.
     Reap only when `is_orphan` and `is_current_user_process` both answer a confirmed yes;
-    `None` from either is `unreadable-subject`, keep.
+    `None` from either is a keep that names that read.
 
     The argv is the subject here, so `process_command` decides WHICH processes qualify. It never
     decides reap-or-keep: that stays with the two reads and a pid-only signal."""
@@ -1947,8 +1957,10 @@ def find_dead_rooted():
         base = {"pid": pid, "command": command, "missing": hit[0], "home": hit[1]}
         orphan = is_orphan(pid)
         owner = is_current_user_process(pid) if orphan else None
-        if orphan is None or (orphan and owner is None):
-            found.append({**base, "action": "keep", "reason": "unreadable-subject"})
+        if orphan is None:
+            found.append({**base, "action": "keep", "reason": "unreadable-subject: " + NO_PARENT})
+        elif orphan and owner is None:
+            found.append({**base, "action": "keep", "reason": "unreadable-subject: " + NO_OWNER})
         elif not orphan:
             found.append({**base, "action": "keep", "reason": "not-orphaned"})
         elif not owner:
@@ -3196,7 +3208,7 @@ def _lock_unlockable(root: str, path: str, decision: dict):
         return True
     decision.pop("unlock", None)
     decision["action"] = "keep"
-    decision["reason"] = ("unreadable-subject" if reason is _LOCK_UNREADABLE
+    decision["reason"] = ("unreadable-subject: " + NO_LOCK if reason is _LOCK_UNREADABLE
                           else "locked: %s" % reason)
     return False
 
@@ -3687,13 +3699,12 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     def keep(why):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
-    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     branch = _archive_name(entry)
     if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
         return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
     optout = read_optout(where)
     if optout is None:
-        return unreadable
+        return _blind(path, NO_OPTOUT)
     if optout.get("noArchive") is True:
         return keep("noArchive is set for this repository")
     excludes = _build_excludes(path, optout)
@@ -3913,12 +3924,11 @@ def _unpushed_verdict(where: str, entry: dict, path: str, decision: dict):
     def keep(why):
         return {"path": path, "action": "keep", "reason": "unpushed: " + why}
 
-    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
         return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
     optout = read_optout(where)
     if optout is None:
-        return unreadable
+        return _blind(path, NO_OPTOUT)
     if optout.get("noArchive") is True:
         return keep("noArchive is set for this repository")
     listed = git_reads._git(path, "ls-remote", "--heads", "origin", capped=False,
@@ -4208,17 +4218,18 @@ def husk_verdict(root: str, path: str, entries, names):
     registered = {os.path.normcase(os.path.realpath(e["path"])) for e in entries}
     if os.path.normcase(os.path.realpath(path)) in registered:
         return None
-    keep = {"path": path, "action": "keep", "reason": "unreadable-subject"}
     try:
         contents = os.listdir(path)
     except OSError:
-        return keep
+        return _blind(path, NO_FOLDER)
     if not contents or not set(contents) <= set(names):
         return None
     live = git_reads.worktree_live_session(path)
     inside, _ = processes_in_before_removal(path)
-    if live is None or inside is None:
-        return keep
+    if live is None:
+        return _blind(path, NO_SESSIONS)
+    if inside is None:
+        return _blind(path, NO_PROCESSES)
     if live:
         return {"path": path, "action": "keep", "reason": "live-session"}
     if inside:
@@ -4520,8 +4531,12 @@ def trash_verdict(path: str):
     dirty = trash_dirty(path)
     inside, _ = processes_in_before_removal(path)
     live = git_reads.worktree_live_session(path, absent_is_out=True)
-    if dirty is None or live is None or inside is None:
-        return False, "unreadable-subject"
+    if dirty is None:
+        return False, "unreadable-subject: " + NO_UNCOMMITTED
+    if live is None:
+        return False, "unreadable-subject: " + NO_SESSIONS
+    if inside is None:
+        return False, "unreadable-subject: " + NO_PROCESSES
     if dirty:
         return False, "dirty"
     if live:
@@ -4804,7 +4819,7 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         if is_primary is None:
             # Could not tell whether this IS the primary checkout. Rule 7's direction: an
             # unreadable subject means keep, never a guess that it is safe to evaluate.
-            return {"path": entry["path"], "action": "keep", "reason": "unreadable-subject"}
+            return _blind(entry["path"], NO_PRIMARY)
         if archive_dirty:
             entry = dict(entry, archive_dirty=True, archive_unpushed=True)
         return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
