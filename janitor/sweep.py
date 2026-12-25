@@ -3454,7 +3454,7 @@ def _dirty_reads(path: str, excludes):
     others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
     status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
     indexed = _git_ok(path, ["ls-files", "-s", "-z"])
-    cached = _git_ok(path, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
+    cached = _git_ok(path, ["diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
     if others is None or status is None or indexed is None or cached is None:
         return None
     fields = [item for item in status.split("\0") if item]
