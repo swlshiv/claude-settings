@@ -5525,7 +5525,7 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             stopped.append(_held_by_stopped_work(root))
         held = stopped[0]
         if held is None:
-            why = "%s: %s" % ("only-copy" if only_copy else "unreadable-subject", NO_STOPPED)
+            why = ("only-copy: " if only_copy else "unreadable-subject: ") + NO_STOPPED
         elif b in held:
             why = "%s: %s holds it" % ("only-copy" if only_copy else "checked-out", held[b])
         else:
