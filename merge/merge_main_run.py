@@ -257,14 +257,14 @@ def push_merges(host, before, head):
 def main_run_verdict(host, sha, base=MAIN_RUN_BASE):
     """-> (outcome, line): the verdict on the push of `base` that brought commit `sha`. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
     It reads and writes nothing else: no merge, no re-run, no API write. The one home of that verdict (decision no-merge-onto-red-main, the red-main check); no git read. Host.api reads the repo from the working directory, so run it inside the repo's checkout: elsewhere every read fails and the verdict is unknown.
-    The push head is `sha` when it has a push run of its own, else the head of the push that covers it (covering_run). Every push run of the head whose name is not ignored is judged, one per workflow file, each against the push run before it of that workflow. The line is the worst of them, in the order of RUN_WORST (new break, first red, did not clear, unknown, carried, cleared, green, superseded, no verdict), and it names the run that decided. Among unknowns, a run still going goes first, so the watch waits for it.
+    The push head is `sha` when it has a push run of its own, else the head of the push that covers it (covering_run). Every push run of the head whose name is not ignored is judged, one per workflow file, each against the push run before it of that workflow. The line is the worst of them, in the order of RUN_WORST (new break, first red, did not clear, unknown, carried, cleared, green, superseded, no verdict), and it names the run that decided, and each other run of the push that is still going. Among unknowns, a run still going goes first, so the watch waits for it.
     - green: the run ran a suite and every red job of the run before passed or never was red.
     - no verdict: a run that ran no suite (push-skip or scope skipped every check) says nothing about the base, so it is neither green nor carried. This reads emptiness alone, with no push-skip evidence (ruling own-812-a-judge-suite-runs; clear_rule.empty_without_evidence with an event that carries none).
     - carried: red with no red job and no failing test the run before did not have; or a run that skipped a job red before, which the line marks `not re-run`.
     - first red: a new red job or test on a first attempt, or a red job that names no test (a step timeout). The line names `gh run rerun <id> --failed`; nothing is blamed.
     - new break: a new name red again on the re-run (`blames`, the one home of when a merge is blamed). A push of one merge names that commit as the breaker. A push of several merges (the push run before it is not on the head's first parent) names each as a candidate and none as the breaker, and so does a push whose merges cannot be read.
-    - cleared or did not clear: the run is a revert (a line of its commit message, or for a covered commit of the message of a commit after it in the same push, says `This reverts commit`, REVERT_OF_LINE) of a red base, and it is green with every red job re-run, or it is not.
-    - covered: a commit with no push run of its own reads the outcome of the covering push, a green one too, and the line says that the run covers several merges.
+    - cleared or did not clear: the run is a revert (a line of its commit message, or for a covered commit of the message of a commit after it in the same push, says `This reverts commit`, REVERT_OF_LINE, of a commit that is neither `sha` nor one after it: main held it before the push, and a branch that reverts its own commit is no revert of main) of a red base, and it is green with every red job re-run, or it is not.
+    - covered: a commit with no push run of its own reads the outcome of the covering push, a green one too, and the line says that it reads the first push run that holds the commit.
     - superseded: a cancelled push run with no job started that a newer run of its group replaced (clear_rule.superseded_run, the one home of that test), and the newest run of the group, which covers it, is green or ran no suite. Exit 0.
       Its commit has no verdict of its own; the covering run decides. Any other verdict of the covering run (unknown, first red, carried, new break, cleared, did not clear) is the line's outcome, with the covering run's own words, and exits as that outcome does.
       A new break names each run replaced inside its span (replaced_note).
@@ -357,7 +357,10 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE):
             if before_state == "unfinished":
                 return RUN_UNKNOWN, f"the push run before it, run {before['id']}, is still {before['status']}, so a new red cannot be told from a carried one"
             message = (now.get("head_commit") or {}).get("message") or now.get("display_title") or ""
-            revert = before_state == "red" and any(REVERT_OF_LINE.search(m) for m in [message, *push_messages(commits, now["head_sha"])])
+            # A revert of main names a commit that main held before the push. The push also brings branch commits, and one may revert its own branch: its target is
+            # `sha` or a commit after it (`commits`). The first-parent messages alone would miss a revert pull request whose branch commit carries the line.
+            reverted = [x for text in [message, *push_messages(commits, now["head_sha"])] for x in REVERT_OF_LINE.findall(text)]
+            revert = before_state == "red" and any(x not in commits and not x.startswith(sha) for x in reverted)
             before_names = host.red_jobs(jobs_of(before))[2] if before_state == "red" else []
             skipped = [n for n in before_names if not any(j["name"] == n and j.get("status") == "completed" and j.get("conclusion") not in ("skipped", "cancelled") for j in jobs)]
             not_re_run = f"; not re-run here, although red in run {before['id']}: {', '.join(skipped)}" if skipped else ""
@@ -406,10 +409,12 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE):
                 got, said = RUN_UNKNOWN, f"run {now['id']}: {why_of(e)}"
             judged.append((RUN_WORST.index(got), "is still " not in said, len(judged), got, said, now))
         *_, outcome, detail, decided = min(judged)
+        # A verdict other than unknown ends the watch, so its line is the last word on each run of the push that has not ended.
+        detail += "".join(f"; run {r['id']} of this push is still going" for *_, r in judged if r is not decided and r["status"] != "completed")
         if not commits:
             return line(outcome, detail)
-        told = (f"that commit has no push run of its own, and run {decided['id']} at {head[:9]} (now {decided['conclusion'] or decided['status']}) "
-                "covers several merges, this one among them")
+        told = (f"that commit has no push run of its own, so this reads run {decided['id']} at {head[:9]} (now {decided['conclusion'] or decided['status']}), "
+                "the first push run that holds it")
         if outcome in (RUN_GREEN, RUN_NO_VERDICT, RUN_SUPERSEDED):
             return line(outcome, f"{told}: {detail}")
         return line(outcome, f"{told}, so a new break may be another pull request's. It reads: {detail}")

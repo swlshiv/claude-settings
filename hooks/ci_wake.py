@@ -106,7 +106,7 @@ closed nor opened by it. An unknown that says a run is still going (a run of the
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
-`pauses` schedule until a push run shows, then once more at once; a merge commit that lists no run is, from the second empty list on, also asked each pause
+`pauses` schedule until a push run shows, then once more at once; a merge commit that lists no push run is, from the second such list on, also asked each pause
 for the run that covers it, at one runs read per event of events.json and one compare read), one status read and one view per push run, then the
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
@@ -738,13 +738,13 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False, 
     Runs that `settled` does not accept (draft-era runs only) end no wait and start no at-once re-list: the lists follow `pauses`,
     each run is viewed once, and the deadline ends in Unknown. The rollup job's name is merge.py ROLLUP_JOB, read from the runs' own jobs; whether the
     checkout defines it is read from its workflow files (`defines_job`): no GitHub read.
-    push: the sha is a merge commit on main (watch_merge). A run that ends skipped is a run there (a push-skip run: the merge
+    push: the sha is a merge commit on main (watch_merge). Only a run of event `push` counts there, in each list. A run that ends skipped is a run there (a push-skip run: the merge
     tool judges it `no verdict`), and `push_done` ends the wait in place of `settled`. The deadline then ends in Unknown.
     ignore: the run names merge.ignoreChecks holds (the pages run). Such a run is no run here: it is neither listed for a view nor waited on, so a pages run that hangs holds no
     wake, and the merge tool leaves it out of its verdict the same way.
     any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait.
     A settled head that `checks_missing` accepts ends in Unknown (not for a push).
-    cover: -> (head sha, why) of the run that covers `sha` (merge.py `main_run_covering`). It is asked from the second list that shows no run, once per pause; a head it names is listed and watched in place of `sha`,
+    cover: -> (head sha, why) of the run that covers `sha` (merge.py `main_run_covering`). It is asked from the second list that shows no run (for a push, no push run), once per pause; a head it names is listed and watched in place of `sha`,
     and the wait ends after that one watch: the caller's verdict then reads the covering run until it completes."""
     extra = ["-R", repo] if repo else []
     list_args = ["run", "list", "--commit", sha, "--limit", "100", *extra, "--json", RUN_FIELDS]
@@ -759,7 +759,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False, 
                 return viewed   # the at-once re-list failed: a red run stays red, whatever the list hid
             raise   # no run judged yet, or the judged runs are not red: a green line would claim the unread list passed
         skipped = () if push else ("skipped",)
-        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore]
+        # A merge commit also lists its queue's merge_group run, which is no run of the push: main_run_verdict judges event `push` alone.
+        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore and (not push or r.get("event") == "push")]
         if cover and not runs and not seen:
             empty += 1
             if empty > 1:   # the first empty list is the usual one of a run that has not shown yet
