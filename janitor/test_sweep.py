@@ -2875,6 +2875,60 @@ class SessionEndScopeTests(unittest.TestCase):
         self.assertIs(seen["session_end"], True)
 
 
+class StrayTestProcessKeepTests(unittest.TestCase):
+    """`sweep.stray_test_pass` keeps what it cannot prove is the orphan it read. The process table is
+    fake and `send_signal` only records, so no real process is signalled."""
+
+    PID = 4194301
+    START = 1000
+
+    def signalled(self, start=lambda pid: StrayTestProcessKeepTests.START, stat_error=None, **reads):
+        """The pids one confirm pass signals for one orphan in a deleted test folder. START answers each
+        start-time read, STAT_ERROR is raised for the folder, and READS replace `sweep`'s other reads."""
+        cwd = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp",
+                           "1-%s" % uuid.uuid4().hex)
+        real_stat = os.stat
+
+        def stat(path, *args, **kwargs):
+            if path == cwd and stat_error:
+                raise stat_error
+            return real_stat(path, *args, **kwargs)
+
+        with fake_process_table({self.PID: "sh"}) as table, contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (sweep, "process_cwd", lambda pid: cwd),
+                    (sweep, "_all_cwds_macos", lambda: [(self.PID, cwd)]),
+                    (sweep, "_proc_start_ticks", start),
+                    (sweep.git_reads, "_process_start_ms", start),
+                    (os, "stat", stat),
+                    *((sweep, name, value) for name, value in reads.items())):
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return table.signals
+
+    def test_an_unreadable_fact_keeps_the_process(self):
+        self.assertEqual(self.signalled(), [self.PID], "control: the readable orphan was not signalled")
+
+        def no_start(pid):
+            if sys.platform.startswith("linux"):
+                raise PermissionError(errno.EACCES, "denied")
+            return sweep.git_reads.PROCESS_START_UNREADABLE
+
+        for what, fault in (("start time", {"start": no_start}),
+                            ("folder", {"stat_error": PermissionError(errno.EACCES, "denied")}),
+                            ("parent", {"is_orphan": lambda pid: None}),
+                            ("owner", {"is_current_user_process": lambda pid: None})):
+            with self.subTest(what):
+                self.assertEqual(self.signalled(**fault), [],
+                                 "a process whose %s cannot be read was signalled" % what)
+
+    def test_a_pid_reused_before_the_end_is_kept(self):
+        starts = iter([self.START, self.START + 1])
+        self.assertEqual(self.signalled(start=lambda pid: next(starts)), [],
+                         "the pid was signalled though its start time changed after the read")
+
+
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
     """`sweep_repo` must never record a decision against the clone's one primary checkout, NO
     MATTER WHICH WORKTREE PATH IT WAS CALLED WITH. Compared against the `root` argument alone,
