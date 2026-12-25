@@ -13540,14 +13540,27 @@ class StrayFolderTests(unittest.TestCase):
                                          ["leftover folders: 0, kept: 0"]))
 
     def test_fast_run_gives_no_stray_count_for_a_repository_it_refuses(self):
-        refused, results, _calls = _run_main(self.root, ["--fast"])  # no remote: the default branch is local only
-        self.assertIsNone(refused, REFUSED % refused)
-        self.assertEqual(results[0]["refused"], "no-remote-default-base", "scope: the repository was not refused")
-        out = io.StringIO()
-        sweep.print_sweep_report(results, False, out=out)
-        lines = [ln.strip() for ln in out.getvalue().splitlines() if "strays under .claude/worktrees" in ln]
-        self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
-        self.assertNotRegex(lines[0], r"\(kept\): 0", "a refused repository was never scanned, yet the count is 0")
+        """Neither count is 0 for a refused repository: the strays and the leftover folders were not scanned.
+        --fast refuses this repository for its local-only default branch, --branches for its opt-out."""
+        for mode, why, optout in (("fast", "no-remote-default-base", None),
+                                  ("branches", "opted-out", {"sweep": False})):
+            with self.subTest(mode=mode):
+                if optout:
+                    write(os.path.join(self.root, ".claude", "janitor.json"), json.dumps(optout))
+                refused, results, _calls = _run_main(self.root, ["--" + mode])
+                self.assertIsNone(refused, REFUSED % refused)
+                self.assertEqual(results[0]["refused"], why, "scope: the repository was not refused")
+                out = io.StringIO()
+                sweep.print_sweep_report(results, False, out=out)
+                text = [ln.strip() for ln in out.getvalue().splitlines()]
+                lines = [ln for ln in text if "strays under .claude/worktrees" in ln]
+                self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
+                self.assertNotRegex(lines[0], r"\(kept\): 0",
+                                    "a refused repository was never scanned, yet the count is 0")
+                leftovers = [ln for ln in text if ln.startswith("leftover folders")]
+                self.assertEqual(len(leftovers), 1, "no single leftover folders line: %r" % out.getvalue())
+                self.assertRegex(leftovers[0], r"^leftover folders: unknown\b",
+                                 "a refused repository was never scanned, yet its leftover folders are counted")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
@@ -16005,6 +16018,13 @@ class OwnAgentLockTests(unittest.TestCase):
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable merge: %s" % decision["reason"])
             self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
             self.assertIn(sweep.NO_MERGED, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the idle read fails"):
+            with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the idle read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable idle time: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_IDLE, decision["reason"], "the line does not say which read failed")
 
 
 # ------------------------------------------------ leftover temp folders (janitor/sweep.py)
@@ -17352,6 +17372,79 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
     "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
     "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
 )
+class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
+    """A tree whose unpushed commits are archived already, and whose dirty state then is not: the kept line
+    still names the archive."""
+
+    def test_each_keep_of_the_dirty_archive_names_the_archive_already_made(self):
+        repo = self.repo("kept")
+        tree = self.tree(repo, "kept")
+        self.dirty(tree)
+        ref = "origin/archive/lane-kept"
+        real_git = sweep._git_ok
+
+        def no_commit(index):
+            """`_git_ok` whose INDEX-th `commit-tree` writes nothing."""
+            seen = []
+
+            def fake(path, args, *rest):
+                if "commit-tree" in args:
+                    seen.append(args)
+                    if len(seen) == index:
+                        return None
+                return real_git(path, args, *rest)
+            return fake
+
+        def run(patches, plan="archive", archive_ref=ref):
+            decision = {"path": tree, "action": "reap", "reason": "removable", "dirty_plan": plan,
+                        "force_dirty": True, "archive_branch": "lane-kept-dirty"}
+            if archive_ref:
+                decision["archive_ref"] = archive_ref
+            with contextlib.ExitStack() as stack:
+                for name, fake in patches.items():
+                    stack.enter_context(mock.patch.object(sweep, name, fake))
+                self.assertFalse(sweep.archive_dirty_tree(repo, tree, decision), "scope: the tree may be removed")
+            self.assertEqual(decision["action"], "keep", decision["reason"])
+            return decision["reason"]
+
+        def answers(value):
+            return lambda *_args, **_kwargs: value
+
+        blind = ("unreadable", "the stub read could not be read")
+        rows = (
+            ("the dirty read", {"_dirty_reads": answers(None)}, "archive"),
+            ("the stopped-work read", {"_stopped_work": answers(None)}, "archive"),
+            ("changed after the judge", {}, "none"),
+            ("stopped work", {"_stopped_work": answers(("a rebase is in progress", []))}, "archive"),
+            ("the merge read", {"_merge_keep": answers(blind)}, "archive"),
+            ("the merge keep", {"_merge_keep": answers(("keep", "stub merge keep"))}, "archive"),
+            ("the secret read", {"_leaks": answers(blind)}, "archive"),
+            ("a secret", {"_leaks": answers(("keep", "stub secret"))}, "archive"),
+            ("the dirty state", {"_state_tree": answers(None)}, "archive"),
+            ("HEAD moved", {"_head_of": answers("0" * 40)}, "archive"),
+            ("the built-tree read", {"_tree_leaks": answers(blind)}, "archive"),
+            ("a secret in a built tree", {"_tree_leaks": answers(("keep", "stub tree secret"))}, "archive"),
+            ("the archive commit", {"_git_ok": no_commit(1)}, "archive"),
+            ("the push", {"_push_archive": answers((None, "stub push failed"))}, "archive"),
+        )
+        for label, patches, plan in rows:
+            with self.subTest(keep=label):
+                reason = run(patches, plan)
+                self.assertRegex(reason, r"^(dirty|unreadable-subject): ")
+                self.assertTrue(reason.endswith("; the archive stays at " + ref),
+                                "the kept line does not end with the archive: %r" % reason)
+        with self.subTest(control="no archive was made"):
+            self.assertNotIn("the archive stays", run({"_push_archive": answers((None, "stub push failed"))},
+                                                      archive_ref=None))
+        with self.subTest(keep="the staged commit"):
+            require(run_vcs(tree, "add", "f.txt").returncode == 0, "add of f.txt failed")
+            write(os.path.join(tree, "f.txt"), "edited again\n")
+            reason = run({"_git_ok": no_commit(1)})
+            self.assertIn("could not write the archive commit", reason)
+            self.assertTrue(reason.endswith("; the archive stays at " + ref),
+                            "the kept line does not end with the archive: %r" % reason)
+
+
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
