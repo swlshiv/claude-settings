@@ -1238,6 +1238,44 @@ def unread_mode(argv):
     if woke_text is not None and woke is None:  # an unreadable wake is never read as "no wake"
         print("unknown: meta woke is not an ISO time (%s)" % woke_text)
         return 2
+    unknown = []
+    reader, files, page_repo = None, None, None
+    try:
+        reader = step_reader()
+        folder = reader.step_folder()
+    except ValueError as err:
+        folder = None
+        unknown.append("unknown: %s" % err)
+    if folder:
+        from question_form import _page_repo  # the one reader of a checkout's origin, as --items uses it
+        files = {}
+        try:
+            files = {slug: (value, error) for slug, value, error in listed_step_files(folder)}
+        except ValueError as err:
+            unknown.append("unknown: %s" % err)
+        page_repo = _page_repo(folder)
+    lines, notify, undelivered, unchecked = judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown)
+    # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
+    for r in entries(items):
+        item = data(r)
+        if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
+            lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
+    lines += notify + undelivered
+    out = lines + unknown
+    print("\n".join(out) if out else "unread: clean")
+    if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
+        print("note: %s is unset, so no step lane was checked" % reader.STEP_FOLDER_ENV)
+    return 2 if unknown else 1 if lines else 0
+
+
+def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown):
+    """What is left to pass on, for docs in memory: the one judge of --unread and of the store writer (store_write.pass_on).
+    `items`, `answers` and `receipts` are lists of {"id", "data"}. `woke` is the parsed time of `woke_text`, or None.
+    `files` is {step id: (parsed value, error text)}, or None when no step folder can be read. `page_repo` is the repo of
+    those steps. -> (the answer-unread and answer-needs-reply lines, the notify-step-lane lines, the answer-undelivered
+    lines, the homes whose step lane went unchecked). Each thing that cannot be read adds an `unknown:` line to `unknown`."""
+    entries = lambda rows: [r for r in rows if isinstance(r, dict)]
+    data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     item_data = {}
     for r in entries(items):
         item_data.setdefault(r.get("id"), data(r))
@@ -1245,30 +1283,17 @@ def unread_mode(argv):
     for r in entries(receipts):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
         receipt_docs.setdefault(r.get("id"), []).append(data(r))
-    lines, notify, undelivered, unknown = [], [], [], []
-    reader, folder, files, page_repo = None, None, {}, None
-    try:
-        reader = step_reader()
-        folder = reader.step_folder()
-    except ValueError as err:
-        unknown.append("unknown: %s" % err)
-    if folder:
-        from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
-        try:
-            files = {slug: (value, error) for slug, value, error in listed_step_files(folder)}
-        except ValueError as err:
-            unknown.append("unknown: %s" % err)
-        page_repo = _page_repo(folder)
-
+    lines, notify, undelivered = [], [], []
     unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
 
     def lanes_of(item):
-        """The (step, lane) pairs of the item's home. None with the folder unset, or for another repo's item, whose step is on that roadmap."""
-        if not folder:
+        """The (step, lane) pairs of the item's home. None with no step folder, or for another repo's item, whose step is on that roadmap."""
+        if files is None:
             # With no folder a step cannot be looked up, so any one-word name counts as one; `decision <slug>` and prose do not.
             if any(name and not any(c.isspace() for c in name) for name in home_step_names(item.get("home"))):
                 unchecked.append(item.get("home"))
             return []
+        from question_form import off_page_repo  # the one repo compare, as --items uses it; here, so no step folder needs no hooks/
         if off_page_repo(item.get("repo"), page_repo):
             return []
         return home_lanes(item.get("home"), files, unknown)
@@ -1314,11 +1339,6 @@ def unread_mode(argv):
                     "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > asked_at(data(r)))):
                 lines.append("answer-needs-reply %s (item %s, owner %s, answered %s)" % (
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"]))
-    # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
-    for r in entries(items):
-        item = data(r)
-        if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
-            lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
     # A closed item's answer has left answers/, so it is read from `lastAnswer`. An unreadable `at` is judged as new, as home_judged does.
     cutoff = parse_utc(DELIVERY_CUTOFF)
     for r in entries(items):
@@ -1331,12 +1351,7 @@ def unread_mode(argv):
             continue
         undelivered += ["answer-undelivered %s (item %s, step %s, lane %s)" % (r.get("id"), item.get("n", "?"), step, lane)
                         for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(r.get("id"), []), lane, at)]
-    lines += notify + undelivered
-    out = lines + unknown
-    print("\n".join(out) if out else "unread: clean")
-    if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
-        print("note: %s is unset, so no step lane was checked" % reader.STEP_FOLDER_ENV)
-    return 2 if unknown else 1 if lines else 0
+    return lines, notify, undelivered, unchecked
 
 
 def routed_answer(item, at):
