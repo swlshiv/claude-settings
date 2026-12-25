@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-24T21:11:18-06:00",
+  "updatedAt": "2026-12-24T22:04:17-06:00",
   "id": "translator-lane-findings-dec24",
   "title": "Seven findings from the tool-name translator lane: file as debts or drop",
   "why": "The lane sent them at 21:10 CST Dec 24; none is filed and none blocks its pull request 5790.",
   "source": "mail a1131eff9ca1 from cloud/session_01MVD32PFDLizHuLiSTg3ykA.",
-  "note": "1 a green ready run does not show the merge queue will pass (guard shards, janitor and mutation suites run in the queue only; 5790 dropped on run 51711796759). 2 no push check waits for a running cheap-lints. 3 no model row for agent type web-fetch. 4 possible false alarm of fg-bash-while-bg on short edits naming test files. 5 page-call-unlisted (5790): written_docs ignores the slug, a one-field db_str_replace clears a document, an app-written user record ends the window. 6 decision guard-remedy-not-to-owner overstates db_write. 7 debt desktop-self-archive-refused looks ready to retire."
+  "note": "1 a green ready run does not show the merge queue will pass (guard shards, janitor and mutation suites run in the queue only; 5790 dropped on run 51711796759). 2 no push check waits for a running cheap-lints. 3 no model row for agent type web-fetch. 4 possible false alarm of fg-bash-while-bg on short edits naming test files. 5 page-call-unlisted (5790): written_docs ignores the slug, a one-field db_str_replace clears a document, an app-written user record ends the window. 6 decision guard-remedy-not-to-owner overstates db_write. 7 debt desktop-self-archive-refused looks ready to retire. 8 (22:03) the pick guard does not count a question sent by bin/mail send (lint/report_guard.py send_targets); recorded as a false alarm of pick; card 1393 option a can close it."
 }
