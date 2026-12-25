@@ -124,10 +124,10 @@ TARGETS = {
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
     # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
-    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
-    ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no page.html and allows a field the page does not draw.
+    ("question-form: the copy is not told its install folder, so its waiting-page checks read no page.html",
      '    question_form.use_hooks_home(_HERE)',
-     '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+     '    pass', "guard", "port question: a copy install finds the page's own field list and refuses a field outside it"),
     # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
     # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
     ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",

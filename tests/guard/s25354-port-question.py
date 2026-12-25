@@ -183,6 +183,12 @@ add("port question: a copy install with lint/ beside it denies a batch with toda
     tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch", guard=QF_COPY_GUARD,
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": pq_item()}])
+# The page call check loads lint/_transcript.py first, which puts lint/ on the path, so the case above passes even when
+# question_form.py is not told its install folder. page.html has no such second route, so this case needs that folder.
+add("port question: a copy install finds the page's own field list and refuses a field outside it", "deny",
+    "item-field-rendered", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
+    guard=QF_COPY_GUARD, writes=[{"op": "set", "collection": "items", "doc_id": "suspense-cards",
+                                  "data": dict(PQ_GOOD, zzUnrenderedField="x")}])
 add("port question: a copy install with lint/ beside it allows a plain call (control)", "allow",
     cwd=NOGIT, guard=QF_COPY_GUARD, command="ls")
 # A module that a copy install loads from hooks/guard.d/<id>/ finds the install's lint/ from there (decision
