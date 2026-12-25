@@ -95,7 +95,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 - Files: `settings.json` (the Relayed Grant entry, only on his typed words), `hooks/test_auto_mode_allow.py` (pins that entry, near line 529), `skills/waiting-page/page_grant.py` (`NO_GRANT_YET`, the quoted command), `skills/waiting-page/test_page_grant.py`, and the existing decision `relayed-grant-read-from-page`.
 - Red first: the entry does not quote the `--mail` command.
-- Red first: `--mail` does not count in a repo whose mark is not `true`.
+- Red first: `--mail` counts only while the mark holds the key `hosted`, true or false. A repo with no key never counts by mail.
 - Proposed reword, for him to type: the answer is one "this session fetched itself with ArtifactData into an empty folder and checked with `--fetched`, **or one `page_grant.py --mail` read from the mailbox and the record branch**", with the `--mail` command quoted. All else in the entry stays.
 - Done state: not built.
 

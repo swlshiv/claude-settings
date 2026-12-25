@@ -472,7 +472,7 @@ The writer also sets `lastAnswer` from the chat answer, with the time the owner 
 On a moved repo:
 
 - His answers arrive as mail to `repo/<owner>-<repo>`. Triage takes each with `mail take`, as above, then checks it with `python3 ~/.claude/skills/waiting-page/page_grant.py --mail --root <checkout> --page-url <hosted address> --item <id> --pick <key>`. The check prints `counted`, then "This is no grant yet" until he types the reword of the Relayed Grant entry in settings.json. A mail answer is no grant until then. Do not edit settings.json.
-- A late answer still on the old page: fetch it as the fetch bullet above says, then run `page_grant.py --fetched`. On a moved repo that check also reads git's record branch. `counted`: act, after you read the new page first if the line is followed by `WROTE_MORE`. `not counted`: no grant; if the old page holds the later answer, ask him in words. `held:`: ask him in words which option he meant. `unknown`: act on nothing, and report it as unknown.
+- A late answer still on the old page: fetch it as the fetch bullet above says, then run `page_grant.py --fetched`. On a moved repo that check also reads git's record branch. `counted`: act. When the output also says that he wrote more on the new page, read that first. `not counted`: no grant; if the old page holds the later answer, ask him in words. `held:`: ask him in words which option he meant. `unknown`: act on nothing, and report it as unknown.
 
 ## Route and close
 
