@@ -8,13 +8,16 @@ to the origin/main already fetched and makes no network call (decision stale-ins
 The checkout moves only when all of these hold: it is on a branch; that branch, its upstream and origin/<branch> have no
 commit that origin/main lacks (the two remote reads use the refs of the last fetch); it has no uncommitted or untracked file, no merge, am, rebase, cherry-pick or revert is in progress, it is no agent's worktree,
 no other live session stands in it, and the session's process runs no agent, background
-command, Monitor or Workflow, those launched before a `/clear` included. The move is
+command, Monitor or Workflow, those launched before a `/clear` included. A checkout whose files show nothing to move (a detached
+HEAD, no origin/main, a branch that is at origin/main or ahead of it on top of it, or a layout the files do not give)
+is left with no git start. The move is
 `git merge --ff-only --no-overwrite-ignore`, so an ignored file in the way stops it. A read that cannot answer holds the
 checkout. A move prints one "moved X to Y, N commits" line. At a start, a checkout that could move but is held says why.
 
 Cost: no timer, no file written but git's own, no long-lived process. At a start: one python start, and local git reads; no
-fetch of its own. At an owner prompt: no process start of its own, local git reads, and no network call. A checkout
-that is behind and otherwise free also reads each transcript the session's process wrote. Each git call stops on a hang
+fetch of its own. At an owner prompt: no network call, and no git start where the files
+show nothing to move; else one git read for a branch that cannot move, and more local git reads for one that is behind.
+A checkout that is behind and otherwise free also reads each transcript the session's process wrote. Each git call stops on a hang
 (decision hang-stop).
 """
 import json
@@ -153,8 +156,10 @@ def forward(payload, prompt):
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
         return None
-    top = _git(cwd, "rev-parse", "--show-toplevel")
-    if not top or _git(top, "symbolic-ref", "-q", "HEAD") is None:  # no checkout, or a detached HEAD
+    # Files first: most prompts have nothing to move, and those start no git.
+    top = _checkout_of(cwd)
+    tips = None if top is None else git_reads.tips_from_files(top, REF)
+    if tips is None or git_reads.loose_descends(top, *tips):
         return None
     session_id, transcript = payload.get("session_id"), payload.get("transcript_path")
     counts = _git(top, "rev-list", "--left-right", "--count", "HEAD..." + REF)

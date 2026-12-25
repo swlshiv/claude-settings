@@ -16,7 +16,7 @@ Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own c
 
 ## Cost
 
-No timer, no long-lived process, no file written but git's own. A start runs a python process and reads local git. An owner prompt reads local git only. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
+No timer, no long-lived process, no file written but git's own. A start runs a python process and reads local git. An owner prompt starts no git where the files show nothing to move, and reads local git only otherwise. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
 
 ## Known gaps
 
