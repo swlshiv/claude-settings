@@ -1503,6 +1503,8 @@ body.sheet-open { overflow: hidden; }
 .keybox label { font-size: 14px; font-weight: 600; }
 /* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
 .keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+/* The result line stays in the tree to be read out, and takes no room until it has words. */
+.keybox #keyWhy:empty { margin-top: -4px; }
 .keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
 .keybox input:focus-visible { border-color: var(--acc); }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
@@ -1516,7 +1518,8 @@ body.sheet-open { overflow: hidden; }
 @media (min-width: 961px) { .keybox { max-width: calc(240px + 28px + 50rem); } }
 @media (max-width: 960px) { .keybox { max-width: 50rem; margin-inline: auto; } }
 @container (min-width: 640px) {
-  html:not(.nokey) .keybox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 16px; align-items: center; }
+  /* Top-aligned, so a result line under the field grows the box downward and moves nothing. */
+  html:not(.nokey) .keybox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 16px; align-items: start; }
   html:not(.nokey) .keybox .kclose { position: static; }
   html:not(.nokey) .keybox h2 { padding-inline-end: 0; }
 }
@@ -1539,10 +1542,11 @@ body.sheet-open { overflow: hidden; }
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
 <section class="in keywrap" id="keyWrap" aria-labelledby="keyTitle" hidden><form class="keybox" id="keyForm" novalidate>
   <div class="kwords"><h2 id="keyTitle"></h2>
-    <p id="keyWhy" role="status"></p>
+    <p id="keyIntro" role="status"></p>
     <ol id="keySteps" hidden><li>In Safari, open Share and choose <b>Add to Home Screen</b>.</li><li>Open the page from its new icon and paste the key there.</li></ol></div>
   <div class="kfield"><label for="keyInput" id="keyLabel">Device key</label>
-    <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div></div>
+    <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyIntro keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div>
+    <p id="keyWhy" role="status"></p></div>
   <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
 </form></section>
 <p class="sr" id="keySays" role="status"></p>
@@ -1627,7 +1631,7 @@ body.sheet-open { overflow: hidden; }
 const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
 // The hosted page's device key. `refused` is the bar's words while the server refuses the stored key, "" while it does not.
 const KEY_NAME = "waiting.key", heldKey = () => localStorage.getItem(KEY_NAME) || "";
-const keyState = { open: false, msg: "", busy: false, refused: "", saved: false, back: 0 };
+const keyState = { open: false, intro: "first", msg: "", busy: false, refused: "", saved: false, back: 0 };
 const KEY_FIRST = "Paste a new key first.";
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
@@ -5917,10 +5921,10 @@ function keyHeard(status, key) {
   if (!key || key !== heldKey()) return;
   if (status === 401) {
     keyState.refused = keyState.refused || "Key refused"; // a Send or an Undo then says what it did
-    if (!state.loaded && !keyState.open) { keyState.open = true; keyState.msg = "atload"; } // nothing is on screen yet, so nothing moves
+    if (!state.loaded && !keyState.open) { keyState.open = true; keyState.intro = "atload"; keyState.msg = ""; } // nothing is on screen yet, so nothing moves
   } else if ((status === 200 || status === 304) && (keyState.refused || (keyState.open && !state.loaded))) {
     // With nothing loaded the form is the whole page, and the stored key now reads: another tab may have saved it.
-    if (!state.loaded || keyState.msg === "atload") { keyState.open = false; $("keyInput").value = ""; }
+    if (!state.loaded || (keyState.intro === "atload" && !keyState.msg)) { keyState.open = false; $("keyInput").value = ""; }
     keyGood();
   } else return;
   setTimeout(paintKey); // after the caller has acted on the reply, so a Send's own words are the ones drawn
@@ -5933,26 +5937,29 @@ function keyGood() {
   if (askState.line && askState.line.code === "401") askState.line = null;
   renderAsks();
 }
-// Each state's words under the form's title, with true where they report a fault.
-const keyWords = () => ({
+// The words above the field say why the form opened (keyState.intro, true where they report a fault) and stay while it is open. What a press of
+// Save key brings (keyState.msg) stands under the field, so the field and Save key keep their place.
+const keyIntros = () => ({
   first: [false, "It loads your questions and sends your answers. You paste it once on this device."],
   again: [false, "The old key was refused. Your picks and typed words are still here."],
   atload: [true, "The key on this device was refused." + (Object.keys(state.draft).length ? " Your picks and typed words are still here." : "")],
-  refused: [true, "That key was refused, so it was not saved. Check it, then paste it again."],
-  unreached: [true, "Could not reach the page, so the key is not checked and not saved. Press Save key to try again."],
 });
+const KEY_RESULTS = {
+  refused: "That key was refused, so it was not saved. Check it, then paste it again.",
+  unreached: "Could not reach the page, so the key is not checked and not saved. Press Save key to try again.",
+};
 function paintKey() {
-  const all = keyWords(), [bad, words] = all[keyState.msg] || all.first;
+  const [bad, words] = keyIntros()[keyState.intro];
   // False only in an iOS Safari tab: a home-screen app says true, and every other browser has no such value.
-  const steps = keyState.msg === "first" && navigator.standalone === false;
-  const input = $("keyInput"), why = $("keyWhy"), save = $("keySave");
+  const steps = keyState.intro === "first" && navigator.standalone === false;
+  const input = $("keyInput"), intro = $("keyIntro"), why = $("keyWhy"), save = $("keySave");
   $("keyTitle").textContent = steps ? "Add this page to your Home Screen first" : heldKey() ? "Paste a new key" : "Paste this device's key";
+  if (intro.textContent !== words) intro.textContent = words; // a live region: rewritten only when its words change
+  intro.className = bad ? "kbad" : ""; intro.hidden = steps; $("keySteps").hidden = !steps;
   // A check says so, so a second refusal in the same words is still a change to read out.
-  const says = keyState.busy ? "Checking the key." : words;
-  // Its one line is shorter than most states' words, so the old height is held and the field and Save key stay put.
-  why.style.minHeight = keyState.busy ? why.offsetHeight + "px" : "";
-  if (why.textContent !== says) why.textContent = says; // a live region: rewritten only when its words change
-  why.className = bad && !keyState.busy ? "kbad" : ""; why.hidden = steps; $("keySteps").hidden = !steps;
+  const says = keyState.busy ? "Checking the key." : KEY_RESULTS[keyState.msg] || "";
+  if (why.textContent !== says) why.textContent = says;
+  why.className = keyState.msg && !keyState.busy ? "kbad" : "";
   $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
   save.classList.toggle("alt", steps); // the steps are the way in, so Save key steps back to an outline
   input.setAttribute("aria-invalid", String(keyState.msg === "refused")); // no answer is not the key's fault
@@ -5973,7 +5980,7 @@ function paintKey() {
   syncReplyForms();
 }
 function openKeyForm() {
-  if (!keyState.open) { keyState.back = scrollY; keyState.msg = "again"; $("keyInput").value = ""; }
+  if (!keyState.open) { keyState.back = scrollY; keyState.intro = "again"; keyState.msg = ""; $("keyInput").value = ""; }
   if (!$("askSheet").hidden) closeSheet(); // his words stay in it
   keyState.open = true; paintKey();
   scrollTo(0, 0); $("keyInput").focus({ preventScroll: true }); // inside his press, so iOS opens the keyboard
@@ -6371,7 +6378,7 @@ function hostDb(addr) {
 }
 
 render(); renderAsks();
-if (hostConfig() && !heldKey()) { keyState.open = true; keyState.msg = "first"; paintKey(); }
+if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
 (async () => {
   let db = null;
   const host = hostConfig();
