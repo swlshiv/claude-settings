@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-24T19:47:16-06:00",
+  "id": "new-replies-clear-on-later-reply",
+  "title": "The page drops a new-reply notice once the owner has replied or answered after it",
+  "why": "Owner ask ask-my2bxs3hk4, 19:46 CST Dec 24: items in New replies can be dismissed if he has replied or answered that question after the reply came in; today those notices stay.",
+  "source": "asks/ask-my2bxs3hk4 on the waiting page.",
+  "note": "Build on skills/waiting-page/page.html."
+}
