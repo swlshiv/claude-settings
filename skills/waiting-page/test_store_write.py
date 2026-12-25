@@ -69,6 +69,8 @@ import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
 import page_check  # noqa: E402  the one home of the picture check and its hung code
 import question_form  # noqa: E402  the one home of a page block's read
+import ruled_store  # noqa: E402  the one home of the step folder's path
+import stale_pages  # noqa: E402  the one home of the judge of what to pass on
 import store_proof_test as SP  # noqa: E402  the printed lines' contract (hooks/store_proof_test.py)
 import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
@@ -133,7 +135,8 @@ class StoreCase(unittest.TestCase):
         self.seeder = os.path.join(self.base, "seeder")
         os.makedirs(self.base)
         drop = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_LANE_SESSION_ID", "GH_REPO",
-                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "HOOK_API_KEY")
+                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "HOOK_API_KEY",
+                ruled_store.STEP_FOLDER_ENV)
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(CLAUDE_CODE_SESSION_ID=ME, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                         GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@localhost", GIT_COMMITTER_NAME="t",
@@ -151,6 +154,8 @@ class StoreCase(unittest.TestCase):
         for path, data in self.seed().items():
             self.put(self.seeder, "waiting/%s.json" % path, export_page.canonical(data))
         self.put(self.seeder, "KEEP", "outside waiting\n")
+        for path, text in self.beside().items():
+            self.put(self.seeder, path, text)
         self.commit(self.seeder, "seed")
         self.git(self.seeder, "push", "-q", "origin", STORE, "%s:%s" % (STORE, LIVE))
         self.git(self.base, "clone", "-q", self.bare.replace(os.sep, "/"), self.clone)  # repo_slug splits on / only
@@ -162,6 +167,10 @@ class StoreCase(unittest.TestCase):
 
     def seed(self):
         return seed_docs()
+
+    def beside(self):
+        """{path: text} of the files the store branch holds outside waiting/."""
+        return {}
 
     def stub_model(self):
         """A `claude` on PATH that records each prompt and answers as answer_model says, and this case's config folder."""
@@ -625,6 +634,102 @@ class MailSide(StoreCase):
         self.assertEqual(self.mailbox.tip(), mail_at, "a refused capture moved the mail ref")
         self.assertOpen(mid, addr)
         return said
+
+
+LANE = "cloud/session_L"
+GIVEN = "2026-12-10T00:00:00.000Z"  # after stale_pages.DELIVERY_CUTOFF, so a send of it can be recorded
+JUDGED = ("notify-step-lane ", "answer-undelivered ", "answer-needs-reply ")
+
+
+def homed(n, step="s-lane", **changes):
+    return item(n, home="step " + step, owner="shiv", **changes)
+
+
+def closing(n):
+    """The writes that close item `n` on an answer."""
+    return [write("update", "items/item-%04d" % n, {"status": "closed", "lastAnswer": answer(n, GIVEN, done=True)})]
+
+
+def judged(done):
+    return [line for line in (done.stdout + done.stderr).splitlines() if line.startswith(JUDGED)]
+
+
+class PassOn(MailSide):
+    """After a push, the writer is told what to pass on, for the docs the write touched alone."""
+
+    def seed(self):
+        docs = super().seed()
+        for n in (4, 6):
+            docs["items/item-%04d" % n] = homed(n)
+        # item-0005 already owes a send and a reply; no case below touches it
+        docs["items/item-0005"] = homed(5, status="closed", lastAnswer=answer(5, GIVEN, done=True))
+        docs["answers/item-0005"] = answer(5, GIVEN, note="and why?", choice="none", commentOnly=True)
+        docs["items/item-0007"] = homed(7, step="s-bad")
+        return docs
+
+    def beside(self):
+        return {ruled_store.STEP_DIR + "s-lane.json": json.dumps({"id": "s-lane", "status": "open", "lane": LANE}),
+                ruled_store.STEP_DIR + "s-bad.json": "{ not json"}
+
+    def test_a_close_with_no_recorded_send_prints_answer_undelivered_for_its_doc_alone(self):
+        first = self.store(closing(4))
+        new = self.assertWrote(first)
+        self.assertEqual(judged(first), ["answer-undelivered item-0004 (item 4, step s-lane, lane %s)" % LANE],
+                         "the close did not name the lane that has no send, for its doc alone")
+        sent = write("set", "receipts/item-0006", {"delivered": [{"addr": LANE, "at": "2026-12-10T00:01:00.000Z"}]})
+        second = self.store([*closing(6), sent], tip=new)
+        self.assertWrote(second, parent=new)
+        self.assertEqual(judged(second), [], "a close with a recorded send printed a line")
+
+    def test_a_captured_answer_prints_the_lane_to_tell_and_the_reply_owed(self):
+        body = answer(4, GIVEN, note="why this one?", choice="none", label="comment", commentOnly=True)
+        done = self.take(self.mail("ans-pass", "answer", body, re="item-0004"))
+        self.assertTaken(done, "ans-pass")
+        self.assertEqual(sorted(judged(done)), ["answer-needs-reply item-0004 (item 4, owner shiv, answered %s)" % GIVEN,
+                                                "notify-step-lane %s (item 4, item-0004, step s-lane)" % LANE],
+                         "the capture did not print what to pass on for its answer alone")
+
+    def test_a_step_file_that_cannot_be_read_prints_unknown_and_the_write_stands(self):
+        done = self.store(closing(7))
+        self.assertWrote(done)
+        said = (done.stdout + done.stderr).splitlines()
+        self.assertTrue([line for line in said if line.startswith("unknown: ") and "s-bad" in line],
+                        "an unreadable step file printed no unknown line: %r" % said)
+
+    def test_a_judge_that_fails_prints_unknown_and_the_write_stands(self):
+        payload = os.path.join(self.base, "writes.json")
+        with open(payload, "w", encoding="utf-8") as handle:
+            json.dump({"writes": closing(4)}, handle)
+        out, here = io.StringIO(), os.getcwd()
+        os.chdir(self.clone)
+        try:
+            with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(out), \
+                    mock.patch.object(stale_pages, "home_lanes", side_effect=RuntimeError("judge broke")) as broke:
+                code = store_write.main(["--branch", STORE, "--tip", self.start, "--writes", payload])
+        finally:
+            os.chdir(here)
+        said = out.getvalue()
+        self.assertEqual(code, 0, "the write failed: " + said)
+        self.assertNotEqual(self.tip(), self.start, "the write did not land: " + said)
+        self.assertTrue([line for line in said.splitlines() if line.startswith("unknown:")],
+                        "a failed judge printed no unknown line (home_lanes called: %s): %r" % (broke.called, said))
+
+
+class PassOnNoSteps(MailSide):
+    """A store commit that holds no step folder."""
+
+    def seed(self):
+        docs = super().seed()
+        docs["items/item-0004"] = homed(4)
+        return docs
+
+    def test_a_store_with_no_steps_says_no_step_lane_was_checked(self):
+        done = self.store(closing(4))
+        self.assertWrote(done)
+        said = (done.stdout + done.stderr).splitlines()
+        self.assertTrue([line for line in said if line.startswith("note: ") and "no step lane was checked" in line],
+                        "nothing says the step lanes went unchecked: %r" % said)
 
 
 class Capture(MailSide):

@@ -127,6 +127,7 @@ IDENTITY = {"GIT_AUTHOR_NAME": "Mail Test", "GIT_AUTHOR_EMAIL": "mail-test@examp
 OTHER_IDENTITY = {"GIT_AUTHOR_NAME": "Mail Other", "GIT_AUTHOR_EMAIL": "mail-other@example.invalid",
                   "GIT_COMMITTER_NAME": "Mail Other", "GIT_COMMITTER_EMAIL": "mail-other@example.invalid"}
 UNKNOWN = "mail unknown: "
+CLOCK = 1_800_000_000  # the synthetic now of the cases that judge a message's age
 # The git calls that reach the mailbox remote, and the seconds one remote read takes on the slow PC, where
 # git --version takes 3.5 s and ls-remote 6-10 s. Starts(slow_remote=SLOW_REMOTE) times out a shorter bound at once.
 REMOTE_SUBCOMMANDS = ("ls-remote", "fetch", "push")
@@ -301,10 +302,11 @@ class Store:
             return git(self.path, ["cat-file", "blob", "%s:%s" % (self.tip(), path)], self.env, binary=True)
         return git(self.path, ["show", "%s:%s" % (self.tip(), path)], self.env)
 
-    def seed(self, addr, mid, kind, sender, body, re_id="-", eol="\n", body_eol=None):
+    def seed(self, addr, mid, kind, sender, body, re_id="-", eol="\n", body_eol=None, when=None):
         """Land one message on the mail ref with fixture plumbing, so a send bug cannot mask a read or take case.
         eol ends the header lines and the blank line after them; body_eol ends the body (default: eol). The text is
-        written as bytes, so text-mode stdin on Windows does not turn each LF into CRLF."""
+        written as bytes, so text-mode stdin on Windows does not turn each LF into CRLF. `when`, in
+        epoch seconds, is the commit time that the message's age is counted from."""
         body_eol = eol if body_eol is None else body_eol
         text = ("Msg %s from %s to %s kind %s re %s try 1%sReply-to: %s%s%s%s%s"
                 % (mid, sender, addr, kind, re_id, eol, sender, eol, eol, body, body_eol))
@@ -325,7 +327,8 @@ class Store:
         commit_args = ["commit-tree", tree, "-m", "seed %s" % mid]
         if tip is not None:
             commit_args += ["-p", tip]
-        commit = git(self.path, commit_args, self.env).strip()
+        dated = self.env if when is None else dict(self.env, GIT_COMMITTER_DATE="%d +0000" % when)
+        commit = git(self.path, commit_args, dated).strip()
         update = ["update-ref", REFUSED, commit] + ([tip] if tip is not None else [])
         git(self.path, update, self.env)
 
@@ -557,6 +560,16 @@ def turn(machine, session_id=None):
 
 def listed_with(lines, mid):
     return [line for line in lines if mid in line]
+
+
+def at_clock(now):
+    """The turn start reads `now`, in epoch seconds, as the time."""
+    return mock.patch("time.time", return_value=now)
+
+
+def page_lines(lines):
+    """The lines that tell of late page mail: they name the lease a session takes to handle it."""
+    return [line for line in lines if "lease/triage" in line]
 
 
 def cli_module():
@@ -848,16 +861,17 @@ class Offline(MailCase):
 class Cost(MailCase):
     def test_unchanged_mailbox_starts_one_git_process_and_writes_no_file(self):
         store = self.store()
-        store.seed("cloud/sess-b", "0a1b2c3d4e53", "request", "cloud/sess-a", "Body marker: cost\n")
-        receiver = self.machine("b", store, session="sess-b")
-        with Starts() as moved:
+        store.seed("cloud/sess-b", "0a1b2c3d4e53", "request", "cloud/sess-a", "Body marker: cost\n", when=CLOCK - 60)
+        store.seed(REPO_PAGE, "0a1b2c3d4e55", "answer", "page/phone", "Body marker: cost-page\n", when=CLOCK - 45 * 60)
+        receiver = self.machine("b", store, session="sess-b", origin=ORIGIN)
+        with Starts() as moved, at_clock(CLOCK):
             lines = turn(receiver)
         self.assertEqual(len(listed_with(lines, "0a1b2c3d4e53")), 1,
                          "control: the moved turn does not list the open message: %r" % lines)
         self.assertLessEqual(len(moved.git_starts()), 4,
                              "a moved turn started %d git processes, at most 4 allowed" % len(moved.git_starts()))
         before = snapshot(self.case)
-        with Starts() as unchanged:
+        with Starts() as unchanged, at_clock(CLOCK):
             lines = turn(receiver)
         after = snapshot(self.case)
         self.assertEqual(len(listed_with(lines, "0a1b2c3d4e53")), 1,
@@ -871,6 +885,8 @@ class Cost(MailCase):
         changed = sorted(path for path in before if path in after and before[path] != after[path])
         self.assertEqual([added, removed, changed], [[], [], []],
                          "an unchanged turn wrote files: added %r, removed %r, changed %r" % (added, removed, changed))
+        self.assertEqual(len(page_lines(lines)), 1,
+                         "the unchanged turn does not say that page mail has waited too long: %r" % lines)
 
 
 class NotSent(MailCase):
@@ -1149,6 +1165,47 @@ class PageMailNotOwn(MailCase):
                          "control: the cloud session does not list its own mail: %r" % lines)
         self.assertEqual(listed_with(lines, "0a1b2c3d4e64"), [],
                          "a cloud session with no --also lists repo page mail: %r" % lines)
+
+
+class PageMailOverdue(MailCase):
+    """A turn start says once that page mail to this repo has waited past the limit, and prints none of it."""
+
+    def seed_at(self, store, mid, minutes, addr=REPO_PAGE, sender="page/phone"):
+        store.seed(addr, mid, "answer", sender, "Body marker: %s\n" % mid, when=CLOCK - minutes * 60)
+
+    def test_old_page_mail_gives_one_line_with_count_and_oldest_age(self):
+        store = self.store()
+        box = self.machine("c", store, session="cse_C", origin=ORIGIN)
+        self.seed_at(store, "0a1b2c3d4e81", 45)
+        self.seed_at(store, "0a1b2c3d4e82", 31)
+        self.seed_at(store, "0a1b2c3d4e83", 29)  # fresh
+        self.seed_at(store, "0a1b2c3d4e84", 90, addr="repo/other-gadgets")  # another repo's
+        self.seed_at(store, "0a1b2c3d4e85", 90, sender="pc/box/acme-widgets")  # not from the page
+        with at_clock(CLOCK - 20 * 60):  # the oldest is 25 minutes old: nothing is late yet
+            early = turn(box)
+        self.assertEqual(early, [], "fresh page mail printed a line: %r" % early)
+        with at_clock(CLOCK):  # the same mailbox, later
+            lines = turn(box)
+        self.assertEqual(len(page_lines(lines)), 1,
+                         "late page mail did not give one line that names lease/triage: %r" % lines)
+        self.assertEqual(lines, page_lines(lines), "a line besides the page mail line was printed: %r" % lines)
+        said = lines[0]
+        self.assertRegex(said, r"\b2\b", "the line does not count the two late messages alone: %r" % said)
+        self.assertRegex(said, r"\b45m\b", "the line does not give the oldest age: %r" % said)
+        self.assertNotIn("Body marker", said, "the line prints the answer's text")
+        self.assertNotIn("0a1b2c3d4e8", said, "the line names a message to act on: %r" % said)
+        self.assertIn("page-mail-overdue-seconds", [row["id"] for row in limits.rows()],
+                      "the limit is not a row of hooks/limits.json")
+        self.assertEqual(limits.limit("page-mail-overdue-seconds"), 30 * 60, "the limit is not 30 minutes")
+
+    def test_page_mail_whose_age_cannot_be_read_is_unknown_and_never_fresh(self):
+        store = self.store()
+        box = self.machine("c", store, session="cse_C", origin=ORIGIN)
+        self.seed_at(store, "0a1b2c3d4e86", 1)
+        with Starts(expire=("log",)), at_clock(CLOCK):
+            lines = turn(box)
+        self.assertEqual(len(page_lines(lines)), 1, "page mail with no readable age read as fresh: %r" % lines)
+        self.assertIn("unknown", lines[0], "the line does not say the age is unknown")
 
 
 # The four mail bound rows of hooks/limits.json, in the order a moved turn start runs its git calls (hooks/mail.py).
