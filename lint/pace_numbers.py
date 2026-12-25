@@ -232,7 +232,8 @@ def edge_text(moment, zone):
     return datetime.fromtimestamp(moment, zone).isoformat(timespec="seconds")
 
 
-def main(argv):
+def main(argv, out=None):
+    """Print the reader's lines to `out`, or to stdout when it is None. A caller that reads them passes its own stream."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--transcript", required=True)
     ap.add_argument("--between", nargs=2, metavar=("START", "END"), required=True)
@@ -245,22 +246,22 @@ def main(argv):
     try:
         records = _transcript.read_transcript(args.transcript)
     except OSError as err:
-        print("unknown: cannot read the transcript (%s)" % err.strerror)
+        print("unknown: cannot read the transcript (%s)" % err.strerror, file=out)
         return 0
     except UnicodeDecodeError:
-        print("unknown: the transcript is not valid UTF-8")
+        print("unknown: the transcript is not valid UTF-8", file=out)
         return 0
     if not records:
-        print("unknown: the transcript holds no record")
+        print("unknown: the transcript holds no record", file=out)
         return 0
     if not any(begin <= (record_time(r) or float("-inf")) <= finish for r in records):
-        print("unknown: the transcript holds no record in the window")
+        print("unknown: the transcript holds no record in the window", file=out)
         return 0
     # Only the part of the window inside the transcript's span can be judged idle; the rest is reported, not counted.
     cover_from, cover_to = covered_span(records)
     lo, hi = max(begin, cover_from), min(finish, cover_to)
     if lo >= hi:
-        print("unknown: the window has no minute inside the transcript's span")
+        print("unknown: the window has no minute inside the transcript's span", file=out)
         return 0
     notes = []
     if cover_from - begin >= 60:
@@ -272,14 +273,14 @@ def main(argv):
     try:
         workflow = workflow_spans(args.transcript)
     except OSError as err:
-        print("unknown: cannot read a Workflow agent's transcript (%s)" % err.strerror)
+        print("unknown: cannot read a Workflow agent's transcript (%s)" % err.strerror, file=out)
         return 0
     except UnicodeDecodeError:
-        print("unknown: a Workflow agent's transcript is not valid UTF-8")
+        print("unknown: a Workflow agent's transcript is not valid UTF-8", file=out)
         return 0
     agents, most, still, idle = numbers(records, lo, hi, workflow)
-    print("agents run: %d, most at once: %d%s" % (agents, most, " (%d still running)" % still if still else ""))
-    print("minutes with no agent running: %d%s" % (idle, "".join(" (%s)" % n for n in notes)))
+    print("agents run: %d, most at once: %d%s" % (agents, most, " (%d still running)" % still if still else ""), file=out)
+    print("minutes with no agent running: %d%s" % (idle, "".join(" (%s)" % n for n in notes)), file=out)
     return 0
 
 
