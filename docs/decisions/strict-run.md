@@ -81,7 +81,7 @@ His words set four conditions for a named exception:
 - Two refuters have looked at the server's setup, the tests that run and how often they run.
 - Both agree that the exception is needed.
 
-A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. Two refuters read degen after its split and its map, and both hold that these two files need the exception (degen's record `shared-server-files`, at degen commit c0f58818f, section "Exceptions, files still over half"). So the row stands. `server/media.py` is not in the row: it waits for the owner's word (waiting-page card 1395).
+A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. Two refuters read degen after its split and its map, and both hold that these two files need the exception (degen's record `shared-server-files`, at degen commit c0f58818f, section "Exceptions, files still over half"). So the row stands. `server/media.py` is not in the row: it waits for the owner's grant (waiting-page card 1395).
 
 The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. A missing file reads as an empty list.
 
