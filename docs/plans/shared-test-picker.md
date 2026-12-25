@@ -10,7 +10,7 @@ Step `test-map-design` (the shared test map). It replaces the draft plan of pull
 
 A picker takes one changed file and prints the tests that can catch a mistake in it. degen, home, ios-adblock and mailaudit each keep their own, and so do q_max, banchi, joyous and tile_windows. One shared picker gives fewer missed tests and one program to maintain. It saves no CI time in the children today: only the mutation report and `pick_check.py` read a child's pick. A draft run and a child's lane lint keep to the edited tests.
 
-Measured, 2026-12-24, before lane 3 landed (unmeasured since): each picker ran on its repo's planted defects (`.github/known-defects.json`). In 3 of 19, all in ios-adblock, the pick left out the suite that catches the defect. Nothing went red.
+Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/known-defects.json`). In 3 of 19, all in ios-adblock, the pick left out the suite that catches the defect. Nothing went red. Since lane 3, `pick_check.py` finds no such miss in ios-adblock (measured by the lane's builder at 05cc0e8e43).
 
 ## The parts
 
@@ -23,8 +23,8 @@ Measured, 2026-12-24, before lane 3 landed (unmeasured since): each picker ran o
 ## The lanes, in order
 
 1. The `all:` line in the mutation tool. **Landed:** main, PR 5823 (merge b1446cc540).
-2. The catcher check in `pick_check.py`, with its half of the `all:` line. It starts from `lane/test-pick-fair`. **In review:** claude-settings PR 5855 (branch `lane/pick-catcher-names`), not on main.
-3. Two `reads:` lines in ios-adblock, so its three misses are gone. **Landed:** ios-adblock main, `reads:` lines from #215, #218 and #221.
+2. The catcher check in `pick_check.py`, with its half of the `all:` line. It starts from `lane/test-pick-fair`. **Landed:** claude-settings pull request 5855.
+3. Two `reads:` lines in ios-adblock, so its three misses are gone. **Landed:** ios-adblock pull request 220 (merge 616dd880c3).
 4. The shared picker, with ios-adblock as its first user. Then an ios-adblock pull request deletes its own picker and the CI step that tests it, and moves its cases to the shared table.
 5. Home, then mailaudit, the same way. mailaudit's `test/tests-for-real.json` goes with its picker, and its rule for `app.test.mjs` stays as a profile key.
 6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
