@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-25T06:42:00-06:00",
+ "updatedAt": "2026-12-25T06:48:00-06:00",
  "id": "after-merge-unbacked-prose-dec24",
  "title": "Uncited lines the after-merge wording check flagged in three records",
  "why": "Claims with no cite read as fact. No behaviour is wrong.",
  "source": "Title lane mail 37f9873fd4a5 (22:08 CST Dec 24); after-merge logs of PRs 5796 and 5816.",
- "note": "PR 5815: docs/decisions/session-title-status.md lines 69, 77, 140, 142. PR 5816: docs/debts/repointed-merged-cases.md lines 3, 7, 9, 11. PR 5796: docs/notes/README.md:20 says the 32-character refusal covers any note file; the code refuses only an added one. PR 5798: docs/decisions/pr-ledger.md lines 67, 76. PR 5807: docs/debts/notes.md line 1297 (kept-answer claim; its Until date has passed). PR 5799: CLAUDE.md:37, docs/debts/notes.md lines 379, 526, 564, docs/decisions/owner-override.md lines 146, 148, 150 (24 more lines past the call cap were not judged). PR 5830: mods/plain-diff/README.md lines 13-17. PR 5808: 12 unbacked lines in docs/decisions/fast-forward-clean-start.md."
+ "note": "PR 5815: docs/decisions/session-title-status.md lines 69, 77, 140, 142. PR 5816: docs/debts/repointed-merged-cases.md lines 3, 7, 9, 11. PR 5796: docs/notes/README.md:20 says the 32-character refusal covers any note file; the code refuses only an added one. PR 5798: docs/decisions/pr-ledger.md lines 67, 76. PR 5807: docs/debts/notes.md line 1297 (kept-answer claim; its Until date has passed). PR 5799: CLAUDE.md:37, docs/debts/notes.md lines 379, 526, 564, docs/decisions/owner-override.md lines 146, 148, 150 (24 more lines past the call cap were not judged). PR 5830: mods/plain-diff/README.md lines 13-17. PR 5808: 12 unbacked lines in docs/decisions/fast-forward-clean-start.md. PR 5878: 5 unbacked lines, 17 not judged."
 }
