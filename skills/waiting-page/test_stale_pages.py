@@ -5801,5 +5801,146 @@ class LintlessInstall(FolderCase):
                          "a copy with no lint/ and the step folder unset printed other than the full install: " + lintless.stdout + lintless.stderr)
 
 
+# --store <waiting folder>: the store of a page that moved to the hosted page, on the record branch. Bare docs at
+# <collection>/<doc id>.json, no .complete marker. One run prints the lines of --items, --answers, --unread and --parked.
+STORE_WAKE_AFTER = "2026-11-05T13:10:00Z"  # a meta/page `woke` later than the answer of the woke case
+
+
+def store_data():
+    """({collection: {doc id: data}}, the meta/page data) of one store that makes every kind of line."""
+    def item(n, **extra):
+        return dict({"n": n, "kind": "decision", "status": "open", "title": "A question", "home": "step plain-step",
+                     "added": HOME_ADDED, "owner": "triage"}, **extra)
+
+    items = {
+        "wait-pr": item(1, kind="task", waits=WAITS),
+        "on-lane": item(2, lane=LANE, lastAnswer={"choice": "a", "note": "", "at": ANSWERED}),
+        "kept": item(3, status="closed"),
+        "moot": item(4, home="step done-step"),
+        "no-home": item(5, home=""),
+        "asks": item(6),
+        "needs-lane": item(7, holdsLane=True),
+        "tell-lane": item(8, home="step live-lane"),
+        "undelivered": item(9, status="closed", home="step live-lane", lastAnswer={"choice": "a", "note": "", "at": LATE}),
+        "highest": item(41, status="closed"),
+    }
+    answers = {
+        "kept": {"item": "kept", "n": 3, "choice": "a", "at": EARLY, "note": ""},
+        "asks": {"item": "asks", "n": 6, "choice": "none", "at": EARLY, "note": "why?"},
+        "tell-lane": {"item": "tell-lane", "n": 8, "choice": "a", "at": LATE, "note": ""},
+        "park.sync-step": {"parked": True, "id": "sync-step", "act": "unpark", "note": "Wait.", "at": EARLY},
+    }
+    meta = {"writer": "triage", "parked": [
+        {"id": "asks", "ref": "A line whose item is open", "note": "n", "at": EARLY},
+        {"id": "gone-line", "ref": "A line whose step is done", "note": "n", "at": EARLY, "step": "done-step"},
+        {"id": "old-line", "ref": "A line with no date", "note": "n"},
+    ]}
+    return {"items": items, "answers": answers, "receipts": {}}, meta
+
+
+class StoreRun(FolderCase):
+    """The --store mode. The list-file modes on the same data are the oracle for its words."""
+    FOLDER = "waiting"
+    run_script = Stale.run_script
+    gh_env = Stale.gh_env
+    executable = Stale.executable
+    gh_calls = Stale.gh_calls
+
+    def put(self, collection, doc_id, text):
+        write_text(os.path.join(self.folder, collection, doc_id + ".json"), text)
+
+    def write_waiting(self, docs, meta=None):
+        for collection, entries in docs.items():
+            for doc_id, data in entries.items():
+                self.put(collection, doc_id, json.dumps(data))
+        if meta is not None:
+            self.put("meta", "page", json.dumps(meta))
+
+    def store_run(self, env=None, folder=None):
+        r = self.run_script("--store", folder or self.folder, home=self.tmp.name, extra_env=env)
+        self.assertNotIn("waiting pages:", r.stdout, "the --store mode did not run: the batch mode ran: " + r.stdout + r.stderr)
+        return r
+
+    def findings(self, text):
+        return [line for line in output_lines(text) if not line.endswith(": clean") and not line.startswith("note: ")]
+
+    def next_lines(self, out):
+        return [line for line in output_lines(out) if re.search(r"(?i)\bnext\b", line)]
+
+    def test_one_store_run_prints_the_lines_of_the_list_forms(self):
+        docs, meta = store_data()
+        self.write_waiting(docs, meta)
+        steps = self.steps_checkout(ON_PAGE_ORIGIN, {"plain-step": found_step("open"), "done-step": found_step("done"),
+                                                     "live-lane": lane_step(LANE_B)})
+        env, gh = self.gh_env({PR_ARGV: PR_MERGED})
+        env[FOUND_ENV] = steps
+        lists = os.path.join(self.tmp.name, "lists")
+        for name, rows in docs.items():
+            write_text(os.path.join(lists, name + ".json"), json.dumps([{"id": k, "data": v} for k, v in rows.items()]))
+        write_text(os.path.join(lists, "meta.json"), json.dumps(meta))
+        page = write_text(os.path.join(self.tmp.name, "current.html"), NULLED_PAGE)
+        items = self.docs_folder(docs["items"], "items")
+        answers = self.docs_folder(docs["answers"], "answers")
+        old = []
+        for skip, args in ((1, ("--page", page, "--main", TEMPLATE, "--items", items, "--answers", answers)),
+                           (0, ("--unread", lists)), (0, ("--parked", lists))):
+            r = self.run_script(*args, home=self.tmp.name, extra_env=env)
+            old += self.findings(r.stdout)[skip:]
+        for prefix in ("wait:", "kept-answer:", "found-false:", "home-not-step", "answer-unread", "answer-needs-reply",
+                       "lane-missing", "notify-step-lane", "answer-undelivered", "parked-open", "parked-swallowed",
+                       "parked-undated", "park-answer-old"):
+            self.assertTrue(any(line.startswith(prefix) for line in old), "scope: the list forms print no %s line: %s" % (prefix, old))
+        os.remove(os.path.join(gh, "calls.txt"))
+        r = self.store_run(env)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        number = self.next_lines(r.stdout)
+        self.assertEqual(len(number), 1, "want one next-number line: " + r.stdout + r.stderr)
+        self.assertRegex(number[0], r"(?<!\d)42(?!\d)", "the next number is not one above the highest n")
+        self.assertCountEqual([line for line in self.findings(r.stdout) if line != number[0]], old,
+                              "the store run's lines differ from the list forms' lines")
+        self.assertEqual(self.gh_calls(gh), [PR_ARGV], "the run reached gh for more than the wait")
+
+    def test_a_missing_collection_folder_is_empty_and_no_marker_is_needed(self):
+        self.write_waiting({"items": {"only": {"n": 7, "kind": "task", "status": "closed", "title": "t"}}})
+        r = self.store_run()
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        self.assertEqual([line for line in output_lines(r.stdout) if "unknown" in line], [], "a missing folder reads unknown")
+        self.assertRegex(" ".join(self.next_lines(r.stdout)), r"(?<!\d)8(?!\d)", "no next number 8: " + r.stdout + r.stderr)
+        with mock.patch.dict(os.environ):
+            os.environ.pop(FOUND_ENV, None)
+            _code, _out, starts, error = self.run_main("--store", self.folder)
+        self.assertEqual((starts, error), ([], ""), "a store run with no wait and no step folder started a process")
+
+    def test_a_woke_in_meta_page_hides_no_answer(self):
+        docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},
+                "answers": {"q": {"item": "q", "n": 3, "choice": "a", "at": EARLY, "note": ""}}}
+        for woke in (STORE_WAKE_AFTER, "not a time"):
+            with self.subTest(woke=woke):
+                self.clear_store()
+                self.write_waiting(docs, {"writer": "triage", "woke": woke})
+                r = self.store_run()
+                self.assertIn(unread_line("q", 3, "triage", EARLY, woke=None), output_lines(r.stdout),
+                              "the woke in the store hid or changed the answer's line: " + r.stdout + r.stderr)
+                self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+
+    def test_a_store_that_cannot_be_read_is_unknown_and_exits_2(self):
+        good = {"items": {"q": {"n": 3, "kind": "decision", "status": "closed"}}}
+        for collection in ("items", "answers", "receipts", "meta", "a file for a folder", "no store folder"):
+            with self.subTest(bad=collection):
+                self.clear_store()
+                folder = self.folder
+                if collection == "a file for a folder":
+                    write_text(os.path.join(self.folder, "items"), "not a folder")
+                elif collection == "no store folder":
+                    folder = os.path.join(self.tmp.name, "absent")
+                else:
+                    self.write_waiting(good)
+                    self.put(collection, "page" if collection == "meta" else "bad", "{not json")
+                r = self.store_run(folder=folder)
+                self.assert_unknown(r.returncode, r.stdout)
+                self.assertEqual([line for line in output_lines(r.stdout) if line.endswith(": clean")], [],
+                                 "an unread store reads clean: " + r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
