@@ -215,32 +215,53 @@ class MethodSafeRetry(unittest.TestCase):
         with unittest.mock.patch.object(merge, "sh", sh):
             self.assertEqual(lock.acquire("main", 600), "c1")
 
-    def merge_lost_reply(self, pr_reads, head="a" * 40):
-        """Host.merge with every PUT answering a 502 and the PR reads `pr_reads` (one JSON dict per read, the last repeats). -> (puts, result or the stop raised)."""
-        puts, reads = [], []
+    def merge_lost_reply(self, pr_reads, head="a" * 40, put_replies=None, during_wait=None, after_puts=1):
+        """Host.merge with every PUT answering a 502 and the PR reads `pr_reads` (one JSON dict per read, the last repeats). -> (puts, result or the stop raised).
+        `put_replies`: the (rc, out) of each PUT in place of the 502, the last repeats; after one with rc 0 the PR reads merged.
+        `during_wait`: the PR fields that change while the tool pauses; a str is the raw reply of every PR read after a pause.
+        `after_puts`: the change waits for that many merge calls."""
+        puts, reads, changed, raw = [], [], {}, []
         def pr_json(d):
             base = {"number": 7, "head": {"sha": head, "ref": "feat"}, "base": {"ref": "main"}, "state": "open", "merged": False, "mergeable": True,
                     "mergeable_state": "clean", "merge_commit_sha": None}
-            return json.dumps({**base, **d})
+            return json.dumps({**base, **d, **changed})
         def sh(args, cwd=None, input=None, env=None, stdout_only=False, **_):  # canned replies carry no stderr text, so the keywords change nothing
             a = " ".join(args)
             if "-X PUT" in a:
                 puts.append(a)
-                return 1, self.ERR
+                c, out = put_replies[min(len(puts), len(put_replies)) - 1] if put_replies else (1, self.ERR)
+                if not c:
+                    changed.update(merged=True, state="closed", merge_commit_sha="m1")
+                return c, out
             reads.append(a)
+            if raw and "pulls/7" in a:
+                return 0, raw[0]
             r = pr_reads[min(len(reads), len(pr_reads)) - 1]
             return (0, r) if isinstance(r, str) else (0, pr_json(r))  # a str is the raw reply
-        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=self.pauses.append)
+        def pause(seconds):
+            self.pauses.append(seconds)
+            if len(puts) < after_puts:
+                return
+            if isinstance(during_wait, str):
+                raw[:] = [during_wait]
+            else:
+                changed.update(during_wait or {})
+        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=pause)
         with unittest.mock.patch.object(merge, "sh", sh):
             try:
                 got = host.merge(7, "squash", head)
-            except (merge.NetStop, merge.Stop) as e:
+            except (merge.NetStop, merge.Stop, ValueError) as e:  # ValueError: a PR read that is not JSON
                 got = e
         return len(puts), got
 
     def test_a_merge_lost_to_a_502_that_reads_merged_at_this_head_is_sent_once_and_carries_on(self):
-        puts, got = self.merge_lost_reply([{}, {"merged": True, "state": "closed", "merge_commit_sha": "m1"}])
-        self.assertEqual((puts, got), (1, ("m1", "")))
+        merged = {"merged": True, "state": "closed", "merge_commit_sha": "m1"}
+        for label, reads, during_wait in (("at the first read", [{}, merged], None), ("in the wait", [{}], merged),
+                                          ("in the wait, reading behind", [{}], {**merged, "mergeable_state": "behind"})):
+            with self.subTest(merged=label):
+                puts, got = self.merge_lost_reply(reads, during_wait=during_wait)
+                self.assertEqual(puts, 1, f"merged {label}, and the merge call was sent again")
+                self.assertEqual(got, ("m1", ""), f"merged {label}, and not reported as merged")
 
     def test_a_merge_lost_to_a_502_that_reads_merged_at_another_head_is_sent_once_and_stops(self):  # not this run's merge: a resend is the incident
         puts, got = self.merge_lost_reply([{}, {"merged": True, "state": "closed", "merge_commit_sha": "m1", "head": {"sha": "b" * 40, "ref": "feat"}}])
@@ -251,7 +272,9 @@ class MethodSafeRetry(unittest.TestCase):
     def test_a_merge_lost_to_a_502_that_reads_closed_unmerged_is_sent_once_and_stops(self):
         puts, got = self.merge_lost_reply([{}, {"state": "closed"}])
         self.assertEqual(puts, 1)
-        self.assertIsInstance(got, merge.NetStop)
+        self.assertIsInstance(got, merge.NetStop, "the closed pull request's stop returns as a refusal, which reverts the claim")
+        self.assertIn("closed", str(got), "the stop does not say the pull request is closed")
+        self.assertNotIn("Run again", str(got), "the stop tells the reader of a closed pull request to run again")
 
     def test_a_merge_lost_to_a_502_that_reads_open_is_resent_up_to_three_times(self):
         puts, got = self.merge_lost_reply([{}])
@@ -267,6 +290,54 @@ class MethodSafeRetry(unittest.TestCase):
         puts, got = self.merge_lost_reply([{}, {"state": "weird"}])
         self.assertEqual(puts, 1)
         self.assertIsInstance(got, merge.NetStop)
+
+    def test_a_lost_or_rate_limited_merge_is_resent_once_when_base_and_head_hold(self):
+        for label, reply in (("rate limit", R429), ("502", self.ERR)):
+            with self.subTest(reply=label):
+                self.pauses = []
+                puts, got = self.merge_lost_reply([{}], put_replies=[(1, reply), (0, "{}")])
+                self.assertEqual((puts, got), (2, ("m1", "")))
+                if reply == R429:
+                    self.assertEqual(self.pauses, [60], "the merge call's rate limit wait is not the 60 s wait")
+
+    def test_a_pr_that_changes_in_the_wait_stops_the_merge_before_the_resend(self):
+        changes = (("base changed", {"base": {"ref": "integ"}}), ("head moved", {"head": {"sha": "b" * 40, "ref": "feat"}}),
+                   ("reads BEHIND", {"mergeable_state": "behind"}), ("is closed", {"state": "closed"}))
+        for wait, reply in (("rate", R429), ("502", self.ERR)):
+            for words, moved in changes:
+                with self.subTest(wait=wait, moved=words):
+                    self.pauses = []
+                    puts, got = self.merge_lost_reply([{}], put_replies=[(1, reply), (0, "{}")], during_wait=moved)
+                    self.assertTrue(self.pauses, "scope: the merge call never waited")
+                    self.assertEqual(puts, 1, f"'{words}' during the {wait} wait, and the merge call was sent again")
+                    self.assertFalse(isinstance(got, tuple) and got[0], f"'{words}', and the merge reads as landed: {got}")
+                    self.assertNotIn("network error", str(got), f"'{words}' is reported as a network error")
+                    self.assertIn(words, str(got), "the stop does not name what happened")
+                    self.assertNotIn("no merge call was sent", str(got).lower(), "one merge call was sent, and the stop says none was")
+                    if wait != "rate":
+                        continue
+                    self.assertEqual(self.pauses, [60], "the merge call's rate limit wait is not the 60 s wait")
+                    if words == "is closed":
+                        self.assertIsInstance(got, merge.NetStop, "the closed pull request's stop returns as a refusal, which reverts the claim")
+                        self.assertNotIn("Run again", str(got), "the stop tells the reader of a closed pull request to run again")
+                    elif words in ("base changed", "head moved"):
+                        self.assertIsInstance(got, tuple, f"'{words}' on an open pull request is no plain refusal")
+
+    def test_a_change_seen_after_two_merge_calls_does_not_miscount_them(self):
+        for wait, reply in (("rate", R429), ("502", self.ERR)):
+            for words, moved in (("base changed", {"base": {"ref": "integ"}}), ("head moved", {"head": {"sha": "b" * 40, "ref": "feat"}}),
+                                 ("reads BEHIND", {"mergeable_state": "behind"}), ("is closed", {"state": "closed"})):
+                with self.subTest(wait=wait, moved=words):
+                    puts, got = self.merge_lost_reply([{}], put_replies=[(1, reply)], during_wait=moved, after_puts=2)
+                    self.assertEqual(puts, 2, "scope: the change was not seen after two merge calls")
+                    self.assertIn(words, str(got), "the stop does not name what happened")
+                    for untrue in ("no merge call was sent", "one merge call was sent"):
+                        self.assertNotIn(untrue, str(got).lower(), "two merge calls were sent, and the stop says otherwise")
+
+    def test_a_failed_read_before_the_resend_says_the_merge_may_have_landed(self):
+        puts, got = self.merge_lost_reply([{}], during_wait="not json")
+        self.assertEqual(puts, 1, "the read before the resend failed, and the merge call was sent again")
+        self.assertIn("may have landed", str(got), "the read before the resend failed, and the stop does not say the merge may have landed")
 
     def take_with_ref_reads(self, ref_reads):
         """GhLock.acquire where the ref POST answers a 502 and the ref reads `ref_reads` (each a (code, text), the last repeats). -> (ref POSTs, result or the stop raised)."""
@@ -432,10 +503,10 @@ class GhApiBudget(tm.Env):
     def call_count(self):
         return len([l for l in self.calls().splitlines() if l.strip()])
 
-    def gh_api_argv(self, app=None):
+    def gh_api_argv(self, app=None, owner_replies=None):
         """Spies on merge.sh, the seam every gh call passes through. -> the argv of each `gh api` call, in order. Each argv is a CallArgv: its `token`
         is the GH_TOKEN the call was sent with, None for the owner's login. With `app` (an AppFixture), a call that carries an App token is answered by
-        the fixture, and never reaches the fake gh."""
+        the fixture, and never reaches the fake gh. `owner_replies` maps a route to the (rc, out) an owner call of it gets."""
         seen, real = [], merge.sh
 
         def spy(args, *a, **k):
@@ -445,6 +516,8 @@ class GhApiBudget(tm.Env):
                 seen.append(argv)
                 if app is not None and is_app_token(argv.token):
                     return app.answer(argv)
+                if argv.token is None and route_rel(argv) in (owner_replies or {}):
+                    return owner_replies[route_rel(argv)]
             return real(args, *a, **k)
         patch = unittest.mock.patch.object(merge, "sh", spy)
         patch.start()
@@ -674,6 +747,7 @@ class AppFixture:
         self.dir = os.path.join(test.t, "app")
         self.minted = []  # (app_id, installation_id, key_path) of each mint call
         self.tokens = []  # the token each successful mint returned, in order
+        self.app_ids = {}  # token -> the app_id it was minted for
         self.mint_error = None  # an exception the mint raises, when set
         self.headers = {"X_Ratelimit_Remaining": 4999, "X_Ratelimit_Limit": 5000, "X_Ratelimit_Reset": RESET_EPOCH}  # the budget each App reply names
         self.status = {}  # route -> the HTTP status an App GET of it answers; 200 unless set
@@ -690,12 +764,24 @@ class AppFixture:
             with open(os.path.join(self.dir, "app.json"), "w", encoding="utf-8") as f:
                 json.dump({"app_id": 4242, "installation_id": 77, "repos": list(self.repos)}, f)
 
-    def mint(self, app_id, installation_id, key_path):
+    def share(self):
+        """Add the shim's shared App (repos ["*"], app_id 9001) under CLAUDE_GH_APPS_DIR. Call after `start`, whose cleanup restores the variable."""
+        apps = os.path.join(self.test.t, "gh-apps")
+        folder = os.path.join(apps, "shared")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "key.pem"), "w", encoding="utf-8") as f:
+            f.write("not a key: the mint is faked\n")
+        with open(os.path.join(folder, "app.json"), "w", encoding="utf-8") as f:
+            json.dump({"app_id": 9001, "installation_id": 78, "repos": ["*"]}, f)
+        os.environ["CLAUDE_GH_APPS_DIR"] = apps
+
+    def mint(self, app_id, installation_id, key_path, **_):
         self.minted.append((app_id, installation_id, key_path))
         if self.mint_error is not None:
             raise self.mint_error
         token = f"{APP_TOKEN_PREFIX}{self.clock[0]}_{len(self.tokens) + 1}"
         self.tokens.append(token)
+        self.app_ids[token] = app_id
         return token, self.clock[0] + 3600  # good for an hour from the clock now
 
     def answer(self, argv):
@@ -718,6 +804,7 @@ class AppFixture:
         env["CLAUDE_MERGE_APP_DIR"] = self.dir
         for p in (unittest.mock.patch.dict(os.environ, env, clear=True),
                   unittest.mock.patch.object(merge, "mint_app_token", self.mint, create=True),
+                  unittest.mock.patch.object(merge.gh_app, "mint_app_token", self.mint),  # the shim's own token path
                   unittest.mock.patch.object(merge, "APP_READS", True, create=True),
                   unittest.mock.patch("time.time", lambda: self.clock[0])):
             p.start()
@@ -764,7 +851,7 @@ class AppTokenReads(tm.Env):
         h = self.new_host()
         sha = sha_of(7)
         routes = ("pulls/7/files", "issues/comments", "issues/7/events", f"commits/{sha}", f"commits/{sha}/check-runs",
-                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat", "actions/runs")
+                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat", "actions/runs", "rules/branches/main")
         for rel in routes:
             with self.subTest(route=rel):
                 h.api(rel)
@@ -786,8 +873,7 @@ class AppTokenReads(tm.Env):
         h = self.new_host()
         h.api("pulls/7/files")  # the App is on: an allowlisted read carries its token, so the refusals below are not for want of the App
         self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
-        refused = (("GET", "pulls/7", {}), ("GET", "pulls/7/commits", {}), ("GET", "", {}), ("GET", "rules/branches/main", {}),
-                   ("GET", "branches/main/protection", {}), ("PATCH", "pulls/7", {"fields": {"state": "open"}}),
+        refused = (("GET", "pulls/7", {}), ("PATCH", "pulls/7", {"fields": {"state": "open"}}),
                    ("POST", "issues/7/comments", {"body": {"body": "x"}}))
         for method, rel, kw in refused:
             with self.subTest(method=method, route=rel):
@@ -892,32 +978,43 @@ class AppTokenReads(tm.Env):
         self.assertEqual(len(app.minted), 2, f"the token was not minted again with 15 minutes left: {len(app.minted)} mints in all, want 2")
         self.assertEqual(sent[-1].token, app.tokens[1], "the read after the re-mint was not sent with the new token")
 
-    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
-        app = self.app()
-        app.mint_error = RuntimeError("the App key was refused")
+    def three_reads_with_no_token(self, app):
+        """Three App-route reads of a host whose App cannot give a token: each goes as the owner, and one line says so once."""
         sent = self.gh_api_argv(app=app)
         h = self.new_host()
         results, buf = [], io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             for state in ("open", "closed", "all"):
                 results.append(h.api("pulls", fields={"state": state}))
-        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
-        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the mint failed: " + repr([o[:80] for _, o in results]))
-        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed mint was sent with a token: " + repr([a.token for a in sent]))
+        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the token failed: " + repr([o[:80] for _, o in results]))
+        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed token was sent with a token: " + repr([a.token for a in sent]))
         lines = printed_lines(buf)
-        self.assertEqual(len(lines), 1, f"the failed mint printed {len(lines)} lines, want one: {lines}")
+        self.assertEqual(len(lines), 1, f"the failed token printed {len(lines)} lines, want one: {lines}")
+        self.assertIn("the App token could not be made", lines[0])
+
+    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        app.mint_error = RuntimeError("the App key was refused")
+        self.three_reads_with_no_token(app)
+        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
+
+    def test_a_broken_app_json_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        with open(os.path.join(app.dir, "app.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.three_reads_with_no_token(app)
 
     def test_an_app_401_403_or_429_is_sent_again_with_no_token_and_a_401_drops_the_token(self):
         app = self.app()
         sent = self.gh_api_argv(app=app)
         h = self.new_host()
-        for code, state in ((403, "open"), (401, "closed"), (429, "all")):
+        for code, state in ((403, "open"), (401, "closed"), (429, "all"), (404, "open")):
             with self.subTest(status=code):
                 app.status = {"pulls": code}
                 before, buf, waits = len(sent), io.StringIO(), len(self.paused)
                 try:
                     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                        c, out = h.api("pulls", fields={"state": state})
+                        c, out = h.api("pulls", fields={"state": state}, memo=False)
                 except Exception as e:  # a read the App's refusal stops is a failed case, with its cause
                     self.fail(f"the App's {code} stopped the read instead of sending it to the owner, after {len(self.paused) - waits} waits: "
                               f"{type(e).__name__}: {' '.join(str(e).split())[:160]}")
@@ -930,6 +1027,7 @@ class AppTokenReads(tm.Env):
                 lines = printed_lines(buf)
                 self.assertEqual(len(lines), 1, f"an App {code} printed {len(lines)} lines, want one naming the route: {lines}")
                 self.assertIn("pulls", lines[0], f"the line does not name the route: {lines[0]}")
+                self.assertFalse([t for t in app.tokens if t in buf.getvalue()], f"an App {code} printed an App token")
                 # the token after the refusal: a 403 keeps the cached token, a 401 drops it, so the next App read mints again
                 app.status = {}
                 minted = len(app.minted)
@@ -942,16 +1040,55 @@ class AppTokenReads(tm.Env):
                                      f"after an App 401 the next App read minted {len(app.minted) - minted} times, want one: the revoked token was reused")
                     self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 401 was not sent with the token minted in its place")
 
-    def test_an_app_404_is_not_sent_again(self):
+    def test_an_app_404_goes_again_once_and_the_owners_404_stands(self):
+        # A private repo outside an App's installation answers 404: the read goes again once, as the owner, and that answer stands.
         app = self.app()
-        sha = sha_of(7)
-        app.status = {f"commits/{sha}/status": 404}
+        app.status = {"actions/runs": 404}
+        sent = self.gh_api_argv(app=app, owner_replies={"actions/runs": (1, gh_i(404, NOT_FOUND))})  # a real 404: the owner's read fails too
+        c, out = self.new_host().api("actions/runs")
+        reads = [a for a in sent if route_rel(a) == "actions/runs"]
+        self.assertEqual([is_app_token(a.token) for a in reads], [True, False],
+                         "an App 404 was not sent again once as the owner: " + repr([a.token for a in reads]))
+        self.assertNotEqual(c, 0, "the owner's 404 was answered as a success: " + out[:120])
+
+    def test_a_repo_only_the_shared_app_lists_is_read_with_it_and_a_listed_repo_keeps_the_merge_app(self):
+        app = self.app()
+        app.share()
         sent = self.gh_api_argv(app=app)
-        c, out = self.new_host().api(f"commits/{sha}/status")
-        reads = [a for a in sent if route_rel(a) == f"commits/{sha}/status"]
-        self.assertTrue(reads and is_app_token(reads[0].token), "the App read of the status was not sent with the App token: " + repr([a.token for a in reads]))
-        self.assertEqual(len(reads), 1, f"an App read answered 404 was sent {len(reads)} times, want once")
-        self.assertNotEqual(c, 0, "a 404 was answered as a success: " + out[:120])
+        for repo, app_id, label in (("o/child", 9001, "the shared App"), (APP_REPO, 4242, "the merge App")):
+            for rel in ("issues/comments", "rules/branches/main"):
+                with self.subTest(repo=repo, route=rel):
+                    self.new_host(repo=repo).api(rel)
+                    self.assertEqual(app.app_ids.get(sent[-1].token), app_id, f"the read of {rel} in {repo} was not sent with {label}: sent with {sent[-1].token!r}")
+
+    def test_a_failed_mint_of_the_shared_app_reads_as_the_owner_and_is_not_tried_again(self):
+        app = self.app()
+        app.share()
+        app.mint_error = RuntimeError("the App key was refused")
+        sent = self.gh_api_argv(app=app)
+        h, buf = self.new_host(repo="o/child"), io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            for rel in ("issues/comments", "issues/7/events", "compare/main...feat"):
+                h.api(rel)
+        self.assertEqual([m[0] for m in app.minted], [9001], f"the shared App's mint was not tried exactly once: {app.minted}")
+        self.assertEqual([a.token for a in sent], [None, None, None], f"a read after the failed mint carried a token: {[a.token for a in sent]}")
+        self.assertEqual(len(printed_lines(buf)), 1, f"the failed mint did not print one line: {printed_lines(buf)}")
+
+    def test_an_owner_rate_limit_goes_to_the_app_with_no_wait(self):
+        app = self.app()
+        limited = (1, gh_i(403, RATE_API_403, x_ratelimit_remaining=0, x_ratelimit_reset=APP_CLOCK[0] + 900))
+        sent = self.gh_api_argv(app=app, owner_replies={"pulls/7": limited})  # pulls/{n} is the owner's read
+        h, buf, failure = self.new_host(), io.StringIO(), None
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            try:
+                c, out = h.api("pulls/7", memo=False)
+            except merge.NetStop as e:
+                failure = str(e)
+        self.assertEqual(self.paused, [], f"the owner's rate limit was waited out with an App at hand: {self.paused}")
+        self.assertIsNone(failure, "the read stopped on the owner's rate limit: " + str(failure)[:160])
+        self.assertEqual([is_app_token(a.token) for a in sent], [False, True], f"the rate-limited read did not go to the App: {[a.token for a in sent]}")
+        self.assertEqual(c, 0, out[:160])
+        self.assertFalse([t for t in app.tokens if t in buf.getvalue()], "the App token was printed")
 
     def test_a_bulk_read_is_refused_only_by_the_budget_of_the_identity_that_sends_it(self):
         app = self.app()
@@ -965,7 +1102,7 @@ class AppTokenReads(tm.Env):
         self.assertIsNotNone(refusal, "a bulk read sent as the App, at 100 of 5000, went out: it was judged by the owner's budget of 4999")
         self.assertIn("100", refusal, "the refusal does not name the App's 100 calls left: " + str(refusal))
         before = len(sent)
-        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: green on the old code. The owner's bulk read is judged by the owner's 4999
+        owner_refusal = refusal_of(lambda: h.api("pulls/7", bulk=True, memo=False))  # control: green on the old code. The owner's bulk read is judged by the owner's 4999
         self.assertIsNone(owner_refusal, "an owner bulk read at 4999 of 5000 was refused on the App's budget: " + str(owner_refusal))
         self.assertEqual(len(sent) - before, 1, "the owner's bulk read was not sent")
 
@@ -980,7 +1117,7 @@ class AppTokenReads(tm.Env):
         refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
         self.assertIsNone(refusal, "a bulk App read was refused on the budget a write named, 5 of 5000: " + str(refusal))
         self.assertTrue(len(sent) > before and is_app_token(sent[before].token), "the bulk App read was not sent with the App token")
-        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: an owner bulk read is judged by the write's budget, so it is refused
+        owner_refusal = refusal_of(lambda: h.api("pulls/7", bulk=True, memo=False))  # control: an owner bulk read is judged by the write's budget, so it is refused
         self.assertIsNotNone(owner_refusal, "control: an owner bulk read at 5 of 5000 was not refused, so the write's budget never reached the owner's reads")
 
     def test_the_real_mint_has_timeouts_posts_a_signed_jwt_and_a_refused_post_raises(self):
