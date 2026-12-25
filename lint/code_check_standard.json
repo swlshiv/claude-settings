@@ -86,6 +86,14 @@
       "lint": {"skip": "sqlfluff is excluded by owner ruling"},
       "format": {"skip": "sqlfluff is excluded by owner ruling"}
     },
+    "jinja": {
+      "extensions": [".j2"],
+      "shebangs": [],
+      "gold": {"typecheck": "none exists", "lint": "j2lint", "format": "none exists"},
+      "typecheck": {"skip": "no template linter adopted"},
+      "lint": {"skip": "no template linter adopted"},
+      "format": {"skip": "no template linter adopted"}
+    },
     "swift": {
       "extensions": [".swift"],
       "shebangs": [],
