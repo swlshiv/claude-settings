@@ -3,7 +3,8 @@
 
     python3 lint/shared_picker.py --profile <row> [--root <repo>] <path>...
 
-`--profile` names a row of REPLAY_PROFILES (hooks/mutate_guard.py). The root is the working folder when not given.
+`--profile` names a row of REPLAY_PROFILES (hooks/mutate_guard.py). The root is the working folder when not given, and
+a root that is no folder is a usage error.
 One path prints its suites, narrowest first, one repo path per line; none prints nothing. More than one path reads the
 repository once and prints `== <path>` before each answer. A run that cannot tell prints `all: <reason>` in place of a
 list. All of these exit 0. A `reads:` or `picks` entry that matches no tracked file exits 1 and names it.
@@ -15,7 +16,8 @@ shell). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is 
 What a suite names:
   JavaScript, TypeScript  each string literal that resolves to a tracked file: tried against the suite's folder, each
                           parent, then the root. A file that is not code is named only by a string that holds `/`, so a
-                          bare word is no name. Comments and template text name nothing (lint/shared_picker_js.mjs).
+                          bare word is no name. Comments and template text name nothing, but in JSX every quote pair on a
+                          line counts (lint/shared_picker_js.mjs). `./n.js` with no tracked n.js names n.ts or n.tsx.
   shell                   each `$root/<path>` that resolves to a tracked file, outside comments and heredoc bodies. A
                           code file is also run when a `node` line gives it: by that path, by a variable that holds it,
                           or by a relative path or `*` glob read from a `cd "$root/<dir>"` folder.
@@ -151,6 +153,8 @@ class Repo:
                 folder = posixpath.dirname(folder)
         patterns = [re.compile(part["tests"]) for part in parts]
         self.suites = sorted(name for name in self.files if any(pattern.search(name) for pattern in patterns))
+        if not self.suites:
+            raise CannotTell("no file matches the tests setting")
         for name in sorted(self.files):
             if LOOKS_LIKE_TEST.search(name) and not any(pattern.search(name) for pattern in patterns):
                 print("shared_picker: %s looks like a test, and no part of the profile matches it" % name,
@@ -165,8 +169,7 @@ class Repo:
         swift = [suite for suite in self.suites if suite.endswith(".swift") and "reads:" in read(root, suite)]
         code = []
         if js_suites or any(ran for _, ran in runs.values()):
-            code = sorted(name for name in self.files if CODE.search(name)
-                          and os.path.isfile(os.path.join(root, name)))
+            code = sorted(name for name in self.files if CODE.search(name))
         self.js = javascript(root, sorted(set(code) | set(swift)), js_suites)
         self.edge_cache = {}
 
@@ -202,6 +205,8 @@ class Repo:
         """The tracked file the string `spec` names from `folder`, or None."""
         if spec.startswith(("./", "../")):
             found = join(folder, spec)
+            if found not in self.files and found.endswith(".js"):  # TypeScript imports n.ts as n.js
+                found = next((found[:-2] + end for end in ("ts", "tsx") if found[:-2] + end in self.files), found)
             return found if found in self.files else None
         while True:
             found = join(folder, spec)
@@ -214,6 +219,8 @@ class Repo:
     def edges(self, name):
         """The code files one code file names."""
         if name not in self.edge_cache:
+            if self.js.get(name, {}).get("unreadable"):
+                raise CannotTell("%s cannot be read" % name)
             found = {self.resolve(posixpath.dirname(name), spec) for spec in self.js.get(name, {}).get("strings", [])
                      if CODE.search(spec)}
             self.edge_cache[name] = found - {None, name}
@@ -296,6 +303,8 @@ def main(argv=None):
     parser.add_argument("--root", default=".")
     parser.add_argument("paths", nargs="+", metavar="path")
     args = parser.parse_args(argv)
+    if not os.path.isdir(args.root):
+        parser.error("--root %s is no folder" % args.root)
     force_utf8_streams("replace")
     try:
         repo = Repo(args.root, mutate_guard.REPLAY_PROFILES[args.profile])

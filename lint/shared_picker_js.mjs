@@ -1,13 +1,14 @@
 // Reads JavaScript and TypeScript for lint/shared_picker.py. Stdin: {"root", "files", "checked"}. Stdout: one JSON object,
 // {file: {strings, reads, broken}}. `strings` are the string literals outside comments, regex literals and template
 // text. `reads` are the entries of the `// reads:` comments alone on their line. `broken` is set for a `checked` .js,
-// .mjs or .cjs file that does not parse.
+// .mjs or .cjs file that does not parse, and `unreadable` for a file that cannot be read.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { blankComments, blankCommentsAndStrings } from '../skills/plain-english-map/scripts/lib/source-text.mjs';
 
-// The blanked form keeps each quote and offset, and no quote survives inside a comment, string or template.
+// The blanked form keeps each quote and offset, and no quote survives inside a comment, string or template. JSX text is
+// kept as written.
 function strings(src, file, out) {
   const blank = blankCommentsAndStrings(src, file);
   for (let i = 0; i < blank.length; i++) {
@@ -76,10 +77,16 @@ const { root, files, checked } = JSON.parse(readFileSync(0, 'utf8'));
 const toCheck = new Set(checked);
 const out = {};
 for (const file of files) {
-  let src = '';
-  try { src = readFileSync(join(root, file), 'utf8'); } catch { /* an unreadable file names nothing */ }
+  let src;
+  try { src = readFileSync(join(root, file), 'utf8'); } catch {
+    out[file] = { strings: [], reads: [], unreadable: true };
+    continue;
+  }
+  const found = file.endsWith('.swift') ? [] : strings(src, file, []);
+  // A quote in JSX text looks like a string opener, so every quote pair on a line counts too: wider, never narrower.
+  if (/\.[jt]sx$/.test(file)) for (const match of blankComments(src, file).matchAll(/(?=(["'`])(.*?)\1)/g)) found.push(match[2]);
   out[file] = {
-    strings: file.endsWith('.swift') ? [] : strings(src, file, []),
+    strings: found,
     reads: declared(src, file),
     broken: toCheck.has(file) && /\.[mc]?js$/.test(file) && !parses(src, file),
   };
