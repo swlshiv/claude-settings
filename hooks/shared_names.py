@@ -379,6 +379,37 @@ COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
+# The page database call family (decision page-call-one-form). The methods that only read, and the ones that write.
+PAGE_DB_READS = ("get", "list", "query", "profiles", "rules_get", "usage", "whoami")
+PAGE_DB_WRITES = ("write", "write_files", "str_replace", "delete")
+# The page tools settings.json lists by exact name; a test holds the matchers equal to it.
+PAGE_HOOK_TOOLS = (DATA_TOOL,) + tuple(CLAUDE_ARTIFACTS_DB + verb for verb in PAGE_DB_WRITES)
+
+
+def _page_db_parts(name: object) -> Optional[tuple[str, str]]:
+    """(server, method) of an `mcp__<server>__db_<method>` tool name, else None."""
+    if not isinstance(name, str) or not name.startswith("mcp__"):
+        return None
+    server, _, tail = name[len("mcp__"):].rpartition("__")
+    method = tail[len("db_"):] if tail.startswith("db_") else ""
+    return (server, method) if server and method else None
+
+
+def page_db_method(name: object) -> Optional[str]:
+    """The method of an `mcp__<server>__db_<method>` tool name, else None."""
+    parts = _page_db_parts(name)
+    return parts[1] if parts else None
+
+
+def is_page_call(name: object, tool_input: object) -> bool:
+    """True for a page database call: the desktop's ArtifactData, or a db_ method of any MCP server whose input has a
+    string `slug`, or whose server is claude-artifacts. The slug decides, so another server's db_write is none."""
+    if name in (DATA_TOOL, "mcp__" + DATA_TOOL):
+        return True
+    parts = _page_db_parts(name)
+    if not parts:
+        return False
+    return parts[0] == "claude-artifacts" or (isinstance(tool_input, dict) and isinstance(tool_input.get("slug"), str))
 
 # The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
 # lint/_transcript.py store_writes, share it.

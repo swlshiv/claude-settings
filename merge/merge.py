@@ -60,7 +60,7 @@
                           After a failed fix verifier that followed a pass past the first round, it offers only a new pull request, whose review starts over.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
                           its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left, or a fix verifier that failed after a pass short of the last round, stale or not), fix verifier,
-                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
+                          fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
                           is a PR whose base branch is the head branch of open PR #N) and its live CI (not read for a ready PR with no record); then the PRs with no
@@ -293,8 +293,8 @@ local base branch, afterMerge and the branch delete. GitHub half (`Host`): requi
 the minute read and the merge with its head guard. Every read is a `gh api` REST call but the merge queue's
 (`Host.queue_order`, GraphQL): a Claude Code cloud session answers GraphQL with HTTP 403 (route graphql-gh-api-cloud), so the queue reads as unknown there.
 A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond `api -X GET -f` is needed.
-Where the App folder (CLAUDE_MERGE_APP_DIR, else ~/.config/claude-merge-app) holds key.pem and app.json, the allowlisted GETs of a listed repo go with a
-GitHub App installation token, on the App's budget (app_token; decision gh-api-budget). Every other `Host.api` call goes with the owner's login.
+Where an App covers the repo (the merge App in CLAUDE_MERGE_APP_DIR, else one of the gh shim's Apps), the allowlisted GETs go with a GitHub App
+installation token, on the App's budget (app_token; decision gh-api-budget). Every write and GraphQL call goes with the owner's login.
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
@@ -1619,7 +1619,8 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     lines: the FAIL or unknown lines ci-job printed, or one line saying what was read instead; on a pass, the names of the CI steps ci-job skipped (from its
     `skipped <step>: <why>` lines), so no pass hides a CI step that did not run. log: ci-job's log line, as a list of
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
-    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin); the draft step passes none and ignores them.
+    notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin), each `not run: ` line (a step CI
+    runs that the lint did not) and each `::warning` line of a shared action; the draft step passes none and ignores them.
     raw: a list the caller passes to receive every stdout line, for the pre-ready run's one verdict line per step (step_verdicts).
     head_sha: the head the branch holds, given to ci-job as CI_JOB_HEAD_SHA when the HEAD of `wt` is not that head (lane_lint's merge commit). With none, ci-job
     reads HEAD, and an inherited CI_JOB_HEAD_SHA is dropped, so it never names another tree's head.
@@ -1638,7 +1639,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     log = [l for l in lines if l.startswith("log=")][-1:]
     if c == 0:
         if notes is not None:
-            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l)
+            notes.extend(l.rstrip() for l in lines if PIN_NOTE_MARKER in l or l.startswith((UNRUN_PREFIX, "::warning")))
         return "pass", [l.split(None, 1)[1].split(": ", 1)[0] for l in lines if l.startswith("skipped") and len(l.split(None, 1)) > 1], log, False
     if c == 1:
         return "fail", [l.rstrip() for l in lines if l.startswith("FAIL")] or [f"(no FAIL line read; ci-job exit {c})"], log, False
@@ -1650,6 +1651,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
 
 CARRIED_STATE = "PASS (carried)"  # the state word of a suite step whose saved pass of an earlier head carried to this one (bin/ci-job CARRY_STATE)
 
+UNRUN_PREFIX = "not run: "  # the start of bin/ci-job's line for a step CI runs that --lint did not
 LINT_JOB = "checks"  # the one job `merge --lane-lint` runs through ci_job_run
 
 MUTATE_HEARTBEAT_SECONDS = 60  # gap between the running lines of one shard run; read at call time. A shard runs many minutes and its stdout is captured, so without them the lint is silent
@@ -2849,6 +2851,16 @@ TOUCHED_SELECTOR = _ll.TOUCHED_SELECTOR
 TOUCHED_RUNNERS = _ll.TOUCHED_RUNNERS
 TOUCHED_TAIL_LINES = _ll.TOUCHED_TAIL_LINES
 run_touched_tests = _ll.run_touched_tests
+SHARED_TOUCHED = _ll.SHARED_TOUCHED
+PROFILE_ACTION = _ll.PROFILE_ACTION
+UNRUN_SHOWN = _ll.UNRUN_SHOWN
+FIX_TAIL = _ll.FIX_TAIL
+NOT_PICKED = _ll.NOT_PICKED
+capped = _ll.capped
+pass_notes = _ll.pass_notes
+touched_profile = _ll.touched_profile
+installed_by_lint = _ll.installed_by_lint
+run_shared_touched = _ll.run_shared_touched
 LINT_TREE_FILES = _ll.LINT_TREE_FILES
 refuse_incomplete_tree = _ll.refuse_incomplete_tree
 mergeable_into_branch = _ll.mergeable_into_branch

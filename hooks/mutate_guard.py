@@ -87,6 +87,7 @@ CALL_JUDGE_SUITE = os.path.join(HERE, "test_call_judge.py")
 STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
+TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -105,6 +106,9 @@ TARGETS = {
     # The guard family's compaction-audit and handoff-unread rules, judged by test_handoff_wave2.py (test_guard.py has no
     # section for them). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
     "audit": (GUARD, WAVE2_SUITE, "GUARD_UNDER_TEST", "guard"),
+    # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
+    # and the mutated file replaces the copy's lint/_transcript.py.
+    "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -120,10 +124,10 @@ TARGETS = {
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
     # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
-    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
-    ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no page.html and allows a field the page does not draw.
+    ("question-form: the copy is not told its install folder, so its waiting-page checks read no page.html",
      '    question_form.use_hooks_home(_HERE)',
-     '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+     '    pass', "guard", "port question: a copy install finds the page's own field list and refuses a field outside it"),
     # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
     # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
     ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
@@ -165,8 +169,8 @@ MUTATIONS = [
      '    return ""\n    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir', "guard", 'pointer-edit: Write of a tracked file in the pointer checkout is refused'),
     # The guard is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
     ("pointer-edit: the write-tool guard is dropped, so Artifact and ArtifactData are judged like writes",
-     '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
-     '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
+     'if not left_to_frozen(target, cwd)], cwd) if tool in WRITE_TOOLS else ""',
+     'if not left_to_frozen(target, cwd)], cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
      '    if not target or target == PROTECTED_BASE:\n        return ""',
      '    if not target or target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
@@ -948,8 +952,8 @@ MUTATIONS = [
      '                    if False:\n', "guard",
      'env-child: deny, a runner given the file must not print it through a child'),
     ("frozen-path: name the path in the frozen reason",
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target)', "guard", 'frozen: Write of a config hook'),
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,',
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target,', "guard", 'frozen: Write of a config hook'),
     # Added: rules guard.py grew after the prior mutation run.
     ("live-stream: never refuse a live stream",
      '    for segment in split_segments(stripped):\n'
@@ -1252,28 +1256,28 @@ MUTATIONS = [
      '        reading.setdefault(found.group(0), "")', "guard", 'cap: a value the pattern cannot read still asks'),
     ("cap: the rule runs ahead of the frozen-path deny, so the config settings ask instead",
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,',
      '        if is_settings_file(target, cwd):\n'
      '            change = cap_change_parts(write_content_parts(tool_input))\n'
      '            if change:\n'
      '                refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, target),\n'
      '                       target + " " + change)\n'
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)', "guard", 'cap: the config settings stay denied, never asked'),
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,', "guard", 'cap: the config settings stay denied, never asked'),
     ("cap: the shell route runs ahead of the frozen-path deny, so a heredoc onto the config "
      "settings asks instead",
-     '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
+     '    matched = frozen_write_hit(raw, cwd)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '    matched = shell_write_hit(raw, cwd, is_settings_file)\n'
      '    if matched:\n'
      '        change = cap_change(raw)\n'
      '        if change:\n'
      '            refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, matched),\n'
      '                   matched + " " + change)\n'
-     '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
+     '    matched = frozen_write_hit(raw, cwd)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)', "guard", 'cap: a heredoc onto the config settings stays denied'),
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)', "guard", 'cap: a heredoc onto the config settings stays denied'),
     ("cap: the shell route reads the stripped command, so a heredoc body's cap change walks past",
      '        change = cap_change(raw)',
      '        change = cap_change(stripped)', "guard", 'cap: a heredoc writing a project settings file asks'),
@@ -1281,7 +1285,7 @@ MUTATIONS = [
      '            values[key] = value',
      '            values.setdefault(key, value)', "guard", 'cap: Edit turning the force flag off asks'),
     ("cap: a Write of a settings file never asks, so an opus lift lands unasked",
-     '        if is_settings_file(target, cwd):\n            change = cap_change_parts(write_content_parts(tool_input))',
+     '        if is_settings_file(target, cwd) and not is_frozen(target, cwd):\n            change = cap_change_parts(write_content_parts(tool_input))',
      '        if False:\n            change = cap_change_parts(write_content_parts(tool_input))', "guard",
      'cap: Write of a project local settings file setting an opus model asks'),
     ("floor: the model test is case-sensitive, so a mixed-case haiku id walks past",
@@ -1840,16 +1844,16 @@ MUTATIONS = [
      '                and not _own_red_run(',
      "guard", "worktree-home: any session's write into another checkout"),
     ("other-checkout: a shell target ignores a leading cd",
-     "        hit = _shell_write_hit(command, where, elsewhere, follow_cd=True, predicate_command=True)",
-     "        hit = _shell_write_hit(command, where, elsewhere, follow_cd=False, predicate_command=True)",
+     "        hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True)",
+     "        hit = _shell_write_hit(command, where, judge, follow_cd=False, predicate_command=True)",
      "guard", "worktree-home: any session's write into another checkout"),
     ("other-checkout: a quiet redirect pays the git read",
      '        writes = bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", command))) or interpreter_may_write(raw)\n        moves =',
      '        writes = bool(SHELL_WRITE_HINT.search(command)) or interpreter_may_write(raw)\n        moves =',
      "guard", "worktree-home: the cross-checkout read costs"),
     ("other-checkout: an interpreter body's own write is not read",
-     "        if not hit and interpreter_may_write(raw):\n            hit = interpreter_write_hit(raw, where, elsewhere)",
-     "        if not hit and False:\n            hit = interpreter_write_hit(raw, where, elsewhere)",
+     "        if not hit and interpreter_may_write(raw):\n            hit = interpreter_write_hit(raw, where, judge)",
+     "        if not hit and False:\n            hit = interpreter_write_hit(raw, where, judge)",
      "guard", "worktree-home: a copy whose source is in another checkout"),
     # The `cd` act: `worktree_home_cd_*_case`.
     ("other-checkout: a cd into another checkout is not judged",
@@ -3192,9 +3196,63 @@ MUTATIONS = [
      'or False',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
-     'if (is_frozen(target, cwd) or (role and role_write_hit',
-     'if (False or (role and role_write_hit',
-     "guard", 'override: a write of the config settings ends with the no-override line'),
+     '            if is_frozen(target, cwd):\n                return True\n        if ((role',
+     '        if ((role',
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: the grant stores open, so a session under a grant can write itself another",
+     'GRANT_STORES = (("state", "override"), ("state", "relay"), ("state", "brake-mode.json"))',
+     'GRANT_STORES = ()',
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: every frozen path opens, so the merge shim and the shipped skills do too",
+     '        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved)\n'
+     '                    or folder and folder != os.path.normcase("state"))',
+     '        return False',
+     "guard", 'override: a frozen path the owner did not name stays shut'),
+    ("frozen override: the result of an edit is not read, so a short edit moves the agent model cap",
+     'if is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input)):',
+     'if is_opened_link(target, cwd):',
+     "guard", 'override: a frozen-path grant never moves the agent model cap'),
+    ("frozen override: an unread spelling opens, so a glob reaches the grant store",
+     '        if _UNREAD_SPELLING.search(path):',
+     '        if False:',
+     "guard", 'override: a frozen-path grant opens no spelling that can reach a grant store'),
+    ("frozen override: the wider write forms go unread, so a write after a cd passes",
+     '    hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,\n'
+     '                           predicate_command=True, script_data=True, protected=True)',
+     '    hit = ""',
+     "guard", 'override: each shell write form onto an installed path is refused'),
+    ("frozen override: a folder of the live install is no target, so a cp into it after a cd passes",
+     'rels.append(resolved[len(root) + 1:])',
+     'pass',
+     "guard", 'override: a frozen-path grant opens the file an installed link points at'),
+    ("frozen override: the pointer rule takes an installed file of the pin first, so no override opens it",
+     'if not left_to_frozen(target, cwd)], cwd)',
+     '], cwd)',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: another checkout's rule takes an installed file of the pin first, so no override opens it",
+     '        if left_to_frozen(target, at):\n            left.append(target)\n            return False\n',
+     '',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a pin write that frozen-path does not read is left to it, so no rule refuses it",
+     'if not hit and left and not frozen_write_hit(raw, where):',
+     'if False:',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a pinned file the command only reads counts as written, so a read of it is refused",
+     '            hit = scan(elsewhere)\n',
+     '            hit = left[0]\n',
+     "guard", 'override: in the computer layout an override opens an installed file of the live pin, once'),
+    ("frozen override: a heredoc script is read in the call's folder, so a write after a cd passes",
+     'interpreter_scripts(raw, cwd, follow_cd=True)',
+     'interpreter_scripts(raw, cwd)',
+     "guard", 'override: each shell write form onto an installed path is refused'),
+    ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
+     'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
+     'if scoped_only and scope is None:',
+     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
+    ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
@@ -3206,7 +3264,7 @@ MUTATIONS = [
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
-     '    vetoed = _vetoed()\n',
+     '    vetoed = _vetoed(rule)\n',
      '    vetoed = False\n',
      "guard", 'override: a kill of pid 0, 1 or -1 stays refused under a one-act override'),
     # THE OVERRIDE LINE (step c80, hooks/override.py and refuse() in hooks/guard_core.py). A refusal ends with
@@ -4223,7 +4281,7 @@ GUARD_MODULE_FAMILIES = {
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
-    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design", "page-call-unread"],
     "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
@@ -4289,7 +4347,7 @@ def report_main(argv) -> int:
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
-# A failed or missing select runs every changed suite.
+# A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill
@@ -5878,7 +5936,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
     A mutant and its clean-layout control both go through here, so they differ only in the text:
     `old == new` is the control, the same layout with nothing mutated (see `run_controls`)."""
     stem = TARGETS[target][3]
-    if target in ("guard", "simlease", "audit"):
+    if target in ("guard", "simlease", "audit", "transcript"):
         # The whole guard family goes in the mutant's own hooks folder, and the anchor lands in the one
         # module that holds it. The suite loads the copied guard.py, which finds its siblings.
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
@@ -5888,7 +5946,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "simlease":
             with open(os.path.join(root, "bin", "sim-lease"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
-        elif old != new:  # old == new is the clean-layout control: no anchor to find
+        elif old != new and target != "transcript":  # old == new is the clean-layout control: no anchor to find
             mutate_shared.apply_mutant(tree, old, new)
         copy_path = os.path.join(tree, "guard.py")
         # The guard family reads the folders beside its hooks folder as a checkout has them: ../lint (layout.py,
@@ -5897,6 +5955,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         # folder fills them, so a file the guard starts to read cannot be left out. git is read from the source
         # checkout, never from this scaffold.
         tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        if target == "transcript":
+            with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(sources[target].replace(old, new, 1))
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)
@@ -5947,7 +6008,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
-    elif target not in ("guard", "simlease", "audit"):
+    elif target not in ("guard", "simlease", "audit", "transcript"):
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
     return copy_path

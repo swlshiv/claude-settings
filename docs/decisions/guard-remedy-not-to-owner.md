@@ -375,6 +375,14 @@ Text: `QUIET_MARK_REASON`. The reply opens with `QUIET_REPORT_MARK` (`hooks/shar
 - Reply without the mark, or cut the reply to one clean line. A rewrite (`stop_hook_active`) is checked again.
 - The reason names no act and no target. The mark is no proof that the parent has nothing to do: no check judges that, and a miss in the broken-word list lets a marked reply through.
 
+### page-call-unlisted (any reply, a rewrite too)
+
+Text: the `owner_line` in `unlisted_page_call_problem`. A page database write ran under a tool name that `settings.json` does not list, so no check judged it before the call (decision `page-call-one-form`).
+
+- Send the same write again with `db_write`, which every page check judges. A write of the same documents by a listed name clears the refusal.
+- Then add the tool's name to `PAGE_HOOK_TOOLS` (`hooks/shared_names.py`) and to the matchers in `settings.json`, or report the name to the claude-settings repo.
+- Each write is refused once: the next Stop reads only the calls made after the refusal.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with a closing tag, then, from a reply guard, the correction line below. The tag names the guard.log rule id of each check that refused, in reason order, each once, a past-ruling refusal and a triage hold included (`emit_stop`), so a `guard-outcome` claim typed from it lands in the refusals' own row.

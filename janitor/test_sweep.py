@@ -69,7 +69,7 @@ CFG = os.path.join(ROOT, "cfg")  # stands in for the config directory (sessions 
 
 
 def run_vcs(where, *args):
-    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True, timeout=10)
+    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True)
 
 
 def write(path, text):
@@ -112,6 +112,25 @@ def give_remote(root, github=None):
 def require(condition, message):
     if not condition:
         sys.exit("fixture setup failed: " + message)
+
+
+HIDING_BITS = (("assume-unchanged", "h"), ("skip-worktree", "S"))
+
+
+def set_bit(path, bit, rel="f.txt"):
+    """Set BIT (a HIDING_BITS name) on the tracked file REL of the tree at PATH. The require reads it back."""
+    made = run_vcs(path, "update-index", "--" + bit, "--", rel)
+    require(made.returncode == 0, "update-index --%s %s failed: %s" % (bit, rel, made.stderr.strip()))
+    listed = run_vcs(path, "ls-files", "-v", "--", rel).stdout
+    require(listed.startswith(dict(HIDING_BITS)[bit] + " "), "%s carries no %s bit: %r" % (rel, bit, listed))
+
+
+def hide_edit(path, bit, rel="f.txt"):
+    """Set BIT on REL, then edit it on disk. The require proves git's own status does not show the edit."""
+    set_bit(path, bit, rel)
+    write(os.path.join(path, rel), "edit hidden by %s\n" % bit)
+    seen = run_vcs(path, "--no-optional-locks", "status", "--porcelain", "--", rel).stdout.strip()
+    require(not seen, "git shows the %s edit of %s: %r" % (bit, rel, seen))
 
 
 def make_blind_git(folder):
@@ -581,6 +600,25 @@ def temp_set_age(path, hours_ago):
     os.utime(path, (stamp, stamp))
 
 
+def ended(pid):
+    """True when PID runs no more. A zombie counts: a container's pid 1 may never reap it."""
+    if os.name == "nt":
+        raise unittest.SkipTest("the pid probe and ps are POSIX only")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30).stdout.strip()
+    return not state or state.startswith("Z")
+
+
+def end_pid(pid):
+    if os.name == "nt":
+        return
+    if not ended(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
 def temp_dead_pid():
     """A pid whose process has already run to its end, so no live process holds it."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -662,7 +700,7 @@ class TempSweepTests(unittest.TestCase):
         if count_ps:
             env["PATH"] = os.pathsep.join(filter(None, [self.ps_shim(), env.get("PATH")]))
         return subprocess.run([sys.executable, TEMP_SWEEP_PATH, *flags], cwd=self.base, env=env,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True)
 
     def ps_shim(self):
         """A folder with a `ps` that logs each call's argv to self.ps_log, then runs the real `ps`. Prepended to PATH, it counts the
@@ -2860,6 +2898,183 @@ class SessionEndScopeTests(unittest.TestCase):
         self.assertIs(seen["session_end"], True)
 
 
+class StrayTestProcessKeepTests(unittest.TestCase):
+    """`sweep.stray_test_pass` keeps what it cannot prove is the orphan it read. The process table is
+    fake and `send_signal` only records, so no real process is signalled."""
+
+    PID = 4194301
+    START = 1000
+
+    def signalled(self, start=lambda pid: StrayTestProcessKeepTests.START, stat_error=None, moved_to=None,
+                  **reads):
+        """The pids one confirm pass signals for one orphan in a deleted test folder. START answers each
+        start-time read, STAT_ERROR is raised for the folder, MOVED_TO answers every folder read after the
+        first, and READS replace `sweep`'s other reads."""
+        cwd = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp",
+                           "1-%s" % uuid.uuid4().hex)
+        real_stat = os.stat
+
+        folder_reads = []
+
+        def folder(pid):
+            folder_reads.append(pid)
+            return moved_to if moved_to and len(folder_reads) > 1 else cwd
+
+        def stat(path, *args, **kwargs):
+            if path == cwd and stat_error:
+                raise stat_error
+            return real_stat(path, *args, **kwargs)
+
+        with fake_process_table({self.PID: "sh"}) as table, contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (sweep, "process_cwd", folder),
+                    (sweep, "_all_cwds_macos", lambda: [(self.PID, folder(self.PID))]),
+                    (sweep, "_proc_start_ticks", start),
+                    (sweep.git_reads, "_process_start_ms", start),
+                    (os, "stat", stat),
+                    *((sweep, name, value) for name, value in reads.items())):
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return table.signals
+
+    def test_an_unreadable_fact_keeps_the_process(self):
+        self.assertEqual(self.signalled(), [self.PID], "control: the readable orphan was not signalled")
+
+        def no_start(pid):
+            if sys.platform.startswith("linux"):
+                raise PermissionError(errno.EACCES, "denied")
+            return sweep.git_reads.PROCESS_START_UNREADABLE
+
+        for what, fault in (("start time", {"start": no_start}),
+                            ("folder", {"stat_error": PermissionError(errno.EACCES, "denied")}),
+                            ("parent", {"is_orphan": lambda pid: None}),
+                            ("owner", {"is_current_user_process": lambda pid: None})):
+            with self.subTest(what):
+                self.assertEqual(self.signalled(**fault), [],
+                                 "a process whose %s cannot be read was signalled" % what)
+
+    def test_a_pid_reused_before_the_end_is_kept(self):
+        starts = iter([self.START, self.START + 1])
+        self.assertEqual(self.signalled(start=lambda pid: next(starts)), [],
+                         "the pid was signalled though its start time changed after the read")
+
+    def test_a_pid_whose_folder_changed_before_the_end_is_kept(self):
+        self.assertEqual(self.signalled(moved_to=os.path.realpath(tempfile.gettempdir())), [],
+                         "the pid was signalled though its folder changed after the first read")
+
+    GONE = os.path.join("claude-settings-test-temp", "1-gone")
+
+    def on_machine(self, platform, temp, cwds, found=None):
+        """(signals, starts) of one confirm pass on PLATFORM with TEMP as the temp folder, over CWDS
+        ({pid: folder}). `subprocess.run` answers `ps` and `lsof` and STARTS holds each argv. The `lsof`
+        answer spells a name as macOS `lsof` does under the caller's locale. FOUND stands in for the first
+        read. On Linux the /proc reads are stand-ins, and no pid gets a signal for real."""
+        signals, starts = [], []
+
+        def run(argv, *args, **kwargs):
+            starts.append(list(argv))
+            env = kwargs.get("env") or os.environ
+            locale = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "C"
+            utf8 = locale.lower().replace("-", "").endswith("utf8")
+
+            def spelled(path):  # a control character is always `^X`; other non-ASCII is `\xNN` outside UTF-8
+                return "".join("^" + chr(ord(c) + 64) if ord(c) < 32
+                               else c if utf8 or ord(c) < 128
+                               else "".join("\\x%02x" % byte for byte in c.encode("utf-8")) for c in path)
+
+            if argv[0] == "lsof":
+                pids = [int(argv[argv.index("-p") + 1])] if "-p" in argv else list(cwds)
+                out = "".join("p%d\nn%s\n" % (pid, spelled(cwds[pid])) for pid in pids)
+            elif "lstart=" in argv:
+                out = "Thu Dec 24 10:00:00 2026\n"
+            elif "ppid=" in argv:
+                out = "1\n"
+            elif "uid=" in argv:
+                out = "%d\n" % os.getuid()
+            else:
+                out = "".join("%d\n" % pid for pid in cwds)
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        patches = [(sweep.sys, "platform", platform), (sweep.subprocess, "run", run),
+                   (sweep.tempfile, "gettempdir", lambda: temp),
+                   (sweep, "send_signal", lambda pid: signals.append(pid) or True),
+                   (sweep, "list_all_pids", lambda: list(cwds)),
+                   (sweep, "_process_cwd_linux", cwds.get), (sweep, "_proc_start_ticks", lambda pid: self.START),
+                   (sweep, "_is_orphan_linux", lambda pid: True),
+                   (sweep, "_is_current_user_linux", lambda pid: True)]
+        if found is not None:
+            patches.append((sweep, "find_stray_test_processes", lambda: found))
+        with contextlib.ExitStack() as stack, mock.patch.dict(os.environ):
+            for name in ("LC_ALL", "LC_CTYPE", "LANG"):  # launchd sets PATH only
+                os.environ.pop(name, None)
+            for target, name, value in patches:
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return signals, starts
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_the_pass_starts_one_lsof_for_the_list_and_the_rest_per_match(self):
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        others = {pid: os.path.join(temp, "elsewhere") for pid in range(10, 15)}
+        for matches in (0, 1, 3):
+            cwds = dict(others)
+            cwds.update({self.PID + n: os.path.join(temp, self.GONE) for n in range(matches)})
+            for platform in ("darwin", "linux"):
+                with self.subTest(platform=platform, matches=matches):
+                    signals, starts = self.on_machine(platform, temp, cwds)
+                    self.assertEqual(len(signals), matches, "control: each match is signalled once")
+                    counted = {"lsof for the list": sum(a[0] == "lsof" and "-p" not in a for a in starts),
+                               "lsof per pid": sum(a[0] == "lsof" and "-p" in a for a in starts),
+                               "ps": sum(a[0] == "ps" for a in starts),
+                               "other": sum(a[0] not in ("ps", "lsof") for a in starts)}
+                    mac = platform == "darwin"
+                    self.assertEqual(counted, {"lsof for the list": 1 if mac else 0,
+                                               "lsof per pid": matches if mac else 0,
+                                               "ps": 4 * matches if mac else 0, "other": 0},
+                                     "process starts for %d matches: %r" % (matches, starts))
+
+    def escaped_folders(self):
+        """(temp, {what: folder}): existing test folders whose names macOS `lsof` escapes under launchd."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        folders = {what: os.path.join(temp, "claude-settings-test-temp", "1-live", name)
+                   for what, name in (("non-ASCII", "caf\u00e9"), ("control character", "a\x18b"))}
+        for folder in folders.values():
+            os.makedirs(folder)
+        return temp, folders
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_of_an_existing_folder_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        for what, folder in folders.items():
+            with self.subTest(what):
+                cwds = {self.PID: folder, self.PID + 1: os.path.join(temp, self.GONE)}
+                self.assertEqual(self.on_machine("darwin", temp, cwds)[0], [self.PID + 1],
+                                 "want only the deleted folder's pid: the %s folder exists" % what)
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_on_the_second_read_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        parent = os.path.dirname(folders["non-ASCII"])
+        for what, spelled in (("non-ASCII", "caf\\xc3\\xa9"), ("control character", "a^Xb")):
+            with self.subTest(what):
+                # The first read gave the escaped spelling; the second read's `lsof` gives it again.
+                first = [{"pid": self.PID, "start": 1798106400000, "cwd": os.path.join(parent, spelled)}]
+                self.assertEqual(self.on_machine("darwin", temp, {self.PID: folders[what]}, found=first)[0], [],
+                                 "the %s folder exists, and the second read's name was taken as gone" % what)
+
+    def test_a_true_name_with_an_escape_character_is_judged_like_any_other(self):
+        """Linux and Windows give the folder's true name, unlike macOS `lsof`; on Windows every path
+        holds a backslash."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        for what, name in (("backslash", "a\\b"), ("caret", "a^b")):
+            with self.subTest(what):
+                cwds = {self.PID: os.path.join(temp, self.GONE, name)}
+                self.assertEqual(self.on_machine("linux", temp, cwds)[0], [self.PID],
+                                 "the orphan in a deleted folder whose name holds a %s was kept" % what)
+
+
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
     """`sweep_repo` must never record a decision against the clone's one primary checkout, NO
     MATTER WHICH WORKTREE PATH IT WAS CALLED WITH. Compared against the `root` argument alone,
@@ -3084,7 +3299,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         write(path, json.dumps({"janitor": {"roots": [1, 2]}}))
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", path],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("malformed", result.stderr.lower())
@@ -3099,7 +3314,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", settings_path,
              "--restore-log", os.path.join(ROOT, "cli-explicit.log")],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(repo, result.stdout)
@@ -4254,6 +4469,13 @@ class TypedTimeBoundTests(unittest.TestCase):
         self.assertEqual(typed, [],
                          "a typed time bound is still set in the sweep's reads, so a run can stop on a "
                          "limit nobody set:\n  %s" % "\n  ".join(typed))
+        with open(__file__, encoding="utf-8") as handle:
+            own = ast.parse(handle.read(), filename="test_sweep.py")
+        helpers = [node for node in own.body if isinstance(node, ast.FunctionDef) and node.name == "run_vcs"]
+        self.assertEqual(len(helpers), 1, "test_sweep.py no longer defines run_vcs, which this case reads")
+        self.assertEqual(_typed_timeouts(helpers[0]), [],
+                         "run_vcs sets a typed time limit, so a slow runner fails a fixture's git call that "
+                         "would have ended")
 
     def _reap_trees(self):
         """Both modules parsed. Each must still define the function this suite reads it through, so a scan
@@ -6523,7 +6745,7 @@ class _AgentEndFixture(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         answer = subprocess.run([sys.executable, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
 
     def listed(self):
@@ -6567,7 +6789,7 @@ class _AgentEndFixture(unittest.TestCase):
                  "input=sys.stdin.read(), text=True).returncode)")
         answer = subprocess.run([sys.executable, "-c", relay, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         if check:
             self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
         return answer
@@ -8644,6 +8866,21 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
         with self.subTest(case="workflow tree, idle 29 min"):
             self.assertKept(wf_recent)
 
+    def test_an_other_agent_tree_with_a_hidden_edit_is_kept(self):
+        ending = self.add("endhid")
+        control = self.control_tree("hidctl")
+        hidden = [(bit, self.add("hid-" + bit)) for bit, _flag in HIDING_BITS]
+        for bit, path in hidden:
+            hide_edit(path, bit)
+            _age_admin_files(path, 31 * 60)
+        self.age_control(control)
+        self.fire("endhid", ending)
+        with self.subTest(control="another agent's clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        for bit, path in hidden:
+            with self.subTest(bit=bit):
+                self.assertKept(path)
+
     @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
     def test_a_watcher_inside_an_ended_wf_tree_is_not_stopped_at_agent_end(self):
         """A CI-wake watcher (a child of the app) stands in the ending agent's own `wf_` tree and in an
@@ -9680,7 +9917,7 @@ class BuildDirReapTests(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         started = time.monotonic()
         result = subprocess.run([sys.executable, REAP_HOOK], input=payload, capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, "hook exited %d: %s" % (result.returncode,
                                                                        result.stderr[-300:]))
@@ -10220,7 +10457,7 @@ class BuildDirReapTests(unittest.TestCase):
         os.makedirs(temp, exist_ok=True)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, TMPDIR=temp, TEMP=temp, TMP=temp)
         result = subprocess.run([sys.executable, JANITOR, primary, "--confirm"], capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         self.assertEqual(result.returncode, 0, "janitor exited %d: %s"
                          % (result.returncode, result.stderr[-300:]))
         with self.subTest(control="leftover trash with no process"):
@@ -12043,7 +12280,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         origin = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         path = os.path.join(self.base, "c2")
         cloned = subprocess.run([VCS, "clone", "-q", "-b", "main", origin, path], capture_output=True,
-                                text=True, timeout=30)
+                                text=True)
         require(cloned.returncode == 0, "clone of origin failed: " + cloned.stderr.strip())
         return path
 
@@ -13742,8 +13979,9 @@ def _listed(root, path):
 
 
 class FastSweepTests(unittest.TestCase):
-    """`--fast --confirm`, unattended, one run for the class. Five trees and the primary checkout:
-    `merged` (its branch is in main), `unmerged`, `dirty`, `locked`, `live`. Every keep case also
+    """`--fast --confirm`, unattended, one run for the class. Seven trees and the primary checkout:
+    `merged` (its branch is in main), `unmerged`, `dirty`, `locked`, `live`, and one per hiding bit with
+    an edit git does not show. Every keep case also
     needs `merged` removed in the same run, so a sweep that does nothing, or stops early, cannot
     pass one. The trees are 30 hours idle, so no idle rule decides anything."""
 
@@ -13759,7 +13997,12 @@ class FastSweepTests(unittest.TestCase):
         require(lock.returncode == 0, "locking failed: %s" % lock.stderr.strip())
         cls.live = _add_tree(cls.root, "live")
         write_session("fast-live-case", os.getpid(), this_process_start_ms(), cls.live)
-        require(len(sweep.parse_worktree_list(cls.root)) == 6, "the fixture needs 6 worktrees")
+        cls.hidden = []
+        for bit, _flag in HIDING_BITS:
+            path = _add_tree(cls.root, "hid-" + bit)
+            hide_edit(path, bit)
+            cls.hidden.append((bit, path))
+        require(len(sweep.parse_worktree_list(cls.root)) == 8, "the fixture needs 8 worktrees")
         cls.refused, cls.results, cls.calls = _run_main(cls.root, ["--fast", "--confirm"], 30)
 
     @classmethod
@@ -13801,6 +14044,12 @@ class FastSweepTests(unittest.TestCase):
 
     def test_keeps_a_merged_tree_a_live_session_stands_in(self):
         self.assertKept(self.live)
+
+    def test_keeps_a_merged_tree_with_a_hidden_edit(self):
+        for bit, path in self.hidden:
+            with self.subTest(bit=bit):
+                self.assertMergedRemoved()
+                self.assertTrue(os.path.isdir(path), "the tree with a %s edit was removed" % bit)
 
     def test_never_removes_the_primary_checkout(self):
         self.assertMergedRemoved()
@@ -14406,10 +14655,10 @@ def _git_remove_exits_zero():
     holds a junction. Every other git read runs for real."""
     real = sweep.git_reads._git
 
-    def answer(where, *args, stdin=None):
+    def answer(where, *args, **options):
         if args[:2] == ("worktree", "remove"):
             return subprocess.CompletedProcess(args, 0, "", "")
-        return real(where, *args, stdin=stdin)
+        return real(where, *args, **options)
 
     return mock.patch.object(sweep.git_reads, "_git", side_effect=answer)
 
@@ -14446,7 +14695,8 @@ class LeftoverFolderTests(unittest.TestCase):
             self.skipTest("no junction here: %s" % self.junction_skip)
         self.assertTrue(sweep.is_link(self.junction), "fixture: the leftover junction is not a link")
         decision = {"path": self.junction, "action": "reap"}
-        with _git_remove_exits_zero():
+        # The junction's target is no git tree, so the hidden-edit read would fail and keep it before the removal.
+        with _git_remove_exits_zero(), mock.patch.object(sweep, "_hidden_edit_keep", return_value=None):
             sweep.remove_worktree(self.root, self.junction, decision)
         self.assertIn("leftover", decision, "a leftover folder that is itself a junction was not recorded as leftover")
         self.assertNotIn("error", decision, "the leftover junction was recorded as an error, which would keep the branch")
@@ -14495,12 +14745,13 @@ class LeftoverFolderTests(unittest.TestCase):
 
 
 # The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
-# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read was added.
+# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read
+# (`status --porcelain --ignored`) and the hidden-edit read (`ls-files -v -s -z`) were added.
 CLEAN_TREE_GIT_STARTS_TODAY = 2
 
 
 class IgnoredReadCostTests(unittest.TestCase):
-    """The ignored read costs one git start on a tree with no ignored entry, and nothing else more."""
+    """On a tree with no ignored entry, the ignored read and the hidden-edit read cost one git start each."""
 
     @classmethod
     def setUpClass(cls):
@@ -14525,12 +14776,12 @@ class IgnoredReadCostTests(unittest.TestCase):
         self.assertEqual(len(ignored), 1, "git starts that read ignored files: %d, want 1\n  starts: %r"
                          % (len(ignored), [" ".join(call[3:]) for call in calls]))
 
-    @unittest.skipUnless(sys.platform.startswith("win"), "the pinned git-start count is measured on Windows only")
-    def test_a_tree_with_no_ignored_entry_costs_one_git_start_over_today(self):
+    def test_a_tree_with_no_ignored_entry_costs_the_ignored_and_hidden_edit_reads_over_today(self):
         decision, calls = self.decide_counted()
         self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
-        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 1,
-                         "git starts for one clean tree: %d, want today's %d plus one\n  starts: %r"
+        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 2,
+                         "git starts for one clean tree: %d, want today's %d plus the ignored read and the "
+                         "hidden-edit read\n  starts: %r"
                          % (len(calls), CLEAN_TREE_GIT_STARTS_TODAY, [" ".join(call[3:]) for call in calls]))
 
 
@@ -14609,7 +14860,7 @@ def _import_branches(root, stream):
     """Run `git fast-import` on STREAM: many branches in one call, where a fixture would otherwise
     spend several git calls on each. The stream goes in as bytes, so Windows keeps its newlines."""
     done = subprocess.run([VCS, "-C", root, "fast-import", "--quiet"], input=stream.encode("utf-8"),
-                          capture_output=True, timeout=60)
+                          capture_output=True)
     require(done.returncode == 0, "fast-import failed: %s" % done.stderr.decode("utf-8", "replace"))
 
 
@@ -14692,8 +14943,7 @@ class NoGuardAtImportTests(unittest.TestCase):
         family = sorted({"guard", "guard_core", *guard._FAMILY_MODULES})
         code = ("import json, sys\nsys.path.insert(0, %r)\nimport sweep\n"
                 "print(json.dumps(sorted(set(sys.modules) & set(%r))))" % (HERE, family))
-        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
-                              timeout=60)
+        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]), [],
                          "importing sweep loaded these guard modules")
@@ -14871,8 +15121,14 @@ import sweep  # noqa: E402
 # unstubbed --confirm would reap the real machine's dead-rooted servers.
 sweep.find_dead_rooted = lambda *a, **k: []
 sweep.find_loose_processes = lambda *a, **k: []
-sweep.reap_listener = lambda decision: None
+if not %(real_reap)r:
+    sweep.reap_listener = lambda decision: None
 sweep.sim_tier = lambda *a, **k: []
+
+# A pid in OTHER_USER_PIDS reads as another user's process: a case run by one account cannot make a second one.
+OTHER_USER_PIDS = %(other_user_pids)r
+_real_owner = sweep.is_current_user_process
+sweep.is_current_user_process = lambda pid: False if pid in OTHER_USER_PIDS else _real_owner(pid)
 
 # Two seams, for what Linux cannot make real. A Windows junction is a link only sweep.is_link sees, so
 # the names in LINK_NAMES are read as links. A pid in EPERM_PIDS has an owner this user may not signal:
@@ -14969,16 +15225,17 @@ class LeftoverTempFolderTests(unittest.TestCase):
                    JANITOR_RUN_LOG=os.path.join(self.base, "run.log"))
         return env
 
-    def run_sweep(self, *flags, link_names=(), eperm_pids=()):
+    def run_sweep(self, *flags, link_names=(), eperm_pids=(), other_user_pids=(), real_reap=False):
         """The real sweep on the fixture repo, in a child process with the fixture temp folder. LINK_NAMES
         and EPERM_PIDS are the two seams LEFTOVER_RUNNER installs for the link and owner-read keeps."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
                                          "now": self.now, "link_names": sorted(link_names),
-                                         "eperm_pids": sorted(eperm_pids)})
+                                         "eperm_pids": sorted(eperm_pids),
+                                         "other_user_pids": sorted(other_user_pids), "real_reap": real_reap})
         proc = subprocess.run([sys.executable, runner, "--restore-log", os.path.join(self.base, "restore.log"),
                                *flags, self.repo], cwd=self.base, env=self.child_env(),
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
         # Scope first: a run that crashed, or never reached its summary, says nothing about any folder.
         self.assertNotIn("Traceback", proc.stderr, "the sweep run crashed\n%s" % self.report(proc))
         self.assertIn("== summary ==", proc.stdout, "the sweep run never reached its summary\n%s" % self.report(proc))
@@ -14993,6 +15250,64 @@ class LeftoverTempFolderTests(unittest.TestCase):
 
     def assertKept(self, folder, cause, proc):
         self.assertTrue(os.path.isdir(folder), "%s\n  was removed: %s\n%s" % (cause, folder, self.report(proc)))
+
+    def orphan_in(self, folder):
+        """A sleeping process with no parent, whose working folder is FOLDER."""
+        os.makedirs(folder, exist_ok=True)
+        out = subprocess.run(["sh", "-c", "sleep 600 </dev/null >/dev/null 2>&1 & echo $!"], cwd=folder,
+                             capture_output=True, text=True, timeout=30, check=True).stdout
+        pid = int(out)
+        self.addCleanup(end_pid, pid)
+        if _real_ppid_posix(pid) not in (1, None):
+            self.skipTest("a subreaper adopted the fixture, not init")
+        return pid
+
+    def stray_fixture(self):
+        """(target, keeps): the orphan in a deleted test folder, and {what: pid} of the processes that must stay."""
+        def named(owner, parent=None):
+            return os.path.join(parent or self.test_temp, "%d-%s" % (owner, uuid.uuid4().hex))
+
+        gone = [named(self.dead_pid) for _ in range(3)]
+        elsewhere = named(self.dead_pid, os.path.join(self.temp, "other-root"))
+        target = self.orphan_in(os.path.join(gone[0], "case"))
+        os.makedirs(gone[1])
+        child = subprocess.Popen(["sleep", "600"], cwd=gone[1])
+        self.addCleanup(self.stop_child, child)
+        keeps = {"with a live parent": child.pid,
+                 "whose folder exists and whose owner pid runs": self.orphan_in(named(self.live_pid())),
+                 "in a deleted folder outside claude-settings-test-temp": self.orphan_in(elsewhere),
+                 "of another user": self.orphan_in(gone[2])}
+        for folder in gone + [elsewhere]:
+            shutil.rmtree(folder)
+        return target, keeps
+
+    @staticmethod
+    def reap_lines(proc, pid):
+        return [line for line in proc.stdout.splitlines()
+                if re.search(r"\bpid=%d\b" % pid, line) and "reap" in line.lower()]
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_preview_names_an_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep(other_user_pids=[keeps["of another user"]])
+        self.assertTrue(self.reap_lines(proc, target),
+                        "the preview has no reap line with pid=%d, an orphan whose working folder is a deleted test "
+                        "folder\n%s" % (target, self.report(proc)))
+        for what, pid in keeps.items():
+            self.assertFalse(self.reap_lines(proc, pid), "the preview would reap a process %s" % what)
+        self.assertFalse(ended(target), "a preview without --confirm ended the process")
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_confirm_ends_only_the_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep("--confirm", other_user_pids=[keeps["of another user"]], real_reap=True)
+        deadline = time.monotonic() + 30  # a hang guard: SIGTERM ends a sleep at once
+        while not ended(target) and time.monotonic() < deadline:
+            threading.Event().wait(0.05)
+        self.assertTrue(ended(target), "--confirm did not end the orphan whose working folder is a deleted test "
+                                       "folder\n%s" % self.report(proc))
+        for what, pid in keeps.items():
+            self.assertFalse(ended(pid), "--confirm ended a process %s" % what)
 
     def test_preview_lists_a_dead_owner_mutate_guard_folder(self):
         folder = self.mutate_guard_leftover(self.dead_pid, self.OLD_HOURS)
@@ -15387,9 +15702,9 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
             self.publish_table()
         return root
 
-    def tree(self, repo, name):
-        """A clean linked worktree at main's commit, on branch lane-<name>."""
-        path = os.path.join(self.base, "wt-" + name)  # apart from the repo folder of the same name
+    def tree(self, repo, name, path=None):
+        """A clean linked worktree at main's commit, on branch lane-<name>, at PATH when given."""
+        path = path or os.path.join(self.base, "wt-" + name)  # apart from the repo folder of the same name
         made = run_vcs(repo, "worktree", "add", "-q", path, "-b", "lane-" + name)
         require(made.returncode == 0, "worktree add %r failed: %s" % (path, made.stderr.strip()))
         return path
@@ -15515,14 +15830,24 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
                 self.expect_kept(path, repo, "lane-%s-%s" % (prefix, label),
                                  "untracked secret-named file %s" % filename)
 
-    def stage_then_disk(self, path, name, staged_text, disk_text):
+    def stage_then_disk(self, path, name, staged_text, disk_text, force=False):
         """Stage STAGED_TEXT for NAME, then write DISK_TEXT over it: the index and the disk now differ.
         Returns the staged blob's sha, read from the index."""
         write(os.path.join(path, name), staged_text)
-        added = run_vcs(path, "add", "--", name)
+        added = run_vcs(path, "add", *(["-f"] if force else []), "--", name)
         require(added.returncode == 0, "git add %r failed: %s" % (name, added.stderr.strip()))
         write(os.path.join(path, name), disk_text)
         return run_vcs(path, "rev-parse", ":" + name).stdout.strip()
+
+    def blob_of(self, path, rel):
+        """The blob sha git would store for the file REL in PATH, without writing it."""
+        got = run_vcs(path, "hash-object", "--", rel)
+        require(got.returncode == 0, "hash-object %r failed: %s" % (rel, got.stderr.strip()))
+        return got.stdout.strip()
+
+    def origin_holds(self, repo, sha):
+        """True when origin's object store holds SHA, reachable from a ref or not."""
+        return run_vcs(self.bare(repo), "cat-file", "-e", sha).returncode == 0
 
     def reachable_in_archives(self, repo, sha):
         """True when origin's objects of every archive/ ref hold the blob SHA."""
@@ -15564,6 +15889,474 @@ class DirtyTreeArchiveAnyHostTests(_DirtyTreeFixture):
             got = sweep._remote_ref(repo, ref)
         self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
         self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
+
+
+class DirtyTreeOldShapeTests(_DirtyTreeFixture):
+    """A token shape that HEAD's version of the same file already holds, on the same whole lines, publishes
+    nothing new. Every token text is built here from parts, so this file holds no shape."""
+
+    OLD = "ghp_" + "Ab3" * 12
+    NEW = "ghp_" + "Cd4" * 12
+    OLD_LINE = "token = " + OLD + "\n"
+
+    def holding(self, name, files):
+        """A repository whose main holds FILES, one tree of it, and the clean twin."""
+        repo = self.repo(name, extra=files)
+        return repo, self.tree(repo, name), self.twin(repo, name)
+
+    def require_shape(self, text, kind):
+        require(sweep._token_kind(text) == kind, "the fixture text is not a %s shape" % kind)
+
+    def expect_unsent(self, repo, sha, path, branch, why):
+        self.assertFalse(self.origin_holds(repo, sha), "%s: the new text reached origin" % why)
+        self.expect_kept(path, repo, branch, why)
+
+    def edited_below(self, line, word="edited"):
+        """OLD_LINE and six lines under it, with WORD on the LINE-th line after the token (0: none)."""
+        return self.OLD_LINE + "".join("%s\n" % (word if n == line else "line %d" % n) for n in range(1, 7))
+
+    def test_an_old_token_beside_an_edit_is_archived(self):
+        self.require_shape(self.OLD_LINE, "github-token")
+        with self.subTest(edit="sixth line after the token"):
+            repo, tree, twin = self.holding("old", {"f.txt": self.edited_below(0)})
+            write(os.path.join(tree, "f.txt"), self.edited_below(6))
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-old", "f.txt"), self.edited_below(6),
+                             "an edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-old", "old token, edit six lines below")
+        with self.subTest(edit="fifth line after the token"):
+            repo, tree, twin = self.holding("edge", {"f.txt": self.edited_below(0)})
+            write(os.path.join(tree, "f.txt"), self.edited_below(5))
+            sha = self.blob_of(tree, "f.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-edge", "edit five lines below the token")
+
+    def test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines(self):
+        def crlf_over_lf(name, head, disk):
+            """A repository whose HEAD blob holds HEAD with LF ends, and one tree whose file holds DISK with CRLF."""
+            repo, tree, twin = self.holding(name, {"f.txt": head})
+            blob = subprocess.run([VCS, "-C", tree, "cat-file", "blob", "HEAD:f.txt"], capture_output=True,
+                                  timeout=10).stdout
+            require(blob == head.encode("utf-8"), "HEAD's blob does not hold the LF text: %r" % blob[:40])
+            with open(os.path.join(tree, "f.txt"), "wb") as handle:
+                handle.write(disk.replace("\n", "\r\n").encode("utf-8"))
+            return repo, tree, twin
+
+        with self.subTest(edit="sixth line after the token"):
+            self.require_shape(self.OLD_LINE, "github-token")
+            repo, tree, twin = crlf_over_lf("crlf", self.edited_below(0), self.edited_below(6))
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            # `archived` reads in text mode, so CRLF and LF stored ends compare the same
+            self.assertEqual(self.archived(repo, "lane-crlf", "f.txt"), self.edited_below(6),
+                             "a CRLF edit beside a token HEAD holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-crlf", "CRLF edit six lines below an old token")
+        with self.subTest(edit="value on the token line"):
+            old, new = ("pass" + "word = " + value + "\n" for value in ("Zq7" * 4, "Wm8" * 4))
+            self.require_shape(new, "password")
+            repo, tree, twin = crlf_over_lf("crlfv", old, new)
+            sha = self.blob_of(tree, "f.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-crlfv", "CRLF file with a changed value beside the same name")
+
+    def test_an_old_token_beside_a_staged_edit_is_archived(self):
+        self.require_shape(self.OLD_LINE, "github-token")
+        repo, tree, twin = self.holding("stg", {"f.txt": self.edited_below(0)})
+        # the disk goes back to HEAD's text, so only the staged blob carries the edit
+        sha = self.stage_then_disk(tree, "f.txt", self.edited_below(6, "staged"), self.edited_below(0))
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(self.reachable_in_archives(repo, sha),
+                        "a staged edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
+        self.expect_archived(tree, repo, "lane-stg", "old token, staged edit six lines below")
+
+    def test_a_changed_value_on_a_matched_line_keeps_the_tree(self):
+        # the password shape matches the name and the separator only, not the value beside them
+        old, new = ("pass" + "word = " + value + "\n" for value in ("Zq7" * 4, "Wm8" * 4))
+        self.require_shape(old, "password")
+        self.require_shape(new, "password")
+        repo, tree, twin = self.holding("val", {"f.txt": old})
+        write(os.path.join(tree, "f.txt"), new)
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-val", "changed value beside the same name")
+
+    def test_a_second_token_in_a_file_that_holds_one_keeps_the_tree(self):
+        second = "other = " + self.NEW + "\n"
+        self.require_shape(second, "github-token")
+        repo, tree, twin = self.holding("two", {"f.txt": self.OLD_LINE})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + second)  # after the old one: the first match is old
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-two", "second token")
+
+    def test_a_changed_private_key_body_keeps_the_tree(self):
+        def block(last):
+            body = "\n".join(["QWJj" * 16] * 7 + [last])  # the changed line is far under the BEGIN line
+            label = "PRIVATE" + " KEY"
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (label, body, label)
+
+        self.require_shape(block("AAAA"), "private-key")
+        repo, tree, twin = self.holding("key", {"f.txt": block("QWJj" * 16)})
+        write(os.path.join(tree, "f.txt"), block("RGVm" * 16))
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-key", "private key body changed under the same BEGIN line")
+
+    def test_an_old_token_copied_to_another_file_keeps_the_tree(self):
+        repo, untracked, twin = self.holding("cpy", {"f.txt": self.OLD_LINE, "g.txt": "base\n"})
+        tracked = self.tree(repo, "cpy-tracked")
+        write(os.path.join(untracked, "new.txt"), self.OLD_LINE)
+        write(os.path.join(tracked, "g.txt"), self.OLD_LINE)
+        rows = (("new file", untracked, "lane-cpy"), ("tracked file without it", tracked, "lane-cpy-tracked"))
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        # the copy's blob is on origin already, through f.txt: the archive ref is what would publish the copy
+        for label, path, branch in rows:
+            with self.subTest(copied_to=label):
+                self.expect_kept(path, repo, branch, "old token copied to a " + label)
+
+    def test_a_replaced_staged_token_blob_keeps_the_tree(self):
+        repo, tree, twin = self.holding("rpl", {})
+        sha = self.stage_then_disk(tree, "f.txt", self.OLD_LINE, "base\n")
+        beside = os.path.join(self.base, "rpl-clean.txt")  # outside the tree: an ignored file there would keep it
+        write(beside, "clean\n")
+        clean = run_vcs(tree, "hash-object", "-w", "--", beside).stdout.strip()
+        require(run_vcs(tree, "replace", sha, clean).returncode == 0, "git replace failed")
+        require(run_vcs(tree, "cat-file", "blob", sha).stdout == "clean\n", "the replacement is not in force")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-rpl", "staged token blob hidden by git replace")
+
+    def test_a_head_version_over_the_size_cap_keeps_the_tree(self):
+        big = self.OLD_LINE + "x" * sweep.ARCHIVE_SCAN_FILE_BYTES + "\n"
+        repo, tree, twin = self.holding("cap", {"f.txt": big})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        sha = self.blob_of(tree, "f.txt")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-cap", "HEAD's version is over the size cap")
+
+    def test_a_changed_value_under_a_matched_name_line_keeps_the_tree(self):
+        name = "pass" + "word"
+        pad = "  same\n" * 6  # the value sits past the lines compared after the name line
+        forms = (("yml", "%s: |\n" + pad + "  %s\n"),
+                 ("py", "%s = (  # note\n" + pad + "    '%s'\n)\n"),
+                 ("triple", '%s = """start\n' + pad + '%s\n"""\n'))
+        for label, form in forms:
+            with self.subTest(form=label):
+                old, new = (form % (name, value) for value in ("Zq7" * 4, "Wm8" * 4))
+                self.require_shape(old, "password")
+                self.require_shape(new, "password")
+                repo, tree, twin = self.holding("nxt-" + label, {"c.txt": old})
+                write(os.path.join(tree, "c.txt"), new)  # the matched line stays; only the value line changes
+                sha = self.blob_of(tree, "c.txt")
+                self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+
+    def test_old_matches_on_one_line_are_judged_once(self):
+        line = ("token = " + self.OLD + " ") * 200 + "\n"
+        self.require_shape(line, "github-token")
+        searched = mock.Mock(wraps=sweep.ARCHIVE_VALUE_BELOW_RE)  # searched once per judged line pair
+        with mock.patch.object(sweep, "ARCHIVE_VALUE_BELOW_RE", searched):
+            self.assertEqual(sweep._token_kind(line, line), "")
+        self.assertEqual(searched.search.call_count, 1, "a line pair was judged more than once")
+
+    def test_an_untracked_file_head_still_holds_keeps_the_tree(self):
+        repo, tree, twin = self.holding("unt", {"f.txt": self.OLD_LINE})
+        require(run_vcs(tree, "rm", "--cached", "-q", "f.txt").returncode == 0, "git rm --cached failed")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(tree, repo, "lane-unt", "untracked file that holds a token")
+
+    def test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree(self):
+        after = "".join("line %d\n" % n for n in range(5))
+        new = "token = " + self.NEW + "\n" + after
+        self.require_shape(new, "github-token")
+        # the stand-in for what `git replace` covers holds the old run too, which the staged blob needs
+        stand_in = "top\n" + self.OLD_LINE + after + new
+        for replaced in ("blob", "tree"):
+            with self.subTest(replaced=replaced):
+                name = "hrp-" + replaced
+                repo, tree, twin = self.holding(name, {"f.txt": self.OLD_LINE + after})
+                beside = os.path.join(self.base, name + ".txt")  # outside the tree: an extra file there would be dirty
+                write(beside, stand_in)  # differs from the disk, so the file still reads as changed
+                made = run_vcs(tree, "hash-object", "-w", "--", beside)
+                require(made.returncode == 0, "hash-object failed: %s" % made.stderr.strip())
+                stand, target = made.stdout.strip(), "HEAD:f.txt"
+                if replaced == "tree":
+                    target = "HEAD^{tree}"
+                    held = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
+                    listed = run_vcs(tree, "ls-tree", "HEAD").stdout.replace(held, stand)
+                    # bytes: a text pipe on Windows sends CRLF, and mktree then keeps the CR in each name
+                    built = subprocess.run([VCS, "-C", tree, "mktree"], input=listed.encode("utf-8"),
+                                           capture_output=True, timeout=10)
+                    require(built.returncode == 0, "mktree failed: %r" % built.stderr)
+                    stand = built.stdout.decode("ascii").strip()
+                old = run_vcs(tree, "rev-parse", target).stdout.strip()
+                require(run_vcs(tree, "replace", old, stand).returncode == 0, "git replace failed")
+                require(run_vcs(tree, "cat-file", "blob", "HEAD:f.txt").stdout == stand_in,
+                        "the replacement is not in force")
+                write(os.path.join(tree, "f.txt"), new)
+                sha = self.blob_of(tree, "f.txt")
+                self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_unsent(repo, sha, tree, "lane-" + name, "HEAD's %s replaced by a new token's" % replaced)
+
+    def test_an_unreadable_head_version_keeps_the_tree(self):
+        repo, tree, twin = self.holding("gone", {"f.txt": self.OLD_LINE + "base\n"})
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        sha = self.blob_of(tree, "f.txt")
+        head = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
+        real = sweep._nowindow.run
+
+        def no_blob_text(args, *rest, **kwargs):
+            # git fails each read of HEAD's f.txt text, named by path or sha, in argv or on stdin; other reads answer
+            asked = " ".join(args) + str(kwargs.get("input", ""))
+            if ("cat-file" in args or "show" in args) and (":f.txt" in asked or head in asked):
+                return subprocess.CompletedProcess(args, 128, "", "fatal: unable to read")
+            return real(args, *rest, **kwargs)
+
+        with mock.patch.object(sweep._nowindow, "run", no_blob_text):
+            self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_unsent(repo, sha, tree, "lane-gone", "HEAD's version cannot be read")
+
+    def test_a_token_in_an_unpushed_commit_keeps_the_tree(self):
+        repo = self.repo("unp")
+        # the sweep reads a tree's unpushed commits for their content only under .claude/worktrees
+        tree = self.tree(repo, "unp", os.path.join(repo, ".claude", "worktrees", "agent-unp"))
+        twin = self.twin(repo, "unp")
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "base\n")
+        require(run_vcs(tree, *IDENT, "commit", "-q", "-a", "-m", "local").returncode == 0, "commit failed")
+        committed = self.blob_of(tree, "f.txt")
+        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
+        edited = self.blob_of(tree, "f.txt")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertFalse(self.origin_holds(repo, committed), "the unpushed commit's token reached origin")
+        self.expect_unsent(repo, edited, tree, "lane-unp", "token in an unpushed commit")
+        self.assertIn("shape in an unpushed commit", self.row(out, tree) or "",
+                      "the unpushed check did not keep the tree")
+
+
+class HiddenEditSweepTests(_DirtyTreeFixture):
+    """A tracked file under assume-unchanged or skip-worktree, on disk and differing from its index entry,
+    keeps its tree, and the reason names it. A bit on an equal or absent file changes nothing."""
+
+    def expect_hidden_kept(self, out, path, repo, branch, why, rel="f.txt"):
+        self.expect_kept(path, repo, branch, why)
+        line = self.row(out, path) or ""
+        self.assertIn(rel, line, "%s: the kept row does not name %s: %r" % (why, rel, line))
+
+    def test_a_hidden_edit_keeps_a_clean_tree(self):
+        repo = self.repo("hid", extra={"z.txt": "base\n"})
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "hid-" + bit)
+            for rel in ("f.txt", "z.txt"):  # two hidden edits: the reason names the first
+                hide_edit(path, bit, rel)
+            kept.append((bit, path))
+        twin = self.twin(repo, "hid")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        for bit, path in kept:
+            with self.subTest(bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-hid-" + bit, "an edit under " + bit)
+
+    def test_a_bit_on_an_equal_or_absent_file_does_not_keep_a_tree(self):
+        repo = self.repo("bit")
+        trees = []
+        for bit, _flag in HIDING_BITS:
+            same = self.tree(repo, "bit-same-" + bit)
+            set_bit(same, bit)
+            gone = self.tree(repo, "bit-gone-" + bit)
+            set_bit(gone, bit)
+            os.remove(os.path.join(gone, "f.txt"))
+            trees += [("%s, file unchanged" % bit, same), ("%s, file absent" % bit, gone)]
+        self.sweep([repo])
+        for label, path in trees:
+            with self.subTest(control=label):
+                self.assertFalse(os.path.isdir(path), "%s: the tree was kept" % label)
+
+    def test_a_hidden_edit_beside_an_ordinary_dirty_one_keeps_the_tree(self):
+        repo = self.repo("mix")
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "mix-" + bit)
+            hide_edit(path, bit)
+            write(os.path.join(path, "new.txt"), "uncommitted\n")
+            kept.append((bit, path))
+        control = self.tree(repo, "mix-ctl")
+        self.dirty(control)
+        out = self.sweep([repo])
+        self.expect_archived(control, repo, "lane-mix-ctl", "control: an ordinary dirty tree")
+        for bit, path in kept:
+            with self.subTest(bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-mix-" + bit, "a dirty tree with a %s edit" % bit)
+
+    def sparse_tree(self, repo, name):
+        """A tree of REPO with a cone checkout of `in`, so `out/b.txt` is absent and under skip-worktree."""
+        path = self.tree(repo, name)
+        made = run_vcs(path, "sparse-checkout", "set", "in")
+        require(made.returncode == 0, "sparse-checkout failed: %s" % made.stderr.strip())
+        require(not os.path.exists(os.path.join(path, "out", "b.txt")), "out/b.txt is still on disk")
+        return path
+
+    def test_an_edit_outside_a_sparse_cone_keeps_the_tree(self):
+        repo = self.repo("cone", extra={"in/a.txt": "base\n", "out/b.txt": "base\n"})
+        edited = self.sparse_tree(repo, "cone-edit")
+        write(os.path.join(edited, "out", "b.txt"), "edit outside the cone\n")
+        # a plain `ls-files -v` on git 2.36 and later shows no bit for a file that is present
+        listed = run_vcs(edited, "-c", "sparse.expectFilesOutsideOfPatterns=true",
+                         "ls-files", "-v", "--", "out/b.txt").stdout
+        require(listed.startswith("S "), "the index holds no skip-worktree bit on out/b.txt: %r" % listed)
+        absent = self.sparse_tree(repo, "cone-absent")
+        out = self.sweep([repo])
+        with self.subTest(control="outside files absent"):
+            self.assertFalse(os.path.isdir(absent), "an ordinary sparse checkout was kept")
+        with self.subTest(arm="edited outside file"):
+            self.expect_hidden_kept(out, edited, repo, "lane-cone-edit", "an edit outside the cone", "out/b.txt")
+
+    def test_a_hidden_edit_written_after_the_judge_keeps_the_tree(self):
+        repo = self.repo("late-hid")
+        kept = {}
+        for bit, _flag in HIDING_BITS:
+            path = self.tree(repo, "late-" + bit)
+            set_bit(path, bit)
+            kept[_norm_path(path)] = (bit, path)
+        written, real = [], sweep.remove_worktree
+
+        def write_then_remove(root, path, decision):
+            if _norm_path(path) in kept:
+                write(os.path.join(path, "f.txt"), "written after the judge\n")
+                written.append(path)
+            return real(root, path, decision)
+
+        with mock.patch.object(sweep, "remove_worktree", write_then_remove):
+            self.sweep([repo])
+        self.assertEqual(len(written), len(kept), "scope: the judge did not send each tree to removal")
+        for bit, path in kept.values():
+            with self.subTest(bit=bit):
+                self.expect_kept(path, repo, "lane-late-" + bit, "a %s edit after the judge" % bit)
+
+    def test_a_failed_hidden_bit_read_keeps_the_tree(self):
+        for name, words in (("noread", ("ls-files", "-v")), ("nohash", ("hash-object", "--stdin-paths"))):
+            with self.subTest(read=words[0]):
+                repo = self.repo(name)
+                path = self.tree(repo, name)
+                set_bit(path, "assume-unchanged")  # an equal file: only the failed read can keep the tree
+                twin = self.twin(repo, name)
+                failed = []
+
+                def fail(argv, cwd):
+                    hit = all(word in argv for word in words) and _aimed_at(path, argv, cwd)
+                    if hit:
+                        failed.append(argv)
+                    return hit
+
+                with _git_children([], fail):
+                    self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_kept(path, repo, "lane-" + name, "`%s %s` failed" % words)
+                self.assertTrue(failed, "scope: no `%s %s` read was made" % words)
+
+    def link_repo(self, name):
+        """A repo whose main also holds `link`, a symlink to f.txt."""
+        repo = self.repo(name)
+        os.symlink("f.txt", os.path.join(repo, "link"))
+        for args in (("add", "link"), (*IDENT, "commit", "-q", "-m", "link"),
+                     ("push", "-q", "origin", "main"), ("fetch", "-q", "origin")):
+            made = run_vcs(repo, *args)
+            require(made.returncode == 0, "%r failed: %s" % (args, made.stderr.strip()))
+        return repo
+
+    def replace_hidden(self, path, bit, rel, make):
+        """Set BIT on REL, then put MAKE(full path) in its place. The require proves git does not show it."""
+        set_bit(path, bit, rel)
+        full = os.path.join(path, rel)
+        os.remove(full)
+        make(full)
+        seen = run_vcs(path, "--no-optional-locks", "status", "--porcelain").stdout.strip()
+        require(not seen, "git shows the replaced %s under %s: %r" % (rel, bit, seen))
+
+    @unittest.skipIf(os.name == "nt", "git on Windows checks a symlink out as a plain file unless core.symlinks is on")
+    def test_a_hidden_symlink_keeps_the_tree_only_when_its_target_changed(self):
+        repo = self.link_repo("ln")
+        kept, gone = [], []
+        for bit, _flag in HIDING_BITS:
+            same = self.tree(repo, "ln-same-" + bit)
+            set_bit(same, bit, "link")
+            require(os.path.islink(os.path.join(same, "link")), "link was not checked out as a symlink")
+            gone.append((bit, same))
+            moved = self.tree(repo, "ln-moved-" + bit)
+            self.replace_hidden(moved, bit, "link", lambda full: os.symlink("elsewhere", full))
+            kept.append((bit, moved))
+        out = self.sweep([repo])
+        for bit, path in gone:
+            with self.subTest(control="unchanged target", bit=bit):
+                self.assertFalse(os.path.isdir(path), "%s: an unchanged link kept its tree" % bit)
+        for bit, path in kept:
+            with self.subTest(arm="changed target", bit=bit):
+                self.expect_hidden_kept(out, path, repo, "lane-ln-moved-" + bit, "a moved link under " + bit, "link")
+
+    def test_a_hidden_file_replaced_by_another_type_keeps_the_tree(self):
+        repo = self.repo("type", extra={"z.txt": "base\n"})
+        makers = [("folder", os.mkdir)]
+        if os.name != "nt":  # os.symlink on Windows needs a privilege that not every account holds
+            makers.append(("link", lambda full: os.symlink("z.txt", full)))  # z.txt: equal text
+        kept = []
+        for bit, _flag in HIDING_BITS:
+            for kind, make in makers:
+                name = "type-%s-%s" % (kind, bit)
+                path = self.tree(repo, name)
+                self.replace_hidden(path, bit, "f.txt", make)
+                kept.append((name, path))
+        out = self.sweep([repo])
+        for name, path in kept:
+            with self.subTest(tree=name):
+                self.expect_hidden_kept(out, path, repo, "lane-" + name, name)
+
+    @unittest.skipIf(os.name == "nt", "Windows refuses a file name that holds a newline or a double quote")
+    def test_a_hidden_name_that_needs_quoting_is_compared_by_content(self):
+        names = (("nl", "new\nline.txt"), ("quote", '"lead.txt'))
+        repo = self.repo("odd", extra={rel: "base\n" for _label, rel in names})
+        kept, gone = [], []
+        for label, rel in names:
+            same = self.tree(repo, "odd-same-" + label)
+            set_bit(same, "assume-unchanged", rel)
+            gone.append((label, same))
+            edited = self.tree(repo, "odd-edit-" + label)
+            hide_edit(edited, "assume-unchanged", rel)
+            kept.append((label, edited))
+        out = self.sweep([repo])
+        for label, path in gone:
+            with self.subTest(control="unchanged", name=label):
+                self.assertFalse(os.path.isdir(path), "%s: an unchanged file kept its tree" % label)
+        for label, path in kept:
+            with self.subTest(arm="edited", name=label):
+                self.expect_kept(path, repo, "lane-odd-edit-" + label, "a hidden edit of the %s name" % label)
+                # the row of a newline name is split over two lines, so the report text is read whole
+                self.assertIn("hidden-edit", out)
+
+    def test_a_hidden_edit_keep_puts_back_a_lock_already_lifted(self):
+        repo = self.repo("relock")
+        path = self.tree(repo, "relock")
+        hide_edit(path, "assume-unchanged")
+        # the state the agent-end reap leaves: it lifted the lock, then asks for the removal
+        decision = {"path": path, "action": "reap", "unlock": True, "unlocked": True, "lock_reason": "held here"}
+        sweep.remove_worktree(repo, path, decision)
+        self.assertTrue(os.path.isdir(path), "the tree with a hidden edit was removed")
+        listed = run_vcs(repo, "worktree", "list", "--porcelain").stdout.splitlines()
+        self.assertIn("locked held here", listed, "the lifted lock was not put back")
+        self.assertIs(decision.get("relocked"), True)
 
 
 @unittest.skipIf(
@@ -15730,11 +16523,97 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             path = self.tree(repo, "c8-" + label)
             write(os.path.join(path, "f.txt"), body)
             kept.append((label, path))
-        self.sweep([repo])
+        staged = self.tree(repo, "c8-staged")
+        self.stage_then_disk(staged, "f.txt", shapes[0][1], "base\n")
+        # an edit git's own diff does not show, beside a new file that makes the tree dirty
+        hidden = []
+        for bit, flag in (("assume-unchanged", "h"), ("skip-worktree", "S")):
+            path = self.tree(repo, "c8-" + bit)
+            require(run_vcs(path, "update-index", "--" + bit, "f.txt").returncode == 0, "update-index failed")
+            write(os.path.join(path, "f.txt"), "%s = ghp_%s\n" % (bit, "Ab3" * 12))
+            write(os.path.join(path, "new.txt"), "uncommitted\n")
+            listed = run_vcs(path, "ls-files", "-v", "f.txt").stdout
+            require(listed.startswith(flag + " "), "f.txt carries no %s bit: %r" % (bit, listed))
+            seen = run_vcs(path, "status", "--porcelain").stdout.split()
+            require(seen == ["??", "new.txt"], "git shows the %s edit: %r" % (bit, seen))
+            hidden.append((bit, path, self.blob_of(path, "f.txt")))
+        # a token that lands after the judge's scan and before the push
+        late = self.tree(repo, "c8-late")
+        self.dirty(late)
+        late_blob = []
+        # the same, staged and then taken back off disk: only the index tree holds it
+        late_staged = self.tree(repo, "c8-late-staged")
+        self.dirty(late_staged)
+        late_staged_blob = []
+        # a tree whose pushed trees cannot be read back
+        noread = self.tree(repo, "c8-noread")
+        self.dirty(noread)
+        failed_reads = []
+        real_state_tree, real_git_ok = sweep._state_tree, sweep._git_ok
+
+        def fail_diff_tree(path, args, *rest, **kwargs):
+            if "diff-tree" in args and os.path.basename(path) == os.path.basename(noread):
+                failed_reads.append(args)
+                return None
+            return real_git_ok(path, args, *rest, **kwargs)
+
+        def write_then_build(path, excludes):
+            if not late_staged_blob and os.path.basename(path) == os.path.basename(late_staged):
+                late_staged_blob.append(self.stage_then_disk(path, "f.txt", "late = ghp_" + "Ab3" * 12 + "\n",
+                                                             "base\n"))
+            if not late_blob and os.path.basename(path) == os.path.basename(late):
+                write(os.path.join(path, "f.txt"), "late = ghp_" + "Ab3" * 12 + "\n")
+                late_blob.append(self.blob_of(path, "f.txt"))
+            return real_state_tree(path, excludes)
+
+        # a tracked file taken out of the index and ignored: the changed row reads D, the disk holds a token
+        gone = (("env", ".env", ".env"), ("plain", "node_modules/notes.txt", "node_modules/"))
+        other = self.repo("c8u", extra={name: "base\n" for _, name, _ in gone})
+        other_twin = self.twin(other, "c8u")
+        untracked = []
+        for label, name, rule in gone:
+            path = self.tree(other, "c8u-" + label)
+            require(run_vcs(path, "rm", "-q", "--cached", "--", name).returncode == 0, "git rm --cached failed")
+            write(os.path.join(path, ".gitignore"), "__pycache__/\nignored.log\n%s\n" % rule)
+            write(os.path.join(path, name), "%s = ghp_%s\n" % (label, "Ab3" * 12))
+            require(self.git_ignored(path, name), "%s is not git-ignored in %r" % (name, path))
+            status = run_vcs(path, "diff", "HEAD", "--name-status", "--", name).stdout.split()
+            require(status == ["D", name], "the changed row of %s does not read D: %r" % (name, status))
+            untracked.append((label, path, self.blob_of(path, name)))
+        require(self.origin_holds(other, run_vcs(other, "rev-parse", "HEAD:f.txt").stdout.strip()),
+                "origin_holds does not find a pushed blob")
+        with mock.patch.object(sweep, "_state_tree", write_then_build), \
+                mock.patch.object(sweep, "_git_ok", fail_diff_tree):
+            out = self.sweep([repo, other])
         self.assertTwinRemoved(twin)
+        self.assertTwinRemoved(other_twin)
+        self.assertTrue(late_blob, "the late write never ran: the sweep built no state tree for %r" % late)
+        for bit, path, blob in hidden:
+            with self.subTest(hidden=bit):
+                self.assertFalse(self.origin_holds(repo, blob), "%s: the token reached origin" % bit)
+                self.expect_kept(path, repo, "lane-c8-" + bit, "token under the %s bit" % bit)
+        with self.subTest(late="token written after the judge's scan"):
+            self.assertFalse(self.origin_holds(repo, late_blob[0]), "the late token reached origin")
+            self.expect_kept(late, repo, "lane-c8-late", "token written after the scan")
+        self.assertTrue(late_staged_blob, "the late stage never ran: no state tree for %r" % late_staged)
+        with self.subTest(late="token staged after the judge's scan"):
+            self.assertFalse(self.origin_holds(repo, late_staged_blob[0]), "the late staged token reached origin")
+            self.expect_kept(late_staged, repo, "lane-c8-late-staged", "token staged after the scan")
+        self.assertTrue(failed_reads, "no diff-tree read was made for %r" % noread)
+        with self.subTest(unread="diff-tree fails"):
+            self.expect_kept(noread, repo, "lane-c8-noread", "the pushed trees could not be read")
+        for label, path, blob in untracked:
+            with self.subTest(index_only_delete=label):
+                self.assertFalse(self.origin_holds(other, blob),
+                                 "%s: the token of an ignored, un-tracked file reached origin" % label)
         for label, path in kept:
             with self.subTest(shape=label):
                 self.expect_kept(path, repo, "lane-c8-" + label, "tracked diff holds a %s shape" % label)
+        with self.subTest(shape="token only in the staged blob"):
+            self.expect_kept(staged, repo, "lane-c8-staged", "staged blob holds a token shape")
+            line = self.row(out, staged) or ""
+            self.assertIn("a github-token shape in file f.txt", line,
+                          "the kept row does not name the staged blob's token shape: %r" % line)
         self.expect_archived(control, repo, "lane-c8-ctl", "control: dirty private tree, no token shape")
 
     def test_9_no_archive_file_in_the_tree_root_keeps_its_tree(self):
@@ -15972,22 +16851,46 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         blob_reverted = self.stage_then_disk(reverted, "f.txt", "staged-reverted\n", "base\n")
         edited = self.tree(repo, "c21a-edited")
         blob_edited = self.stage_then_disk(edited, "f.txt", "staged-edited\n", "disk-edited\n")
-        for path, head_dirty in ((reverted, False), (edited, True)):  # scope: the index is staged, the disk is as named
+        forced = self.tree(repo, "c21a-forced")
+        blob_forced = self.stage_then_disk(forced, "ignored.log", "staged-forced\n", "disk-forced\n", force=True)
+        intent = self.tree(repo, "c21a-intent")
+        write(os.path.join(intent, "ignored.log"), "disk-intent\n")
+        require(run_vcs(intent, "add", "-f", "-N", "--", "ignored.log").returncode == 0, "git add -N failed")
+        for path in (forced, intent):
+            require(run_vcs(path, "ls-files", "ignored.log").stdout.split() == ["ignored.log"]
+                    and run_vcs(path, "check-ignore", "-q", "--no-index", "ignored.log").returncode == 0,
+                    "ignored.log is not an ignored file in the index of %r" % path)
+        added = self.tree(repo, "c21a-added")
+        blob_added = self.stage_then_disk(added, "added.txt", "staged-added\n", "staged-added\n")
+        # scope: the index is staged, the disk is as named
+        for path, name, head_dirty in ((reverted, "f.txt", False), (edited, "f.txt", True),
+                                       (added, "added.txt", True)):
             cached = run_vcs(path, "diff", "--cached", "--name-only").stdout.split()
-            require(cached == ["f.txt"], "the index does not hold the staged f.txt in %r: %r" % (path, cached))
+            require(cached == [name], "the index does not hold the staged %s in %r: %r" % (name, path, cached))
             against_head = run_vcs(path, "diff", "HEAD", "--name-only").stdout.split()
-            require(against_head == (["f.txt"] if head_dirty else []),
+            require(against_head == ([name] if head_dirty else []),
                     "the disk does not match its case in %r: %r" % (path, against_head))
         self.sweep([repo])
         self.assertTwinRemoved(twin)
         self.expect_archived(control, repo, "lane-c21a-ctl", "control: dirty private tree, no staged change")
-        for label, path, blob in (("worktree back at HEAD", reverted, blob_reverted),
-                                  ("worktree edited on disk", edited, blob_edited)):
+        for label, path, branch, blob in (
+                ("staged edit, worktree back at HEAD", reverted, "lane-c21a-reverted", blob_reverted),
+                ("staged edit, worktree edited on disk", edited, "lane-c21a-edited", blob_edited),
+                ("staged new file", added, "lane-c21a-added", blob_added)):
             with self.subTest(case=label):
-                if os.path.isdir(path):
-                    continue  # kept: the index, with the staged blob, stays on disk
+                self.expect_archived(path, repo, branch, label)
                 self.assertTrue(self.reachable_in_archives(repo, blob),
                                 "the tree was removed and no archive/ ref holds its staged blob")
+        with self.subTest(case="force-added ignored file edited again"):
+            self.expect_archived(forced, repo, "lane-c21a-forced", "force-added ignored file")
+            self.assertEqual(self.archived(repo, "lane-c21a-forced", "ignored.log"), "disk-forced\n",
+                             "the archive's state tree does not hold the newer text on disk")
+            staged_side = run_vcs(self.bare(repo), "rev-parse", "refs/heads/archive/lane-c21a-forced^2:ignored.log")
+            self.assertEqual(staged_side.stdout.strip(), blob_forced, "the staged parent lost the staged text")
+        with self.subTest(case="intent-to-add ignored file"):
+            if not os.path.isdir(intent):
+                self.assertEqual(self.archived(repo, "lane-c21a-intent", "ignored.log"), "disk-intent\n",
+                                 "the tree was removed and no archive holds its intent-to-add file")
 
     def test_21b_token_after_a_plus_plus_prefix_keeps_its_tree(self):
         repo = self.repo("c21b")
@@ -16148,6 +17051,9 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         keep = self.tree(pub, "c29-pub")
         self.dirty(keep)
         write(os.path.join(keep, "big.bin"), "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1))
+        staged = self.tree(pub, "c29-staged")
+        # only the staged blob is over the limit: the file on disk is small
+        self.stage_then_disk(staged, "big-staged.bin", "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1), "small\n")
         twin = self.twin(pub, "c29-pub")
         out = self.sweep([pub])
         self.assertTwinRemoved(twin)
@@ -16155,6 +17061,11 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
         self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
         line = self.row(out, keep) or ""
         self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
+        with self.subTest(arm="staged blob over the scan limit"):
+            self.expect_kept(staged, pub, "lane-c29-staged", "staged blob over the scan limit")
+            line = self.row(out, staged) or ""
+            self.assertIn("file big-staged.bin was not scanned", line,
+                          "the kept row does not name the unscanned staged file: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):
@@ -16305,7 +17216,8 @@ class DerivedDataReapTests(unittest.TestCase):
         case reaches the real machine's servers or temp folders."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
-                                         "now": self.now, "link_names": [], "eperm_pids": []})
+                                         "now": self.now, "link_names": [], "eperm_pids": [],
+                                         "other_user_pids": [], "real_reap": False})
         env = dict(os.environ)
         env.update(TMPDIR=self.temp, TEMP=self.temp, TMP=self.temp, HOME=self.home, USERPROFILE=self.home,
                    CLAUDE_CONFIG_DIR=self.cfg, JANITOR_RUN_LOG=self.run_log)
@@ -16315,7 +17227,7 @@ class DerivedDataReapTests(unittest.TestCase):
             env.pop("JANITOR_DERIVED_DATA", None)
         flags = ["--confirm"] if confirm else []
         return subprocess.run([sys.executable, runner, "--restore-log", self.restore_log, *flags, self.repo],
-                              cwd=self.base, env=env, capture_output=True, text=True, timeout=120)
+                              cwd=self.base, env=env, capture_output=True, text=True)
 
     def confirm_with_control(self):
         """One --confirm run over every folder planted so far, plus a control. Returns (report, control, proc)."""
