@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-25T03:56:00-06:00",
+ "updatedAt": "2026-12-25T04:50:00-06:00",
  "id": "handoff-audit-reads-since-last",
  "title": "The handoff audit reads only what happened since the last audit",
- "why": "The audit reads back two compactions.",
+ "why": "The audit repeats a small part of its reading (measured 3 to 11 percent).",
  "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
- "note": "The owner is most worried by this one: it needs a foolproof plan before any build."
+ "note": "Plan and refuter, Dec 25: no foolproof version exists and it would save little; recommend not building. The audit reads from the previous compaction only, and a narrower read loses relayed rulings, page answers and agent reports."
 }
