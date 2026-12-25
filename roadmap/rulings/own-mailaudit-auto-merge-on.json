@@ -1,0 +1,11 @@
+{
+ "id": "own-mailaudit-auto-merge-on",
+ "at": "2026-12-25T00:38:00-06:00",
+ "title": "A session may turn on Allow auto-merge in mailaudit",
+ "ruling": "Owner, saved on the waiting page at 00:38 CST Dec 25, card 1391: option A: yes, turn it on. His note: it should not have been a question.",
+ "quote": "shouldn't have even been a question",
+ "source": "answers/mailaudit-allow-auto-merge on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "mailaudit-allow-auto-merge"
+}
