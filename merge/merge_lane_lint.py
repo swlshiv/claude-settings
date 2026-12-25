@@ -118,7 +118,7 @@ def lane_changes_the_tool(root, base, head):
     return any(f == w or (w.endswith("/") and f.startswith(w)) for f in changed.splitlines() for w in watched)
 
 SAVED_PASS_FOLDER = "lane-lint-pass"  # under the clone's git dir: one small file for each job that passed
-SAVED_PASS_MAX_BYTES = 4096
+SAVED_PASS_MAX_BYTES = 65536  # the notes hold each `not run:` line, one per unrun step
 SAVED_PASS_KEEP = 3  # the most saved results kept after a save: the new one and the newest others; older ones are deleted
 SAVED_PART_STALE_SECONDS = 3600  # a .part file this old is the leftover of a killed save; a younger one may be a live save's
 TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: this file, like merge/merge.py, sits two levels under it
@@ -412,11 +412,79 @@ def mutate_run_check(wt):
 TOUCHED_SELECTOR = ".github/scripts/touched-tests.py"  # the lint worktree's own selector, so the head's tests are chosen by the head's rules
 TOUCHED_RUNNERS = {".py": _m.sys.executable, ".sh": "bash", ".mjs": "node", ".js": "node"}  # bash, not sh: the suites use bashisms
 TOUCHED_TAIL_LINES = 15  # last output lines a failing test shows; the whole log would bury the assertion
+SHARED_TOUCHED = ("actions", "touched-tests", "touched_tests.py")  # under TOOL_ROOT: the selector of a repo that has no TOUCHED_SELECTOR
+TOUCHED_ACTION = _m.re.compile(r"(?:\S*/)?actions/touched-tests(?:@\S*)?")
+UNRUN_SHOWN = 12  # the `not run:` lines a PASS prints before it counts the rest
+
+def pass_notes(notes):
+    """`notes` as a PASS prints them: each other line, then the first UNRUN_SHOWN `not run:` lines and the count of the rest."""
+    unrun = [n for n in notes if n.startswith(_m.UNRUN_PREFIX)]
+    more = [f"and {len(unrun) - UNRUN_SHOWN} more"] if len(unrun) > UNRUN_SHOWN else []
+    return [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *unrun[:UNRUN_SHOWN], *more]
+
+def touched_profile(wt):
+    """-> (the REPLAY_PROFILES name the workflows of `wt` give actions/touched-tests, None), or (None, why there is no one name). Every workflow is read."""
+    from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
+    folder, names = _m.os.path.join(wt, ".github", "workflows"), set()
+    try:
+        for file in sorted(_m.os.listdir(folder) if _m.os.path.isdir(folder) else []):
+            if not file.endswith((".yml", ".yaml")):
+                continue
+            with open(_m.os.path.join(folder, file), encoding="utf-8") as f:
+                text = f.read()
+            for job in _m.re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], _m.re.M):
+                for st in step_blocks(job_block(text, job)):
+                    if TOUCHED_ACTION.fullmatch(drop_comment(step_key(st, "uses") or "").strip().strip("'\"")):
+                        names.add(drop_comment(step_with(st).get("profile", "")).strip().strip("'\""))
+    except (OSError, UnicodeError) as e:
+        return None, f"a workflow cannot be read ({type(e).__name__}: {e})"
+    names.discard("")
+    if len(names) != 1:
+        return None, f"the workflows name {'no' if not names else 'more than one'} actions/touched-tests profile{': ' + ', '.join(sorted(names)) if names else ''}"
+    return names.pop(), None
+
+def run_shared_touched(wt, paths):
+    """run_touched_tests for a repo with no TOUCHED_SELECTOR: the edited tests among `paths`, picked, installed and run as actions/touched-tests does it,
+    by the repo's own profile. -> (run count, fail texts, unknown lines)."""
+    none = f"the lint worktree has no {TOUCHED_SELECTOR}, and "
+    name, why = touched_profile(wt)
+    if why:
+        return 0, [], [none + why]
+    try:
+        spec = _m.importlib.util.spec_from_file_location("shared_touched_tests", _m.os.path.join(TOOL_ROOT, *SHARED_TOUCHED))
+        shared = _m.importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shared)
+        profile = shared.mutate_guard.REPLAY_PROFILES.get(name)
+        if profile is None:
+            return 0, [], [none + f"the profile {name!r} that a workflow names is no REPLAY_PROFILES entry"]
+        parts, picked = shared.picked_suites(wt, profile, {p: "M" for p in paths})
+        ran, fails, unknowns = 0, [], []
+        if not picked:
+            return ran, fails, unknowns
+        with shared.installed(wt, parts) as (folders, failed):
+            if failed:
+                return 0, [], [f"the install failed, so no test ran: {failed}"]
+            for index, suite in picked:
+                try:
+                    code, out, stopped = shared.execute(wt, parts[index], suite, folders[index])
+                except OSError as e:
+                    unknowns.append(f"{suite}: it could not be started: {e}")
+                    continue
+                if stopped:
+                    unknowns.append("\n".join([f"{suite}: stopped on a hang", *filter(_m._nowindow.is_stop_line, out.splitlines())]))
+                elif code:
+                    fails.append("\n".join([f"FAIL {suite} (exit {code}); last output:", *out.splitlines()[-TOUCHED_TAIL_LINES:]]))
+                else:
+                    ran += 1
+        return ran, fails, unknowns
+    except Exception as e:  # a tool tree with no shared selector, or a profile read that failed: unknown, never a pass or a traceback
+        return 0, [], [none + f"the shared selector failed: {type(e).__name__}: {e}"]
 
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
     skipped with its reason, never run and never a pass. Each test runs through the tool's own bin/verdict with the hang stop's default (a test with no output and no CPU
     for that long is stopped: an unknown line holding verdict's HANG line, which no reason lifts); merge sets no time limit of its own, so a long test that keeps working is never cut.
+    A tree with no TOUCHED_SELECTOR (a child repo) runs run_shared_touched instead.
     A path the head's diff touches that the merge with the base dropped (the base deleted or renamed it) gets a skip line, so no pass reads as covering it.
     -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, a hang and a disk stop are unknowns, not passes."""
     skips = []
@@ -426,13 +494,6 @@ def run_touched_tests(wt, base, head):
     c, listed = _m.git(wt, "ls-files", "-z")
     if c:
         return 0, [], [], [f"git ls-files failed in the lint worktree: {listed}"]
-    try:  # the filename has a hyphen, so no import statement names it
-        spec = _m.importlib.util.spec_from_file_location("lint_tree_touched_tests", _m.os.path.join(wt, *TOUCHED_SELECTOR.split("/")))
-        selector = _m.importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(selector)
-        candidates, heavy, needs_setup, reason = selector.candidates, selector.HEAVY, selector.NEEDS_SETUP, selector.reason
-    except (Exception, SystemExit) as e:  # the lane's own file: any failure to load it says nothing about the tests
-        return 0, [], [], [f"the lint worktree's {TOUCHED_SELECTOR} could not be loaded: {type(e).__name__}: {e}"]
     tracked = set(listed.split("\0")) - {""}
     gone = sorted(p for p in diff.split("\0") if p and p not in tracked)
     if gone:  # the merge dropped it (main deleted or renamed it), so no test of it runs; a path the lane itself deleted is not in the head's tree either
@@ -440,6 +501,16 @@ def run_touched_tests(wt, base, head):
         if c:
             return 0, [], [], [f"the head's tree could not be listed to find the paths the merge dropped: {held}"]
         skips.extend(f"skip {p}: the head changes it, but the merge with {base} no longer has it" for p in held.split("\0") if p)
+    if not _m.os.path.isfile(_m.os.path.join(wt, *TOUCHED_SELECTOR.split("/"))):
+        ran, fails, unknowns = run_shared_touched(wt, [p for p in diff.split("\0") if p in tracked])
+        return ran, skips, fails, unknowns
+    try:  # the filename has a hyphen, so no import statement names it
+        spec = _m.importlib.util.spec_from_file_location("lint_tree_touched_tests", _m.os.path.join(wt, *TOUCHED_SELECTOR.split("/")))
+        selector = _m.importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(selector)
+        candidates, heavy, needs_setup, reason = selector.candidates, selector.HEAVY, selector.NEEDS_SETUP, selector.reason
+    except (Exception, SystemExit) as e:  # the lane's own file: any failure to load it says nothing about the tests
+        return 0, [], [], [f"the lint worktree's {TOUCHED_SELECTOR} could not be loaded: {type(e).__name__}: {e}"]
     try:
         # a path the diff deleted or renamed away is not in the tree, so it is no test to run; the selector's own main() drops it the same way
         # The selector reads each test's imports to find the tests that import a changed module, so it reads them in the lint tree, not
@@ -558,6 +629,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     Any other target is a commit or ref. ci-job's stderr (a `start: <step>` line per step, verdict's heartbeat) passes live to this process's stderr; only its stdout is read.
     A FAIL above, and exit 1 of ci-job (a FAIL), refuse always. Exit 2 (an unknown) refuses unless `unknown_ok` is a non-blank reason; it is then logged, with no PASS line.
     A lint that ran no lint CI step is ci-job's exit 2, so it refuses as an unknown. The PASS line names the CI steps ci-job skipped, as a count and their names.
+    Under it: each `not run:` line of ci-job (at most UNRUN_SHOWN, then `and N more`) and each `::warning` line of a shared action; a saved PASS keeps them.
     A PASS on a pull request number posts the lane-lint comment (lint_body) naming the head it read, which `--reviewed` and the join require; a failed post
     prints a reason line and still exits 0. A FAIL, an unknown and a ref or commit target post nothing.
     A lane of the repo that carries the tool (a base that holds bin/ci-job and merge/merge.py) that changes bin/ci-job, or a file it imports directly
@@ -744,7 +816,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         counts += f"; read on the merged tree {merged[0][:9]} of the head and {base}'s tip, which is not pushed" if lacks_tip else ""
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
         tail = "This head may merge, or join a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
-        _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
+        _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pass_notes(pin_notes), *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
             host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's logins count as a PASS; a 404 retries as the fallback login; a fake host takes the attribute and ignores it
