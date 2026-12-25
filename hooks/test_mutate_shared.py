@@ -40,6 +40,8 @@ file and the tool version). The cases drive `mutate_guard.main()` over a fixture
 The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
 The tenth part pins `safe_name` on Windows: a guard mutant's root path stays under the Windows path limit, every name is
 unique under a case-insensitive filesystem, and posix names keep their 60-character base.
+The eleventh part pins the stop of a child on Windows (`run_in_group`, `request_stop`, `_kill_group`): a tree kill, only
+while the child has not ended.
 """
 import ast
 import contextlib
@@ -1378,6 +1380,85 @@ class GuardTimeoutTests(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "request_stop left the silent suite running: its group was not killed")
         self.assertFalse(os.path.exists(finished), "request_stop let the silent suite run to its end: its group was not killed")
         self.assertEqual(errors, [], "run_suite raised once the stop killed its group: %r" % (errors,))
+
+
+class FakeChildProc:
+    """The child `run_in_group` starts. `during` runs inside its first wait, while the run is in the live set; it returns
+    True to leave the wait timed out. `ended` is what poll() tells."""
+
+    pid = 4321
+
+    def __init__(self, during=None):
+        self.during, self.ended, self.returncode, self.kills = during, False, None, 0
+
+    def poll(self):
+        return self.returncode if self.ended else None
+
+    def end(self, code=0):
+        self.ended, self.returncode = True, code
+
+    def kill(self):
+        self.kills += 1
+        self.end(1)
+
+    def wait(self, timeout=None):
+        during, self.during = self.during, None
+        if during is not None and during(self):
+            raise subprocess.TimeoutExpired("child", timeout)
+        if not self.ended:
+            self.end()
+        return self.returncode
+
+
+class WindowsKillGroupTests(unittest.TestCase):
+    """The stop of a child on Windows ends its whole tree (`_nowindow.taskkill_tree`), and only while the child has not
+    ended: after that its pid may be another process's. Windows is faked, so the cases run on any platform. The faked
+    tree kill ends nothing, as a missing taskkill would."""
+
+    def setUp(self):
+        self.addCleanup(mutate_shared.clear_stop)
+        self.tree_kills = []
+
+    @contextlib.contextmanager
+    def windows(self, child):
+        with mock.patch.object(_nowindow, "taskkill_tree", lambda pid, timeout=5: self.tree_kills.append(pid)), \
+                mock.patch.object(_nowindow, "Popen", lambda *args, **kwargs: child), \
+                mock.patch.object(os, "name", "nt"), mock.patch.object(sys, "platform", "win32"):
+            yield
+
+    def run_child(self, during):
+        child = FakeChildProc(during)
+        with self.windows(child):
+            result = mutate_shared.run_in_group(["child"], HOOKS, timeout=1)
+        self.assertIsNone(child.during, "scope: the run never waited on the faked child")
+        return child, result
+
+    def test_a_timed_out_child_has_its_tree_killed_once_while_it_lives(self):
+        child, (_code, _output, timed_out) = self.run_child(lambda proc: True)
+        self.assertTrue(timed_out, "scope: the faked wait did not time out")
+        self.assertEqual(self.tree_kills, [child.pid],
+                         "the live child's tree was not killed once: none leaves its grandchildren running, and a "
+                         "second kill after it ended can hit another process's pid")
+        self.assertTrue(child.ended, "the leader was left running when taskkill ended nothing")
+
+    def test_a_stop_kills_the_tree_of_a_live_child(self):
+        child, _result = self.run_child(lambda proc: mutate_shared.request_stop())
+        self.assertEqual(self.tree_kills, [child.pid], "request_stop left the live child's tree running")
+
+    def test_control_a_stop_after_the_child_ended_kills_no_tree(self):
+        def ends_then_stops(proc):
+            proc.end()
+            mutate_shared.request_stop()
+
+        self.run_child(ends_then_stops)
+        self.assertEqual(self.tree_kills, [], "request_stop ran a tree kill on the pid of a child that had ended")
+
+    def test_control_an_ended_child_gets_no_tree_kill(self):
+        child = FakeChildProc()
+        child.end()
+        with self.windows(child):
+            mutate_shared._kill_group(child.pid, child)
+        self.assertEqual(self.tree_kills, [], "a tree kill ran on the pid of a child that had ended")
 
 
 class ControlTimeoutTests(unittest.TestCase):
