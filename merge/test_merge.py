@@ -12175,7 +12175,7 @@ class StaleMergeTrees(unittest.TestCase):
 
     def test_a_folder_the_tool_did_not_make_stays(self):
         """A folder is the tool's own only with the name it gives (the prefix and mkdtemp's eight characters) and the content it
-        makes (nothing, or `tree` alone). A person's clone, worktree or notes in the temp folder under its prefix stay."""
+        makes (nothing, or `tree`, with or without the base stamp config). A person's clone, worktree or notes in the temp folder under its prefix stay."""
         kept = {}  # label -> (folder, the file that is the only copy)
         for name in ("myclone", "myclone1"):
             folder = os.path.join(self.tmpdir, "merge-wt-" + name)
@@ -12194,10 +12194,21 @@ class StaleMergeTrees(unittest.TestCase):
             os.mkdir(folder)
             self.write(folder, "todo.txt")
             kept["a plain folder, " + name] = (folder, "todo.txt")
-        for folder, _ in kept.values():
+        put(os.path.join(self.repo, ".github", "stamp.json"), json.dumps({"kinds": {"k": {}}}))
+        sh(self.repo, "git", "add", ".github/stamp.json")
+        sh(self.repo, "git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "cfg")
+        stamped = []  # the tool's writer names the stamp file, so a rename there or in the sweep's shape fails this case
+        for name in ("stamped", "stampmore"):
+            folder = self.leftover("merge-wt-" + eight(name), "tree/file.txt")
+            path = merge.base_stamp_config(self.repo, folder, ".github/stamp.json", "HEAD")  # glossary-ok: the stamp tool in actions/stamp, not a Verified line
+            self.assertEqual(os.path.dirname(path or ""), folder, "scope: the tool's writer must put the stamp beside tree")
+            stamped.append(folder)
+        self.write(stamped[1], "todo.txt")
+        kept["a stamped leftover with one more file"] = (stamped[1], "todo.txt")
+        for folder in [f for f, _ in kept.values()] + stamped:
             self.age(folder)
         misnamed = [self.leftover("merge-wt-short"), self.leftover("merge-fresh-muchtoolong", "tree/file.txt")]
-        controls = [self.leftover("merge-wt-" + eight("empty")), self.leftover("merge-fresh-" + eight("onlytree"), "tree/file.txt")]
+        controls = [self.leftover("merge-wt-" + eight("empty")), self.leftover("merge-fresh-" + eight("onlytree"), "tree/file.txt"), stamped[0]]
 
         merge.sweep_dead_trees(self.repo)
         for folder in controls:
