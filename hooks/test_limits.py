@@ -337,7 +337,6 @@ MAIN_KINDS = {
     "mail-remote-seconds": "owner-ruling",
     "memory-busy": "owner-ruling",
     "memory-full": "owner-ruling",
-    "page-mail-overdue-seconds": "outside-measured",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
