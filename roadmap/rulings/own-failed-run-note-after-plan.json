@@ -1,0 +1,11 @@
+{
+ "id": "own-failed-run-note-after-plan",
+ "at": "2026-12-24T19:44:00-06:00",
+ "title": "A failed daily run leaves a note for the page writer",
+ "ruling": "Owner, saved on the waiting page at 19:44 CST Dec 24, card 1385: option A, after a plan and ideation: a failed daily run commits a note on the roadmap branch that the next page writer shows the owner.",
+ "quote": "after a plan/ideation",
+ "source": "answers/failed-run-note-on-record on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "messaging-via-git-goes-to-the-ro"
+}

@@ -1,0 +1,11 @@
+{
+ "id": "own-api-key-windows-and-cloud",
+ "at": "2026-12-24T19:44:00-06:00",
+ "title": "The checks key goes to the cloud and the Windows PC too",
+ "ruling": "Owner, saved on the waiting page at 19:44 CST Dec 24, card 1355: option C: add the API key in the cloud settings and on the Windows PC; a session tests that it is used.",
+ "quote": "C: Add Windows and the cloud",
+ "source": "answers/api-key-beyond-mac on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "headless-api-key"
+}

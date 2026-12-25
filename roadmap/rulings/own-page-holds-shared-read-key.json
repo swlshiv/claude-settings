@@ -1,0 +1,11 @@
+{
+ "id": "own-page-holds-shared-read-key",
+ "at": "2026-12-24T19:44:00-06:00",
+ "title": "The new page may hold the shared read-only App key",
+ "ruling": "Owner, saved on the waiting page at 19:44 CST Dec 24, card 1387: option A: the page on Cloudflare holds the key of the shared read-only GitHub App.",
+ "quote": "A: Yes, the page holds it",
+ "source": "answers/page-uses-shared-read-app on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}
