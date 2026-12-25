@@ -205,6 +205,8 @@ class Code(unittest.TestCase):
         self.assertTrue(os.path.isfile(MODULE), "hooks/title_status.py does not exist")
         module = load_module()
         self.assertEqual(tuple(module.CODES), CODES)
+        self.assertEqual(tuple(module.KINDS), KINDS)
+        self.assertEqual(tuple(module.ROLES), ROLES)
         rows = [("%s [cs]: Wake Fixes - C3" % c, (c, "[cs]: Wake Fixes - C3")) for c in CODES]
         rows += [("mq [dg-c] triage: Wake Fixes", ("mq", "[dg-c] triage: Wake Fixes")),
                  ("held - Ship it", ("park", "Ship it")), ("wait - Ship it", ("W8", "Ship it")),
