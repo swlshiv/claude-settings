@@ -28,6 +28,7 @@ FAMILY = "ready-mcp-mark-guard"
 
 import subprocess as _rb_subprocess
 import types as _rb_types
+import cost_probe as _rb_probe  # one hang stop, what each read asks for (testing/cost_probe.py)
 import limits as _rb_limits  # the one home of the fixed limits; the budget's rows are read through limit(), never pinned here
 
 RB_PREFIX = "ready-budget: "
@@ -218,7 +219,7 @@ RB_LOW_LEFT = 20.0  # seconds left: some budget, and less than one read under th
 # A refused mark on a budget too short for one read starts no git read to name a stale merge tool: each such read may wait a whole
 # silence window, past the hook's kill, which lets the mark through.
 def rb_case_short_budget_starts_no_behind_read():
-    needs = _load_guard_merge().ready_start_needs()
+    needs = _rb_probe.hang_reserve()
     if needs <= RB_LOW_LEFT:
         return False, "scope: one read needs %s s, so %s s left is not short" % (needs, RB_LOW_LEFT)
     world, reason = _rb_behind_mark(hook_start=0.0, start_clock=RB_BUDGET - RB_LOW_LEFT)
@@ -415,7 +416,7 @@ def rb_case_head_read_with_under_a_second_left_refuses_unknown():
     if "ready-mcp-mark-guard" not in reason or "unknown" not in matched:
         return False, "refused as %r, want an unknown read from ready-mcp-mark-guard" % (matched,)
     # With more than 1 s left but less than one full hang stop takes, no read starts either (start rule).
-    needs = _load_guard_merge().ready_start_needs()
+    needs = _rb_probe.hang_reserve()
     if needs <= 2:
         return False, "scope: one hang stop takes %s s, so no leftover sits between 1 s and it" % needs
     short = RB_BUDGET - (needs - 1)
@@ -621,7 +622,7 @@ def rb_case_unreadable_budget_still_names_the_behind_tool():
         return False, "a ready mark with an unreadable budget was allowed"
     if "behind origin/main" not in world.mark[0]:
         return False, "the refusal with an unreadable budget names no behind cause: %r" % world.mark[0][:200]
-    needs = _load_guard_merge().ready_start_needs()
+    needs = _rb_probe.hang_reserve()
     world = _rb_run("gh pr ready 12", stood={RB_STOOD}, behind="origin/main", spend=RB_BUDGET - (needs - 1))
     if world.mark is None or "unknown" not in world.mark[1]:
         return False, "scope: the mark with less than one hang stop left was not refused unknown: %r" % (world.mark,)

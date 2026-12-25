@@ -50,8 +50,8 @@ def with_stake(item, departs=True):
 
 def with_shown(data):
     """A copy of a waiting-page write's data with the fields a session's write carries when it writes options: `shown`,
-    the options as first shown (key, id, label), and an id on each option that has none (opt-<n>, n its 1-based
-    position). Data with no options list is returned as it is. The fill's one home is hooks/test_call_judge.py
+    the options as first shown (key, id, label), an id on each option that has none (opt-<n>, n its 1-based
+    position), and the `source` of its loss that rule question-form wants. Data with no options list is returned as it is. The fill's one home is hooks/test_call_judge.py
     (with_frozen_fields). A section cannot import it, since that import makes and sweeps a run folder, so this copy
     holds the same fill for the guard's sections."""
     if not isinstance(data, dict) or not isinstance(data.get("options"), list):
@@ -61,6 +61,7 @@ def with_shown(data):
         if isinstance(option, dict):
             option = dict(option)
             option.setdefault("id", "opt-%d" % (i + 1))
+            option.setdefault("source", "docs/plan.md:12")
         filled.append(option)
     found = dict(data, options=filled)
     found["shown"] = [{"key": o.get("key"), "id": o.get("id"), "label": o.get("label")}

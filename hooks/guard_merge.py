@@ -818,15 +818,7 @@ def ready_head_reserve() -> float:
         return ready_hook_budget() or 0.0
 
 
-def ready_start_needs() -> float:
-    """Seconds one full hang stop takes: the silence window, then bin/verdict's tick and TERM grace. 0 where no hang check runs or
-    the stop is off, since the deadline is then the only stop."""
-    window = git_reads.silence_window()
-    nowindow = git_reads._nowindow  # silence_window is None where it has none
-    if not window or not os.path.isfile(nowindow.VERDICT_PATH):
-        return 0.0
-    verdict = nowindow.load_verdict()
-    return window + verdict.hang_tick(window) + verdict.TERM_GRACE
+ready_start_needs = git_reads.ready_start_needs  # seconds one full hang stop takes
 
 
 def ready_cause_read_fits() -> bool:

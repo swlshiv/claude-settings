@@ -370,10 +370,10 @@ MUTATIONS = [
      "test_refusal_dirty_worktree"),
     ("refusal: a live session no longer keeps its worktree",
      "sweep",
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}',
      "test_refusal_live_session_worktree"),
@@ -398,9 +398,9 @@ MUTATIONS = [
     ("refusal: an unreadable branch subject reaps instead of keeping",
      "sweep",
      '    if label is None:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      '    if False:\n'
-     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
+     '        return {"name": branch, "action": "keep", "reason": "unreadable-subject: " + NO_MERGED}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
     # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
@@ -443,7 +443,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -476,7 +476,7 @@ MUTATIONS = [
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
-     '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
+     '        return _blind(path, NO_SESSIONS)\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
      '    to_archive = False\n'
@@ -1214,8 +1214,8 @@ MUTATIONS = [
      'test_trash_folder_is_kept_for_uncommitted_work_beside_such_a_record'),
     ('build dirs trash failed read: a failed dirty read of a trash name reads as clean',
      'sweep',
-     '    if dirty is None or live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
-     '    if live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     '    if dirty is None:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
+     '    if False:\n        return False, "unreadable-subject: " + NO_UNCOMMITTED',
      'test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none'),
 
     # The trash sweep's nested-repo walk (has_nested_git) and the status-line placement (_own_trash_lines).

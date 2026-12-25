@@ -5,8 +5,9 @@ PostToolUse hook for the Bash and PowerShell tools and for the GitHub MCP `updat
 tools, registered with `asyncRewake: true`. Three calls start a ready watch: `gh pr ready <N>`, `merge <N> --ready`, and an MCP `update_pull_request`
 with `draft` false (the cloud's ready route, since `gh pr ready` gets 403 in cloud; route pr-ready-gh-cli-cloud;
 decision ci-wait-reads-run-status, The CI wake-up). The MCP call names its PR by `owner`, `repo` and `pullNumber` in tool_input.
-A call with `draft` absent or true starts none. `merge <N> --ready` is the merge tool's ready route: the watch reads
-PR <N> in the checkout the call acts in (a -C or --repo-dir value that names a folder, else the call's folder), and its
+A call with `draft` absent or true starts none. A shell ready or confirm call is read in the folder its command runs in
+(the line's `cd`s that surely ran before it, then a merge call's own -C or --repo-dir), else, when that folder cannot be told, in the hook's `cwd`.
+`merge <N> --ready` is the merge tool's ready route: the watch reads PR <N> in the checkout the call acts in, and its
 green line ends with `run merge <N> --confirm`. Each ready call in a command gets its own watch, in this one
 process. The merge that lands on main starts the merge watch below. Per PR it reads the head once. It lists that head's runs until a run settles the
 wait (`settled`), waits on it, lists once more at once for a late run, and prints one line. The checkout the hook runs
@@ -90,7 +91,9 @@ background one when a group run shows or it wakes on a drop). On that base a PR 
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read), and neither does a merge commit that starts no
-watched push run (`no_run_can_start`, after the config read). The merge commit's sha holds one per-sha lock, so a
+watched push run (`no_run_can_start`, after the config read): its own files start none, and either the base's tip starts none or
+the head of the push that covers it does (`main_run_covering`, asked only when the tip does start one; no head listed yet
+keeps the watch). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
 merge tool leaves it out of its verdict, so a hung one holds no wake). A failed job in a run that goes on ends nothing: the merge tool
@@ -100,11 +103,12 @@ this watch. Before the wait it reads merge.ignoreChecks from the merge config on
 so a green pages run never stands in for the checks run) in this process and exits 2 with its
 line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, carried and superseded, which exit
 0 with no output. A green verdict wakes once, with its line. No `CI` line starts it, so the Stop check's CI wait is neither
-closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
+closed nor opened by it. An unknown that says a run is still going (a run of the push, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
-`pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
+`pauses` schedule until a push run shows, then once more at once; a merge commit that lists no push run is, from the second such list on, also asked each pause
+for the run that covers it, at one runs read per event of events.json and one compare read), one status read and one view per push run, then the
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
@@ -114,14 +118,15 @@ That line, at the start of an output line of a call whose command holds the conf
 shape does not matter (`make merge ARGS="7 --confirm"`). It is the ready watch pinned to the printed sha, and it replaces
 the merge watch of that PR: the PR is read (`read_until`) until it shows that head, so a lagging read never wakes on the
 head under the claim. Its lock is the draft watch's, per PR and sha, so an older ready watch of the PR does not stop it. A
-PR that is not open starts none. Not watched: a confirm run in the background (no output at launch), and a PR outside the
-call's folder repo. Cost: no process start of its own; the confirm call's hook process lives as long as a ready watch,
-with its reads and one lock file.
+PR that is not open starts none. Not watched: a confirm run in the background (no output at launch), and a PR of another
+repo than the folder the merge call runs in (merge_calls; the shell's folder when it reads no merge call). Cost: no process
+start of its own; the confirm call's hook process lives as long as a ready watch, with its reads and its lock file.
 
 Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, under the hook
 timeout in settings.json). CI_WAKE_LOCK_DIR, the folder of the per-PR lock files.
 The cancelled-twin rule is merge.py's `Host.judge_runs`, loaded through guard_merge.merge_module.
 """
+import functools
 import json
 import os
 import re
@@ -180,6 +185,7 @@ REPO_FLAGS = ("-R", "--repo")
 PR_URL = re.compile(r"^https?://([^/]+)/([^/]+/[^/]+)/pull/(\d+)")
 # A word-internal apostrophe (don't) opens no quote. Masked here, so split_segments does not read it as one.
 APOSTROPHE = re.compile(r"(?<=[A-Za-z])'(?=[A-Za-z])")
+STUCK_PAREN = re.compile(r"(?<![$<>=\w])\((?=[A-Za-z])|(?<=[\w-])\)(?=$|[\s;&|<>)\d])")
 HELD = []   # open lock files, kept until the process ends: the OS drops the locks then, kill included
 READ_DEADLINE = [None]   # the deadline main() sets for every gh read of the process (gh_read); None: a read never waits out a rate limit
 
@@ -404,30 +410,131 @@ def prefix_repo(tokens, exported=""):
     return env[-1] if env else exported
 
 
-def shell_segments(command, powershell):
-    """The simple commands of a shell command line. A heredoc body and text after `#` are none, quoted text stays whole
-    (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command (guard_env). The `&` of a
-    redirect (guard_core REDIRECT_JOINT) ends none: it is hidden from the split and put back, so each segment stays the
-    command's own text (push_target finds a segment by it)."""
+def _split_line(command, powershell, drop_bodies):
+    """-> (segments, ends): the simple commands of a shell command line. A heredoc body and text after `#` are none, quoted
+    text stays whole (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command
+    (guard_env). The `&` of a redirect (guard_core REDIRECT_JOINT) ends none: it is hidden from the split and put back, so
+    each segment stays the command's own text (push_target finds a segment by it). ends is what closed each segment, as
+    split_segments gives it, and `&` for a lone `&`. drop_bodies reads the command
+    without its heredoc bodies."""
     import guard_core
     from guard_env import _ampersand_split
     guard_core.POWERSHELL_CALL[0] = powershell
-    text = APOSTROPHE.sub("\x01", guard_core.strip_heredoc_bodies(command))
+    text = APOSTROPHE.sub("\x01", drop_bodies(command))
     hide = lambda m: "\x02" if m.group() == "&" else m.group()
-    return [p.replace("\x02", "&") for s in guard_core.split_segments(text)
-            for p in _ampersand_split(guard_core.REDIRECT_JOINT.sub(hide, s))]
+    segments, ends, split_ends = [], [], []
+    for s, end in zip(guard_core.split_segments(text, split_ends), split_ends):
+        parts = [p.replace("\x02", "&") for p in _ampersand_split(guard_core.REDIRECT_JOINT.sub(hide, s))]
+        segments += parts
+        ends += ["&"] * (len(parts) - 1) + [end]
+    return segments, ends
 
 
-def triggers(command, powershell):
-    """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
-    body, quoted text and text after `#` is no command (split_segments drops comments and keeps
-    quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
-    (shell_segments). A redirect and its target are no argument (guard_core strip_redirections)."""
+def shell_segments(command, powershell):
+    """The simple commands of a shell command line (`_split_line`), with the body of a heredoc that a shell or an
+    interpreter runs kept in view."""
+    import guard_core
+    return _split_line(command, powershell, guard_core.strip_heredoc_bodies)[0]
+
+
+LIST_ENDS = (";", "\n", "&")   # what ends an and-or list; `||` also ends an `&&` chain within one
+
+
+def _background_subshells(segments, ends):
+    """-> (segments, ends) for the folder walk: a list that a lone `&` ends runs in a subshell, so it is put in one."""
+    walked, walked_ends, first = list(segments), list(ends), None
+    for at, segment in enumerate(segments):
+        if first is None and segment.strip():
+            first = at
+        if ends[at] not in LIST_ENDS:
+            continue
+        if ends[at] == "&" and first is not None:
+            walked[first] = "( " + walked[first]
+            walked[at] += " )"
+            walked_ends[at] = ";"
+        if segment.strip():   # an empty part after `&&` or `|` continues the list on the next line
+            first = None
+    return walked, walked_ends
+
+
+def _sure_folders(segments, ends, folders, powershell):
+    """-> the folder of each segment, or None where a `cd` ahead of it may not have run. `folders` is the walk's folder
+    before each segment, then the one after the last. A `cd` places the rest of its own `&&` chain, since that runs only
+    when the `cd` ran. It places what follows the chain only when it surely ran: not after `||`, not in a compound body,
+    and after nothing in the chain that may fail."""
+    import guard_core
+    found = []
+    here = later = False   # is the folder in doubt: in this chain, and after it
+    may_fail = False       # something ahead in this chain may have failed or not run
+    before, groups, compounds = "", [], []
+    for at, (segment, end) in enumerate(zip(segments, ends)):
+        marks = [char for _, char, quote in guard_core.walk_quotes(segment) if not quote and char in "()"]
+        groups += [(here, later)] * marks.count("(")
+        found.append(None if here else folders[at])
+        if not segment.strip():
+            continue
+        tokens = guard_core.segment_tokens(segment) or []
+        word = tokens[0] if tokens else ""
+        if word in ("if", "for", "while", "until", "select"):
+            compounds.append(False)
+        elif word in guard_core.BRANCH_KEYWORDS and compounds:
+            compounds[-1] = True
+        elif word in ("fi", "done") and compounds:
+            compounds.pop()
+        move = guard_core._segment_cd_move(tokens) if tokens else None
+        if not powershell and "|" in (before, end):
+            move = None   # a pipe's part is a subshell
+        if isinstance(move, str):
+            absolute = move == "" or os.path.isabs(os.path.expanduser(move))
+            if before == "||":
+                here = later = True
+            else:
+                here = here and not absolute
+                later = here or may_fail or word in guard_core.BRANCH_KEYWORDS or any(compounds)
+        trusted = isinstance(move, str) and folders[at + 1] is not None and not marks
+        assigned = bool(tokens) and all(guard_core.ASSIGNMENT.match(t) and "$(" not in t and "`" not in t for t in tokens)
+        may_fail = may_fail or before == "||" or not (trusted or assigned)
+        for _ in range(marks.count(")")):
+            if groups:
+                here, later = groups.pop()
+        if end in LIST_ENDS or end == "||":
+            here = later
+        if end in LIST_ENDS:
+            may_fail = False
+        before = end
+    return found
+
+
+@functools.lru_cache(maxsize=1)   # the readers of one hook run share one walk
+def placed_segments(command, powershell, cwd):
+    """-> ((segment, folder), ...): each simple command of the line with the folder the shell is in when it runs, or None
+    when that cannot be told: an unread variable, a folder that does not exist, a `cd` that may not have run. One walk of
+    the whole line (guard_core dirs_before_segments), then one pass for the doubt (`_sure_folders`). Every heredoc body is
+    left out, since a shell that reads one is a shell of its own, whose `cd` moves nothing here."""
+    import guard_core
+    segments, ends = _split_line(command, powershell,
+                                 lambda text: guard_core._drop_heredoc_bodies(text) if "<<" in text else text)
+    walked, walked_ends = _background_subshells(segments, ends)
+    folders = [where for where, _ in guard_core.dirs_before_segments(walked + [""], cwd, walked_ends + [""])]
+    return tuple(zip(segments, _sure_folders(segments, ends, folders, powershell)))
+
+
+def with_folders(found, placed, cwd):
+    """-> [(call, folder)] for the calls in `found`: each folder that `placed`, a list of (call, folder), holds for one,
+    once; cwd for a call it holds none for (a call in a heredoc body that a shell runs)."""
+    pairs = dict.fromkeys((call, folder) for call, folder in placed if call in found)
+    seen = {call for call, _ in pairs}
+    pairs.update(dict.fromkeys((call, cwd) for call in found if call not in seen))
+    return list(pairs)
+
+
+def _ready_calls(segments):
+    """-> [(position, (selector, repo))], one per `gh pr ready` among the segments."""
     from guard_core import segment_tokens, strip_redirections
     from guard_merge import gh_call_of
     found = []
     exported = ""   # GH_REPO set earlier in the command text, for every later gh call
-    for segment in shell_segments(command, powershell):
+    for at, segment in enumerate(segments):
         segment = strip_redirections(segment)
         rest = gh_call_of(segment)
         tokens = segment_tokens(segment) or []
@@ -438,34 +545,83 @@ def triggers(command, powershell):
             new = exported_repo(tokens)
             exported = exported if new is None else new
         if call:
-            found.append(call)
+            found.append((at, call))
     return found
 
 
-def merge_ready_calls(command, cwd, tool_name="Bash"):
-    """-> [(number, folder)], one per `merge <N> --ready` in the shell command: the merge tool marks PR <N> ready, as
-    `gh pr ready <N>` does. The words are read as stall_watch `ci_events` reads a merge call, so quoted text, a heredoc
-    body, a comment and a `command -v` lookup start nothing; that reader drops this call, since --ready merges nothing.
-    folder is the -C or --repo-dir value that names a folder, else cwd: a value the hook cannot read (a shell variable)
-    names none, so the call's own folder is used, as exported_repo does for GH_REPO."""
+def triggers(command, powershell):
+    """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
+    body, quoted text and text after `#` is no command (split_segments drops comments and keeps
+    quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
+    (shell_segments). A redirect and its target are no argument (guard_core strip_redirections)."""
+    return [call for _, call in _ready_calls(shell_segments(command, powershell))]
+
+
+def ready_folders(command, powershell, cwd):
+    """-> [(selector, repo, folder)]: the calls `triggers` reads, each with the folder gh runs in (placed_segments), else cwd."""
+    found = triggers(command, powershell)
+    if not found:
+        return []
+    line = placed_segments(command, powershell, cwd)
+    placed = [(call, line[at][1] or cwd) for at, call in _ready_calls([segment for segment, _ in line])]
+    return [(*call, folder) for call, folder in with_folders(found, placed, cwd)]
+
+
+def _spaced(command):
+    """`command` with a space inside each parenthesis that sticks to a word, so `(merge 5 --ready)` reads as the call it
+    is. A shell reads both alike."""
+    return STUCK_PAREN.sub(lambda m: "( " if m.group() == "(" else " )", command)
+
+
+def _merge_words(text, powershell, flag):
+    """-> [(number, words)], one per `merge <number>` call in the text that holds `flag`. The words are read as
+    stall_watch `ci_events` reads a merge call, so quoted text, a heredoc body, a comment and a `command -v` lookup hold
+    none."""
     from guard_core import resolve_command
     import stall_watch
-    found = {}
-    powershell = tool_name == "PowerShell"
-    for shell_words in stall_watch.shell_calls(command, keep_quoted=True, powershell=powershell):   # keep_quoted: a quoted -C value stays
+    found = []
+    for shell_words in stall_watch.shell_calls(_spaced(text), keep_quoted=True, powershell=powershell):   # keep_quoted: a quoted -C value stays
         start = resolve_command(shell_words)   # `verdict merge 5 --ready` runs merge
         if start is None:
             continue
         words = shell_words[start:]
-        if not stall_watch.merge_word(words[0]) or READY_FLAG not in words or stall_watch.lookup_prefix(shell_words[:start]):
+        if not stall_watch.merge_word(words[0]) or flag not in words or stall_watch.lookup_prefix(shell_words[:start]):
             continue
         number = stall_watch.pr_ref(words[1:])
-        if not number.isdigit():
+        if number.isdigit():
+            found.append((number, words))
+    return found
+
+
+def _merge_folders(numbers, command, powershell, cwd, flag):
+    """-> [(number, folder)] for the merge calls of `numbers` that hold `flag`. folder is where the call's command runs
+    (placed_segments), moved by its -C or --repo-dir value. It is cwd when the folder cannot be told: a relative value
+    under an unknown shell folder, or a value that names no folder (a shell variable)."""
+    if not numbers:
+        return []
+    import stall_watch
+    placed = []
+    for segment, where in placed_segments(command, powershell, cwd):
+        if flag not in segment:
             continue
-        chosen = stall_watch.flag_value(words, ("-C", "--repo-dir"))
-        folder = os.path.join(cwd or os.getcwd(), os.path.expanduser(chosen)) if chosen else ""
-        found[number] = folder if os.path.isdir(folder) else cwd
-    return list(found.items())
+        for number, words in _merge_words(segment, powershell, flag):
+            chosen = stall_watch.flag_value(words, ("-C", "--repo-dir"))
+            folder = where
+            if chosen:
+                path = os.path.expanduser(chosen)
+                named = os.path.join(where, path) if where else path if os.path.isabs(path) else ""
+                folder = named if os.path.isdir(named) else None
+            placed.append((number, folder or cwd))
+    return with_folders(numbers, placed, cwd)
+
+
+def merge_ready_calls(command, cwd, tool_name="Bash"):
+    """-> [(number, folder)], one per `merge <N> --ready` and folder in the shell command: the merge tool marks PR <N>
+    ready, as `gh pr ready <N>` does. `ci_events` drops this call, since --ready merges nothing. folder: see
+    _merge_folders."""
+    powershell = tool_name == "PowerShell"
+    numbers = [number for number, _ in _merge_words(command, powershell, READY_FLAG)]
+    return _merge_folders(numbers, command, powershell, cwd, READY_FLAG)
 
 
 def mcp_ready_calls(tool_input):
@@ -731,7 +887,7 @@ def checks_missing(runs, cwd):
             and not any(judge(merge, runs)) and has_workflows(checkout_root(cwd)))
 
 
-def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
+def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False, cover=None):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
     A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
     While no run that ran is judged, list again, `pauses` apart; the last pause ends at the deadline, with one list there. After the first run that ran is judged,
@@ -744,16 +900,19 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     Runs that `settled` does not accept (draft-era runs only) end no wait and start no at-once re-list: the lists follow `pauses`,
     each run is viewed once, and the deadline ends in Unknown. The rollup job's name is merge.py ROLLUP_JOB, read from the runs' own jobs; whether the
     checkout defines it is read from its workflow files (`defines_job`): no GitHub read.
-    push: the sha is a merge commit on main (watch_merge). A run that ends skipped is a run there (a push-skip run: the merge
+    push: the sha is a merge commit on main (watch_merge). Only a run of event `push` counts there, in each list. A run that ends skipped is a run there (a push-skip run: the merge
     tool judges it `no verdict`), and `push_done` ends the wait in place of `settled`. The deadline then ends in Unknown.
     ignore: the run names merge.ignoreChecks holds (the pages run). Such a run is no run here: it is neither listed for a view nor waited on, so a pages run that hangs holds no
     wake, and the merge tool leaves it out of its verdict the same way.
     any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait.
-    A settled head that `checks_missing` accepts ends in Unknown (not for a push)."""
+    A settled head that `checks_missing` accepts ends in Unknown (not for a push).
+    cover: -> (head sha, why) of the run that covers `sha` (merge.py `main_run_covering`). It is asked from the second list that shows no run (for a push, no push run), once per pause; a head it names is listed and watched in place of `sha`,
+    and the wait ends after that one watch: the caller's verdict then reads the covering run until it completes."""
     extra = ["-R", repo] if repo else []
     list_args = ["run", "list", "--commit", sha, "--limit", "100", *extra, "--json", RUN_FIELDS]
     gaps = pauses()
     seen, viewed, relisted, failed_early = set(), [], False, False
+    empty, why, covered = 0, "", False
     while True:
         try:
             listed = gh_json(list_args, cwd, deadline=deadline)
@@ -762,7 +921,16 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
                 return viewed   # the at-once re-list failed: a red run stays red, whatever the list hid
             raise   # no run judged yet, or the judged runs are not red: a green line would claim the unread list passed
         skipped = () if push else ("skipped",)
-        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore]
+        # A merge commit also lists its queue's merge_group run, which is no run of the push: main_run_verdict judges event `push` alone.
+        runs = [r for r in listed if r["conclusion"] not in skipped and r["name"] not in ignore and (not push or r.get("event") == "push")]
+        if cover and not runs and not seen:
+            empty += 1
+            if empty > 1:   # the first empty list is the usual one of a run that has not shown yet
+                head, why = cover()
+                if head:
+                    list_args[list_args.index(sha)] = head
+                    cover, covered = None, True
+                    continue
         live = {r["name"] for r in runs if r["conclusion"] != "cancelled"}
         fresh = [r for r in runs if r["databaseId"] not in seen
                  and not (r["conclusion"] == "cancelled" and r["name"] in live)]   # a cancelled twin: judge_runs reads the run that ran
@@ -780,6 +948,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
         seen.update(r["databaseId"] for r in fresh)
         ran = [r for r in got if r.get("conclusion") not in skipped]   # it ended skipped: no run
         viewed = ran + viewed   # newest first: gh lists newest first, and a later list shows newer runs
+        if covered and viewed:
+            return viewed   # the covering run has been watched once: the verdict says whether it still goes, and the caller reads that again
         done = push_done if push else (lambda got_runs, _cwd: bool(got_runs)) if any_run else settled
         if ran and not relisted and done(viewed, cwd):
             relisted = True
@@ -791,7 +961,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
         left = deadline - time.monotonic()
         if left <= 0:
             # a viewed run left unsettled: on a defining checkout only, or for a push, a run still going
-            raise Unknown("the push run is still going" if push and viewed else "no run with a passed rollup job yet" if viewed else "no run yet")
+            raise Unknown("the push run is still going" if push and viewed else "no run with a passed rollup job yet" if viewed else f"no run yet ({why})" if why else "no run yet")
         time.sleep(min(next(gaps), left))
 
 
@@ -1197,14 +1367,15 @@ def watch_merge_ready(number, folder, deadline, lock_dir, background=False):
 
 
 def merge_calls(command, tool_name, cwd):
-    """-> the PR numbers of each `merge <N> --confirm` in the shell command, as stall_watch `ci_events` reads them: the one
-    recogniser of that call (a quoted or heredoc `--confirm`, a check mode and an unknown flag are no merge there). A
-    `gh pr merge` is one of its events too, so only a number is kept: a branch or an empty ref names no PR to read."""
+    """-> [(number, folder)] for each `merge <N> --confirm` in the shell command, folder as `_merge_folders` reads it. The
+    numbers are those stall_watch `ci_events` reads: the one recogniser of that call (a quoted or heredoc `--confirm`, a
+    check mode and an unknown flag are no merge there). A `gh pr merge` is one of its events too, so only a number is
+    kept: a branch or an empty ref names no PR to read."""
     import stall_watch
     record = {"type": "assistant", "cwd": cwd, "message": {"content": [
-        {"type": "tool_use", "id": "ci_wake", "name": tool_name, "input": {"command": command}}]}}
+        {"type": "tool_use", "id": "ci_wake", "name": tool_name, "input": {"command": _spaced(command)}}]}}
     found = [e[1] for e in stall_watch.ci_events(record) if e[0] == "merge" and e[3] == "now" and e[4] is True and e[1].isdigit()]
-    return list(dict.fromkeys(found))
+    return _merge_folders(list(dict.fromkeys(found)), command, tool_name == "PowerShell", cwd, "--" + CONFIRM_WORD)
 
 
 def queues(pr, repo, cwd):
@@ -1367,9 +1538,16 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
-        if no_run_can_start(sha, cwd, pr.get("baseRefName") or MERGE_BASE_DEFAULT, merged=True, ignore=set(ignore)):
-            return None   # no push to the base starts a run that the verdict reads
-        wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore))
+        base = pr.get("baseRefName") or MERGE_BASE_DEFAULT
+        starts_none = lambda rev: no_run_can_start(rev, cwd, base, merged=True, ignore=set(ignore))
+        if starts_none(sha):
+            # a later merge of the same push may start the run that covers this one; the base's tip (fetched above) is read first, so a repo with no push run costs no API read
+            if starts_none("refs/remotes/origin/" + base):
+                return None   # no push to the base starts a run that the verdict reads
+            head = merge.main_run_covering(sha, cwd, ignore)[0]
+            if head and starts_none(head):
+                return None
+        wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore), cover=lambda: merge.main_run_covering(sha, cwd, ignore))
         gaps = pauses()
         while True:
             # A fresh Host each read: Host memoizes its GETs, so a kept one would answer the same run state again.
@@ -1413,10 +1591,10 @@ def main():
         if data.get("tool_name") != CREATE_PR_MCP_TOOL:
             return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
-    calls, merges, ready_merges, drafts, claims = [], [], [], [], {}
+    calls, merges, ready_merges, drafts, claims = [], [], [], [], []
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
-        calls = mcp_ready_calls(data.get("tool_input"))
+        calls = [(selector, repo, None, cwd) for selector, repo in mcp_ready_calls(data.get("tool_input"))]
     elif data["tool_name"] not in ("Bash", "PowerShell"):   # the MCP create
         drafts = mcp_draft_calls(data.get("tool_input"), data.get("tool_response"))
     else:
@@ -1426,15 +1604,17 @@ def main():
         created = CREATE_WORD in command
         if not (READY_WORD in command or CONFIRM_WORD in command or pushed or created):
             return 0   # no call that starts a watch can hide here: no import, so a broken install wakes no `ls`
-        calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
+        ready = ready_folders(command, data["tool_name"] == "PowerShell", cwd) if READY_WORD in command else []
+        calls = [(selector, repo, None, folder) for selector, repo, folder in ready]
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
-        claims = claim_heads(reply) if CONFIRM_WORD in command else {}
-        merges = [n for n in merges if n not in claims]   # a claim step merged nothing
+        folders = dict(merges)   # the folder of a claim: its merge call's, else (`make merge`) the call's own
+        claims = [(n, sha, folders.get(n, cwd)) for n, sha in claim_heads(reply).items()] if CONFIRM_WORD in command else []
+        merges = [m for m in merges if m[0] not in [c[0] for c in claims]]   # a claim step merged nothing
         if pushed or created:
             powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
             drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
-    calls = [(selector, repo, None) for selector, repo in calls] + drafts
+    calls += [(selector, repo, draft, cwd) for selector, repo, draft in drafts]
     if not calls and not merges and not ready_merges and not claims:
         return 0
     try:
@@ -1449,24 +1629,25 @@ def main():
 
     wait = {"background": True} if background else {}   # the PR may not show the call's work yet
 
-    def work(i, selector, repo, draft):
-        lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir, *([draft] if draft else []), **wait)
+    def work(i, selector, repo, draft, folder):
+        lines[i] = watch_pr(selector, repo, folder, deadline, lock_dir, *([draft] if draft else []), **wait)
 
-    def work_merge(i, number):
-        lines[i] = watch_merge(number, "", cwd, deadline, lock_dir, **wait)
+    def work_merge(i, number, folder):
+        lines[i] = watch_merge(number, "", folder, deadline, lock_dir, **wait)
 
     def work_ready_merge(i, number, folder):
         lines[i] = watch_merge_ready(number, folder, deadline, lock_dir, **wait)
 
-    def work_claim(i, number, sha):
-        lines[i] = watch_pr(number, "", cwd, deadline, lock_dir, claim=sha)
+    def work_claim(i, number, sha, folder):
+        lines[i] = watch_pr(number, "", folder, deadline, lock_dir, claim=sha)
 
     threads = [threading.Thread(target=work, args=(i, *call), daemon=True) for i, call in enumerate(calls)]
-    threads += [threading.Thread(target=work_merge, args=(len(calls) + i, n), daemon=True) for i, n in enumerate(merges)]
+    threads += [threading.Thread(target=work_merge, args=(len(calls) + i, *call), daemon=True)
+                for i, call in enumerate(merges)]
     threads += [threading.Thread(target=work_ready_merge, args=(len(calls) + len(merges) + i, *call), daemon=True)
                 for i, call in enumerate(ready_merges)]
     threads += [threading.Thread(target=work_claim, args=(len(lines) - len(claims) + i, *call), daemon=True)
-                for i, call in enumerate(claims.items())]
+                for i, call in enumerate(claims)]
     READ_DEADLINE[0] = deadline   # every gh read of the watch waits out a rate limit to this deadline (gh_read)
     try:
         for t in threads:
