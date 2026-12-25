@@ -767,10 +767,16 @@ class Protect(unittest.TestCase):
     def test_the_required_check_is_the_rollup(self):
         self.assertEqual(protect.REQUIRED_CHECK, "all-jobs-passed")  # the one literal of the name in this file
 
-    def gh_reply(self, code, stdout, stderr):
-        """run_gh with _nowindow.run stubbed to give one reply: gh's stdout and stderr as the child process would have them."""
+    def gh_reply(self, code, stdout, stderr, started=None):
+        """run_gh with _nowindow.run stubbed to give one reply: gh's stdout and stderr as the child process would have them.
+        `started` (a list) takes the keywords the child was started with."""
         reply = subprocess.CompletedProcess(["gh"], code, stdout, stderr)
-        with unittest.mock.patch.object(protect._nowindow, "run", return_value=reply):
+
+        def run(args, **kw):
+            if started is not None:
+                started.append(kw)
+            return reply
+        with unittest.mock.patch.object(protect._nowindow, "run", run):
             return protect.run_gh(["repos/acme/widgets/rulesets"])
 
     def test_run_gh_gives_the_json_reply_alone_when_gh_exits_0_with_stderr_text(self):
@@ -778,9 +784,15 @@ class Protect(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out, '{"id": 7}', "run_gh gave gh's stderr text after its JSON reply, so the JSON parse of the caller fails")
 
-    def test_run_gh_gives_the_json_reply_when_stderr_is_empty(self):  # control: green on the old code
-        code, out = self.gh_reply(0, '{"id": 7}', "")
+    def test_run_gh_reads_on_the_callers_own_login_and_gives_the_json_reply(self):
+        started = []
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_GH_OWNER", None)  # the caller's own value would pass the assert below with no code
+            code, out = self.gh_reply(0, '{"id": 7}', "", started=started)
         self.assertEqual((code, out), (0, '{"id": 7}'))
+        self.assertEqual(len(started), 1, "scope: run_gh did not start gh once")
+        env = started[0].get("env") or {}
+        self.assertEqual(env.get("CLAUDE_GH_OWNER"), "1", "run_gh started gh without CLAUDE_GH_OWNER, so the shim may send the read with an App")
 
     def test_run_gh_keeps_the_stderr_text_of_a_failed_call(self):  # control: green on the old code, and must stay green
         code, out = self.gh_reply(1, "", "HTTP 404: Not Found")
