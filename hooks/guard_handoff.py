@@ -112,7 +112,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        write; the reason names it by number and carries no model words. A write that removes nothing makes
                        no call. A Bash `rm`, `unlink` or `mv` of a handoff that the call does not write again is judged as
                        a write that leaves none of its lines; a move of another file makes no call. The call waits the
-                       command-hook-timeout row less the judge-margin-past-ruling row. A call that fails or runs out of that time, an
+                       command-hook-timeout row less one full hang stop. A call that fails or runs out of that time, an
                        unreadable reply, a line with no verdict and a failed import allow; no time left and an exception
                        each write a `noted` line. An override lifts one refusal, and the cut is still stored.
                        Cost, per removing write: one `claude` child, its temp folder made and removed, one judge-call
@@ -648,7 +648,7 @@ def handoff_lost_lines(tool, before, after, session_id):
         import guard_merge
         import limits
         # The past-ruling margin row (its note names the Stop work after the vetter's call). What this hook needs after the call is unmeasured.
-        left = limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, guard_merge.ready_start(), time.monotonic)
+        left = limits.judge_seconds_left(guard_merge.ready_start(), time.monotonic)
         if left <= 0:
             record(tool, "noted", "handoff-lost-ask", "unknown: no time left in the hook")
             return []

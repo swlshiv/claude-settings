@@ -90,6 +90,17 @@ def silence_window():
     return _nowindow.hang_seconds_default() if hang is None else hang
 
 
+def ready_start_needs() -> float:
+    """Seconds one full hang stop takes: the silence window, then bin/verdict's tick and TERM grace. 0 where no hang check runs or
+    the stop is off, since the deadline is then the only stop. A ready mark asks for it before each read, and a judge call
+    keeps it for the work after the call (limits.judge_seconds_left)."""
+    window = silence_window()
+    if not window or not os.path.isfile(_nowindow.VERDICT_PATH):  # silence_window is None where there is no _nowindow
+        return 0.0
+    verdict = _nowindow.load_verdict()
+    return window + verdict.hang_tick(window) + verdict.TERM_GRACE
+
+
 def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True, binary=False):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
