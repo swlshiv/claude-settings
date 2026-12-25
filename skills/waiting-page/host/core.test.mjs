@@ -1780,12 +1780,14 @@ test("GET /state returns all ten open mail files, with no cap on their count", a
   );
 });
 
-test('GET /state with no open mail ends its reply with an empty "mail" list', async () => {
+test('GET /state with no open mail carries an empty "mail" list after the stored view', async () => {
   const w = world();
   w.state.mail = [];
   const res = await run(w, readReq());
   assert.equal(res.status, 200, "GET /state: status");
-  assert.ok((await res.text()).endsWith(',"mail":[]}'), "GET /state: reply does not end with an empty mail list");
+  const text = await res.text();
+  assert.deepEqual(JSON.parse(text).mail, [], "GET /state: mail is not an empty list");
+  assert.ok(text.startsWith(`{"v":1,"view":${VIEW},"mail":[]`), "GET /state: view bytes before the mail list changed");
 });
 
 test("GET /state reads mail/<addr>/ with one GraphQL call, authorized with the App's installation token", async () => {
