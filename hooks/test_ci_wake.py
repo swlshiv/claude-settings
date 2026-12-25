@@ -5285,6 +5285,22 @@ def folder_case(command):
     return res, env
 
 
+# A `cd` that `&&` joins to the call: the call runs only when that `cd` ran, so its folder is known.
+AND_PREFIXES = (
+    ("git fetch && cd", "git fetch && cd {base}/clone && "),
+    ("mkdir && cd", "mkdir -p {base}/clone && cd {base}/clone && "),
+    ("git fetch && cd && relative cd", "git fetch && cd {base}/work && cd clone && "),
+)
+
+
+def expect_two_folders(label, command, verdicts):
+    """One wake for each of two calls: `verdicts` holds the (colour, sha7) that each call's folder gives."""
+    res = folder_case(command)[0]
+    vs = verdicts_of(res)
+    check(label, res.rc == 2 and not res.hung and vs is not None and sorted((v[0], v[1]) for v in vs) == sorted(verdicts),
+          why(res))
+
+
 def case_the_watch_reads_the_folder_the_call_runs_in():
     """A `cd` ahead of a merge or ready call, and a merge call's own -C, name the folder the watch reads. A move that
     does not reach the call, or that cannot be told, leaves the session's folder."""
@@ -5301,6 +5317,26 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
                           ("merge -C, then --confirm", "merge -C {base}/clone 4399 --confirm")):
         expect_main_run_wake("%s: the clone's folder is read" % name, folder_case(command)[0],
                              merge_tool_outcome("RUN_GREEN"))
+
+    for form, prefix in AND_PREFIXES:
+        for call in ("merge 12 --ready", "gh pr ready 12"):
+            expect_verdict("%s && %s: the clone's folder is read" % (form, call), folder_case(prefix + call)[0], "green")
+        expect_main_run_wake("%s && merge --confirm: the clone's folder is read" % form,
+                             folder_case(prefix + "merge 4399 --confirm")[0], merge_tool_outcome("RUN_GREEN"))
+    for name, command in (
+            ("a doubted cd, then a sure cd", "true && cd {base}/work; cd {base}/clone && merge 12 --ready"),
+            ("cd after a lone &", "sleep 1 & cd {base}/clone && merge 12 --ready"),
+            ("cd and merge --ready in a subshell", "(cd {base}/clone && merge 12 --ready)")):
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    expect_main_run_wake("cd and merge --confirm in a subshell: the clone's folder is read",
+                         folder_case("(cd {base}/clone && merge 4399 --confirm)")[0], merge_tool_outcome("RUN_GREEN"))
+    expect_verdict("merge --ready in a subshell with no cd: the session's folder is read",
+                   folder_case("(merge 12 --ready)")[0], "red", sha7=SHA7_B)
+    expect_two_folders("a merge --ready after a subshell's cd and call: each call reads its own folder",
+                       "(cd {base}/clone && merge 5 --ready); merge 12 --ready", [("green", SHA7), ("red", SHA7_B)])
+    expect_two_folders("two cds and two calls in one && chain: each call reads its own folder",
+                       "cd {base}/clone && merge 12 --ready && cd {base}/twin && merge 5 --ready",
+                       [("green", SHA7), ("red", SHA7_B)])
 
     res, _env = folder_case("cd {base}/clone && merge 5 --ready; cd {base}/twin && merge 5 --ready")
     vs = verdicts_of(res)
@@ -5320,6 +5356,10 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         ("cd in a pipe", "cd {base}/clone | cat; merge 12 --ready"),
         ("cd to an unset variable", 'cd "$CI_WAKE_UNSET" && merge 12 --ready'),
         ("cd that may not have run", "false && cd {base}/clone; merge 12 --ready"),
+        ("cd after ||", "true || cd {base}/clone && merge 12 --ready"),
+        ("|| after a cd that && joins", "git fetch && cd {base}/clone || merge 12 --ready"),
+        ("& after a cd that && joins", "git fetch && cd {base}/clone & merge 12 --ready"),
+        ("cd inside an if", "if x; then cd {base}/clone; fi; merge 12 --ready"),
         ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
         ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
         ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
