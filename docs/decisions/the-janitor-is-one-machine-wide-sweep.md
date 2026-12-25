@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The sweep deletes a local branch that holds no unique work. It also removes a spent worktree.
+The sweep deletes a local branch that holds no unique work. It also removes a spent worktree. A branch that holds the only copy goes to an archive first, or stays (`a-branch-is-redundant-by-patch-not-by-ancestry`, "An only-copy branch with no worktree").
 
 - **One copy, in `janitor/`.** The subject is the machine: the liveness oracle reads `~/.claude/sessions`, and worktrees sit under many repositories. Five copies are five things that can each be wrong about one machine. The directory joins `landed-dirs.txt` and `CONFIG_FROZEN_DIRS` in `hooks/guard_frozen.py` in the same change. A session must not rewrite a program that deletes branches.
 - **Parent and child.** The parent ships the branch and worktree tiers. They run git and the liveness oracle (`git_reads.worktree_live_session`). A child repository keeps its own process tier and service teardown, because they name its own files, servers and launchd labels. This repository ships the guide for writing one. Banchi keeps its own tier 2 until the owner names its removal. Two generic process tiers live here. `find_loose_processes` is report only, and runs only in the scheduled job and a person's run. `find_dead_rooted` stops only a proven orphan that the current user owns.
