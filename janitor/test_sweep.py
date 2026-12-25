@@ -15596,26 +15596,38 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.assertFalse(self.origin_holds(repo, sha), "%s: the new text reached origin" % why)
         self.expect_kept(path, repo, branch, why)
 
+    def edited_below(self, line, word="edited"):
+        """OLD_LINE and six lines under it, with WORD on the LINE-th line after the token (0: none)."""
+        return self.OLD_LINE + "".join("%s\n" % (word if n == line else "line %d" % n) for n in range(1, 7))
+
     def test_an_old_token_beside_an_edit_is_archived(self):
         self.require_shape(self.OLD_LINE, "github-token")
-        repo, tree, twin = self.holding("old", {"f.txt": self.OLD_LINE + "base\n"})
-        write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
-        out = self.sweep([repo])
-        self.assertTwinRemoved(twin)
-        self.assertEqual(self.archived(repo, "lane-old", "f.txt"), self.OLD_LINE + "edited\n",
-                         "an edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
-        self.expect_archived(tree, repo, "lane-old", "old token, edit on another line")
+        with self.subTest(edit="sixth line after the token"):
+            repo, tree, twin = self.holding("old", {"f.txt": self.edited_below(0)})
+            write(os.path.join(tree, "f.txt"), self.edited_below(6))
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-old", "f.txt"), self.edited_below(6),
+                             "an edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-old", "old token, edit six lines below")
+        with self.subTest(edit="fifth line after the token"):
+            repo, tree, twin = self.holding("edge", {"f.txt": self.edited_below(0)})
+            write(os.path.join(tree, "f.txt"), self.edited_below(5))
+            sha = self.blob_of(tree, "f.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-edge", "edit five lines below the token")
 
     def test_an_old_token_beside_a_staged_edit_is_archived(self):
         self.require_shape(self.OLD_LINE, "github-token")
-        repo, tree, twin = self.holding("stg", {"f.txt": self.OLD_LINE + "base\n"})
+        repo, tree, twin = self.holding("stg", {"f.txt": self.edited_below(0)})
         # the disk goes back to HEAD's text, so only the staged blob carries the edit
-        sha = self.stage_then_disk(tree, "f.txt", self.OLD_LINE + "staged\n", self.OLD_LINE + "base\n")
+        sha = self.stage_then_disk(tree, "f.txt", self.edited_below(6, "staged"), self.edited_below(0))
         out = self.sweep([repo])
         self.assertTwinRemoved(twin)
         self.assertTrue(self.reachable_in_archives(repo, sha),
                         "a staged edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
-        self.expect_archived(tree, repo, "lane-stg", "old token, staged edit on another line")
+        self.expect_archived(tree, repo, "lane-stg", "old token, staged edit six lines below")
 
     def test_a_changed_value_on_a_matched_line_keeps_the_tree(self):
         # the password shape matches the name and the separator only, not the value beside them
@@ -15640,7 +15652,8 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.expect_unsent(repo, sha, tree, "lane-two", "second token")
 
     def test_a_changed_private_key_body_keeps_the_tree(self):
-        def block(body):
+        def block(last):
+            body = "\n".join(["QWJj" * 16] * 7 + [last])  # the changed line is far under the BEGIN line
             label = "PRIVATE" + " KEY"
             return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (label, body, label)
 
@@ -15688,7 +15701,10 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
 
     def test_a_changed_value_under_a_matched_name_line_keeps_the_tree(self):
         name = "pass" + "word"
-        forms = (("yml", "%s: |\n  %s\n"), ("py", "%s = (\n    '%s'\n)\n"))
+        pad = "  same\n" * 6  # the value sits past the lines compared after the name line
+        forms = (("yml", "%s: |\n" + pad + "  %s\n"),
+                 ("py", "%s = (  # note\n" + pad + "    '%s'\n)\n"),
+                 ("triple", '%s = """start\n' + pad + '%s\n"""\n'))
         for label, form in forms:
             with self.subTest(form=label):
                 old, new = (form % (name, value) for value in ("Zq7" * 4, "Wm8" * 4))
@@ -15701,23 +15717,52 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                 self.assertTwinRemoved(twin)
                 self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
 
-    def test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree(self):
-        after = "".join("line %d\n" % n for n in range(5))
-        repo, tree, twin = self.holding("hrp", {"f.txt": self.OLD_LINE + after})
-        new = "token = " + self.NEW + "\n" + after
-        self.require_shape(new, "github-token")
-        head = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
-        beside = os.path.join(self.base, "hrp-new.txt")  # outside the tree: an extra file there would be dirty
-        write(beside, "top\n" + new)  # holds the new run, yet differs from the disk, so the file still reads as changed
-        made = run_vcs(tree, "hash-object", "-w", "--", beside)
-        require(made.returncode == 0, "hash-object failed: %s" % made.stderr.strip())
-        require(run_vcs(tree, "replace", head, made.stdout.strip()).returncode == 0, "git replace failed")
-        require(run_vcs(tree, "cat-file", "blob", "HEAD:f.txt").stdout == "top\n" + new, "the replacement is not in force")
-        write(os.path.join(tree, "f.txt"), new)
-        sha = self.blob_of(tree, "f.txt")
+    def test_old_matches_on_one_line_are_judged_once(self):
+        line = ("token = " + self.OLD + " ") * 200 + "\n"
+        self.require_shape(line, "github-token")
+        searched = mock.Mock(wraps=sweep.ARCHIVE_VALUE_BELOW_RE)  # searched once per judged line pair
+        with mock.patch.object(sweep, "ARCHIVE_VALUE_BELOW_RE", searched):
+            self.assertEqual(sweep._token_kind(line, line), "")
+        self.assertEqual(searched.search.call_count, 1, "a line pair was judged more than once")
+
+    def test_an_untracked_file_head_still_holds_keeps_the_tree(self):
+        repo, tree, twin = self.holding("unt", {"f.txt": self.OLD_LINE})
+        require(run_vcs(tree, "rm", "--cached", "-q", "f.txt").returncode == 0, "git rm --cached failed")
         self.sweep([repo])
         self.assertTwinRemoved(twin)
-        self.expect_unsent(repo, sha, tree, "lane-hrp", "HEAD's blob replaced by one holding the new token")
+        self.expect_kept(tree, repo, "lane-unt", "untracked file that holds a token")
+
+    def test_a_replaced_head_blob_holding_the_new_token_keeps_the_tree(self):
+        after = "".join("line %d\n" % n for n in range(5))
+        new = "token = " + self.NEW + "\n" + after
+        self.require_shape(new, "github-token")
+        # the stand-in for what `git replace` covers holds the old run too, which the staged blob needs
+        stand_in = "top\n" + self.OLD_LINE + after + new
+        for replaced in ("blob", "tree"):
+            with self.subTest(replaced=replaced):
+                name = "hrp-" + replaced
+                repo, tree, twin = self.holding(name, {"f.txt": self.OLD_LINE + after})
+                beside = os.path.join(self.base, name + ".txt")  # outside the tree: an extra file there would be dirty
+                write(beside, stand_in)  # differs from the disk, so the file still reads as changed
+                made = run_vcs(tree, "hash-object", "-w", "--", beside)
+                require(made.returncode == 0, "hash-object failed: %s" % made.stderr.strip())
+                stand, target = made.stdout.strip(), "HEAD:f.txt"
+                if replaced == "tree":
+                    target = "HEAD^{tree}"
+                    held = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
+                    listed = run_vcs(tree, "ls-tree", "HEAD").stdout.replace(held, stand)
+                    built = subprocess.run(["git", "-C", tree, "mktree"], input=listed, capture_output=True, text=True)
+                    require(built.returncode == 0, "mktree failed: %s" % built.stderr.strip())
+                    stand = built.stdout.strip()
+                old = run_vcs(tree, "rev-parse", target).stdout.strip()
+                require(run_vcs(tree, "replace", old, stand).returncode == 0, "git replace failed")
+                require(run_vcs(tree, "cat-file", "blob", "HEAD:f.txt").stdout == stand_in,
+                        "the replacement is not in force")
+                write(os.path.join(tree, "f.txt"), new)
+                sha = self.blob_of(tree, "f.txt")
+                self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_unsent(repo, sha, tree, "lane-" + name, "HEAD's %s replaced by a new token's" % replaced)
 
     def test_an_unreadable_head_version_keeps_the_tree(self):
         repo, tree, twin = self.holding("gone", {"f.txt": self.OLD_LINE + "base\n"})
