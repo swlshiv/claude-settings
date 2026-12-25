@@ -103,27 +103,33 @@ def _newest_boundary(block):
         hi = start
 
 
+def blocks_from_end(f):
+    """The bytes of the binary file `f` as blocks of whole lines, newest block first, read from the end back in chunks.
+    Each block is its own bytes, so no step copies what the walk already holds."""
+    head = []  # the pieces of the line whose start is not read yet, last piece of the line first
+    pos = f.seek(0, os.SEEK_END)
+    while pos > 0:
+        step = min(TAIL_CHUNK, pos)
+        pos -= step
+        f.seek(pos)
+        chunk = f.read(step)
+        first = chunk.find(b"\n") if pos else -1  # at the file's start every line is whole
+        if pos and first < 0:
+            head.append(chunk)
+            continue
+        head.append(chunk[first + 1:])
+        block = b"".join(reversed(head))
+        head = [chunk[:first + 1]]
+        yield block
+
+
 def read_transcript_tail_counted(path):
     """(records, bad): the records from the newest `compact_boundary` record (itself the first one) to the end of the
     transcript, or the whole file with no boundary, read from the end back in chunks. `bad` counts the non-blank lines
-    that did not parse, as read_transcript_counted does. Each chunk's whole lines are held as their own block, so no
-    step copies what the walk already holds."""
+    that did not parse, as read_transcript_counted does."""
     blocks = []  # whole lines, newest block first
-    head = []  # the pieces of the line whose start is not read yet, last piece of the line first
     with open(path, "rb") as f:
-        pos = f.seek(0, os.SEEK_END)
-        while pos > 0:
-            step = min(TAIL_CHUNK, pos)
-            pos -= step
-            f.seek(pos)
-            chunk = f.read(step)
-            first = chunk.find(b"\n") if pos else -1  # at the file's start every line is whole
-            if pos and first < 0:
-                head.append(chunk)
-                continue
-            head.append(chunk[first + 1:])
-            block = b"".join(reversed(head))
-            head = [chunk[:first + 1]]
+        for block in blocks_from_end(f):
             start = _newest_boundary(block)
             if start is not None:
                 blocks.append(block[start:])
