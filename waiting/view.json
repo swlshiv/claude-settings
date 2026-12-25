@@ -1177,6 +1177,54 @@
       "title": "Should a brief memory spike still end a working helper's job?",
       "why": "It survives a brief spike and still stops helpers if memory stays critical."
     },
+    "one-page-key-all-repos": {
+      "added": "2026-12-24T19:41:00-06:00",
+      "context": "Goal: every repo, new ones too, has its page on your phone with nothing for you to do.\nProblem (risk): One device key would open every repo's page, private ones included.\nBased on (notes): The page-move lane reports that the plan so far gives each repo its own key (docs/decisions/page-moves-off-claude-artifacts.md:163).\nBased on (assumed): All repos share one web address, so separate keys would sit side by side on your phone anyway.\nDeparts from: the plan has one key per repo \u2014 this has one key that opens every repo's page.\nWaiting on: the page-move lane is planning this part; it builds your pick.\nThe lane had this checked by a second agent that tries to refute it.",
+      "holds": "the page-move lane waits on this to plan the new page's sign-in.",
+      "home": "step page-moves-off-artifacts",
+      "kind": "decision",
+      "n": 1386,
+      "options": [
+        {
+          "gain": "You never paste another key when a repo is added.",
+          "how": "You paste one key once per device.",
+          "id": "one-key",
+          "key": "a",
+          "label": "Yes, one key for all",
+          "lose": "A leaked key opens every repo's page until you replace it."
+        },
+        {
+          "gain": "A leaked key opens one repo only.",
+          "how": "Each repo has its own key that you make and paste.",
+          "id": "key-per-repo",
+          "key": "b",
+          "label": "No, one key per repo",
+          "lose": "You make and paste a key for every repo."
+        }
+      ],
+      "rank": 15,
+      "rankAt": "2026-12-24T19:41:00-06:00",
+      "rankWhy": "It holds the page move.",
+      "recommended": "a",
+      "ref": "the plan to move the waiting page off Claude artifacts (decision page-moves-off-claude-artifacts)",
+      "repo": "swlshiv/claude-settings",
+      "short": "One page key",
+      "shown": [
+        {
+          "id": "one-key",
+          "key": "a",
+          "label": "Yes, one key for all"
+        },
+        {
+          "id": "key-per-repo",
+          "key": "b",
+          "label": "No, one key per repo"
+        }
+      ],
+      "status": "open",
+      "title": "May one key on your phone open the pages of all your repos, private ones included?",
+      "why": "Separate keys would sit on the same phone, so they protect little and cost you a paste per repo."
+    },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
       "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
@@ -1222,6 +1270,54 @@
       "status": "open",
       "title": "Should your typed override also lift the block on stop-everything commands?",
       "why": "The damage from one wrong command cannot be undone."
+    },
+    "page-uses-shared-read-app": {
+      "added": "2026-12-24T19:41:00-06:00",
+      "context": "Goal: your private repos' cards show on the new page too.\nProblem (risk): Cloudflare would hold a key that can read the code of all your repos.\nBased on (notes): The page-move lane reports that GitHub refuses a private repo to an App that is not installed on it (docs/decisions/gh-api-budget.md:32).\nBased on (notes): It reports that your plan names one shared App on all repositories for reading (docs/decisions/gh-api-budget.md:30).\nDeparts from: the plan gives the page only the mailbox App \u2014 this adds a second, read-only key to the page.\nWaiting on: the page-move lane is planning this part; it builds your pick.\nThe App can read but cannot change anything.",
+      "holds": "the page-move lane waits on this to plan private repos.",
+      "home": "step page-moves-off-artifacts",
+      "kind": "decision",
+      "n": 1387,
+      "options": [
+        {
+          "gain": "Private and future repos work with no new App.",
+          "how": "The page reads private repos with the shared read-only App.",
+          "id": "hold-read-key",
+          "key": "a",
+          "label": "Yes, the page holds it",
+          "lose": "A break-in at Cloudflare could read the code of all your repos, but change none."
+        },
+        {
+          "gain": "Your code stays out of reach of the page.",
+          "how": "The page gets no key that reads your code.",
+          "id": "no-read-key",
+          "key": "b",
+          "label": "No, keep it off the page",
+          "lose": "Private repos stay on the old page."
+        }
+      ],
+      "rank": 16,
+      "rankAt": "2026-12-24T19:41:00-06:00",
+      "rankWhy": "It holds the page move.",
+      "recommended": "a",
+      "ref": "your shared read-only GitHub App and the page move (decisions gh-api-budget and page-moves-off-claude-artifacts)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Page holds read key",
+      "shown": [
+        {
+          "id": "hold-read-key",
+          "key": "a",
+          "label": "Yes, the page holds it"
+        },
+        {
+          "id": "no-read-key",
+          "key": "b",
+          "label": "No, keep it off the page"
+        }
+      ],
+      "status": "open",
+      "title": "May the new page on Cloudflare hold the key of your shared read-only GitHub App?",
+      "why": "Without it the new page cannot show your private repos, and the key cannot change anything."
     },
     "silence-limit-for-new-tools": {
       "added": "2026-12-24T19:15:00-06:00",
