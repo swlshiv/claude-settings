@@ -187,6 +187,7 @@ ANY_COUNT = {
     "_m.HEAD_MOVED.format": "builds the words of a refusal",
     "_m.PROOF_WAYS.format": "builds the words of a refusal",
     "_m.MERGED_AS_LINE.format": "builds the words of a print line",
+    "_m.MERGE_CLAIM_PUSHED_LINE.format": "builds the words of a print line",
     "_m.MERGED_BY_QUEUE_LINE.format": "builds the words of a print line",
     "_m.Stop": "builds a refusal",
     "_m.Unproven": "builds the exception of an unknown result",
