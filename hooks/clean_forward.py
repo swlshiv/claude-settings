@@ -5,9 +5,10 @@ Decision fast-forward-clean-start. `session_start.sh` runs this file at a startu
 stdin, after its own fetch of origin/main. `local_time.py` calls `forward` for a prompt the owner typed, and this module
 then fetches origin/main itself.
 
-The checkout moves only when all of these hold: it is on a branch, that branch has no commit that origin/main lacks, it has
-no uncommitted or untracked file, no merge, am, rebase, cherry-pick or revert is in progress, it is no agent's worktree,
-no other live session stands in it, and the session's transcript shows no running agent or background command. The move is
+The checkout moves only when all of these hold: it is on a branch; that branch, its upstream and origin/<branch> have no
+commit that origin/main lacks (the two remote reads use the refs of the last fetch); it has no uncommitted or untracked file, no merge, am, rebase, cherry-pick or revert is in progress, it is no agent's worktree,
+no other live session stands in it, and the session's transcript shows no running agent,
+background command, Monitor or Workflow. The move is
 `git merge --ff-only --no-overwrite-ignore`, so an ignored file in the way stops it. A read that cannot answer holds the
 checkout. A move prints one "moved X to Y, N commits" line. At a start, a checkout that could move but is held says why.
 
@@ -62,12 +63,12 @@ def _shared(top, session_id):
 
 
 def _job_runs(transcript):
-    """True when the transcript shows an agent or a background command that has not ended."""
+    """True when the transcript shows an agent, a background command, a Monitor or a Workflow that has not ended."""
     if not isinstance(transcript, str) or not transcript or not os.path.exists(transcript):
         return False
     import stall_watch  # the one reader of a session's background jobs
     extra = {}
-    jobs = stall_watch.scan_jobs(transcript, extra=extra)[0]
+    jobs = stall_watch.scan_jobs(transcript, extra=extra, tasks=True)[0]
     newest = extra.get("newest")
     for path, _note, _logs, started, _agent, _pause in jobs.values():
         if path is not None:
@@ -85,6 +86,20 @@ def _agent_tree(top):
     return common is None or sweep._is_agent_worktree(os.path.dirname(os.path.join(top, common)), top)
 
 
+def _remote_hold(top):
+    """Why the branch's upstream or origin/<branch> holds the checkout, or None."""
+    head = _git(top, "symbolic-ref", "-q", "HEAD")
+    upstream = None if head is None else _git(top, "for-each-ref", "--format=%(upstream)", head)
+    if upstream is None:
+        return "the branch's upstream did not read"
+    refs = ["refs/remotes/origin/" + head[len("refs/heads/"):]] + ([upstream] if upstream else [])
+    # A ref that does not exist counts no commit.
+    count = _git(top, "rev-list", "--count", "--ignore-missing", "^" + REF, *refs)
+    if count is None:
+        return "the branch's remote commits did not read"
+    return None if count == "0" else "its remote branch has commits origin/main lacks"
+
+
 def _hold(top, session_id, transcript):
     """Why this checkout must not move now, or None."""
     status = _git(top, "status", "--porcelain", "--untracked-files=normal")
@@ -95,10 +110,13 @@ def _hold(top, session_id, transcript):
     paths = _git(top, "rev-parse", *[arg for name in IN_PROGRESS for arg in ("--git-path", name)])
     if paths is None or any(os.path.exists(os.path.join(top, path)) for path in paths.splitlines()):
         return "a merge, rebase or the like is in progress"
+    reason = _remote_hold(top)
+    if reason:
+        return reason
     if _shared(top, session_id):
         return "another live session uses this folder"
     if _job_runs(transcript):
-        return "an agent or background command is running"
+        return "an agent, background command, Monitor or Workflow is running"
     if _agent_tree(top):
         return "an agent's worktree"
     return None

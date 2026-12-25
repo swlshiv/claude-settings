@@ -958,7 +958,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -979,7 +979,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
     never the wall clock. It adds one pattern search per line, only for a caller that passes it.
     prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
-    part of extra, so its caller pays no timestamp search."""
+    part of extra, so its caller pays no timestamp search.
+    tasks (True for clean_forward only) also counts a Monitor (toolUseResult taskId, timeoutMs and persistent) and a
+    Workflow run (status async_launched with a taskId) as jobs. Neither has an output path."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
@@ -999,7 +1001,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
                 seen = parse_time(found.group(1).decode("ascii", "replace")) if found else None
                 if seen is not None and (newest is None or seen > newest):
                     newest = seen
-            if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY):
+            if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY) and not (tasks and b"taskId" in line):
                 continue
             order += 1
             try:
@@ -1048,6 +1050,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
                 agents.add(jid)
                 if keep_waiting and isinstance(tur.get("description"), str):
                     descs.setdefault(jid, tur["description"])
+            elif (tasks and isinstance(tur, dict) and isinstance(tur.get("taskId"), str)
+                  and (tur.get("status") == "async_launched" or ("timeoutMs" in tur and "persistent" in tur))):
+                jid = tur["taskId"]
+                jobs.setdefault(jid, None)
             if jid is not None:
                 began.setdefault(jid, when)
                 if isinstance(content, list):
