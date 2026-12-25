@@ -35,7 +35,7 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 `python3 lint/compliance_probes.py strict <child>`
 
-- Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`. `hooks` runs on the parent.
+- Runs every probe in `GROUPS` except `scorecard` and `lag`, plus `lint/find_copies.py`. `hooks` runs on the parent. Strict does not count the `lag` group yet: read all of its items in the start line of the child, or with `lag`.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
 - `facts` reads the repo of the child's origin, never one the caller names. An origin off GitHub is unknown.
 - A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.

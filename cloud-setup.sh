@@ -13,6 +13,14 @@ CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CAP="${CLAUDE_SETTINGS_SETUP_CAP:-240}"
 
 verdict() { printf 'claude-settings setup: %s\n' "$*"; }
+# Set by main to the file that holds the install's output.
+LOG=""
+# failed <verdict>: prints the verdict, adds it to the log and leaves the notice.
+failed() {
+  verdict "$*"
+  verdict "$*" >>"$LOG" 2>/dev/null
+  failed_notice "$*"
+}
 
 # True when git origin URL $1 names $REPO on github.com, in https, ssh or scp form. A copy of
 # origin_matches_repo in install.sh, because install.sh cannot be sourced: it runs on load.
@@ -74,12 +82,27 @@ run_install() {
   fi
 }
 
+# A failed install leaves a session with no rules and no guard, and nothing tells it. So the verdict $1 goes into the
+# global rules file when there is none, or is appended when the file holds only the pointer of an install that did not
+# finish (install.sh writes it before agents/). install.sh replaces it on a later good run. No line of the notice may
+# start with `@`: a later read would take it for an installed pointer.
+failed_notice() {
+  if [ -e "$CLAUDE_DIR/CLAUDE.md" ] || [ -L "$CLAUDE_DIR/CLAUDE.md" ]; then
+    [ ! -f "$CLAUDE_DIR/agents/builder.md" ] && [ "$(grep -c '' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null)" = 1 ] \
+      && grep -q '^@.*/CLAUDE\.md$' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null || return 0
+  fi
+  mkdir -p "$CLAUDE_DIR" 2>/dev/null || return 0
+  printf '%s\n' "The claude-settings install failed in this environment (verdict: $1; log: $LOG). Say this to the user first. No claude-settings rule or guard is active in this session. Rerun the setup: run cloud-setup.sh of $REPO again, or start a new environment." >>"$CLAUDE_DIR/CLAUDE.md"
+}
+
 main() {
   [ "$(uname -s)" = "Linux" ] || { verdict "skipped: not Linux"; return 0; }
 
   # install.sh moves a checkout to main mid-run, so it runs from a temp copy, never in place. The
   # copy sits alone in its own dir: install.sh reads the dir of $0 as a source candidate.
-  dir=$(mktemp -d 2>/dev/null) || { verdict "no source (mktemp failed)"; return 0; }
+  LOG="${TMPDIR:-/tmp}/claude-settings-setup.$$.log"
+  : >"$LOG" 2>/dev/null
+  dir=$(mktemp -d 2>/dev/null) || { failed "no source (mktemp failed)"; return 0; }
   trap 'rm -rf "$dir"' EXIT
   tmp="$dir/install.sh"
 
@@ -98,20 +121,22 @@ main() {
     src=$(local_install_sh) && cp "$src" "$tmp" 2>/dev/null && [ -s "$tmp" ] && have=1
   fi
   if [ "$have" -ne 1 ]; then
-    verdict "no source: GitHub is down, or a private repo is not under the environment's Repositories"
+    failed "no source: GitHub is down, or a private repo is not under the environment's Repositories"
     return 0
   fi
 
-  run_install "$tmp"
+  # The install's output goes to the log, then to this script's output, so a failed run leaves it readable.
+  run_install "$tmp" >"$LOG" 2>&1
+  cat "$LOG" 2>/dev/null
 
   if [ "$rc" -eq 124 ]; then
-    verdict "timed out after ${CAP}s"
+    failed "timed out after ${CAP}s"
   elif [ "$rc" -ne 0 ]; then
-    verdict "exit $rc"
+    failed "exit $rc"
   elif [ -f "$CLAUDE_DIR/agents/builder.md" ]; then
     verdict "installed"
   else
-    verdict "exit 0, but agents/builder.md is missing"
+    failed "exit 0, but agents/builder.md is missing"
   fi
   return 0
 }
