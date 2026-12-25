@@ -14,6 +14,7 @@ import {
   SECRET_NOTE,
   SHOW_LINES,
   TOO_LARGE_NOTE,
+  UNREADABLE_NOTE,
   applyNote,
   cacheKey,
   cutLines,
@@ -102,7 +103,7 @@ export function register(on) {
       if (isShown && f.diff) {
         rows.push(h(Code, { source: f.diff, format: 'diff', path: f.path }))
         if (f.isCut) rows.push(h(Text, { dimColor: true }, `Diff cut at ${f.diff.split('\n').length} of ${f.lines} lines.`))
-      } else if (isShown) {
+      } else if (isShown && f.note !== UNREADABLE_NOTE) {
         rows.push(h(Text, { dimColor: true }, 'No line changes to show (binary file, rename, or mode change).'))
       }
     })
@@ -112,7 +113,7 @@ export function register(on) {
 
 const failed = text => ({ report: { ...EMPTY, error: text }, todo: [] })
 
-// The new files, as parseDiff entries. Only the first `room` are read; `unread` counts the rest.
+// The new files, as parseDiff entries. At most `room` are listed; `unread` counts the names not looked at.
 // `cut` holds the paths whose diff git cut short.
 async function newFiles($, root, room) {
   const list = await $.process.run(['git', ...gitNewFilesArgs(root)])
@@ -121,17 +122,32 @@ async function newFiles($, root, room) {
   const names = parseNewFiles(list.stdout, truncated)
   const files = []
   const cut = new Set()
-  // One at a time: at most MAX_FILES git calls.
-  for (const name of names.slice(0, room)) {
-    const out = await $.process.run(['git', ...gitNewDiffArgs(root, name)])
+  let i = 0
+  // One at a time, until `room` files are listed.
+  for (; i < names.length && files.length < room; i++) {
+    const name = names[i]
+    // A symbolic link is skipped before git reads it: it may lead outside the repo.
+    // When stat fails, the checks on git's output below still drop a link.
+    let isLink = false
+    try {
+      isLink = (await $.fs.stat(`${root}/${name}`)).isLink
+    } catch {}
+    if (isLink) continue
+    // A call that rejects is treated as a file git could not read.
+    const out = await $.process.run(['git', ...gitNewDiffArgs(root, name)]).catch(() => ({ exitCode: 128, stdout: '' }))
     // --no-index exits 1 when the two sides differ.
-    if (out.exitCode > 1) throw new Error(out.stderr.trim().split('\n')[0])
-    // A file git could not read gives no output. It is still listed, with no diff.
-    const parsed = parseDiff(out.stdout)[0] ?? { add: 0, del: 0, diff: '' }
-    files.push({ ...parsed, path: name, oldPath: name, label: name })
+    const parsed = out.exitCode > 1 ? undefined : parseDiff(out.stdout)[0]
+    const file = { path: name, oldPath: name, label: name }
+    if (!parsed) {
+      files.push({ ...file, add: 0, del: 0, diff: '', isUnreadable: true })
+      continue
+    }
+    // git shows a link to a file as mode 120000, and follows a link to a folder to a path under it.
+    if (/^new file mode 120000$/m.test(out.stdout) || parsed.path.startsWith(`${name}/`)) continue
+    files.push({ ...parsed, ...file })
     if (out.isStdoutTruncated === true) cut.add(name)
   }
-  return { files, cut, unread: names.length - files.length, truncated }
+  return { files, cut, unread: names.length - i, truncated }
 }
 
 // Read git, pair each file with a note from Claude's own turn text or the cache.
@@ -171,6 +187,7 @@ async function build($) {
     if (isSecretPath(f.path) || isSecretPath(f.oldPath) || looksSecret(clean)) {
       return { ...entry, note: SECRET_NOTE, source: 'secret' }
     }
+    if (f.isUnreadable) return { ...entry, note: UNREADABLE_NOTE }
     const cut = cutLines(clean)
     entry.diff = cut.text
     entry.isCut = cut.isCut

@@ -7,6 +7,7 @@ export const SHOW_LINES = 40
 export const CUT_LINES = 400
 export const TOO_LARGE_NOTE = 'No note: change too large'
 export const SECRET_NOTE = 'Skipped: secret file'
+export const UNREADABLE_NOTE = 'Could not read this file'
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
