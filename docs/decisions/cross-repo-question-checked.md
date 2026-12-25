@@ -4,6 +4,8 @@
 
 An open decision or task on a repo's waiting page names the repo it is about. A question about another repo is checked with a session of that repo before it reaches this page's owner.
 
+- owner, 2026-12-24 16:46 CST: Joyous questions are not carried on the claude-settings page or roadmap. They belong on the joyous repo's roadmap branch. This covers Joyous only.
+
 - Every open decision and task carries `repo` (`owner/name`). The compare folds case.
 - A `repo` other than the page's own repo needs `checked_with`: the session id of that repo's triage, coordinator or owner's-computer session that said the owner has not ruled on it.
 - A `checked_with` that equals the session id in the item's `owner`, or the record id of the cloud session that writes the item, is refused. The session that files the item did not check.
