@@ -31,6 +31,8 @@
   "rankWhy": "Degen's test runs stay off until the strict check passes.",
   "recommended": "b",
   "ref": "degen decision shared-server-files, the named exception list",
+  "replied": "2026-12-25T09:16:00Z",
+  "reply": "On hold, no need to answer now: the compliance session is measuring whether media.py really needs that many test files.",
   "repo": "swlshiv/degen",
   "short": "media.py exception",
   "shown": [
