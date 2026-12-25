@@ -10,10 +10,11 @@ Contract:
 - A work title is `<code> [<repo>] <Kind>: <words>`, and a role title `<code> [<repo>] <Role>`, with `[<repo>-c]` in a
   cloud session. At most 35 characters.
 - The rename check refuses new words or a new kind until the owner types a message (a slash command and an answer in a
-  question box count) or a pull request opens or merges. A rename to or from a role title, a rename to `fin` and a
-  rename of another session are always allowed.
+  question box count) or a pull request opens or merges. A rename to or from a role title and a rename of
+  another session are always allowed. `fin` is no exception: a rename to it changes the code, not the words.
 - Words change only then (owner, card 1400, 04:06 CST Dec 25, 2026): the message line and the pull-request lines ask for
-  fresh words; the next-step box, Stop and merge-queue lines say to keep the words and set only the code.
+  fresh words; the next-step box, Stop, merge-queue and
+  after-merge lines say to keep the words and set only the code.
 - A PreToolUse hook of settings.json runs title_status.py on the two rename tools and refuses a wrong title.
 - hooks/local_time.py on UserPromptSubmit: a typed message that ends a `!!` or `??` code prints the rename line, and
   any other typed message of a titled session prints a title check. Each line asks for `bz` with the first tool call.
@@ -799,6 +800,7 @@ class RenameCheck(unittest.TestCase):
     def test_new_words_wait_for_the_owners_message_or_a_pull_request(self):
         last = own_rename(self.LAST)
         self.assert_locked("new words", last)
+        self.assert_locked("fin is no exception", last, "fin [cs] Plumb: Wake Fixes")
         self.assert_locked("a new kind", last, "mq [cs] Fix: Title Shape")
         self.assert_locked("a message typed before the last rename", [user_record("go")] + last)
         self.assert_locked("a task notification", last + [user_record(
@@ -822,6 +824,7 @@ class RenameCheck(unittest.TestCase):
         self.assert_locked("cloud: a GitHub event is not the owner",
                            cloud + [user_record("<github-webhook-activity>CI failed</github-webhook-activity>")],
                            "mq [cs-c] Plumb: Wake Fixes", True)
+        self.assert_locked("cloud: fin is no exception", cloud, "fin [cs-c] Plumb: Wake Fixes", True)
         self.assert_locked("this session by its own id", last, target="local_me")
         self.assert_locked("cloud: this session by its own id", cloud, "mq [cs-c] Plumb: Wake Fixes", True,
                            target="session_abc")
@@ -862,9 +865,11 @@ class RenameCheck(unittest.TestCase):
             'Your questions have been answered: "Which words?"="Wake".'))
         self.assert_free("a pull request opened by gh api that prints its number", last + shell_call(
             "gh api repos/o/r/pulls -f title=t -f head=h -f base=main --jq .number", "7\n"))
-        self.assert_free("fin may change the words", last, "fin [cs] Plumb: Wake Fixes")
-        self.assert_free("cloud: fin may change the words", [renamed("mq [cs-c] Plumb: Title Shape")],
-                         "fin [cs-c] Plumb: Wake Fixes", True)
+        self.assert_free("cloud: fin sets only the code", [renamed("mq [cs-c] Plumb: Title Shape")],
+                         "fin [cs-c] Plumb: Title Shape", True)
+        self.assert_free("fin with new words after a merge", last + shell_call(
+            "~/.claude/bin/merge 7 --confirm", MERGED_AS_LINE.format(n=7, commit="abc1234def") + "\n"),
+            "fin [cs] Plumb: Wake Fixes")
         self.assert_free("another session is renamed", last, target="local_other")
         self.assert_free("a cloud session renamed from a computer", last, "mq [cs-c] Plumb: Wake Fixes",
                          target="session_other", tool=CLOUD_TOOL)

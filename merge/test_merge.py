@@ -593,6 +593,13 @@ def copy_repos(t):
             shutil.rmtree(os.path.join(t, name), True)
         return False
 
+def assert_keeps_words(case, text, code):
+    """The title line of `code` keeps the words: an enqueue and the after-merge run are no new event for them
+    (owner, card 1400, 04:06 CST Dec 25, 2026)."""
+    case.assertNotIn("Write the words fresh", text, "the `%s` line asks for fresh words" % code)
+    case.assertRegex(text, r"(?i)\bkeep\b(?: [\w`]+){0,3} words\b", "the `%s` line does not say to keep the words" % code)
+
+
 class RepoTemplate(unittest.TestCase):
     """copy_repos gives each test a copy of the template build_repos makes once per process. A copy must hold what a fresh build holds: the
     same refs and trees in origin and in each clone, and each clone's url at its own origin. A copy is private to its test, its origin included."""
@@ -1188,7 +1195,7 @@ class Flow(Env):
                 self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
                 self.assertEqual(set_codes(out + err), [] if rival_holds else ["fin"], "the title line of the after-merge run is wrong:\n" + out + err)
                 if not rival_holds:
-                    self.assertIn("Write the words fresh", out + err, "the `fin` line, after a merge, does not ask for fresh words")
+                    assert_keeps_words(self, out + err, "fin")
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
                     self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
@@ -1469,9 +1476,7 @@ class ConfirmHead(Env):
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
                     if i != 1:
                         self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
-                        # Owner, card 1400, 04:06 CST Dec 25, 2026: an enqueue changes no words.
-                        self.assertNotIn("Write the words fresh", out + err, "the `mq` line asks for fresh words")
-                        self.assertRegex(out + err, r"(?i)\bkeep\b(?: [\w`]+){0,3} words\b", "the `mq` line does not say to keep the words")
+                        assert_keeps_words(self, out + err, "mq")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
