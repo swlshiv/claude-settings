@@ -547,7 +547,7 @@ FG_SCOPE = (
     ("restart-running", "a background command with a restart-shaped notice whose status is not terminal",
      ('"backgroundTaskId": "bgrr1"', "(task bgrr1)", "<status>running</status>"), ("<task-id>",)),
 ) + tuple(
-    (name, "one running background command, %s" % command,
+    (name, "one running background command, %s" % json.dumps(command),
      ('"backgroundTaskId": "w-%s"' % name, '"command": %s' % json.dumps(command)),
      ("<task-notification>", '"async_launched"'))
     for name, command in FG_LONE_WAITS + FG_NOT_LONE_WAITS
