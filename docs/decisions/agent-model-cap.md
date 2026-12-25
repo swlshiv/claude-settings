@@ -203,8 +203,8 @@ A session whose start had no `Lane brief:` line shows the guard no work, whateve
 (`_target_work` in `hooks/guard_merge.py`). With no live step lease:
 - A brief to it is refused, because nothing shows its work.
 - A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
-- The archive guard does not learn its step from the start. When its record holds no tags, only the branches the
-  record names are judged.
+- The archive guard does not learn its step from the start. It judges only the branches that the session's record
+  names. A step that only a tag names is lost to it, on an older record too (decision `session-tiers`, "One loss").
 
 A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
 save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
@@ -247,7 +247,7 @@ underscore or a capital.
 and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
-from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs
+from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs
 the same collected check before it prints, so the helper and the guard cannot differ; a session's handoff names the helper
 and carries no recipe. Outcome: a lane starts in one try, not four or five (the incident of 2026-11-15, two sessions
 each refused once per rule).

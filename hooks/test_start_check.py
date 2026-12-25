@@ -260,7 +260,7 @@ def flag_of(test, run, cause):
 def assert_flag_facts(test, context, named, decision, cause):
     """The facts the flag text carries. The model or the reading and the decision are named as they are. A lane is a
     session whose first message gives a task that opens with the `Lane brief:` line: it does no work and tells its parent. A session
-    without the line goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
+    without the line goes on. A parent_session_id alone is no test of a lane (decision start-checks-after-call), so every
     sentence that states the no-work rule must name the line. No session tag decides (decision lease). The clauses are
     pinned by key tokens, not wording."""
     lower = context.lower()
