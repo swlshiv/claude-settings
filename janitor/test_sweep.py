@@ -13123,7 +13123,9 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         said = []
 
         def stops(*args):
-            run = run_vcs(tree, *IDENT, *args)  # each of these stops, most with a failing exit
+            # Each of these stops, most with a failing exit. `rebase` also stats its commit range as a path in the
+            # tree, which is over the 260 characters that Windows takes unless git may use long paths.
+            run = run_vcs(tree, *IDENT, "-c", "core.longpaths=true", *args)
             said.append("%s: exit %d, %s" % (" ".join(args), run.returncode, (run.stdout + run.stderr).strip()))
 
         def commits(*texts):
@@ -13137,7 +13139,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.change(self.repo, {target: text})
             self.vcs(self.repo, "checkout", "-q", "main")
 
-        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone. No `-x`: it needs a shell
+        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone
             commits("ours\n")
             rival()
             self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
