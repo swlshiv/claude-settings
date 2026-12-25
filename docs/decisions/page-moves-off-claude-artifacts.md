@@ -216,6 +216,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 ### Risks
 
 - A script in item text could steal the device key. A content-security policy with a per-load nonce and `connect-src 'self'` helps. Item text holding an `<img onerror>` shows as text on the served page, and an inline handler does not run under its policy. Cite: `skills/waiting-page/tests/page.test.mjs` "served page: item text holding an img onerror shows as text and runs nothing".
+- A leaked device key, once the read App is set, reaches every account repo's view, status and named mockups, private and unmarked repos included; the open page mail of every account address; and the list of page repos. Once sends are open (`SEND_ONLY_ADDRS` `*`), it also sends answers to every marked repo, and `POST /undo` deletes open page mail at any account address. This follows from ruling `own-one-page-key-all-repos`.
 - iOS may clear the stored key without the home-screen install (after 7 days). Unmeasured (U5).
 - Whether a cloud session on the second account reaches the mailbox is unmeasured (`session-messages.md`, "Reach across GitHub accounts").
 - A private store repo needs the shared read-only App's token (Q8). The mailbox App is not installed on the store repos, and the Q2 probe (14:33 CST Dec 22, 2026) read a public repo only. The Worker does not hold the shared App's key yet, so no private store repo works until that is built (slice 4). `readStoreFile` checks no visibility.

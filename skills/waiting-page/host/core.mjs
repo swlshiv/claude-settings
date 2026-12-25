@@ -15,10 +15,10 @@
 
    env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined addresses allowed beside the
    org's; the first is the page's default), STORE_REPOS (comma-joined `addr=owner/repo@branch`, for a repo outside the
-   org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined; when set, POST /send and POST /undo write
-   for these alone), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
+   org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: POST /send and POST /undo write for these
+   alone, `*` alone for every address, unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
    writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads; with
-   none set, those use the mail App. deps: fetch, now, readView(addr), readStatus(addr).
+   none set, those use the mail App, and GET /repos is refused. deps: fetch, now, readView(addr), readStatus(addr).
 
    The chat view reads all mail and sends to a session: GET /chat serves host/chat.html, GET /threads lists messages and
    POST /chat/send {to, id, body, kind, re} writes one mail. It has two key lists of its own: CHAT_KEY_HASHES reads
@@ -102,12 +102,13 @@ class WriteUncertain extends Error {}
 /* An App is {id, install, key, secret}: `secret` is the env name of its key, for the error that names it. */
 const mailApp = (env) => ({ id: env.APP_ID, install: env.INSTALLATION_ID, key: env.APP_PRIVATE_KEY, secret: "APP_PRIVATE_KEY" });
 
-/* The App the store reads use. A read App set in part is an error, never a quiet fall back to the mail App. */
-function readApp(env) {
+/* The App the store reads use. A read App set in part is an error, never a quiet fall back to the mail App, as is one
+   not set at all where the caller needs it. */
+function readApp(env, needed = false) {
   const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY"];
   const unset = names.filter((name) => !env[name]);
-  if (unset.length === names.length) return mailApp(env);
-  if (unset.length) throw new ConfigError(`the read App is set in part: ${unset.join(", ")} missing`);
+  if (unset.length === names.length && !needed) return mailApp(env);
+  if (unset.length) throw new ConfigError(`the read App is ${unset.length === names.length ? "not set" : "set in part"}: ${unset.join(", ")} missing`);
   return { id: env.READ_APP_ID, install: env.READ_INSTALLATION_ID, key: env.READ_APP_PRIVATE_KEY, secret: "READ_APP_PRIVATE_KEY" };
 }
 
@@ -232,7 +233,7 @@ const uncertainText = (id) => `send ${id} may have gone through; send the same i
 /* One file on the mail branch: {status, text, sha}, text and sha only on a 200. A thrown fetch or a 200 with no
    readable content rejects. */
 async function readMailFile(env, deps, token, path) {
-  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token), cache: "no-store" });
+  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token), cache: "no-store", redirect: "manual" });
   if (res.status !== 200) return { status: res.status };
   const file = await res.json();
   if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error("file reply unreadable");
@@ -265,8 +266,11 @@ function addrAllowed(addr, env) {
   return ORG_ADDR.test(addr) || listOf(env.ALLOWED_ADDRS).includes(addr) || listOf(env.STORE_REPOS).some((e) => e.startsWith(`${addr}=`));
 }
 
-// Whether POST /send and POST /undo may write for an address.
-const writeAllowed = (addr, env) => addrAllowed(addr, env) && (!env.SEND_ONLY_ADDRS || listOf(env.SEND_ONLY_ADDRS).includes(addr));
+// Whether POST /send and POST /undo may write for an address. A lost or emptied SEND_ONLY_ADDRS refuses every write.
+function writeAllowed(addr, env) {
+  const only = (env.SEND_ONLY_ADDRS || "").trim();
+  return addrAllowed(addr, env) && (only === "*" || listOf(only).includes(addr));
+}
 
 /* The message one device sends: {text}, or {refused} when buildMessage will not take it. */
 function deviceMessage(id, sender, to, kind, re, body) {
@@ -348,15 +352,29 @@ async function send(request, env, deps) {
   if (kind === "undo" && !isUndo(body)) return reply({ error: "bad undo" }, 400);
 
   const { text, refused } = deviceMessage(id, `page/${label}`, addr, kind, re, body);
-  return refused || (await unhosted(addr, env, deps)) || writeMail(env, deps, addr, id, text);
+  return refused || (await misnamed(addr, env, deps)) || (await unhosted(addr, env, deps)) || writeMail(env, deps, addr, id, text);
+}
+
+/* null when GitHub calls the address's repo exactly what the address does, else the reply that refuses the send. GitHub
+   serves a repo under any case of its name, and under its old name after a rename or a move. */
+async function misnamed(addr, env, deps) {
+  try {
+    const { repo } = storeTarget(addr, env);
+    const name = (await readRepo(env, deps, repo, true))?.full_name;
+    if (typeof name !== "string") throw new RepoUnreadable(repo, "the reply names no repo");
+    return name === repo ? null : reply({ error: `not sent: the address names the repo ${repo}, and GitHub calls it ${name}` }, 400);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: err instanceof RepoUnreadable ? `not sent: ${err.message}` : "not sent: the repo could not be read" }, 502);
+  }
 }
 
 /* null when the repo's page mark holds `hosted: true`, else the reply that refuses the send. Only a 404 counts as no
-   mark: any other failed or unreadable read is a 502. */
+   mark: any other failed or unreadable read is a 502. It runs after misnamed, so the repo is known to be seen. */
 async function unhosted(addr, env, deps) {
   const noPage = () => reply({ error: "not sent: this repo has no page (waiting/meta/page.json does not hold hosted: true)" }, 403);
   try {
-    const mark = JSON.parse(await readStoreFile("meta/page", addr, env, deps));
+    const mark = JSON.parse(await readStoreFile("meta/page", addr, env, deps, true));
     return mark?.hosted === true ? null : noPage();
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
@@ -474,17 +492,52 @@ class ReadFailed extends Error {
   }
 }
 
+// The token does not see the repo, or the read that would say so failed.
+class RepoUnreadable extends ReadFailed {
+  constructor(repo, why) {
+    super(`the repo cannot be read: ${repo} (${why})`);
+  }
+}
+
+const repoReason = (err) => (err instanceof RepoUnreadable ? ` (${err.message})` : "");
+
+/* GET /repos/{owner}/{repo}: the repo as GitHub describes it. Anything but a 200 throws RepoUnreadable. With `moved`,
+   one 301 is fetched by hand, on GitHub's API only, so the caller learns the repo's new name. */
+async function readRepo(env, deps, repo, moved = false) {
+  const app = readApp(env);
+  const token = await installationToken(app, deps);
+  const get = (url) => deps.fetch(url, { headers: ghHeaders(token), cache: "no-store", redirect: "manual" });
+  let res, found;
+  try {
+    res = await get(`${GITHUB}/repos/${repo}`);
+    const to = res.headers.get("location");
+    if (moved && res.status === 301 && to?.startsWith(`${GITHUB}/`)) res = await get(to);
+    if (res.status === 200) found = await res.json();
+  } catch {
+    throw new RepoUnreadable(repo, "GitHub was unreachable or its answer unreadable");
+  }
+  if (res.status !== 200) {
+    dropRefusedToken(app, res.status);
+    throw new RepoUnreadable(repo, `GitHub answered ${res.status}`);
+  }
+  return found;
+}
+
 /* One file's text at a branch, read raw through the Contents API: the raw host's CDN serves a branch name's old bytes.
-   A failed token or fetch, or a non-200 answer, rejects; `what` names the file in that error. */
-async function readRaw(env, deps, repo, path, ref, what) {
+   A failed token or fetch, or a non-200 answer, rejects; `what` names the file in that error. No redirect is followed: it
+   would read another repo. GitHub answers 404 for a repo the token cannot see as for a missing file, so a 404 asks for
+   the repo too, unless the caller has `seen` it. */
+async function readRaw(env, deps, repo, path, ref, what, seen = false) {
   const app = readApp(env);
   const token = await installationToken(app, deps);
   const res = await deps.fetch(`${GITHUB}/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
     headers: { ...ghHeaders(token), accept: "application/vnd.github.raw+json" },
     cache: "no-store",
+    redirect: "manual",
   });
   if (res.status !== 200) {
     dropRefusedToken(app, res.status);
+    if (res.status === 404 && !seen) await readRepo(env, deps, repo);
     throw new ReadFailed(`${what} answered ${res.status}`, res.status);
   }
   return res.text();
@@ -503,9 +556,9 @@ function storeTarget(addr, env) {
 
 /* The store file waiting/<kind>.json for one address. The text is returned as it stands and is never parsed here. A
    missing mapping or a failed read rejects. */
-async function readStoreFile(kind, addr, env, deps) {
+async function readStoreFile(kind, addr, env, deps, seen) {
   const { repo, branch } = storeTarget(addr, env);
-  return readRaw(env, deps, repo, `waiting/${kind}.json`, branch, `${kind} file`);
+  return readRaw(env, deps, repo, `waiting/${kind}.json`, branch, `${kind} file`, seen);
 }
 
 // A repo whose first status file is not written yet: that is a state, not a failed read.
@@ -645,7 +698,7 @@ async function designRoute(addr, request, env, deps) {
     return bytesReply(request, text, etag, "text/plain; charset=utf-8", "private, no-cache");
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-    return reply({ error: "design read failed" }, 502);
+    return reply({ error: `design read failed${repoReason(err)}` }, 502);
   }
 }
 
@@ -673,7 +726,7 @@ async function readRoute(kind, request, env, deps) {
       status = await readText(deps.readStatus, addr);
     } catch (err) {
       if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-      return reply({ error: "status read failed" }, 502);
+      return reply({ error: `status read failed${repoReason(err)}` }, 502);
     }
     return bytesReply(request, status, `"${await sha256hex(status)}"`);
   }
@@ -682,8 +735,9 @@ async function readRoute(kind, request, env, deps) {
   const [mail] = await Promise.allSettled([readMail(env, deps, addr)]);
   if (mail.status === "rejected" && mail.reason instanceof ConfigError) return reply({ error: mail.reason.message }, 500);
   const [view] = await Promise.allSettled([readText(deps.readView, addr)]);
+  if (view.status === "rejected" && view.reason instanceof ConfigError) return reply({ error: view.reason.message }, 500);
   const failed = [];
-  if (view.status === "rejected") failed.push("view read failed");
+  if (view.status === "rejected") failed.push(`view read failed${repoReason(view.reason)}`);
   if (mail.status === "rejected") failed.push(mailReadFailed(mail.reason));
   if (failed.length) return reply({ error: failed.join("; ") }, 502);
   const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}}`;
@@ -737,7 +791,7 @@ async function queryRepo(env, deps, token, query, variables) {
 async function readTree(env, deps, token, oid) {
   let res, tree;
   try {
-    res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/trees/${oid}?recursive=1`, { headers: ghHeaders(token), cache: "no-store" });
+    res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/trees/${oid}?recursive=1`, { headers: ghHeaders(token), cache: "no-store", redirect: "manual" });
     if (res.status === 200) tree = await res.json();
   } catch {
     throw new ReadFailed("GitHub was unreachable or its answer unreadable");
@@ -830,7 +884,8 @@ function repoEntry({ name, object }) {
 
 /* The org's repos that have a page: one GraphQL call for each hundred repos. */
 async function listRepos(env, deps) {
-  const app = readApp(env);
+  // The mail App sees the mailbox repo alone, so its list would be short.
+  const app = readApp(env, true);
   const token = await installationToken(app, deps);
   const repos = [];
   let cursor = null;

@@ -6,13 +6,14 @@ compatibility_date = "2026-12-01"
 # CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
 # APP_ID and INSTALLATION_ID are the owner's GitHub App and its install on the mailbox repo. Neither is a secret.
 # The read-only App for the store reads takes READ_APP_ID and READ_INSTALLATION_ID here. Its numbers are not read yet:
-# with none of the three READ_ names set, the store reads use the mailbox App.
+# with none of the three READ_ names set, the store reads use the mailbox App and GET /repos gets 500.
 [vars]
 MAILBOX_REPO = "swlshiv/session-mailbox"
 APP_ID = "6384955"
 INSTALLATION_ID = "197151030"
 # The test address on purpose: the first live test may not write to the real address while the claude.ai page still sends.
-# SEND_ONLY_ADDRS holds POST /send and POST /undo to it; unset, every repo with a page takes a send. ALLOWED_ADDRS
+# SEND_ONLY_ADDRS holds POST /send and POST /undo to it; unset or empty, both refuse every address; "*" alone opens
+# them to every address. ALLOWED_ADDRS
 # names the address the page opens with: every repo of the org is an allowed address to read, listed or not.
 SEND_ONLY_ADDRS = "repo/swlshiv-page-test"
 ALLOWED_ADDRS = "repo/swlshiv-page-test"
