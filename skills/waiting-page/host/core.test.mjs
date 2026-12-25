@@ -881,7 +881,8 @@ test("a 409 on the PUT makes exactly two PUTs", async () => {
 test("a 409 is followed by one re-read of the branch, before the retry", async () => {
   const w = world({ puts: [409, 201] });
   await run(w, req());
-  const order = w.calls.filter((c) => !c.url.includes("/access_tokens") && !c.url.includes("/waiting/")).map((c) => c.method);
+  const checks = [...w.calls.filter((c) => c.url.includes("/access_tokens") || c.url.includes("/waiting/")), ...repoReads(w)];
+  const order = w.calls.filter((c) => !checks.includes(c)).map((c) => c.method);
   assert.deepEqual(order, ["PUT", "GET", "PUT"], "call order after the token request");
 });
 
