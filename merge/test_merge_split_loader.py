@@ -28,7 +28,7 @@ purpose, since reading them from their family file would check that file against
   (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
   (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 57 names; merge.py rebinds
       exactly those 57 from `_rp` and binds none of them any other way.
-  (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
+  (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 20 names from it, and binds none of them any other way.
   (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
   (q) merge.py loads the host family, merge/merge_host.py, as `_ho`, rebinds exactly `Host` from it, and binds `Host` no other way.
@@ -569,15 +569,15 @@ class ReadyPassFamilyMoveSet(unittest.TestCase):
 
 REVIEW_LOG_FAMILY = "merge/merge_review_log.py"  # the eighth family: the review log parser (decision merge-split-by-family)
 REVIEW_LOG_HANDLE = "_rl"
-REVIEW_LOG_MOVE_SET = (  # the 18 names the review log parser cut moves out of merge.py: 10 functions, then 8 constants
+REVIEW_LOG_MOVE_SET = (  # the 20 names merge.py rebinds from the review log parser family: 12 functions, then 8 constants
     "time_real", "grant_valid", "grant_pr", "review_body", "header_end", "parse_review", "unparsed_cause", "unparsed_note",
-    "last_design_line", "review_next_round", "REVIEW_CI_LINE", "REVIEW_KIND_READ", "REVIEW_NETS", "REVIEW_MODEL",
+    "last_design_line", "review_next_round", "failed_after_pass", "top_round", "REVIEW_CI_LINE", "REVIEW_KIND_READ", "REVIEW_NETS", "REVIEW_MODEL",
     "REVIEW_ROUND_LINE", "REVIEW_GRANT", "REVIEW_GRANT_RULING", "REVIEW_FIX_VERDICTS",
 )
 
 
 class ReviewLogFamilyMoveSet(unittest.TestCase):
-    # The 18 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 20 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_review_log_family_as_rl(self):
         bound = family_handles(parse(MERGE_PY)).get(REVIEW_LOG_HANDLE)
         self.assertEqual(bound, REVIEW_LOG_FAMILY,
@@ -585,9 +585,9 @@ class ReviewLogFamilyMoveSet(unittest.TestCase):
                          % (REVIEW_LOG_FAMILY, REVIEW_LOG_HANDLE))
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rl(self):
-        self.assertEqual(len(REVIEW_LOG_MOVE_SET), 18, "the pinned move set holds %d names, not the 18 the cut moves" % len(REVIEW_LOG_MOVE_SET))
+        self.assertEqual(len(REVIEW_LOG_MOVE_SET), 20, "the pinned move set holds %d names, not the 20 pinned" % len(REVIEW_LOG_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), REVIEW_LOG_HANDLE)), sorted(REVIEW_LOG_MOVE_SET),
-                         "merge.py does not rebind exactly the 18 review log parser names from %s" % REVIEW_LOG_HANDLE)
+                         "merge.py does not rebind exactly the 20 review log parser names from %s" % REVIEW_LOG_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rl(self):
         # Named failure: merge.py binds a moved name itself as well as from _rl, so the name has two binds and a patch reaches only one.

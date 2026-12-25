@@ -182,7 +182,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     with `waits` and `lastAnswer` reads as answered on the page.
     `stale_pages.py --items` names each open item's wait `ended`, `waiting` or `unknown` (see "Route and close").
   - `repo` (`owner/name`, as in `waits`) is the repo the question is about. It is required on every open decision and task. A page's own repo writes its own name.
-  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or, in a cloud session, the session that writes the item. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
+  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or the session that writes the item. A local session's id is `local_` and its full uuid. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
   - Before writing `reply`, `replied`, `lastAnswer`, `earlier`, `lane`, `waits` or `recommended`, the writer checks that the page is current with `stale_pages.py`, the same
     check as `multi` and `ranked` (see "Update a repo's pages"). An older page draws none of the seven. A page published before the `recommended` change reads only `pick`, so it shows no star for `recommended`: after the change merges, the writer republishes the page.
     `earlier` also comes from `--close-batch` and `--reply-batch`: republish the page before a writer writes `earlier`, by hand or through either helper, since an older page shows a warning on a card that carries it.
@@ -376,11 +376,12 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
      Write `recommended` only on a page that `stale_pages.py` reports current too: an older page reads only `pick` and shows no star for `recommended`.
      The page stars no option when `recommended` is not valid.
    - The page never preselects an answer. It draws the recommendation as a `Recommended:` line above the options (the option's letter and label, then `why`, printed once there), stars the recommended option, and shows the `Waiting on` and `Departs from` lines behind the card's Details. Nothing is sent unless the owner presses; a tap on the line picks nothing. A `multi` item's `recommended` is a list; a tap on its star ticks the list.
+   - After you write many cards from `batch-*.json` files, fetch `items` with `ArtifactData list` and run `export_page.py --check --fetched DIR --batches BATCH_DIR`. It names each card the page lacks.
 3. Once the item exists, name it in the reply in one line, with the page URL for an open item only
    (a closed item is not on the page). Open no question box (`questions-go-to-owner`).
 4. Keep working on what does not depend on the answer.
 
-A store write (`store_write.py`) of a question waits for the question reviewer's model call. Give its shell call a
+A store write (`store_write.py`) of a question or a reply waits for one model review. Give its shell call a
 timeout of 600000 ms: a shorter one stops the command before the review answers.
 
 ## Read the answers
@@ -483,7 +484,7 @@ It also writes the receipt at routing time, which is step 1's first half: `Artif
 It never sets `added` here: rule 5 of `page_grant.py` needs the answer's `at` later than
 `added`. A relay sends the receiver only the page URL, the item id and the act. The routing session drops `lane` and deletes
 `answers/<id>` only when the receiver reports the act done. An older open item with a `lane` whose lane is gone (no open pull on
-that branch, no live session tagged `cs-step:`, `cs-topic:` or, for a tier, `cs-build:`) shows stalled on the Status
+that branch, and no live work that the roadmap build shows, skill `roadmap`) shows stalled on the Status
 tab. The roadmap build exits 1 on it until the session re-routes it or closes it. The done report is status, never a grant. A Park is the
 exception: on an item with `lane`, the writer tells the receiver the act is withdrawn and then closes the item, with no done
 report (see the park branch below). A `none` answer on this path gets no new options.
