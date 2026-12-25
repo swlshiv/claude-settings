@@ -8070,11 +8070,11 @@ def gu_prefixed(line):
             ("grep of files", "%s:%s\n" % (path, line)), ("grep -n of files", "%s:2:%s\n" % (path, line)))
 
 
-def gu_job(repo, job, number=CI_PR):
+def gu_job(repo, job, number=CI_PR, then=""):
     """A background `merge <number> --confirm` run in repo, and its launch result. Its tool_use id is the one the notice
-    of job names."""
+    of job names. then is what the command line runs after the merge call."""
     call_id = "toolu_" + job
-    rec = call(call_id, "merge %s --confirm" % number, background=True, desc="Merge the PR")
+    rec = call(call_id, "merge %s --confirm%s" % (number, then), background=True, desc="Merge the PR")
     rec["cwd"] = repo
     return [rec, started(call_id, job, win_path(job), False)]
 
@@ -8504,7 +8504,8 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
     """GU22. green-unqueued: the completed notice of a background `merge N --confirm`, as a user message or a
     queued_command attachment, ends the debt of that head with no output line read. A later green line on the same head
     owes nothing, and one on another head owes again. A job that ended before the first green line leaves that line
-    owing nothing. A new `gh pr ready` starts afresh"""
+    owing nothing. A new `gh pr ready` starts afresh. A background line that runs another command after the merge call
+    ends with that command's status, so its notice ends nothing"""
     repo = gu_repo()
     owed = gu_owed(repo)
     job = gu_job(repo, "bgu22")
@@ -8521,6 +8522,9 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
                 ("ready again", owed + done + gu_owed(repo), True)):
             check = gu_demand if owes else gu_no_demand
             problems += ["%s notice, %s: %s" % (form, label, p) for p in check(items)]
+        for then in (" | tail -5", " 2>&1 | tail -5", "; echo done"):
+            items = owed + gu_job(repo, "bgu22", then=then) + [make("bgu22", "completed"), prompt("go on")]
+            problems += ["%s notice, `%s` after the merge call: %s" % (form, then.strip(), p) for p in gu_demand(items)]
     return problems
 
 
