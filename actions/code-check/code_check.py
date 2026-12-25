@@ -561,6 +561,10 @@ EXTENSION_CODES = {"2834", "2835"}
 # comment syntax to Node, so they are not here).
 TS_ONLY_SYNTAX_CODES = {"80%02d" % n for n in range(2, 18)} | {"8037"}
 RELATIVE_SPECIFIER = re.compile(r"""['"]\.{1,2}/""")
+BUNDLED_SPECIFIER = re.compile(r"""['"]\.{1,2}(?:/|['"])""")  # a bundler also reads `.` and `..` alone as relative
+# "this JSX does not parse" outside TS1xxx: an empty `x={}`, more than one root, and a wrong or missing closing tag of
+# an element or a fragment.
+JSX_PARSE_CODES = {"2657", "17000", "17002", "17008", "17014", "17015"}
 
 
 UNRESOLVED_CODES = {"2307", "2882"}  # cannot find module, or its types; 2882 is the side-effect import form
@@ -583,6 +587,7 @@ def mjs_import_problems(lines, stderr="", ext=".mjs", bundled_root=None):
     if not lines:
         return ["tsc exited with an error and printed no diagnostics" + (": " + stderr.strip()[:500] if stderr.strip() else "")]
     kept, keeping = [], False
+    relative = BUNDLED_SPECIFIER if ext == ".jsx" else RELATIVE_SPECIFIER
     for line in lines:
         m = DIAGNOSTIC.match(line)
         if m is None:
@@ -597,8 +602,9 @@ def mjs_import_problems(lines, stderr="", ext=".mjs", bundled_root=None):
         keeping = m["file"].endswith(ext) and not (
             bundled_root and code in UNRESOLVED_CODES and names_a_file(bundled_root, m)) and (
             (len(code) == 4 and code[0] == "1")  # TS1xxx; TS18048 and the like are type errors
+            or (ext == ".jsx" and code in JSX_PARSE_CODES)
             or code in EXTENSION_CODES or code in TS_ONLY_SYNTAX_CODES
-            or (code in IMPORT_CODES | UNRESOLVED_CODES and RELATIVE_SPECIFIER.search(m["msg"])))
+            or (code in IMPORT_CODES | UNRESOLVED_CODES and relative.search(m["msg"])))
         if keeping:
             kept.append(line)
     return kept
