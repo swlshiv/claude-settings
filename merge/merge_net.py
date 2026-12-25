@@ -153,6 +153,8 @@ def app_token(host, rel, rate_limited=False):
     if not files and not _m.os.path.isdir(_m.gh_app.apps_dir()):
         return None  # no App at all, so the repo is not read: no git start
     with _APP_LOCK:
+        if _APP_TOKENS.get(folder, ()) is None:
+            return None  # the merge App failed earlier in this run: no second read of its app.json, so one line a run
         try:
             repo = host.named_repo()
             if not repo:
