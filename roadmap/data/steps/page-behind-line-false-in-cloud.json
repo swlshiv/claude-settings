@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-24T21:26:54-06:00",
+  "id": "page-behind-line-false-in-cloud",
+  "title": "Other cloud sessions are told the page is behind after the writer republished it",
+  "why": "On Dec 24 after the 21:05 CST republish, a hook in a second cloud session still said the page was last published from another version; main's page.html had not changed. Three sessions mailed the writer about it that evening.",
+  "source": "mail a3093df16f5f and two before it; hook session_line in stale_pages.py.",
+  "note": "Likely the line compares main with a page stamp kept on the publishing machine only, so another container never sees the new stamp. Unchecked."
+}
