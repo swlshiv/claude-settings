@@ -16,8 +16,8 @@ run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a p
 writes no page while the pages branch stands: an empty output is more likely a fault than a fact. The same holds for a generator that writes no concept page while the branch holds one.
 
 The token goes to the calls to origin alone (`ls-remote`, the fetches, the push), since a private repo refuses a read with none; the generator and every other child run without GH_TOKEN. Each fetch takes the tip only
-(`--depth 1`): the run reads the pages tip's tree and parents the new commit on it, and reads the ruled store from the roadmap tip. A network call that sends no byte for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
-(`http.lowSpeedLimit` and `http.lowSpeedTime`: the hang rule of decision hang-stop, with the number of its one home, hooks/_nowindow.py). No wall-clock cap bounds a call: the job's own limit bounds the run.
+(`--depth 1`): the run reads the pages tip's tree and parents the new commit on it, and reads the ruled store from the roadmap tip. A network call that stays under LOW_SPEED_LIMIT bytes a second for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
+(`http.lowSpeedLimit` and `http.lowSpeedTime`: the hang rule of decision hang-stop, with the numbers of their one home, hooks/_nowindow.py). No wall-clock cap bounds a call: the job's own limit bounds the run.
 
 Environment:
   LINK_BASE     the URL a link is made absolute against: the base branch's file view, such as https://host/owner/repo/blob/main/ (required; missing is UNKNOWN)
@@ -39,7 +39,7 @@ from base64 import b64encode
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint"))
-from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the hang stop's one home: the seconds with no byte after which a call ends
+from _nowindow import HANG_SECONDS_DEFAULT, LOW_SPEED_LIMIT  # noqa: E402  the hang stop's one home: the seconds and the limit of git's silence stop
 from hook_catalog import CONCEPTS_DIR  # noqa: E402  the folder of the concept pages: one home
 from ruled_store import fetch_store_tip  # noqa: E402  names the ruled store's branch: one home
 
@@ -72,7 +72,7 @@ def failed(why):
     return Stop(1, "pages: failed: " + why)
 
 
-SILENCE_STOP = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=%d" % HANG_SECONDS_DEFAULT]  # a call to origin that gets no byte for that long ends: the hang rule, never a wall-clock cap
+SILENCE_STOP = ["-c", "http.lowSpeedLimit=%d" % LOW_SPEED_LIMIT, "-c", "http.lowSpeedTime=%d" % HANG_SECONDS_DEFAULT]  # a call to origin that stays under the limit that long ends: the hang rule, never a wall-clock cap
 
 
 def without_token(env):

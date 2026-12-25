@@ -209,14 +209,14 @@ A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a cl
 
 ```yaml
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_LIMIT: "10"
   GIT_HTTP_LOW_SPEED_TIME: "600"
 defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 ```
 
-- The `env:` lines make git end a transfer that gets no byte for 600 s, so a stalled `actions/checkout` fetch ends and
+- The `env:` lines make git end a transfer that stays under 10 bytes a second for 600 s, so a stalled `actions/checkout` fetch ends and
   checkout tries again. A workflow that has an `env:` block takes the two lines inside it. 600 is the hang stop's
   default, not a number the owner picked for CI.
 - A Windows job's line starts `python`, not `python3`.
@@ -371,7 +371,7 @@ on:
 permissions:
   contents: read
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_LIMIT: "10"
   GIT_HTTP_LOW_SPEED_TIME: "600"
 concurrency:
   group: ${{ github.workflow }}-${{ format('{0}-{1}', github.ref, github.event.pull_request.draft) }}

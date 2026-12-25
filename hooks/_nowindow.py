@@ -35,6 +35,8 @@ CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows ru
 # The hang stop's one home (decision hang-stop): the words of bin/verdict's HANG line, the pattern that reads it, and the default stop time.
 # bin/verdict prints the line, bin/ci-job and merge/merge.py read it; none copies a word of it.
 HANG_SECONDS_DEFAULT = 600  # seconds of no output and no CPU before a CI or lane lint step is stopped; bin/ci-job gives it to each step that has no value of its own
+# git's silence stop, in bytes a second (decision hang-stop): above the 1 byte a second of a stuck server's keepalives, below a progress line.
+LOW_SPEED_LIMIT = 10
 HANG_WORDS = "no output or CPU for"
 REPEAT_WORDS = "only repeated lines for"  # the stop on output that keeps arriving with no new line in it
 HANG_EXIT = 124  # the exit code of a step the hang stop ended

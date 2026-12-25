@@ -13,10 +13,10 @@ concurrency:
   # Draft state is in the group, so a skipped draft run never cancels the real run on the same ref.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-draft{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# No job sets a time cap. The shell stops a run step only on a hang. git ends a transfer that gets
-# no byte, so a stalled checkout fetch is tried again.
+# No job sets a time cap. The shell stops a run step only on a hang. git ends a transfer that stays
+# under 10 bytes a second, so a stalled checkout fetch is tried again.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_LIMIT: "10"
   GIT_HTTP_LOW_SPEED_TIME: "600"
 defaults:
   run:

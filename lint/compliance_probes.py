@@ -202,7 +202,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   CI_OWN_WRAPPER and needs no such `uses:`. A local action (`./` or `$/`) that a job uses is read, nested ones too:
   each composite `run:` step needs the line in its own `shell:`, a `timeout-minutes` on its step is a gap, and its
   `run:` step needs the job's CI_DOWNLOADS `uses:`. A job with an `actions/checkout` step, a `run:` step or not, is a
-  gap unless git's silence stop is set for that step (ci_silence_stop). A checkout inside a local action is not read.
+  gap unless git's silence stop is set for that step, with a limit above a keepalive (ci_silence_stop). A checkout inside a local action is not read.
   A missing action file or a `uses:` expression is unknown. Unknown: a shell that is an expression or a block scalar, and a workflow
   or job that is not read. Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
@@ -3786,10 +3786,13 @@ def ci_env(lines, key):
     return {pair.group(1): pair.group(2).strip() for pair in pairs if pair}
 
 
+KEEPALIVE_BYTES = 5  # the packet a stuck server behind upload-pack still sends
+
+
 def ci_silence_stop(levels):
     """(grade, why) for a checkout step under `levels`, its `env:` maps from the workflow's to the step's, or None when git
-    ends a transfer that gets no data: both numbers above 0, as GIT_HTTP_LOW_SPEED_* or as http.lowSpeed* GIT_CONFIG pairs.
-    git reads the variable over the pair."""
+    ends a stalled transfer: both numbers above 0, as GIT_HTTP_LOW_SPEED_* or as http.lowSpeed* GIT_CONFIG pairs, and a
+    limit above KEEPALIVE_BYTES. git reads the variable over the pair."""
     env, opaque = {}, False
     for level in levels:
         if level is None:
@@ -3820,9 +3823,14 @@ def ci_silence_stop(levels):
             grades.add("unknown")
         elif not (number or "").isdigit() or not int(number):
             grades.add("gap")
-    lines = '`GIT_HTTP_LOW_SPEED_LIMIT: "1"` and `GIT_HTTP_LOW_SPEED_TIME: "%d"`' % _nowindow.HANG_SECONDS_DEFAULT
+        elif option == "http.lowspeedlimit" and int(number) <= KEEPALIVE_BYTES:
+            grades.add("low")
+    lines = '`GIT_HTTP_LOW_SPEED_LIMIT: "%d"` and `GIT_HTTP_LOW_SPEED_TIME: "%d"`' % (_nowindow.LOW_SPEED_LIMIT, _nowindow.HANG_SECONDS_DEFAULT)
     if "gap" in grades:
         return "gap", "a checkout has no silence stop for git: add %s under `env:`" % lines
+    if "low" in grades:
+        return "gap", ("a checkout's silence stop for git has a limit of %d bytes a second or less, which a stuck server's %d-byte keepalive "
+                       "can keep up: set %s under `env:`" % (KEEPALIVE_BYTES, KEEPALIVE_BYTES, lines))
     if grades:
         return "unknown", "git's silence stop for a checkout cannot be read; the two lines are %s" % lines
     return None

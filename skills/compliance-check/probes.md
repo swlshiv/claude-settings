@@ -346,7 +346,7 @@ matches is n/a.
 `hang-stop` reads every tracked workflow (decision `hang-stop`). No job or step sets `timeout-minutes`, each `run:`
 step runs under the hang-shell line of skill `ci-hygiene` snippets, "Hang stop in a child repo", and its job has a
 claude-settings `uses:` at `@stable`. A local action that a job uses is read too. A job with `actions/checkout` also has
-git's silence stop ("Hang stop in a child repo"); a checkout inside a local action is not read. A remote reusable
+git's silence stop ("Hang stop in a child repo"), with a limit above 5 bytes a second; a checkout inside a local action is not read. Never a limit of 1: a stuck server still sends a 5-byte keepalive every 5 s, 1 byte a second, so git ends it only by luck. A remote reusable
 workflow, a remote action and a local action that no job uses are not read.
 
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job

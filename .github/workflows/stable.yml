@@ -19,9 +19,9 @@ on:
 
 permissions: {}
 
-# git ends a transfer that gets no byte: a `uses:` step, such as checkout, has no hang shell (decision hang-stop).
+# git ends a transfer that stays under 10 bytes a second: a `uses:` step, such as checkout, has no hang shell (decision hang-stop).
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_LIMIT: "10"
   GIT_HTTP_LOW_SPEED_TIME: "600"
 
 # Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
