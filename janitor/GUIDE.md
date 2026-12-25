@@ -443,6 +443,10 @@ do your own work:
 Preview first. The sweep deletes nothing without `--confirm`, and the preview
 names every decision with its reason.
 
+This run also pushes: an only-copy branch goes to `archive/<branch>` on origin
+before it is deleted here ("Only-copy branches"). From a session-end hook, add
+`--session-end`. To keep such branches here, add `--no-archive-branches`.
+
 Three rules your own tier must meet, because the generic half already meets
 them:
 
