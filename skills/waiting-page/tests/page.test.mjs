@@ -17130,7 +17130,7 @@ const NEW_KEY = "phone-key-9c1e";
 const keyHashes = (keys) => keys.map((k, i) => "phone" + (i || "") + ":" + createHash("sha256").update(k).digest("hex")).join(",");
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
 const HOST_ENV = { DEVICE_KEY_HASHES: keyHashes([HOST_KEY]), ALLOWED_ADDRS: HOST_ADDR,
-  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY, STORE_REPOS: HOST_ADDR + "=acme/store@roadmap" };
+  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY, STORE_REPOS: HOST_ADDR + "=acme/store@roadmap", SEND_ONLY_ADDRS: "*" };
 
 // The view file view.py writes, from the collections given.
 const viewOf = ({ items = [], answers = {}, asks = {}, parked = null, lastSend = null, docs = null } = {}) => ({
@@ -17251,7 +17251,9 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
       return text === undefined ? new Response("{}", { status: 404 }) : new Response(text, { status: 200 });
     }
     if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/status.json?ref=roadmap") return new Response("{}", { status: 404 });
-    // The store repo's page mark, which POST /send reads first.
+    // The store repo itself, which POST /send reads, as does a store read that got 404.
+    if (String(url) === "https://api.github.com/repos/acme/store") return new Response('{"full_name":"acme/store"}', { status: 200 });
+    // The store repo's page mark, which POST /send reads before its write.
     if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
