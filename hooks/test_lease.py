@@ -2287,10 +2287,58 @@ print(json.dumps({"code": code, "clock": _clock[0], "asks": len(_asks)}))
 '''
 
 
+# GIT_LIFT_BODY runs two lifted runs on a real GitStore over the case's bare repo, at critical memory pressure. A rival holds the one
+# slot, so the earlier run files its ticket unlifted; the owner's grant lifts it at its next ask. At its second sleep its ticket is
+# read through a fresh GitStore, the slot is freed, and a later lifted run asks for it. The earlier run then goes on.
+GIT_LIFT_BODY = r'''import json, os, sys, types
+import guard_load_brake
+_asks, _sleeps, out = [], [], {}
+def _grant_at_second_ask():
+    _asks.append(1)
+    return len(_asks) > 1
+guard_load_brake._owner_lift = _grant_at_second_ask
+host = q.host_hash()
+slot, ticket = q.cell_name(host, "1"), q.cell_name(host, "w1")
+def fresh():
+    return q.GitStore(REMOTE, ".")
+def entry(holder):
+    return {"holder": holder, "pid": os.getpid(), "start": q.start_time(os.getpid()), "at": "fixture"}
+rival = fresh()
+assert rival.take(slot, entry("run-rival"), None), "fixture: the rival took no slot"
+
+
+class _Done(Exception):
+    pass
+
+
+def _sleep(seconds):
+    _sleeps.append(1)
+    if len(_sleeps) == 2:
+        cell = fresh().read(host).get(ticket)
+        out["ticket"] = cell.entry if cell else None
+        rival.give(slot, "run-rival")
+        try:
+            out["later"] = q.acquire(fresh(), host, 1, entry("run-later"), 0, lifted=True).slot
+        except q.Timeout:
+            out["later"] = "waits"
+    elif len(_sleeps) > 2:
+        raise _Done
+
+
+q.time = types.SimpleNamespace(monotonic=q.time.monotonic, time=q.time.time, time_ns=q.time.time_ns, sleep=_sleep)
+try:
+    out["earlier"] = q.acquire(fresh(), host, 1, entry("run-earlier"), 600).slot
+except _Done:
+    out["earlier"] = "waits"
+out["slot"] = slot
+print(json.dumps(out))
+'''
+
+
 class CompileMemoryTest(CompileCase):
     """The slot line holds at critical memory pressure (owner, 16:46 CST Dec 24 2026, "approved"; decision machine-load-brake).
-    Each case runs in a child on the synthetic clock and a scripted store, with the pressure read patched, so no case reads this
-    Mac's memory or load."""
+    Each case runs in a child with the pressure read patched or stood in, so no case reads this Mac's memory or load. The cases
+    use the synthetic clock and a scripted store, save the one that reads what GitStore keeps."""
 
     def queued_at_pressure(self, critical=True, held_until=0, ticket=False, lifted=False, wait_s=30):
         """One queued() run on one slot. -> (the child's result, whether its command ran)."""
@@ -2337,6 +2385,17 @@ class CompileMemoryTest(CompileCase):
     def test_control_a_lifted_run_keeps_its_place_in_line_when_pressure_is_not_critical(self):
         result, ran = self.queued_at_pressure(critical=False, ticket=True, lifted=True)
         self.assertEqual((result["code"], ran), (1, False), "a lifted run passed an earlier waiter that nothing holds: %s" % result)
+
+    def test_a_late_lift_is_kept_by_the_git_store_so_a_later_lifted_run_does_not_pass_the_earlier(self):
+        self.need_queue()
+        proc = self.child("REMOTE = %r\n" % self.remote + GIT_LIFT_BODY, "", COMPILE_QUEUE_MEMORY_CRITICAL="1", **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the two runs printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual((result["ticket"] or {}).get("holder"), "run-earlier", "scope: the earlier run filed no ticket: %s" % result)
+        self.assertEqual(result["ticket"].get("free"), 1, "a ticket marked as lifted did not read back as lifted from a fresh "
+                         "GitStore: %s" % result)
+        self.assertEqual(result["later"], "waits", "a later lifted run passed an earlier lifted one: %s" % result)
+        self.assertEqual(result["earlier"], result["slot"], "control: the earlier lifted run did not take the freed slot: %s" % result)
 
 
 class CompileTakeoverTest(CompileCase):
