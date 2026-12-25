@@ -4342,8 +4342,10 @@ def report_main(argv) -> int:
 # banchi: the TypeScript tier runs through the Playwright unit config (the `unit` script of app/package.json),
 # one file as a path argument. Its Python harness (harness/run.py) has no per-module runner of its own, so
 # the runner below imports one harness/tests/tN_*.py and calls its `run()` under `isolated_home()`, as
-# run.py does. A module is a suite only when it is green on a clean checkout: T6 needs demo-assets/ (its
-# photos are left out of the checkout), so it reads unusable. T7 is minutes long whole, so a changed T7 group
+# run.py does. Before the first harness import it starts a suite as banchi's Makefile does: BANCHI_HARNESS is 1, and the
+# runner's own interpreter folder leads PATH, so a suite's `python3` has the install's packages (the link is not
+# resolved, which would leave the venv). The py part checks out demo-assets/, which some suites read. A module is a
+# suite only when it is green on a clean checkout. T7 is minutes long whole, so a changed T7 group
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
@@ -4366,6 +4368,8 @@ def report_main(argv) -> int:
 # the other suites, so a draft that edits only its inline checks runs no test.
 BANCHI_MODULE_RUNNER = """\
 import importlib, os, sys
+os.environ['PATH'] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get('PATH', os.defpath)
+os.environ['BANCHI_HARNESS'] = '1'
 sys.path.insert(0, os.getcwd())
 from harness.tests.home import isolated_home
 name = sys.argv[1][:-3].replace('/', '.')
@@ -4466,7 +4470,7 @@ REPLAY_PROFILES = {
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
             "install": BANCHI_VENV,
-            "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
+            "lockfile": "requirements.txt", "link": None, "sparse_skip": ["vendor"],
             "select": BANCHI_SELECT,
         },
         "selftest_py": {
@@ -4478,6 +4482,15 @@ REPLAY_PROFILES = {
             "code": NO_PRODUCT, "tests": r"^scripts/(?!worktree-provision-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
+        },
+        "browser": {
+            "code": r"^app/.*\.(ts|tsx|css)$", "tests": r"^app/tests/[^/]+\.spec\.ts$",
+            "select": BANCHI_SELECT, "pick_only": True,
+        },
+        "scripts": {
+            "code": r"^scripts/.*\.(py|sh)$",
+            "tests": r"^scripts/([^/]*-selftest\.(py|sh)|docs_audit/selftest_[^/]+\.py)$",
+            "select": BANCHI_SELECT, "pick_only": True,
         },
     }},
     "mailaudit": {"parts": {
