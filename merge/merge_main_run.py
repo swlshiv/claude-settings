@@ -194,7 +194,33 @@ def base_runs(host, base):
         rows.setdefault(r["id"], r)
     return 0, load_clear_rule().within_full_lists(list(rows.values()), lambda r: r["id"], lambda r: r["path"].split("@")[0], MAIN_RUNS_READ)
 
-def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
+def covering_run(host, sha, runs):
+    """-> the push run of `runs` (newest first) that covers `sha`, a commit with no push run of its own there: the merge queue can push several merges at once, and one run, on the last of them, stands for all. It is the oldest push run whose head holds `sha`. None when no push run holds it.
+    Raises Stop when the answer cannot be read: a failed compare, a list GitHub cut (250 commits), a head that does not contain `sha`'s history, or no push run of that workflow from before `sha` (its own run may have left the page).
+    Cost: one compare read, of `sha` to the newest push run's head."""
+    pushes = [r for r in runs if r["event"] == "push"]
+    if not pushes:
+        return None
+    c, out = host.api(f"compare/{sha}...{pushes[0]['head_sha']}")
+    if c:
+        raise _m.Stop(f"the compare read that finds the run that covers it failed: {out}")
+    read = _m.json.loads(out)
+    if read["status"] == "diverged":
+        raise _m.Stop(f"the head of run {pushes[0]['id']} and that commit have diverged, so no run can be said to cover it")
+    if read["status"] != "ahead":
+        return None  # behind: the newest push run is older than the commit
+    if read["total_commits"] > len(read["commits"]):
+        raise _m.Stop(f"GitHub cut the list of the {read['total_commits']} commits after it to {len(read['commits'])}, so the run that covers it cannot be told")
+    after = {x["sha"] for x in read["commits"]}
+    oldest = next((r for r in reversed(pushes) if r["head_sha"] in after), None)
+    if oldest is None:
+        return None
+    cover = next(r for r in pushes if r["head_sha"] == oldest["head_sha"] and r["path"] == oldest["path"])
+    if not any(r["path"] == cover["path"] and r["head_sha"] not in after for r in pushes):
+        raise _m.Stop("no push run from before that commit is among the runs read, so its own run may have left the list")
+    return cover
+
+def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None, shared=False):
     """-> (outcome, line): the verdict on the push run of commit `sha` on `base`, judged against the push run before it. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
     It reads and writes nothing else: no merge, no re-run, no API write. The one home of that verdict (decision no-merge-onto-red-main, the red-main check); no git read. Host.api reads the repo from the working directory, so run it inside the repo's checkout: elsewhere every read fails and the verdict is unknown.
     - green: the run ran a suite and every red job of the run before passed or never was red.
@@ -203,14 +229,16 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
     - first red: a new red job or test on a first attempt, or a red job that names no test (a step timeout). The line names `gh run rerun <id> --failed`; nothing is blamed.
     - new break: a new name red again on the re-run (`blames`, the one home of when a merge is blamed). The line names this run's commit, never an earlier one.
     - cleared or did not clear: the run is a revert (a line of its commit message says `This reverts commit`, REVERT_OF_LINE) of a red base, and it is green with every red job re-run, or it is not.
+    - covered: a commit with no push run of its own is judged by the run that covers it (covering_run), with the covering run's own verdict. A green, no verdict or superseded covering run reads superseded, exit 0.
+      Any other verdict is the line's outcome, and the line says that the run covers several merges. Its new break names no commit and no pull request as the breaker (`shared`, set for that run's verdict).
     - superseded: a cancelled push run with no job started that a newer run of its group replaced (clear_rule.superseded_run, the one home of that test), and the newest run of the group, which covers it, is green or ran no suite. Exit 0.
       Its commit has no verdict of its own; the covering run decides. Any other verdict of the covering run (unknown, first red, carried, new break, cleared, did not clear) is the line's outcome, with the covering run's own words, and exits as that outcome does.
       A new break names each run replaced inside its span (replaced_note). `run_id` picks the run by id, for the covering run's own verdict; with it, `sha` is that run's head.
-    - unknown: a failed read, the run or the run before still going, a cancelled run that is not superseded, no run of `sha` on the page, or no earlier run to tell new from carried. Unknown never reads green, first red or carried.
+    - unknown: a failed read, the run or the run before still going, a cancelled run that is not superseded, no run of `sha` on the page and none that covers it, a covering run that cannot be told, or no earlier run to tell new from carried. Unknown never reads green, first red or carried.
     Job rules: Host.red_jobs (what makes a job red) and clear_rule (what a suite is). Failing names: Host.failed_lines and failing_names, as red_line prints them.
     Cost: one runs read (one page) for each event of events.json (base_runs) and one jobs read for the run (a cancelled run with a newer run of its group costs that one read to tell it superseded, then the covering run's verdict: the runs reads again and its own reads); on a red run one log read per failed job.
     A new break also reads the jobs of each cancelled run it stepped over that a newer run is above. The run before costs one jobs read, and a run stepped over (cancelled, or with no suite) one more each; when it was red and the run is not a revert,
-    one log read per failed job of it. Nothing else."""
+    one log read per failed job of it. A commit with no push run of its own costs one compare read and then the covering run's verdict (the runs reads again and its own reads). Nothing else."""
     sha9 = sha[:9]
 
     def line(outcome, detail):
@@ -226,7 +254,16 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
         at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
         if at is None:
-            return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
+            cover = None if run_id else covering_run(host, sha, runs)
+            if cover is None:
+                return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
+            got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"], shared=True)
+            cover_says = said[len(f"main run {cover['head_sha'][:9]}: {got}. "):]
+            told = (f"that commit has no push run of its own, and run {cover['id']} at {cover['head_sha'][:9]} (now {cover['conclusion'] or cover['status']}) "
+                    "covers several merges, this one among them")
+            if got in (RUN_GREEN, RUN_NO_VERDICT, RUN_SUPERSEDED):
+                return line(RUN_SUPERSEDED, f"{told}: {cover_says}")
+            return line(got, f"{told}, so a new break may be another pull request's. It reads: {cover_says}")
         now = runs[at]
         sha9 = now["head_sha"][:9]
         attempt = now.get("run_attempt") or 1
@@ -253,7 +290,7 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
             if clear_rule.superseded_run(now, runs, jobs_of, group):
                 # The newest run of the group covers this commit (ruling of 12:38 CST Nov 25 2026): its verdict is the one that decides. A covering run is never itself replaced, so this recurses once.
                 cover = max((r for r in runs if r["id"] > now["id"] and group(r) == group(now)), key=lambda r: r["id"])
-                got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"])
+                got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"], shared)
                 cover_says = said[len(f"main run {cover['head_sha'][:9]}: {got}. "):]
                 told = f"run {now['id']} was cancelled before any job started, and run {cover['id']} (now {cover['conclusion'] or cover['status']}) replaced it, so this commit has no verdict of its own"
                 if got in (RUN_GREEN, RUN_NO_VERDICT):
@@ -310,8 +347,9 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
             return line(RUN_FIRST_RED, f"run {now['id']}: {fresh}. Nothing is blamed until it is red again on a re-run: `{RERUN_REMEDY} {now['id']} {RERUN_FAILED_ONLY}` re-runs its failed jobs")
         number = pull_number_in_title(message.splitlines()[0] if message else "")
         replaced = [r for r in stepped if clear_rule.superseded_run(r, runs, jobs_of, group)]
-        return line(RUN_NEW_BREAK, f"run {now['id']}: {fresh}, red again on its re-run (attempt {attempt}). {BREAKING_MERGE} commit {sha9}, "
-                    + (f"pull request #{number}" if number else "no pull request number in its message") + replaced_note(replaced))
+        breaker = ("The break is in one of the merges it covers, so no pull request is named" if shared else
+                   f"{BREAKING_MERGE} commit {sha9}, " + (f"pull request #{number}" if number else "no pull request number in its message"))
+        return line(RUN_NEW_BREAK, f"run {now['id']}: {fresh}, red again on its re-run (attempt {attempt}). {breaker}" + replaced_note(replaced))
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
         return unknown(e)
 
@@ -340,6 +378,24 @@ def main_run_judged(sha, cwd, host=None, ignore=None):
         host.ignore = ignore
     with _m.patient_reads():  # the watch waits, so a network blip or a rate limit is no verdict
         return main_run_verdict(host, sha)
+
+def main_run_covering(sha, cwd, ignore):
+    """-> (head sha, why) for the merge watch (hooks/ci_wake.py), whose wait lists one commit's runs: the head of the run that covers `sha` (covering_run), or None when `sha` has its own push run or no run holds it yet. `why` is the cause when a read failed, else "".
+    `ignore` is merge.ignoreChecks, as main_run_ignored read it. Cost: one runs read for each event of events.json, and one compare read when `sha` has no push run of its own."""
+    try:
+        with _m.patient_reads():
+            host = _m.Host(cwd=cwd)
+            host.ignore = ignore
+            c, out = base_runs(host, MAIN_RUN_BASE)
+            if c:
+                return None, " ".join(str(out).split())
+            runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in ignore]
+            if any(r["event"] == "push" and str(r.get("head_sha")).startswith(sha) for r in runs):
+                return None, ""
+            cover = covering_run(host, sha, runs)
+            return (cover["head_sha"] if cover else None), ""
+    except (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
+        return None, " ".join(str(e).split()) or type(e).__name__
 
 def red_beside(root, host, base, verdict):
     """True when a red base reads unknown for the merge: a merged revert would lift the red but for a cancelled or running run beside it, and unknown never reads clear.
