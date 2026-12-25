@@ -17,9 +17,15 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
+<<<<<<< HEAD
   9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, keeps its env, and sets
      its full-log switch to 1; its hang stop is the 600 s default. No job or step in any workflow or action sets a time cap, the
      Windows jobs and the mutation jobs included (decision time-limits-end-hangs-only).
+=======
+  9. the long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
+     full-log switch to 1, drops its step cap and keeps its job cap; the short caps, the Windows jobs and the mutation jobs stay as
+     they are.
+>>>>>>> 9b41381aedde6ee4818dca861b60f3c5e3d7d06b
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
 
@@ -53,8 +59,13 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
+<<<<<<< HEAD
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS, CAP_75_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i); the 28 jobs that held the 75-minute cap
+=======
+from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the wrapped steps' commands and env, the verdict prefix, the job readers
+from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
+>>>>>>> 9b41381aedde6ee4818dca861b60f3c5e3d7d06b
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 from test_hang_shell import WRAPPER, job_default_shell, top_default_shell  # noqa: E402  the one home of the hang shell's shell-line readers
@@ -1656,7 +1667,7 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
                                   "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, cond))
 
 
-# The six long CI steps the hang stop wraps (decision hang-stop; lane hang-stop-five-step-wrap): (job, step name, the command the
+# The long CI steps the hang stop wraps (decision hang-stop): (job, step name, the command the
 # step runs today, the env it keeps). The wrap keeps each command and each env value, so no shard or slice is lost.
 HANG_WRAP = (
     ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/3"}),
@@ -1665,9 +1676,23 @@ HANG_WRAP = (
     ("shell-macos", "install.sh checkout-detection suite (shard 1 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/2"}),
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
+    ("checks-guard-progress", "Guard progress beat suite", "python3 hooks/test_guard_beat.py", {}),
 )
+<<<<<<< HEAD
 # The hang stop is 600 s on every job (decision hang-stop): a step sets it to 600, or leaves it to the default.
 HANG_STOP_SECONDS = "600"
+=======
+# The Linux steps set the hang stop to 600 s (decision hang-stop, N); the two macOS install shards and the macOS slice to a floor of 300 s.
+HANG_LINUX_JOBS = ("checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-guard-progress")
+# The short step caps the hang stop does not cover (decision hang-stop, the first build's scope): job, step name, timeout-minutes.
+HANG_SHORT_CAPS = (
+    ("checks", "Code-check tools", "5"),
+    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
+    ("checks-macos", "Record stamp engine fixture suite", "5"),
+    ("checks-windows", "install.sh Windows cases (session start, no-gap, user PATH) suite", "20"),
+    ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
+)
+>>>>>>> 9b41381aedde6ee4818dca861b60f3c5e3d7d06b
 MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the report job (lint/test_windows_split.py)
 
 
@@ -1706,10 +1731,16 @@ def workflow_job_caps():
 
 
 class HangStopWrap(unittest.TestCase):
+<<<<<<< HEAD
     """The six long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its hang stop is the 600 s
     default, and no step or job carries a time cap. GitHub's own job limit is a job's net (decision hang-stop).
     The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
     timeout-minutes, since the step parser has no job-level reader."""
+=======
+    """The long CI steps of HANG_WRAP run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
+    job cap kept as the net (decision hang-stop; decision ci-job-caps). The step parser reads the step keys. A job-level key is read by the one-line match
+    lint/test_windows_split.py uses for a job's timeout-minutes, since the step parser has no job-level reader."""
+>>>>>>> 9b41381aedde6ee4818dca861b60f3c5e3d7d06b
 
     def setUp(self):
         self.text = read_repo(WORKFLOW)
@@ -1751,7 +1782,7 @@ class HangStopWrap(unittest.TestCase):
                 self.assertEqual(yaml_scalar(got), "1", "%s: step %r VERDICT_FULL_LOG is %r, want 1" % (job, name, got))
 
     def test_no_other_step_sets_the_full_log_switch(self):
-        # Control, green on the old workflow: the steps that set the switch are a subset of the six, and no other line sets it. A job-level
+        # The steps that set the switch are a subset of HANG_WRAP, and no other line sets it. A job-level
         # env would reach every step of its job, and it is no step's env, so the line count catches it.
         found = set()
         for job in all_jobs(self.text):
@@ -1759,7 +1790,7 @@ class HangStopWrap(unittest.TestCase):
                 if VERDICT_FULL_LOG_VAR in ws.step_env(st):
                     found.add((job, identity(st)))
         wrapped = {(job, name) for job, name, _, _ in HANG_WRAP}
-        self.assertLessEqual(found, wrapped, "steps outside the six set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
+        self.assertLessEqual(found, wrapped, "steps outside HANG_WRAP set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
         set_lines = [line for line in self.text.splitlines() if re.match(r"\s*%s:" % VERDICT_FULL_LOG_VAR, line)]
         self.assertEqual(len(set_lines), len(found), "VERDICT_FULL_LOG is set on %d lines but on %d steps: a job or top-level env sets it"
                          % (len(set_lines), len(found)))
@@ -1776,12 +1807,26 @@ class HangStopWrap(unittest.TestCase):
         found = timeout_lines()
         self.assertEqual(found, [], "these lines still set a time cap, which decision time-limits-end-hangs-only removes: %s" % ", ".join(found))
 
+<<<<<<< HEAD
     def test_exactly_the_six_steps_run_through_verdict(self):
         # The six long steps run under the workflow's hang shell (test_hang_shell.py),
         # so each inherits the default shell, which calls the wrapper, and none names a shell of its own.
         self.assertIn(WRAPPER, top_default_shell(self.text) or "", "checks.yml's top-level defaults.run.shell does not call %s, "
                       "so the six long steps have no hang stop" % WRAPPER)
         for job, name, _cmd, _env in HANG_WRAP:
+=======
+    def test_exactly_the_wrapped_steps_run_through_verdict(self):
+        routed = set()
+        for job in all_jobs(self.text):
+            for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
+                if ws.drop_comment(ws.run_body(st) or "").strip().startswith(VERDICT_RUN):
+                    routed.add((job, identity(st)))
+        self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
+                         "the steps that run through bin/verdict are not those of HANG_WRAP (decision hang-stop)")
+
+    def test_the_short_step_caps_keep_their_timeouts(self):
+        for job, name, want in HANG_SHORT_CAPS:
+>>>>>>> 9b41381aedde6ee4818dca861b60f3c5e3d7d06b
             with self.subTest(step=name):
                 self.assertIsNone(ws.step_key(self.step(job, name), "shell"), "%s: step %r names its own shell, which skips the hang shell"
                                   % (job, name))
