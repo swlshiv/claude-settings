@@ -89,7 +89,7 @@ Cost, per full run: no `gh` call. For each archived tree: at most one push when 
 
 ### Unpushed commits
 
-A tree with commits that neither a remote head nor the default branch holds is archived, then removed, with its local branch. A dirty one has its commits pushed first, then its dirty state archived on top of them ("A dirty tree"). A dirty state that keeps the tree leaves the pushed commits on origin.
+A tree with commits that neither a remote head nor the default branch holds is archived, then removed, with its local branch. A branch with no worktree is in `a-branch-is-redundant-by-patch-not-by-ancestry`, "An only-copy branch with no worktree". A dirty one has its commits pushed first, then its dirty state archived on top of them ("A dirty tree"). A dirty state that keeps the tree leaves the pushed commits on origin.
 
 Where it runs: a full sweep run with no deadline, the same as for a dirty tree, and the agent-end reap for the ending agent's own tree only. The SessionEnd run, a preview, `--fast` and the merge tool push nothing.
 
