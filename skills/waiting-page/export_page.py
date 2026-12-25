@@ -172,7 +172,12 @@ a live collection with no marker, a folder that is no collection in either, a do
 
 A moved repo: once the page mark (waiting/meta/page.json) on origin's record branch holds `hosted: true`, git is the
 waiting page's store, and an export of that page into a checkout is `refused`, with nothing written. --rebuild, --merge,
---check and every other artifact still run. `hosted: false`, or no `hosted` key, exports as above.
+--check and every other artifact still run. No `hosted` key exports as above.
+
+The way back, `hosted: false`: the old claude.ai page still lists its answers from before the move. An export into a
+checkout keeps the copy's answer unless the listed one has a later `at`, or the same `at` and a later message. It writes
+no listed answer that the copy lacks and git's history held (same item, n, at, choice and note), and keeps `hosted` in
+meta/page when the listed doc lacks it. It is `unknown`, with nothing written, when that history cannot be read.
 
 Record branch check, --rebuild, --merge and an export into a checkout. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
@@ -183,7 +188,9 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. An export of the waiting page into a checkout adds one `git show` of the page mark. A --from-session export reads the transcript twice from its end and each agent
+calls, one of them a fetch from origin. An export of the waiting page
+into a checkout adds one `git show` of the page mark. On the way back, a listed answer the copy lacks adds up to 4 git
+starts (store_write.py past_docs and history_cut), however many such answers there are. A --from-session export reads the transcript twice from its end and each agent
 transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
@@ -841,11 +848,70 @@ def node_missing(unknown):
     return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
 
 
+def answer_stamp(answer):
+    """(the time of `at`, the newest time of `at` and messages[].at) of an answer, or None when `at` cannot be read. A
+    message he adds keeps `at`, so the second part orders two versions of one pick."""
+    from stale_pages import parse_utc  # lazy, as stale_pages imports this module
+    at = parse_utc(answer.get("at")) if isinstance(answer, dict) else None
+    if at is None:
+        return None
+    messages = answer.get("messages")
+    times = [parse_utc(m.get("at")) for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    return at, max([at] + [t for t in times if t is not None])
+
+
+def way_back_docs(docs, have, back):
+    """The listed `docs` as a way-back export writes them: the old claude.ai page still lists its answers from before the
+    move to the hosted page. `back` is (checkout top, copy folder in it, record branch tip). An answer the copy holds stays
+    unless the listed one is later. An answer the copy lacks and git's history held is left out. meta/page keeps the
+    mark `hosted: false` when the listed doc lacks the key. Stop (unknown) when the history cannot be read."""
+    top, where, tip = back
+    docs = dict(docs)
+    page = docs.get("meta", {}).get("page")
+    if isinstance(page, dict) and "hosted" not in page:
+        docs["meta"] = dict(docs["meta"], page=dict(page, hosted=False))
+    if ANSWERS not in docs:
+        return docs
+    held = copy_answers(have)
+    answers, unheld = {}, {}
+    for doc_id, data in docs[ANSWERS].items():
+        if doc_id not in held:
+            unheld[doc_id] = data
+            continue
+        theirs = held[doc_id]
+        if not theirs:
+            raise Stop("unknown - the copy's %s/%s.json is not readable, so it cannot be compared with the listed answer"
+                       % (ANSWERS, doc_id), UNKNOWN)
+        mine_at, theirs_at = answer_stamp(data), answer_stamp(theirs)
+        answers[doc_id] = data if mine_at and theirs_at and mine_at > theirs_at else theirs
+    if unheld:
+        try:
+            import store_write  # not at the top: store_write imports this file
+        except ImportError as err:
+            raise Stop("unknown - the store reader cannot be loaded (%s): run the script from a full checkout of "
+                       "claude-settings or an installed ~/.claude" % err, UNKNOWN)
+        folder = ANSWERS if where == "." else "%s/%s" % (where, ANSWERS)
+        try:
+            past = store_write.past_docs(top, tip, [folder])
+            fresh = {doc_id: data for doc_id, data in unheld.items()
+                     if not any(store_write.same_answer(old, data) for old in past.get("%s/%s.json" % (folder, doc_id), []))}
+            if fresh and store_write.history_cut(top, tip):
+                raise Stop("unknown - the record branch's history is cut off (a shallow clone), so an answer git removed "
+                           "cannot be seen. Fetch the whole history, then run again", UNKNOWN)
+        except store_write.Refused as refused:
+            raise Stop("unknown - the record branch's history cannot be read: %s" % refused.detail, UNKNOWN)
+        except (OSError, ValueError) as err:
+            raise Stop("unknown - the record branch's history cannot be read (%s)" % type(err).__name__, UNKNOWN)
+        answers.update(fresh)
+    docs[ANSWERS] = answers
+    return docs
+
+
 def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None,
-           docs=None):
+           docs=None, back=None):
     """(verdict, `checks unknown` line or None, held item lines). The picture check runs after the copy is written, on the
     waiting page's own export only (`design`), and never on a refused or unknown run. `docs`, as fetched_docs returns
-    them, replaces the read of the `fetched` folder."""
+    them, replaces the read of the `fetched` folder. `back`, on a way-back export, is way_back_docs' argument."""
     if docs is None:
         docs = fetched_docs(fetched, collections)
 
@@ -855,6 +921,8 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
         if not docs[name] and kept and name not in allow_empty:
             raise Stop("unknown - %s is empty but the copy holds %d doc(s) of it; pass --allow-empty %s if it emptied"
                        % (name, len(kept), name), UNKNOWN)
+    if back:  # after the empty check, which reads what the page listed
+        docs = way_back_docs(docs, have, back)
 
     # The closed rules are the waiting page's, never another role's `items`, and need --account: the writer passes it
     # only for the waiting page's export. Without it the export copies a closed item as it always did.
@@ -977,14 +1045,16 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             if not entry["collections"] and not os.path.isfile(page):  # a page-only entry has nothing else to export, so "same" would hide a failed fetch
                 raise Stop("unknown - the fetched folder has no %s, and this page-only entry exports nothing else" % PAGE_FILE, UNKNOWN)
             out = os.path.join(worktree, *entry["export"].split("/"))
+            back = None
             if in_checkout(out):
-                check_record_branch(out, first=True, fetches=fetches)  # before any write
-                if entry["role"] == layout.WAITING_ROLE:
-                    refuse_switched(out)
+                checked = check_record_branch(out, first=True, fetches=fetches)  # before any write
+                if entry["role"] == layout.WAITING_ROLE and refuse_switched(out):
+                    back = checked
             verdict, unknown, held = export(folder, out,
                              page if os.path.isfile(page) else None, allow_empty, tuple(entry["collections"]), "%s: " % name,
                              entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
-                             account if entry["role"] == layout.WAITING_ROLE else None)  # sightings are the waiting page's
+                             account if entry["role"] == layout.WAITING_ROLE else None,  # sightings are the waiting page's
+                             back=back)
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
             if node_missing(unknown):
                 code, unchecked = UNKNOWN, True
@@ -1190,7 +1260,8 @@ def check_record_branch(copy, first=False, fetches=None):
     in its folder or a parent is in no checkout and stops (unknown) before any git runs: it has no commit to check, so a
     rebuild or merge from it could set older answers over newer ones on the page (decision waiting-data-in-repo).
     `first`, an export: a folder with no commit passes when HEAD holds the tip, so the tip has no copy to overwrite.
-    `fetches` names the (checkout, branch) pairs this run already fetched, so --all fetches once."""
+    `fetches` names the (checkout, branch) pairs this run already fetched, so --all fetches once.
+    -> (checkout top, the copy folder's path in it, the record branch tip)."""
     if not in_checkout(copy):
         raise Stop("unknown - the copy folder %s sits in no git checkout, so nothing shows it is the record branch's copy "
                    "(decision waiting-data-in-repo). Check out the record branch in its own worktree and run on the copy "
@@ -1215,7 +1286,7 @@ def check_record_branch(copy, first=False, fetches=None):
         if not holds_commit(top, tip):
             raise Stop("unknown - the copy folder %s holds no commit, and HEAD does not hold the tip of the record branch %s. "
                        "Move the worktree of that branch to its tip, then run again" % (copy, branch), UNKNOWN)
-        return
+        return top, where, tip
     if not mine:
         raise Stop("unknown - the copy folder %s holds no commit. Commit and push it to the record branch %s, then run again"
                    % (copy, branch), UNKNOWN)
@@ -1232,19 +1303,23 @@ def check_record_branch(copy, first=False, fetches=None):
         raise Stop("unknown - the record branch %s changed the copy after commit %s (%d file(s), first %s). Move the "
                    "worktree to the branch tip, then run again" % (branch, mine[:10], len(newer.splitlines()),
                                                                    newer.splitlines()[0]), UNKNOWN)
+    return top, where, tip
 
 
 def refuse_switched(copy):
     """Stop (refused) when the waiting copy `copy` sits in a checkout of a repo whose page is hosted: origin's page mark,
-    which the record branch check just fetched, holds `hosted: true`. Only the default record branch can hold it."""
+    which the record branch check just fetched, holds `hosted: true`. Only the default record branch can hold it.
+    -> True when the mark holds `hosted: false`, the way back."""
     top = checkout_root(copy)
     if top is None:
-        return
+        return False
     branch = record_branch_of(top)
     import layout  # record_branch_of loaded it
-    if branch == layout.DEFAULT_RECORD_BRANCH and layout.page_mark(top) is True:
+    mark = layout.page_mark(top) if branch == layout.DEFAULT_RECORD_BRANCH else None
+    if mark is True:
         raise Stop("refused - the page mark on origin's %s says hosted: git is this page's store now, so no export of the "
                    "old claude.ai page may write over it. Write the store with store_write.py" % branch, REFUSED)
+    return mark is False
 
 
 def uncommitted(top, where):
@@ -1558,7 +1633,7 @@ def main(argv):
         if all_mode:
             return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account,
                               not args.no_commit)
-        unknown, held, committed, proof = None, [], True, None
+        unknown, held, committed, proof, back = None, [], True, None, None
         if export_mode:
             if not args.from_session and session_transcript():
                 raise Stop("refused - this session's transcript can be read, so no folder made by hand is exported: list "
@@ -1567,8 +1642,9 @@ def main(argv):
                 raise Stop("refused - no page file: --from-session needs --page FILE, a fresh read of the live page, or "
                            "the copy keeps old page code", REFUSED)
             if args.from_session or in_checkout(args.out):
-                check_record_branch(args.out, first=True)  # before any write
-                refuse_switched(args.out)
+                checked = check_record_branch(args.out, first=True)  # before any write
+                if refuse_switched(args.out):
+                    back = checked
             docs, note = None, None
             if args.from_session:
                 found, note = session_set(args.out, args.page)
@@ -1583,7 +1659,7 @@ def main(argv):
                 proof = ("copy unproven: no transcript of this session can be read, so nothing shows the folder holds "
                          "the page's own lists")
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account,
-                                            docs=docs)
+                                            docs=docs, back=back)
             if not args.no_commit:
                 verdict = leftover_verdict(verdict, args.out)
                 committed = commit_copies([args.out], node_missing(unknown), [args.out], note)

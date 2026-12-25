@@ -121,6 +121,7 @@ MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture w
 RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
 HELD_LINE = "Mail-holds: "  # in place of RECORD_LINE, on a capture that wrote nothing: the store already said it
 UNDONE_LINE = "Uncapture: "  # the commit message line that says which mail's capture was taken back
+SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes two versions of an answer the same one
 
 
 class Refused(Exception):
@@ -149,14 +150,25 @@ def must(top, code_name, args, stdin=None):
 
 
 def switched(top, branch):
-    """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds `hosted`."""
+    """True when `branch` is the record branch the hosted page reads and its page mark, fetched now, holds a boolean
+    `hosted`. A fetch or read that fails is refused as unknown: it says nothing about the mark. Not layout.page_mark,
+    which reads a failed read as no mark."""
     if branch != layout.DEFAULT_RECORD_BRANCH:  # the hosted page reads no other
         return False
     try:
-        fetch_branch(top, branch)
-    except Refused:  # a mark that cannot be read lifts nothing
-        return False
-    return layout.page_mark(top) is not None
+        tracking = fetch_branch(top, branch)
+    except Refused as refused:
+        raise Refused("live-branch", "unknown: the page mark could not be fetched: %s" % refused.detail)
+    code, out, said = run_git(top, ["show", "%s:%s" % (tracking, layout.PAGE_MARK)])
+    if code != 0:
+        if "does not exist in" in said or "exists on disk, but not in" in said:  # git's words for no such file (LC_ALL=C)
+            return False
+        raise Refused("live-branch", "unknown: the page mark could not be read: %s" % mail.reason(said))
+    try:
+        found = json.loads(out)
+    except ValueError:
+        raise Refused("live-branch", "unknown: the page mark %s is not JSON" % layout.PAGE_MARK)
+    return isinstance(found, dict) and isinstance(found.get("hosted"), bool)
 
 
 def check_branch(top, branch):
@@ -302,18 +314,62 @@ def read_docs(top, commit, paths=None):
     docs = {name: {} for name in export_page.COLLECTIONS}
     if not wanted:
         return docs
-    out = must(top, "view", ["cat-file", "--batch"], "".join(sha + "\n" for _, sha in wanted))
-    data, at = out.encode("utf-8"), 0  # cat-file's sizes are byte counts
-    for path, _ in wanted:
-        end = data.index(b"\n", at)
-        size = int(data[at:end].split()[2])
+    for (path, _), raw in zip(wanted, cat_blobs(top, "view", [sha for _, sha in wanted])):
         _, collection, name = path.split("/", 2)
         try:
-            docs[collection][name[:-len(".json")]] = json.loads(data[end + 1:end + 1 + size])
+            docs[collection][name[:-len(".json")]] = json.loads(raw)
         except ValueError:
             raise Refused("view", "%s is not one JSON doc" % path)
-        at = end + 1 + size + 1
     return docs
+
+
+def cat_blobs(top, code_name, shas):
+    """The bytes of each blob of `shas`, in order, in one git start."""
+    out = must(top, code_name, ["cat-file", "--batch"], "".join(sha + "\n" for sha in shas))
+    data, at, found = out.encode("utf-8"), 0, []  # cat-file's sizes are byte counts
+    for _ in shas:
+        end = data.index(b"\n", at)
+        size = int(data[at:end].split()[2])
+        found.append(data[end + 1:end + 1 + size])
+        at = end + 1 + size + 1
+    return found
+
+
+def past_docs(top, tip, paths):
+    """{file path: [every version of it, parsed]} of the files under `paths` in the history of `tip`, in two git starts
+    however long the history is."""
+    raw = must(top, "unknown", ["log", "-m", "--full-history", "--no-renames", "--no-abbrev", "--raw", "--format=", tip,
+                                "--", *paths])
+    rows = set()
+    for row in raw.splitlines():
+        if row.startswith(":"):
+            fields, _, path = row.partition("\t")
+            sha = fields.split()[3]
+            if sha.strip("0"):  # all zeros is a removal
+                rows.add((path, sha))
+    rows = sorted(rows)
+    found = {}
+    if rows:
+        for (path, _), blob in zip(rows, cat_blobs(top, "unknown", [sha for _, sha in rows])):
+            found.setdefault(path, []).append(json.loads(blob))
+    return found
+
+
+def history_cut(top, tip):
+    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary."""
+    shallow, shallow_file = must(top, "unknown", ["rev-parse", "--is-shallow-repository", "--git-path",
+                                                  "shallow"]).splitlines()
+    if shallow != "true":
+        return False
+    with open(os.path.join(top, shallow_file), encoding="utf-8") as handle:
+        boundary = set(handle.read().split())
+    return bool(boundary.intersection(must(top, "unknown", ["rev-list", "--max-parents=0", tip]).split()))
+
+
+def same_answer(held, answer):
+    """True when two versions of an answer hold the same SAME_ANSWER values."""
+    return (isinstance(held, dict) and isinstance(answer, dict)
+            and all((held.get(key) or "") == (answer.get(key) or "") for key in SAME_ANSWER))
 
 
 def apply(docs, writes):
@@ -329,10 +385,6 @@ def apply(docs, writes):
         elif op == "set":
             data = dict(write["data"])
             stored = before[key[0]].get(key[1])
-            # switched() reads the key: a record branch without it takes no more writes from here
-            if key == ("meta", "page") and isinstance(stored, dict) and "hosted" in stored and "hosted" not in data:
-                raise Refused("shape", "this set of meta/page drops `hosted`, which would lock this writer out of the "
-                              "record branch: use `update`, or keep `hosted` in the data")
             if isinstance(stored, dict) and "dismissed" in stored:
                 data["dismissed"] = stored["dismissed"]
             found[key[1]] = data
@@ -358,7 +410,16 @@ def apply(docs, writes):
             node[last] = text.replace(write["old_str"], write["new_str"])
             private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
             found[key[1]] = data
+    # switched() reads the mark: a record branch without it takes no more writes from here
+    if has_page_mark(before) and not has_page_mark(docs):
+        raise Refused("shape", "these writes leave meta/page with no boolean `hosted`, which would lock this writer out "
+                      "of the record branch: use `update`, or keep `hosted` true or false in the data")
     return touched, deleted
+
+
+def has_page_mark(docs):
+    page = docs.get("meta", {}).get("page")
+    return isinstance(page, dict) and isinstance(page.get("hosted"), bool)
 
 
 def commit(top, tip, docs, writes, trailer=None, status=None):
