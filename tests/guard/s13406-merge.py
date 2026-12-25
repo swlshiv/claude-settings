@@ -949,7 +949,7 @@ for _command in (
     "bin/merge 4485 --ready",
     "merge --dev 4485 --ready",
     "python3 merge/launch.py 4485 --ready",
-    "python3 merge/test_merge.py",
+    "python3 merge/test_merge.py RepoTemplate",
     "python3 merge/test_launch.py",
     "grep -n x merge/merge.py",
     "cat merge/merge.py",

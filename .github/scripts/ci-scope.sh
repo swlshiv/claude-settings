@@ -140,7 +140,9 @@ if [ -n "$files" ]; then
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
       janitor/*) on="$on $R $Z $X code sweep " ;;
-      bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
+      # bin/verdict: the guard suite's copied tree holds it (hooks/mutate_shared.py guard_tree).
+      bin/verdict) on="$on $R $Z $X code guard " ;;
+      bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
       # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py, hooks/test_guard.py and hooks/test_session_start.py import it.

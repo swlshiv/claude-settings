@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -1929,6 +1929,12 @@ def extend_lock(lock, wait):
     if extend:
         extend(wait)
 
+def require_lock(lock):
+    """Before the claim push, in the fresh-base proof and before the merge or enqueue call: stop unless the merge lock is still this run's. A lock with no check_held is left alone."""
+    check = getattr(lock, "check_held", None)
+    if check:
+        check()
+
 def wait_claimed_head(host, n, sha, branch):
     """Wait, bounded, for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds. No check is waited on."""
     fresh = host.pr(n)
@@ -2855,6 +2861,7 @@ SHARED_TOUCHED = _ll.SHARED_TOUCHED
 PROFILE_ACTION = _ll.PROFILE_ACTION
 UNRUN_SHOWN = _ll.UNRUN_SHOWN
 FIX_TAIL = _ll.FIX_TAIL
+OTHER_WORKFLOW_TAIL = _ll.OTHER_WORKFLOW_TAIL
 NOT_PICKED = _ll.NOT_PICKED
 capped = _ll.capped
 pass_notes = _ll.pass_notes

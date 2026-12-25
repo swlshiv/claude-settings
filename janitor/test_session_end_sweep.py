@@ -521,17 +521,14 @@ def _denied_by(entries, tool, path):
 
 class PermissionsDenyCarriesTheStateFreeGuardRules(unittest.TestCase):
     """The second permissions.deny layer must keep every entry it shipped with, so a missing
-    interpreter still blocks .env* and the frozen config paths (see settings.json, "permissions.deny").
-    pkill and killall are no deny entries: such an entry refuses before the hook runs, so an owner override
-    could not lift it. The guard refuses them (machine-wide-kill), and the guard launcher blocks when
+    interpreter still blocks .env* (see settings.json, "permissions.deny").
+    pkill, killall and the installed config paths are no deny entries: such an entry refuses before the hook runs, so an owner override
+    could not lift it. The guard refuses them (machine-wide-kill, frozen-path), and the guard launcher blocks when
     python or guard.py is missing; the two cases below pin those two halves."""
 
     EXPECTED = (
         "Read(.env)", "Edit(.env)", "Read(.env.*)",
         "Edit(.env.*)", "Read(!.env.example)", "Edit(!.env.example)",
-        "Edit(~/.claude/settings.json)", "Edit(~/.claude/CLAUDE.md)",
-        "Edit(~/.claude/hooks/**)", "Edit(~/.claude/lint/**)", "Edit(~/.claude/agents/**)",
-        "Edit(~/.claude/janitor/**)", "Edit(~/.claude/state/**)",
     )
 
     def test_deny_list_has_every_state_free_rule(self):
@@ -544,6 +541,12 @@ class PermissionsDenyCarriesTheStateFreeGuardRules(unittest.TestCase):
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
             deny = json.load(handle)["permissions"]["deny"]
         held = [e for e in deny if e.startswith(("Bash(pkill", "Bash(killall"))]
+        self.assertEqual(held, [], "an owner override cannot lift a deny entry")
+
+    def test_settings_refuse_no_installed_config_path(self):
+        with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
+            deny = json.load(handle)["permissions"]["deny"]
+        held = [e for e in deny if "~/.claude/" in e]
         self.assertEqual(held, [], "an owner override cannot lift a deny entry")
 
     def test_the_refuse_reader_reads_the_forms_the_repo_writes(self):

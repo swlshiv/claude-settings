@@ -69,7 +69,7 @@ CFG = os.path.join(ROOT, "cfg")  # stands in for the config directory (sessions 
 
 
 def run_vcs(where, *args):
-    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True, timeout=10)
+    return subprocess.run([VCS, "-C", where, *args], capture_output=True, text=True)
 
 
 def write(path, text):
@@ -600,6 +600,25 @@ def temp_set_age(path, hours_ago):
     os.utime(path, (stamp, stamp))
 
 
+def ended(pid):
+    """True when PID runs no more. A zombie counts: a container's pid 1 may never reap it."""
+    if os.name == "nt":
+        raise unittest.SkipTest("the pid probe and ps are POSIX only")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30).stdout.strip()
+    return not state or state.startswith("Z")
+
+
+def end_pid(pid):
+    if os.name == "nt":
+        return
+    if not ended(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
 def temp_dead_pid():
     """A pid whose process has already run to its end, so no live process holds it."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -681,7 +700,7 @@ class TempSweepTests(unittest.TestCase):
         if count_ps:
             env["PATH"] = os.pathsep.join(filter(None, [self.ps_shim(), env.get("PATH")]))
         return subprocess.run([sys.executable, TEMP_SWEEP_PATH, *flags], cwd=self.base, env=env,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True)
 
     def ps_shim(self):
         """A folder with a `ps` that logs each call's argv to self.ps_log, then runs the real `ps`. Prepended to PATH, it counts the
@@ -2879,6 +2898,183 @@ class SessionEndScopeTests(unittest.TestCase):
         self.assertIs(seen["session_end"], True)
 
 
+class StrayTestProcessKeepTests(unittest.TestCase):
+    """`sweep.stray_test_pass` keeps what it cannot prove is the orphan it read. The process table is
+    fake and `send_signal` only records, so no real process is signalled."""
+
+    PID = 4194301
+    START = 1000
+
+    def signalled(self, start=lambda pid: StrayTestProcessKeepTests.START, stat_error=None, moved_to=None,
+                  **reads):
+        """The pids one confirm pass signals for one orphan in a deleted test folder. START answers each
+        start-time read, STAT_ERROR is raised for the folder, MOVED_TO answers every folder read after the
+        first, and READS replace `sweep`'s other reads."""
+        cwd = os.path.join(os.path.realpath(tempfile.gettempdir()), "claude-settings-test-temp",
+                           "1-%s" % uuid.uuid4().hex)
+        real_stat = os.stat
+
+        folder_reads = []
+
+        def folder(pid):
+            folder_reads.append(pid)
+            return moved_to if moved_to and len(folder_reads) > 1 else cwd
+
+        def stat(path, *args, **kwargs):
+            if path == cwd and stat_error:
+                raise stat_error
+            return real_stat(path, *args, **kwargs)
+
+        with fake_process_table({self.PID: "sh"}) as table, contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (sweep, "process_cwd", folder),
+                    (sweep, "_all_cwds_macos", lambda: [(self.PID, folder(self.PID))]),
+                    (sweep, "_proc_start_ticks", start),
+                    (sweep.git_reads, "_process_start_ms", start),
+                    (os, "stat", stat),
+                    *((sweep, name, value) for name, value in reads.items())):
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return table.signals
+
+    def test_an_unreadable_fact_keeps_the_process(self):
+        self.assertEqual(self.signalled(), [self.PID], "control: the readable orphan was not signalled")
+
+        def no_start(pid):
+            if sys.platform.startswith("linux"):
+                raise PermissionError(errno.EACCES, "denied")
+            return sweep.git_reads.PROCESS_START_UNREADABLE
+
+        for what, fault in (("start time", {"start": no_start}),
+                            ("folder", {"stat_error": PermissionError(errno.EACCES, "denied")}),
+                            ("parent", {"is_orphan": lambda pid: None}),
+                            ("owner", {"is_current_user_process": lambda pid: None})):
+            with self.subTest(what):
+                self.assertEqual(self.signalled(**fault), [],
+                                 "a process whose %s cannot be read was signalled" % what)
+
+    def test_a_pid_reused_before_the_end_is_kept(self):
+        starts = iter([self.START, self.START + 1])
+        self.assertEqual(self.signalled(start=lambda pid: next(starts)), [],
+                         "the pid was signalled though its start time changed after the read")
+
+    def test_a_pid_whose_folder_changed_before_the_end_is_kept(self):
+        self.assertEqual(self.signalled(moved_to=os.path.realpath(tempfile.gettempdir())), [],
+                         "the pid was signalled though its folder changed after the first read")
+
+    GONE = os.path.join("claude-settings-test-temp", "1-gone")
+
+    def on_machine(self, platform, temp, cwds, found=None):
+        """(signals, starts) of one confirm pass on PLATFORM with TEMP as the temp folder, over CWDS
+        ({pid: folder}). `subprocess.run` answers `ps` and `lsof` and STARTS holds each argv. The `lsof`
+        answer spells a name as macOS `lsof` does under the caller's locale. FOUND stands in for the first
+        read. On Linux the /proc reads are stand-ins, and no pid gets a signal for real."""
+        signals, starts = [], []
+
+        def run(argv, *args, **kwargs):
+            starts.append(list(argv))
+            env = kwargs.get("env") or os.environ
+            locale = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "C"
+            utf8 = locale.lower().replace("-", "").endswith("utf8")
+
+            def spelled(path):  # a control character is always `^X`; other non-ASCII is `\xNN` outside UTF-8
+                return "".join("^" + chr(ord(c) + 64) if ord(c) < 32
+                               else c if utf8 or ord(c) < 128
+                               else "".join("\\x%02x" % byte for byte in c.encode("utf-8")) for c in path)
+
+            if argv[0] == "lsof":
+                pids = [int(argv[argv.index("-p") + 1])] if "-p" in argv else list(cwds)
+                out = "".join("p%d\nn%s\n" % (pid, spelled(cwds[pid])) for pid in pids)
+            elif "lstart=" in argv:
+                out = "Thu Dec 24 10:00:00 2026\n"
+            elif "ppid=" in argv:
+                out = "1\n"
+            elif "uid=" in argv:
+                out = "%d\n" % os.getuid()
+            else:
+                out = "".join("%d\n" % pid for pid in cwds)
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        patches = [(sweep.sys, "platform", platform), (sweep.subprocess, "run", run),
+                   (sweep.tempfile, "gettempdir", lambda: temp),
+                   (sweep, "send_signal", lambda pid: signals.append(pid) or True),
+                   (sweep, "list_all_pids", lambda: list(cwds)),
+                   (sweep, "_process_cwd_linux", cwds.get), (sweep, "_proc_start_ticks", lambda pid: self.START),
+                   (sweep, "_is_orphan_linux", lambda pid: True),
+                   (sweep, "_is_current_user_linux", lambda pid: True)]
+        if found is not None:
+            patches.append((sweep, "find_stray_test_processes", lambda: found))
+        with contextlib.ExitStack() as stack, mock.patch.dict(os.environ):
+            for name in ("LC_ALL", "LC_CTYPE", "LANG"):  # launchd sets PATH only
+                os.environ.pop(name, None)
+            for target, name, value in patches:
+                stack.enter_context(mock.patch.object(target, name, value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                sweep.stray_test_pass(True)
+        return signals, starts
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_the_pass_starts_one_lsof_for_the_list_and_the_rest_per_match(self):
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        others = {pid: os.path.join(temp, "elsewhere") for pid in range(10, 15)}
+        for matches in (0, 1, 3):
+            cwds = dict(others)
+            cwds.update({self.PID + n: os.path.join(temp, self.GONE) for n in range(matches)})
+            for platform in ("darwin", "linux"):
+                with self.subTest(platform=platform, matches=matches):
+                    signals, starts = self.on_machine(platform, temp, cwds)
+                    self.assertEqual(len(signals), matches, "control: each match is signalled once")
+                    counted = {"lsof for the list": sum(a[0] == "lsof" and "-p" not in a for a in starts),
+                               "lsof per pid": sum(a[0] == "lsof" and "-p" in a for a in starts),
+                               "ps": sum(a[0] == "ps" for a in starts),
+                               "other": sum(a[0] not in ("ps", "lsof") for a in starts)}
+                    mac = platform == "darwin"
+                    self.assertEqual(counted, {"lsof for the list": 1 if mac else 0,
+                                               "lsof per pid": matches if mac else 0,
+                                               "ps": 4 * matches if mac else 0, "other": 0},
+                                     "process starts for %d matches: %r" % (matches, starts))
+
+    def escaped_folders(self):
+        """(temp, {what: folder}): existing test folders whose names macOS `lsof` escapes under launchd."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        folders = {what: os.path.join(temp, "claude-settings-test-temp", "1-live", name)
+                   for what, name in (("non-ASCII", "caf\u00e9"), ("control character", "a\x18b"))}
+        for folder in folders.values():
+            os.makedirs(folder)
+        return temp, folders
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_of_an_existing_folder_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        for what, folder in folders.items():
+            with self.subTest(what):
+                cwds = {self.PID: folder, self.PID + 1: os.path.join(temp, self.GONE)}
+                self.assertEqual(self.on_machine("darwin", temp, cwds)[0], [self.PID + 1],
+                                 "want only the deleted folder's pid: the %s folder exists" % what)
+
+    @unittest.skipIf(os.name == "nt", "the macOS arm reads os.getuid")
+    def test_an_escaped_lsof_name_on_the_second_read_keeps_the_process(self):
+        temp, folders = self.escaped_folders()
+        parent = os.path.dirname(folders["non-ASCII"])
+        for what, spelled in (("non-ASCII", "caf\\xc3\\xa9"), ("control character", "a^Xb")):
+            with self.subTest(what):
+                # The first read gave the escaped spelling; the second read's `lsof` gives it again.
+                first = [{"pid": self.PID, "start": 1798106400000, "cwd": os.path.join(parent, spelled)}]
+                self.assertEqual(self.on_machine("darwin", temp, {self.PID: folders[what]}, found=first)[0], [],
+                                 "the %s folder exists, and the second read's name was taken as gone" % what)
+
+    def test_a_true_name_with_an_escape_character_is_judged_like_any_other(self):
+        """Linux and Windows give the folder's true name, unlike macOS `lsof`; on Windows every path
+        holds a backslash."""
+        temp = os.path.realpath(tempfile.mkdtemp(dir=ROOT))
+        for what, name in (("backslash", "a\\b"), ("caret", "a^b")):
+            with self.subTest(what):
+                cwds = {self.PID: os.path.join(temp, self.GONE, name)}
+                self.assertEqual(self.on_machine("linux", temp, cwds)[0], [self.PID],
+                                 "the orphan in a deleted folder whose name holds a %s was kept" % what)
+
+
 class PrimaryCheckoutExclusionTests(unittest.TestCase):
     """`sweep_repo` must never record a decision against the clone's one primary checkout, NO
     MATTER WHICH WORKTREE PATH IT WAS CALLED WITH. Compared against the `root` argument alone,
@@ -3103,7 +3299,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         write(path, json.dumps({"janitor": {"roots": [1, 2]}}))
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", path],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("malformed", result.stderr.lower())
@@ -3118,7 +3314,7 @@ class JanitorRootsSettingTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, os.path.join(HERE, "sweep.py"), "--settings-path", settings_path,
              "--restore-log", os.path.join(ROOT, "cli-explicit.log")],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(repo, result.stdout)
@@ -4273,6 +4469,13 @@ class TypedTimeBoundTests(unittest.TestCase):
         self.assertEqual(typed, [],
                          "a typed time bound is still set in the sweep's reads, so a run can stop on a "
                          "limit nobody set:\n  %s" % "\n  ".join(typed))
+        with open(__file__, encoding="utf-8") as handle:
+            own = ast.parse(handle.read(), filename="test_sweep.py")
+        helpers = [node for node in own.body if isinstance(node, ast.FunctionDef) and node.name == "run_vcs"]
+        self.assertEqual(len(helpers), 1, "test_sweep.py no longer defines run_vcs, which this case reads")
+        self.assertEqual(_typed_timeouts(helpers[0]), [],
+                         "run_vcs sets a typed time limit, so a slow runner fails a fixture's git call that "
+                         "would have ended")
 
     def _reap_trees(self):
         """Both modules parsed. Each must still define the function this suite reads it through, so a scan
@@ -6542,7 +6745,7 @@ class _AgentEndFixture(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         answer = subprocess.run([sys.executable, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
 
     def listed(self):
@@ -6586,7 +6789,7 @@ class _AgentEndFixture(unittest.TestCase):
                  "input=sys.stdin.read(), text=True).returncode)")
         answer = subprocess.run([sys.executable, "-c", relay, os.path.join(HERE, "agent_end_reap.py")],
                                 input=payload, capture_output=True, text=True, env=env,
-                                cwd=cwd or self.root, timeout=120)
+                                cwd=cwd or self.root)
         if check:
             self.assertEqual(answer.returncode, 0, "hook exited %d: %s" % (answer.returncode, answer.stderr[-300:]))
         return answer
@@ -9714,7 +9917,7 @@ class BuildDirReapTests(unittest.TestCase):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
         started = time.monotonic()
         result = subprocess.run([sys.executable, REAP_HOOK], input=payload, capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, "hook exited %d: %s" % (result.returncode,
                                                                        result.stderr[-300:]))
@@ -10254,7 +10457,7 @@ class BuildDirReapTests(unittest.TestCase):
         os.makedirs(temp, exist_ok=True)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, TMPDIR=temp, TEMP=temp, TMP=temp)
         result = subprocess.run([sys.executable, JANITOR, primary, "--confirm"], capture_output=True,
-                                text=True, env=env, timeout=120)
+                                text=True, env=env)
         self.assertEqual(result.returncode, 0, "janitor exited %d: %s"
                          % (result.returncode, result.stderr[-300:]))
         with self.subTest(control="leftover trash with no process"):
@@ -12077,7 +12280,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         origin = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         path = os.path.join(self.base, "c2")
         cloned = subprocess.run([VCS, "clone", "-q", "-b", "main", origin, path], capture_output=True,
-                                text=True, timeout=30)
+                                text=True)
         require(cloned.returncode == 0, "clone of origin failed: " + cloned.stderr.strip())
         return path
 
@@ -14657,7 +14860,7 @@ def _import_branches(root, stream):
     """Run `git fast-import` on STREAM: many branches in one call, where a fixture would otherwise
     spend several git calls on each. The stream goes in as bytes, so Windows keeps its newlines."""
     done = subprocess.run([VCS, "-C", root, "fast-import", "--quiet"], input=stream.encode("utf-8"),
-                          capture_output=True, timeout=60)
+                          capture_output=True)
     require(done.returncode == 0, "fast-import failed: %s" % done.stderr.decode("utf-8", "replace"))
 
 
@@ -14740,8 +14943,7 @@ class NoGuardAtImportTests(unittest.TestCase):
         family = sorted({"guard", "guard_core", *guard._FAMILY_MODULES})
         code = ("import json, sys\nsys.path.insert(0, %r)\nimport sweep\n"
                 "print(json.dumps(sorted(set(sys.modules) & set(%r))))" % (HERE, family))
-        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
-                              timeout=60)
+        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]), [],
                          "importing sweep loaded these guard modules")
@@ -14919,8 +15121,14 @@ import sweep  # noqa: E402
 # unstubbed --confirm would reap the real machine's dead-rooted servers.
 sweep.find_dead_rooted = lambda *a, **k: []
 sweep.find_loose_processes = lambda *a, **k: []
-sweep.reap_listener = lambda decision: None
+if not %(real_reap)r:
+    sweep.reap_listener = lambda decision: None
 sweep.sim_tier = lambda *a, **k: []
+
+# A pid in OTHER_USER_PIDS reads as another user's process: a case run by one account cannot make a second one.
+OTHER_USER_PIDS = %(other_user_pids)r
+_real_owner = sweep.is_current_user_process
+sweep.is_current_user_process = lambda pid: False if pid in OTHER_USER_PIDS else _real_owner(pid)
 
 # Two seams, for what Linux cannot make real. A Windows junction is a link only sweep.is_link sees, so
 # the names in LINK_NAMES are read as links. A pid in EPERM_PIDS has an owner this user may not signal:
@@ -15017,16 +15225,17 @@ class LeftoverTempFolderTests(unittest.TestCase):
                    JANITOR_RUN_LOG=os.path.join(self.base, "run.log"))
         return env
 
-    def run_sweep(self, *flags, link_names=(), eperm_pids=()):
+    def run_sweep(self, *flags, link_names=(), eperm_pids=(), other_user_pids=(), real_reap=False):
         """The real sweep on the fixture repo, in a child process with the fixture temp folder. LINK_NAMES
         and EPERM_PIDS are the two seams LEFTOVER_RUNNER installs for the link and owner-read keeps."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
                                          "now": self.now, "link_names": sorted(link_names),
-                                         "eperm_pids": sorted(eperm_pids)})
+                                         "eperm_pids": sorted(eperm_pids),
+                                         "other_user_pids": sorted(other_user_pids), "real_reap": real_reap})
         proc = subprocess.run([sys.executable, runner, "--restore-log", os.path.join(self.base, "restore.log"),
                                *flags, self.repo], cwd=self.base, env=self.child_env(),
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
         # Scope first: a run that crashed, or never reached its summary, says nothing about any folder.
         self.assertNotIn("Traceback", proc.stderr, "the sweep run crashed\n%s" % self.report(proc))
         self.assertIn("== summary ==", proc.stdout, "the sweep run never reached its summary\n%s" % self.report(proc))
@@ -15041,6 +15250,64 @@ class LeftoverTempFolderTests(unittest.TestCase):
 
     def assertKept(self, folder, cause, proc):
         self.assertTrue(os.path.isdir(folder), "%s\n  was removed: %s\n%s" % (cause, folder, self.report(proc)))
+
+    def orphan_in(self, folder):
+        """A sleeping process with no parent, whose working folder is FOLDER."""
+        os.makedirs(folder, exist_ok=True)
+        out = subprocess.run(["sh", "-c", "sleep 600 </dev/null >/dev/null 2>&1 & echo $!"], cwd=folder,
+                             capture_output=True, text=True, timeout=30, check=True).stdout
+        pid = int(out)
+        self.addCleanup(end_pid, pid)
+        if _real_ppid_posix(pid) not in (1, None):
+            self.skipTest("a subreaper adopted the fixture, not init")
+        return pid
+
+    def stray_fixture(self):
+        """(target, keeps): the orphan in a deleted test folder, and {what: pid} of the processes that must stay."""
+        def named(owner, parent=None):
+            return os.path.join(parent or self.test_temp, "%d-%s" % (owner, uuid.uuid4().hex))
+
+        gone = [named(self.dead_pid) for _ in range(3)]
+        elsewhere = named(self.dead_pid, os.path.join(self.temp, "other-root"))
+        target = self.orphan_in(os.path.join(gone[0], "case"))
+        os.makedirs(gone[1])
+        child = subprocess.Popen(["sleep", "600"], cwd=gone[1])
+        self.addCleanup(self.stop_child, child)
+        keeps = {"with a live parent": child.pid,
+                 "whose folder exists and whose owner pid runs": self.orphan_in(named(self.live_pid())),
+                 "in a deleted folder outside claude-settings-test-temp": self.orphan_in(elsewhere),
+                 "of another user": self.orphan_in(gone[2])}
+        for folder in gone + [elsewhere]:
+            shutil.rmtree(folder)
+        return target, keeps
+
+    @staticmethod
+    def reap_lines(proc, pid):
+        return [line for line in proc.stdout.splitlines()
+                if re.search(r"\bpid=%d\b" % pid, line) and "reap" in line.lower()]
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_preview_names_an_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep(other_user_pids=[keeps["of another user"]])
+        self.assertTrue(self.reap_lines(proc, target),
+                        "the preview has no reap line with pid=%d, an orphan whose working folder is a deleted test "
+                        "folder\n%s" % (target, self.report(proc)))
+        for what, pid in keeps.items():
+            self.assertFalse(self.reap_lines(proc, pid), "the preview would reap a process %s" % what)
+        self.assertFalse(ended(target), "a preview without --confirm ended the process")
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_confirm_ends_only_the_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep("--confirm", other_user_pids=[keeps["of another user"]], real_reap=True)
+        deadline = time.monotonic() + 30  # a hang guard: SIGTERM ends a sleep at once
+        while not ended(target) and time.monotonic() < deadline:
+            threading.Event().wait(0.05)
+        self.assertTrue(ended(target), "--confirm did not end the orphan whose working folder is a deleted test "
+                                       "folder\n%s" % self.report(proc))
+        for what, pid in keeps.items():
+            self.assertFalse(ended(pid), "--confirm ended a process %s" % what)
 
     def test_preview_lists_a_dead_owner_mutate_guard_folder(self):
         folder = self.mutate_guard_leftover(self.dead_pid, self.OLD_HOURS)
@@ -16949,7 +17216,8 @@ class DerivedDataReapTests(unittest.TestCase):
         case reaches the real machine's servers or temp folders."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
-                                         "now": self.now, "link_names": [], "eperm_pids": []})
+                                         "now": self.now, "link_names": [], "eperm_pids": [],
+                                         "other_user_pids": [], "real_reap": False})
         env = dict(os.environ)
         env.update(TMPDIR=self.temp, TEMP=self.temp, TMP=self.temp, HOME=self.home, USERPROFILE=self.home,
                    CLAUDE_CONFIG_DIR=self.cfg, JANITOR_RUN_LOG=self.run_log)
@@ -16959,7 +17227,7 @@ class DerivedDataReapTests(unittest.TestCase):
             env.pop("JANITOR_DERIVED_DATA", None)
         flags = ["--confirm"] if confirm else []
         return subprocess.run([sys.executable, runner, "--restore-log", self.restore_log, *flags, self.repo],
-                              cwd=self.base, env=env, capture_output=True, text=True, timeout=120)
+                              cwd=self.base, env=env, capture_output=True, text=True)
 
     def confirm_with_control(self):
         """One --confirm run over every folder planted so far, plus a control. Returns (report, control, proc)."""

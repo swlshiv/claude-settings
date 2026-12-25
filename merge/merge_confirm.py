@@ -185,6 +185,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                 _m.say(f"merge: resumed. {branch} already holds the claim {resumed}.")
             if trailer:  # the head was read green above, before this push cancels its run
                 with _m.timed_phase("record-claim"):  # the claim commit, its push and, with no CI, the wait for GitHub to show it
+                    _m.require_lock(lock)
                     claim_sha = _m.commit_claim(wt, trailer)
                     _m.push_branch(wt, branch)
                     pushed = True
@@ -242,6 +243,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                         unproven("a check could not read the history", str(e))
                     except _m.Stop as e:
                         stop(str(e))
+                _m.require_lock(lock)  # outside checked, as the extension below: a lost lock is a NetStop, and the claim stays
                 _m.extend_lock(lock, _m.UNDO_CHECK_LOCK_SECONDS)  # outside checked: a lock that cannot be extended is a NetStop, and the claim stays
                 checked(lambda: _m.undo_check(wt, base_ref, info.get("body", ""), lambda url: host.cited_run(url), lane_head))
                 try:  # the config is the base tip's, read just after the fetch
@@ -292,6 +294,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                     clash = _m.queue_clash(host, wt, n, sha, base_ref)
                     if clash:
                         fail(clash)
+                    _m.require_lock(lock)
                     return _m.enqueue_step(host, n, sha, info, lifts, fail, unlock)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
@@ -303,6 +306,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                 tip_c, tip = 1, ""
             plan_base = tip.strip() if tip_c == 0 and tip.strip() else None
             host.commit_message = _m.lift_message(lifts)
+            _m.require_lock(lock)
             merging = True
             with _m.timed_phase("merge-call"):
                 commit, msg = host.merge(n, m["method"], sha)
