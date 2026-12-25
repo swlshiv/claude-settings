@@ -2452,7 +2452,7 @@ def judge(payload) -> None:
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
-        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input, payload.get("agent_id"))
     brake_lifted = False
     if load_reason:
         try:
