@@ -7210,6 +7210,14 @@ RUN_JOBS = {
          ("build", "00:00", "01:00")),
 }
 LAST_JOB = 'pass - "suite (1) ends last in both runs" (runs 11, 12)'
+# A run where `lint` ends last: 360 s, with a lead of 53 s over `suite (1)`.
+LINT_LAST = (("suite (1)", "00:30", "05:07"), ("lint", "00:00", "06:00"), ("all-jobs-passed", "06:05", "06:10"))
+# Two run kinds, each with a job that the other kind lacks. That job ends last in its own kind.
+DRAFT_RUN = (("lint", "00:00", "03:00"), ("draft-tests", "00:10", "04:00"), ("all-jobs-passed", "04:05", "04:10"))
+QUEUE_RUN = (("lint", "00:00", "03:00"), ("queue-tests", "00:05", "08:00"), ("all-jobs-passed", "08:05", "08:10"))
+# `suite` is the start of the name `suite (1)`. `suite (1)` ends last in the first of these runs, `suite` in the second.
+SHARD_LAST = (("suite", "00:00", "03:00"), ("suite (1)", "00:30", "05:07"))
+BARE_LAST = (("suite", "00:00", "06:00"), ("suite (1)", "00:30", "05:07"))
 
 
 def job_routes(**changed):
@@ -7310,6 +7318,25 @@ class HandRows(StrictSteps, unittest.TestCase):
             want = [RUNS_PATH + "11", RUNS_PATH + "12", jobs_path(11), jobs_path(12)]
             self.assertEqual(sorted(url[len(GITHUB_API):] for url in asked), sorted(want),
                              "strict did not read just the cited runs and one page of each run's jobs")
+        # Each entry of `last`: the job one run ends on, its seconds and its lead over the next job.
+        for case, quote, routes, last in (
+                ("the cited runs end on different jobs, and the quote names both",
+                 "suite (1) and lint each end last in a run", job_routes(run12=LINT_LAST),
+                 (("suite (1)", 277, 127), ("lint", 360, 53))),
+                ("each run kind has its own last job, and the quote names both",
+                 "draft-tests and queue-tests each end their run", job_routes(run11=DRAFT_RUN, run12=QUEUE_RUN),
+                 (("draft-tests", 230, 60), ("queue-tests", 475, 300))),
+                ("the quote names a job and a second job whose name starts with it",
+                 "suite (1) and suite each end last in a run", job_routes(run11=SHARD_LAST, run12=BARE_LAST),
+                 (("suite (1)", 277, 127), ("suite", 360, 53)))):
+            with self.subTest(case="ci-longest-job: " + case):
+                code, lines, _ = self.runs_result(self.longest_parent(), "11, 12", routes, {"GITHUB_TOKEN": "test-token"},
+                                                  "ci-longest-job", 'pass - "%s" (runs 11, 12)' % quote)
+                self.assertEqual(code, 0, "a quote that names each job a cited run ends on was not proven: %r" % lines)
+                for name, seconds, lead in last:
+                    said = [line for line in lines[:-1] if name in line and
+                            all(re.search(r"(?<![0-9])%d ?s(?![a-z])" % n, line) for n in (seconds, lead))]
+                    self.assertTrue(said, "no line gives %s its %d s and its %d s lead: %r" % (name, seconds, lead, lines))
 
     def longest_parent(self):
         """The fixture parent with its longest-job row under the id that strict checks against the runs' jobs."""
@@ -7338,9 +7365,12 @@ class HandRows(StrictSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.refused(self.runs_result(parent, ids, routes, env), "longest-job", reason)
         waited = self.longest_parent()
-        lint_last = (("suite (1)", "00:30", "05:07"), ("lint", "00:00", "06:00"), ("all-jobs-passed", "06:05", "06:10"))
         for case, reading, routes, reason in (
-                ("the named job is not last in one run", LAST_JOB, job_routes(run12=lint_last), r"\blint\b"),
+                ("the named job is not last in one run", LAST_JOB, job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names two jobs and leaves out one that a run ends on",
+                 'pass - "suite (1) and build take the longest" (runs 11, 12)', job_routes(run12=LINT_LAST), r"\blint\b"),
+                ("the quote names only a job whose name starts with the last job's name",
+                 LAST_JOB, job_routes(run11=BARE_LAST, run12=BARE_LAST), r"\bsuite\b(?! \(1\))"),
                 ("the named job is last in no run", 'pass - "build is the longest job" (runs 11, 12)', job_routes(),
                  r"suite \(1\)"),
                 ("the reading names no job of the runs", 'pass - "the tests end last here" (runs 11, 12)', job_routes(),
