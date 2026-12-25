@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit be335b579acef5977ed6d2a02fc1ccad5203bbe6
+Built from commit ba5bd1e47763c99fbf5097fd36ee26671e35c61c
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -19,7 +19,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 
 | Key | Kind | Event | Matcher | If | Model | Effort | What it does |
 |---|---|---|---|---|---|---|---|
-| `hooks/stall_watch.py` | hook | Stop | - | - | no model | n/a | At Stop, lists each open background job whose output file did not change for the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter. |
+| `hooks/stall_watch.py` | hook | Stop | - | - | no model | n/a | At Stop, lists each open background job whose output file did not change for the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter. It also blocks once while the title still reads `bz` and no own agent or workflow is open (title_status.busy_line). |
 | `lint/report_guard.py` | hook | Stop | - | - | sonnet | model default: the call passes no effort | At Stop, after a turn that landed (git commit, push, merge, revert or cherry-pick, gh pr merge or create, or a GitHub MCP write tool), blocks once unless the reply ends with the report: the bold labels Done, Deviations, Input Needed, Next, in order. Fails open on any error. |
 | `hooks/config_watch.py` | hook | Stop | - | - | no model | n/a | At the end of the turn, checks the agent model cap in each watched settings file. Reverts a cap change that no tool call explains, or a raise past its expiry time. |
 | `hooks/ruling_home.py` | hook | Stop | - | - | no model | n/a | At Stop, refuses once when this session wrote a memory file whose section has no valid `home:` line. A valid line is `process-only` or the path of a tracked file. Without it, a ruling kept only in memory would be lost. |
@@ -47,6 +47,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `hooks/sendmessage_state.py` | hook | PreToolUse | SendMessage | - | sonnet | model default: the call passes no effort | Before a SendMessage, a past-ruling check, a pass for replies and standing sessions, and a wording judge read the call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard. The wording judge never refuses: its finding is a note (below). |
 | `hooks/send_fill.py` | hook | PreToolUse | mcp__claude-code-remote__send_message\|mcp__ccd_session_mgmt__send_message\|SendMessage | - | no model | n/a | PreToolUse hook: the clock writes the times in a send call. Standard library only. |
 | `hooks/sim_boot_record.py` | hook | PreToolUse | Bash\|mcp__Claude_Code_iOS_Simulator__control | - | no model | n/a | Before a Bash call that names simulator tooling (simctl, xcodebuild) and a device, or a simulator MCP launch, saves the state of each simulator. |
+| `hooks/title_status.py` | hook | PreToolUse | mcp__ccd_session_mgmt__set_session_title\|mcp__claude-code-remote__set_session_title | - | no model | n/a | before a call of either rename tool, refuses a wrong title (`refusal`) and states the rule. A title the owner types himself does not pass through it. |
 | `hooks/reread_check.py` | hook | PreToolUse | Read | Read(*.md) | no model | n/a | Before a Read of the session's handoff, adds the lines the Read covers to the flag file, and clears the flag once the ranges cover every line (decision precompact-handoff, "Every handoff and compaction check", rule 2). A Read of a checked-out pointed plan counts the same way (item 20). Never refuses the read. A payload with `agent_id` (the hook fired inside an agent) changes nothing: only the session's own Read counts. |
 | `hooks/rm_prompt_answer.py` | hook | PermissionRequest | ^(?!mcp__).*$ | - | no model | n/a | At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), refuses an agent's MCP call, and in auto mode refuses every other prompt. Prints nothing otherwise. |
 | `hooks/rm_prompt_answer.py` | hook | PermissionRequest | mcp__.* | - | no model | n/a | At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), refuses an agent's MCP call, and in auto mode refuses every other prompt. Prints nothing otherwise. |
