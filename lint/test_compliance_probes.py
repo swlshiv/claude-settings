@@ -2802,12 +2802,13 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                            ("all but the queue", "github.event_name != 'merge_group' && github.ref == 'refs/heads/x'")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), heavy % expr)), 2, "unknown", queue_ready="unknown")
-        with self.subTest(case="plainly for a push, with an output that the rollup's chain reads"):
-            step = "      - id: p\n        if: github.event_name == 'push'\n        run: npm test\n"
-            text = self.job(self.green(), "made", "    outputs:\n      v: ${{ steps.p.outputs.v }}\n", run=None,
-                            more=HANG_DOWNLOAD + step)
-            text = self.job(text, "takes", "    needs: made\n", run="echo ${{ needs.made.outputs.v }}")
-            self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
+        for name in ("p", '"p"'):
+            with self.subTest(case="plainly for a push, with an output that the rollup's chain reads", id=name):
+                step = "      - id: %s\n        if: github.event_name == 'push'\n        run: npm test\n" % name
+                text = self.job(self.green(), "made", "    outputs:\n      v: ${{ steps.p.outputs.v }}\n", run=None,
+                                more=HANG_DOWNLOAD + step)
+                text = self.job(text, "takes", "    needs: made\n", run="echo ${{ needs.made.outputs.v }}")
+                self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
 
     def test_the_3a_template_skips_the_slow_check_only_when_grep_finds_no_match(self):
         """grep exits 1 for no match, and 2 for a pattern file it cannot use: only the first may set `slow=false`."""
@@ -3737,6 +3738,13 @@ class ChildLag(unittest.TestCase):
                 handle.write(raw)
             code, out = repo.run("lag")
             self.assertEqual((code, out.startswith("lag: unknown")), (2, True), "%s is not `lag: unknown`: %r" % (case, out))
+        repo = self.child()
+        with open(os.path.join(repo.root, "project.yml"), "wb") as handle:
+            handle.write(b"targets:\n  App:\n    platform: iOS  # caf\xe9\n")
+        repo.git("add", "-A")
+        code, out = repo.run("lag")
+        self.assertEqual((code, out.startswith("lag: unknown")), (2, True), "an unread project.yml is no app: %r" % out)
+        self.assertIn("project.yml", out)
         for rel in ("tools/get.sh", "Makefile"):
             repo = self.child()
             path = os.path.join(repo.root, *rel.split("/"))
