@@ -1721,7 +1721,17 @@ def ovf_pin_check():
         got, reason = edit("ovf-pin-shut", slash(clone) + "-live/" + rel, 10)
         if got != "deny":
             return False, "%s of the pin: got %s (%s); %s" % (rel, got, reason[:160], note)
-    return True, "four linked files opened once each, from the clone and its worktree too, two others stayed shut"
+    # Lane work in a locked pin, the state the install leaves: no override opens it.
+    run_vcs(clone, "worktree", "lock", tree)
+    work = "git -C " + slash(clone) + "-live commit -am x"
+    for session, typed in (("ovf-pin-work-once", "override"), ("ovf-pin-work-timed", OVF_TIMED)):
+        ovf_shell(config, session, work, 0)
+        ov_restamp(config, 0)
+        note = ov_type(config, session, typed, 10)
+        got, reason = ovf_shell(config, session, work, 20)
+        if got != "deny" or "frozen-path" not in reason:
+            return False, "lane work in the pin after `%s`: got %s (%s); %s" % (typed, got, reason[:160], note)
+    return True, "four linked files opened once each, two others and lane work in the pin stayed shut"
 
 
 def ovf_line_check():

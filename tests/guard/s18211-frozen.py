@@ -231,7 +231,7 @@ add("frozen: Write of X-live beside a clone that holds merge/install_from_main.s
 
 # A PIN REFUSES LANE WORK. A pin the install made is a LOCKED worktree named `<clone>-live` or `<clone>-live-<12 hex>`,
 # so these run on a real clone with a real one. A git command that moves or commits in it is refused, and so is the same
-# command by any spelling of its folder. The same calls in the clone, reads in the pin, a `-live` folder that is no
+# command by any spelling of its folder, and a relative write there. The same calls in the clone, reads in the pin, a `-live` folder that is no
 # locked worktree, and the install script stay allowed.
 PR_CLONE = os.path.join(ROOT, "pinned", "repo")
 PR_STAMPED = PR_CLONE + "-live-abcdef123456"
@@ -259,6 +259,18 @@ PIN_REFUSED = (
     ("reset", VCS + " -C " + slash(PR_LINK) + " reset -q HEAD", NOGIT),
     ("restore", VCS + " -C " + slash(PR_LINK) + " restore --staged CLAUDE.md", NOGIT),
 )
+# Each other verb that moves the pin's HEAD, index or files, and a relative write after a `cd` into it.
+PIN_TREE_VERBS = ("pull", "pull --rebase", "rebase main", "cherry-pick main", "stash", "clean -fd", "add -A",
+                  "apply fix.patch", "rm CLAUDE.md")
+PIN_REFUSED += tuple((verb, VCS + " -C " + slash(PR_LINK) + " " + verb, NOGIT) for verb in PIN_TREE_VERBS)
+PIN_WRITES = (
+    ("sed -i", "sed -i s/a/b/ CLAUDE.md"),
+    ("a redirect", "echo x > CLAUDE.md"),
+    ("cp", "cp " + slash(os.path.join(ROOT, "x.md")) + " CLAUDE.md"),
+    ("rm", "rm CLAUDE.md"),
+)
+PIN_REFUSED += tuple((label + " after a cd into the pin", "cd " + slash(PR_LINK) + " && " + command, NOGIT)
+                     for label, command in PIN_WRITES)
 PIN_ALLOWED = (
     ("switch -c in the clone", VCS + " -C " + slash(PR_CLONE) + " switch -c lane/x", NOGIT),
     ("commit -am in the clone", VCS + " -C " + slash(PR_CLONE) + " commit -am x", NOGIT),
@@ -267,13 +279,19 @@ PIN_ALLOWED = (
     ("reset and restore in the clone",
      VCS + " -C " + slash(PR_CLONE) + " reset -q HEAD && " + VCS + " -C " + slash(PR_CLONE) + " restore --staged CLAUDE.md",
      NOGIT),
-    ("log, show, status and fetch in the pin",
+    ("log, show, status, fetch and stash list in the pin",
      " && ".join(VCS + " -C " + slash(PR_LINK) + " " + verb
-                 for verb in ("log --oneline -1", "show HEAD:CLAUDE.md", "status", "fetch origin")), NOGIT),
+                 for verb in ("log --oneline -1", "show HEAD:CLAUDE.md", "status", "fetch origin", "stash list")), NOGIT),
+    ("checkout -h in the pin only prints help", VCS + " -C " + slash(PR_LINK) + " checkout -h", NOGIT),
+    ("cp out of the pin after a cd into it",
+     "cd " + slash(PR_LINK) + " && cp CLAUDE.md " + slash(os.path.join(ROOT, "pin-copy.md")), NOGIT),
     ("switch -c in a -live folder that is no locked worktree",
      VCS + " -C " + slash(PR_OTHER) + " switch -c lane/x", NOGIT),
     ("the install script run from a locked pin", "bash merge/install_from_main.sh", PR_LINK),
 )
+PIN_ALLOWED += tuple((verb + " in the clone", VCS + " -C " + slash(PR_CLONE) + " " + verb, NOGIT) for verb in PIN_TREE_VERBS)
+PIN_ALLOWED += tuple((label + " after a cd into the clone", "cd " + slash(PR_CLONE) + " && " + command, NOGIT)
+                     for label, command in PIN_WRITES)
 for expected, rule, rows in (("deny", "frozen-path", PIN_REFUSED), ("allow", None, PIN_ALLOWED)):
     for label, command, folder in rows:
         if PIN_LINKED:
