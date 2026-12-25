@@ -21,7 +21,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import textwrap
 import unittest
 import urllib.error
 import urllib.request
@@ -2530,9 +2529,9 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
     def test_the_3a_template_skips_the_slow_check_only_when_grep_finds_no_match(self):
         """grep exits 1 for no match, and 2 for a pattern file it cannot use: only the first may set `slow=false`."""
         block = snippet_blocks("## 3a. Run a slow check only on its inputs")[0]
-        found = re.search(r"^      - id: d\n.*?^        run: \|\n((?:(?:          .*)?\n)+?)(?=  \S)", block, re.M | re.S)
-        self.assertIsNotNone(found, "the template holds no step `d` with a script")
-        script = textwrap.dedent(found.group(1))
+        from workflow_steps import run_body, step_blocks, step_value
+        script = next((run_body(step) for step in step_blocks(block) if step_value(step, "id") == "d"), None)
+        self.assertIsNotNone(script, "the template holds no step `d` with a script")
         pattern = "'^(src/|slow-check/)'"
         self.assertIn(pattern, script, "the template lost the pattern this case swaps for a file")
         repo = Repo(self)
