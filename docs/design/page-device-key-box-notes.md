@@ -28,6 +28,8 @@ the brief, and the desktop size from the earlier mockup.
 7. **Only a 401 counts as refused.** Any other answer, or none, says "Could not reach the page". Only a refused key marks the field.
    A key with a space or a character that a header cannot carry is refused with no request.
 
+The result of Save key shows below the field, a departure from the drawing after the screen review of Dec 24, 2026.
+
 ## What the builder needs
 
 - One helper for every request that carries the key. Each place in `page.html` that reads `waiting.key` needs the same 401 answer.
