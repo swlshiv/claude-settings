@@ -4605,15 +4605,16 @@ BRIEF_STEP_REASON = (
     "Work on another step goes to a new lane: start one with create_session. "
     "(decision session-tiers, a lane holds one topic)"  # glossary-ok: the message cites decision session-tiers by its slug
 )
-BRIEF_LEASE_TOPIC_REASON = (
+_BRIEF_LEASE_TOPIC_TEXT = (  # %s: the tool that starts a lane where the refused send was made
     "this brief names a topic the lane's step lease does not hold. The lane holds one or more live step leases on this checkout's "  # glossary-ok: the message cites decision session-tiers by its slug
     "origin, and this brief's topic is not the one the lease on the brief's step holds, or, when the lane holds no topic on that "
     "step, none of the topics its leases hold. A lane holds one topic: put it on the brief's first line, `Lane brief: <step>. "
     "Topic: <topic>.` (`lease show step-<step>`, with a step the lane holds, prints it). Work on another topic "
-    "goes to a new lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "goes to a new lane: start one with %s. Also tell the refused lane that its work moved. "
     "(decision session-tiers, a lane holds one topic)"
 )
-BRIEF_DESKTOP_LEASE_TOPIC_REASON = BRIEF_LEASE_TOPIC_REASON.replace("create_session", DESKTOP_START_TOOL.rsplit("__", 1)[1])
+BRIEF_LEASE_TOPIC_REASON = _BRIEF_LEASE_TOPIC_TEXT % "create_session"
+BRIEF_DESKTOP_LEASE_TOPIC_REASON = _BRIEF_LEASE_TOPIC_TEXT % DESKTOP_START_TOOL.rsplit("__", 1)[1]
 BRIEF_LEASE_READ_REASON = (
     "the step leases could not be read from this checkout's origin, so the guard cannot tell which topic the lane holds. "  # glossary-ok: the message cites decision session-tiers by its slug
     "Run `lease show step-<step>` to see why, and retry once origin answers. "
