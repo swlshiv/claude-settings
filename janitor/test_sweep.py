@@ -6899,10 +6899,10 @@ class _AgentEndFixture(unittest.TestCase):
         _age_admin_files(path, 31 * 60)
         require(sweep.worktree_idle_seconds(path) >= 31 * 60 - 60, "control tree %s is not 31 min idle" % path)
 
-    def cut_short_remove(self, subject, injected, matches):
+    def cut_short_remove(self, subject, injected, matches, deletes=("f.txt",)):
         """A stand-in for `_nowindow.run`, the one start a hook git read goes through. The first bounded
-        `git worktree remove` whose argv `matches` accepts deletes one tracked file of `subject` and raises
-        what that bound raises: ChildHung for a hang stop, TimeoutExpired for a total limit. Bounded is a
+        `git worktree remove` whose argv `matches` accepts deletes the tracked files `deletes` of `subject`
+        and raises what that bound raises: ChildHung for a hang stop, TimeoutExpired for a total limit. Bounded is a
         `hang` above 0, or with no `hang` a finite `timeout`. Every other call runs for real."""
         nowindow = sweep.git_reads._nowindow
         real_run = nowindow.run
@@ -6913,7 +6913,8 @@ class _AgentEndFixture(unittest.TestCase):
             if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
                     and bounded and matches(argv)):
                 injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
+                for name in deletes:
+                    os.remove(os.path.join(subject, name))
                 if hang is not None:
                     raise nowindow.ChildHung(argv, hang)
                 raise subprocess.TimeoutExpired(argv, timeout)
@@ -9776,15 +9777,22 @@ class AgentEndRulingTests(_AgentEndFixture):
         """git_reads._git stops `git worktree remove` at its bound and returns None, so a removal
         cut short can leave a half-removed tree. A tree left behind must say it was cut short,
         not only "remove failed". The fault is SIMULATED: the first bounded worktree remove
-        deletes one tracked file and is stopped (`cut_short_remove`). Every other git call runs
+        deletes `f.txt` and `.gitignore` and is stopped (`cut_short_remove`). With `.gitignore` gone,
+        the ignored `.venv` reads as untracked, and the next run still finishes. Every other git call runs
         for real, so a change that drops the bound, or moves the removal into a detached child,
         is not faulted. The fault targets ANOTHER finished agent's idle tree
         (the own tree is always kept), matched by name."""
+        write(os.path.join(self.primary, ".gitignore"), ".claude/\n.venv/\n")
+        for args in (("add", ".gitignore"), (*IDENT, "commit", "-q", "-m", "ignore venv"),
+                     ("push", "-q", "origin", "main")):
+            require(run_vcs(self.primary, *args).returncode == 0, "fixture git %r failed" % (args,))
         ending = self.add("cutend")
         subject = self.control_tree("cutshort")
+        write(os.path.join(subject, ".venv", "lib.py"), "installed\n")
         name = os.path.basename(subject)
         injected = []
-        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(name in str(part) for part in argv))
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(name in str(part) for part in argv),
+                                          deletes=("f.txt", ".gitignore"))
 
         self.age_control(subject)
         with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
@@ -11395,6 +11403,143 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         if branch and branch_cut:
             self.assertNotIn(branch, sweep.list_local_branches(self.repo) or [],
                              "%s's local branch is still there. Report: %s" % (name, why))
+
+    # ---- a tree a cut-short `git worktree remove` left half removed
+
+    HALF_GONE = ("f.txt", ".gitignore")
+
+    def half_removed(self, name, marker=True):
+        """A pushed agent tree as a cut-short remove leaves it: REMOVAL_MARKER in its admin folder, the
+        tracked `f.txt` and `.gitignore` gone, so its ignored `.venv` reads as untracked. MARKER False
+        leaves the marker out. `.gitignore` and `g.txt` go on main once per repository."""
+        if not os.path.exists(os.path.join(self.repo, ".gitignore")):
+            write(os.path.join(self.repo, "g.txt"), "second\n")
+            self.commit(self.repo, ".gitignore", ".venv/\n")
+            require(run_vcs(self.repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
+        tree = self.agent(name)
+        write(os.path.join(tree, ".venv", "lib.py"), "installed\n")
+        if marker:
+            admin = run_vcs(tree, "rev-parse", "--absolute-git-dir").stdout.strip()
+            write(os.path.join(admin, sweep.REMOVAL_MARKER), "1\n")
+        for gone in self.HALF_GONE:
+            os.remove(os.path.join(tree, gone))
+        lines = sorted(sweep.git_reads.porcelain(tree) or [])
+        require(lines == [" D .gitignore", " D f.txt", "?? .venv/"], "not the half-removed shape: %r" % lines)
+        return tree
+
+    def assertNotWrittenBack(self, tree, out):
+        why = self.lines_about(out, os.path.basename(tree))
+        self.assertTrue(os.path.isdir(tree), "the tree was removed. Report: %s" % why)
+        back = [name for name in self.HALF_GONE if os.path.exists(os.path.join(tree, name))]
+        self.assertEqual(back, [], "deleted files were written back: %r. Report: %s" % (back, why))
+
+    def test_a_confirmed_sweep_repairs_a_half_removed_tree_and_removes_it_with_no_archive(self):
+        tree = self.half_removed("half")
+        out = self.run_sweep(5)
+        self.assertEqual(self.archive_refs(self.repo), [], "the sweep archived the damage of the cut-short "
+                         "remove as if it were work. Report: %s" % self.lines_about(out, "agent-half"))
+        self.assertRemoved(tree, out)
+
+    def test_a_preview_writes_nothing_back_into_a_half_removed_tree(self):
+        tree = self.half_removed("peek")
+        out = self.run_sweep(5, flags=())
+        self.assertNotWrittenBack(tree, out)
+
+    def test_a_half_removed_tree_with_a_persons_untracked_file_is_written_back_before_its_archive(self):
+        tree = self.half_removed("mine")
+        write(os.path.join(tree, "notes.txt"), "written by a person\n")
+        out = self.run_sweep(5)
+        why = self.lines_about(out, "agent-mine")
+        sha = self.archive_sha(self.repo, "wt-mine")
+        self.assertIsNotNone(sha, "no archive of the tree that holds a person's file. Report: %s" % why)
+        for name, want in (("notes.txt", "written by a person\n"), ("f.txt", "base\n"), (".gitignore", ".venv/\n")):
+            with self.subTest(file=name):
+                got = run_vcs(self.bare(self.repo), "show", "%s:%s" % (sha, name))
+                self.assertEqual((got.returncode, got.stdout), (0, want),
+                                 "the archive does not hold %s as it should. Report: %s" % (name, why))
+
+    def test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read(self):
+        """Each tree holds `.no-archive`, so a tree the sweep does not write back stays on disk to be read."""
+        def git(tree, *args):
+            done = run_vcs(tree, *args)
+            require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
+
+        def modified(tree):
+            write(os.path.join(tree, "g.txt"), "changed\n")
+
+        def staged(tree):
+            modified(tree)
+            git(tree, "add", "g.txt")
+
+        def added(tree):
+            write(os.path.join(tree, "n.txt"), "new\n")
+            git(tree, "add", "n.txt")
+
+        def renamed(tree):
+            os.rename(os.path.join(tree, "g.txt"), os.path.join(tree, "h.txt"))
+            git(tree, "add", "-N", "h.txt")
+
+        def conflicted(tree):
+            blob = run_vcs(tree, "rev-parse", "HEAD:g.txt").stdout.strip()
+            stages = "0 %s\tg.txt\n" % ("0" * len(blob))
+            stages += "".join("100644 %s %d\tg.txt\n" % (blob, n) for n in (1, 2, 3))
+            done = subprocess.run([VCS, "-C", tree, "update-index", "--index-info"], input=stages.encode("utf-8"),
+                                  capture_output=True)
+            require(done.returncode == 0, "update-index failed: %r" % done.stderr)
+
+        def locked(tree):
+            git(self.repo, "worktree", "lock", "--reason", "held by a test", tree)
+
+        def broken(module, name, at, answer):
+            """A patch of MODULE.NAME that answers ANSWER when argument AT is the tree."""
+            def patch(tree):
+                real = getattr(module, name)
+
+                def read(*args, **kwargs):
+                    if _norm_path(args[at]) == _norm_path(tree):
+                        return answer
+                    return real(*args, **kwargs)
+
+                return mock.patch.object(module, name, read)
+            return patch
+
+        damage = {"modified": (modified, " M g.txt"), "staged": (staged, "M  g.txt"), "added": (added, "A  n.txt"),
+                  "renamed": (renamed, " R g.txt -> h.txt"), "conflicted": (conflicted, "UU g.txt"),
+                  "locked": (locked, None)}
+        reads = {"live-session": broken(sweep.git_reads, "worktree_live_session", 0, True),
+                 "no-status": broken(sweep.git_reads, "porcelain", 0, None),
+                 "no-lock-read": broken(sweep.git_reads, "worktree_locked", 1, None),
+                 "no-session-read": broken(sweep.git_reads, "worktree_live_session", 0, None),
+                 "no-process-read": broken(sweep, "processes_in_before_removal", 0, (None, None))}
+        for arm in ("no-marker", "process-inside", *damage, *reads):
+            with self.subTest(arm=arm):
+                tree = self.half_removed(arm, marker=arm != "no-marker")
+                write(os.path.join(tree, ".no-archive"), "")
+                if arm in damage:
+                    harm, code = damage[arm]
+                    harm(tree)
+                    lines = sweep.git_reads.porcelain(tree)
+                    require(code is None or code in lines, "%s: no %r line in %r" % (arm, code, lines))
+                rows = {4242: tree} if arm == "process-inside" else None
+                with reads[arm](tree) if arm in reads else contextlib.nullcontext():
+                    out = self.run_sweep(5, rows=rows)
+                self.assertNotWrittenBack(tree, out)
+
+    def test_a_tree_with_no_marker_costs_the_sweep_at_most_one_more_git_start(self):
+        """The baseline is the same run with `_restore_cut_short` stubbed out."""
+        tree = self.half_removed("cost", marker=False)
+        write(os.path.join(tree, ".no-archive"), "")
+
+        def starts():
+            self.run_sweep(5, watch=_git_children)
+            return [call for call in self.git_calls if any(_norm_path(a) == _norm_path(tree) for a in call)]
+
+        with mock.patch.object(sweep, "_restore_cut_short", lambda *args: None):
+            before = starts()
+        self.assertTrue(before, "scope: no git start named the tree")
+        after = starts()
+        self.assertLessEqual(len(after), len(before) + 1, "git starts on a tree with no marker went from %d "
+                             "to %d\n  %r" % (len(before), len(after), [" ".join(c[1:]) for c in after]))
 
     # ---- (a) a lane pushed as HEAD:<lane> from a local branch of another name
 
