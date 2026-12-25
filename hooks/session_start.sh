@@ -1,8 +1,8 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume says if the recorded worktree is gone, and to retake a held hat. Names the clone to cd to from the live pin. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
-# In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch, or says it could not.
-# In another repo of the owner it also names the any-repo standing grants and what the repo's setup lacks (hooks/child_start.py).
-# With no git tree, prints the role, self and grant lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE, or says it could not. Always exits 0, nothing on stderr.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on each start event, after one origin refresh per git store. Grant lines print first, in case it is killed. On resume, says if the worktree is gone, and to retake a held hat. In the live pin, names the clone to use. Warns on: core.worktree in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main off origin; over 50 agent worktrees; a check or fetch that did not run; a page or grant file not as on main; a disarmed or unknown SessionEnd sweep. Prints the caution level, or unknown.
+# In a git tree, patches the platform's Stop-hook script once to skip a merged branch.
+# In a child repo, names the standing grants and the missing setup (child_start.py).
+# With no git tree, prints the role, self and grant lines only. In cloud, also writes PATH to CLAUDE_ENV_FILE. Says when a patch or write fails. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.

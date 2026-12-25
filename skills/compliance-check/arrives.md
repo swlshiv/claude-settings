@@ -12,12 +12,12 @@ One install per computer, or one setup script per cloud environment, gives each 
 - every guard and session hook, and the tools in `~/.claude/bin`, such as `merge`, `lease`, `mail` and `verdict`;
 - updates: a session start moves the install to the `stable` branch;
 - two lines at session start: the names of the owner's standing grants, and the setup that the repo still lacks. The
-  second line prints only when something is missing. `python3 <parent>/lint/compliance_probes.py lag .` prints each
-  item with its fix.
+  second line prints only when something is missing, or says `unknown` when the check could not finish.
+  `python3 <parent>/lint/compliance_probes.py lag .` prints each item with its fix.
 
 It does not reach a CI run, a person's own git commands, or a tool other than Claude Code. A cloud environment with no
 setup script gets nothing, and only the owner can add the script. When the setup script runs and the install fails, the
-session reads a notice that says so first.
+session first reads a notice that says so, unless the environment has a `~/.claude/CLAUDE.md` of its own.
 
 ## By one line in the repo, then by itself
 
