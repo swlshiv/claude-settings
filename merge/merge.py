@@ -1941,7 +1941,8 @@ def wait_claimed_head(host, n, sha, branch):
         try:
             wait_pushed_head(host, n, fresh, want=sha)
         except Stop as e:
-            e.args = (f"{e} The claim stays on {branch}. Nothing was merged. Run again: it merges the pushed head {QUEUE_CITE}",)  # the refusal keeps its class
+            again = " Run again: it merges the pushed head" if isinstance(e, (NetStop, UnknownStop)) else ""  # only a failed read leaves the pushed head mergeable as it is
+            e.args = (f"{e} The claim stays on {branch}. Nothing was merged.{again} {QUEUE_CITE}",)  # the refusal keeps its class
             raise
 
 NONE_BLOCKED = ("merge.requiredChecks is \"none\", so this tool reads no branch protection, and GitHub reads the pull request BLOCKED: the base's branch protection "

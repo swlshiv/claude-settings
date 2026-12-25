@@ -52,8 +52,9 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   merge lock through the whole after-merge run, install included (the install ran 13 s at the median and 62 s at
   the 95th percentile over 531 runs since 2026-12-01), so a second enqueue was refused for that long.
 - **Release.** The run's `finally` releases its lock. The release removes the ref only while the ref holds
-  this run's commit. `GitLock.delete` retries a network error. A release that fails prints one line. It
-  stops nothing.
+  this run's commit. Both backends retry a release that meets a network error. `GhLock.delete` first reads
+  the ref and resends only while it holds this run's commit. A release that fails prints one line. It stops
+  nothing.
 - **Unlock.** `merge --unlock [branch]` removes the lock for the branch, or for the default branch when no
   branch is named. It removes the lock whether its holder is live or not. It leaves a lock that another run
   took after its read: `GitLock` leases the delete to the commit it read, and `GhLock` reads the ref again

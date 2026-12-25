@@ -23,9 +23,8 @@ Evidence, 2026-11-05, main 0497265b, each plant applied by hand in a copy of the
 |---|---|---|---|---|
 | `df25a68d-rlock`: `_LIVE_LOCK` back to `threading.Lock()` | `hooks/test_mutate_replay.py RequestStopTests` | 3 green | 3 red, assertion | 3 red |
 | `df25a68d-pw-timeout`: the timeout and closed-target test dropped from `classify_playwright` | `hooks/test_mutate_replay.py PlaywrightClassifyTests` | green | 3 red, assertion (87-90 s, whole file) | 3 red |
-| `3297d8fa-take-spare`: the lock take call given the fixed TTL plus 600 s | `merge/test_merge_lock.py LockProseStatesTheCode` | 1 green | 3 red, assertion | 3 red |
 
-Every run was the same, and none needed the network. A fixture suite in `hooks/test_mutate_ci.py` proves that a catcher which pins nothing reads MISS. So a known-defect miss names a lost test, not a flake. An UNKNOWN is red under decision `ci-unknown-is-red`. A plant text that a refactor moved is re-pointed in `.github/known-defects.json`, red then green (`outcomes-tests-are-statements`), and the commit carries `Known-defect-changed: <id>`.
+Every run was the same, and none needed the network. The merge lock has no time to live (ruling `own-merge-timers-to-liveness`), so the plant of `3297d8fa-take-spare` drops the holder's liveness check in `holder_state` (`merge/merge_lock.py`), and a live holder reads as gone. Its catcher is `merge/test_merge_lock.py LockFreesOnlyWhenTheHolderIsGone`: 2 cases failed with the plant applied to e6ffb734ab. A fixture suite in `hooks/test_mutate_ci.py` proves that a catcher which pins nothing reads MISS. So a known-defect miss names a lost test, not a flake. An UNKNOWN is red under decision `ci-unknown-is-red`. A plant text that a refactor moved is re-pointed in `.github/known-defects.json`, red then green (`outcomes-tests-are-statements`), and the commit carries `Known-defect-changed: <id>`.
 
 The silent-undo check (`lint/check_silent_undo.py`) does not see these losses. Its read of the two batches that landed them (PRs 1082 and 1075) flagged other files only. The waiting item `no-undo-net-loss-dial` holds the read that would.
 

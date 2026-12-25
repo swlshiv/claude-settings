@@ -345,7 +345,13 @@ class GhLock(Lock):
         return not _m.is_net(1, out) and ("404" in out or "Not Found" in out or "does not exist" in out)
 
     def delete(self, b, token):
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
+        """A release that meets a network error is retried: no expiry backs up a lock this leaves."""
+        def landed():  # a lost reply may have removed the ref, and another run taken the lock since: resend only while it holds this run's commit
+            try:
+                return self.ref_sha(b) != token
+            except _m.Stop:
+                return None
+        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}", landed=landed)
         return (0, out) if c and self.gone(out) else (c, out)
 
     def unlock(self, b):
