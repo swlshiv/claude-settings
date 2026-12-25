@@ -1177,52 +1177,6 @@
       "title": "Should a brief memory spike still end a working helper's job?",
       "why": "It survives a brief spike and still stops helpers if memory stays critical."
     },
-    "merge-override-opens-paths": {
-      "added": "2026-12-24T18:55:00-06:00",
-      "context": "Goal: your override does what you mean, and your safety checks stay as strong as you chose.\nProblem (rule): this change loosens the checks that guard your settings, and auto mode flagged my attempt to merge it, so should it merge?\nBased on (ruling): at 17:14 CST you said yes to opening pull request 5774; that yes did not name the merge.\nBased on (read): its review log shows three failed rounds, then a positive net value from a fresh judge and refuter (pull request 5774).\nDeparts from: main never lets your override open those files \u2014 Yes would let it.\nWaiting on: the session that built it files the open findings after a merge.",
-      "home": "typed-override-lifts-hard-limits",
-      "kind": "decision",
-      "n": 1380,
-      "options": [
-        {
-          "gain": "Your override opens the files you asked it to open.",
-          "how": "A session merges it with every merge check.",
-          "id": "merge",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Open review findings land with it and are fixed afterwards."
-        },
-        {
-          "gain": "No loosened check lands with known findings.",
-          "how": "It stays a draft until the findings are fixed.",
-          "id": "hold",
-          "key": "b",
-          "label": "No",
-          "lose": "Your override still cannot open those files."
-        }
-      ],
-      "rank": 4,
-      "rankAt": "2026-12-24T18:55:00-06:00",
-      "rankWhy": "It changes the checks that guard your settings.",
-      "recommended": "b",
-      "repo": "swlshiv/claude-settings",
-      "short": "Merge override change",
-      "shown": [
-        {
-          "id": "merge",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "hold",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Merge the change that lets your typed override open your settings and hook files?",
-      "why": "It loosens safety checks while three review rounds found faults."
-    },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
       "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
