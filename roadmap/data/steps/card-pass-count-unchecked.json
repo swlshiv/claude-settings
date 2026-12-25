@@ -1,12 +1,12 @@
 {
  "id": "card-pass-count-unchecked",
  "title": "A batch of page card writes is checked against its list",
- "status": "todo",
+ "status": "done",
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:27:58-06:00",
+ "updatedAt": "2026-12-24T18:57:33-06:00",
  "why": "On Dec 24 triage wrote a 22-card batch in parts; three new cards (1350 to 1352) never reached the page, and three stale cards stayed open. Triage's own notes said all 22 were done.",
- "note": "Fix idea: the export step names each card number that a batch file holds and the page lacks. Guard or check: yes. No builder.",
+ "note": "Fix idea: the export step names each card number that a batch file holds and the page lacks. Guard or check: yes. No builder. Done 2026-12-24: PR 5773 merged.",
  "source": "triage, Dec 24"
 }

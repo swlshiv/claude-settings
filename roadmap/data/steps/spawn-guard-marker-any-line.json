@@ -1,7 +1,7 @@
 {
  "id": "spawn-guard-marker-any-line",
  "title": "The agent-spawn guard counts a marker on any line of a brief, so a pasted template block falsely refuses a haiku reviewer",
- "status": "todo",
+ "status": "done",
  "pr": 3339,
  "repo": "shivinate7/claude-settings",
  "phase": "next",
@@ -10,6 +10,6 @@
  "blockedBy": [],
  "why": "A lane pasting the template's \"Agent spawn brief head\" block whole gets a haiku reviewer refused for a marker it did not mean.",
  "source": "Coordinator 17:04 CST Nov 13, from lane brief-from-step (session_013NEJL3zemFrPdTzdnwhpVi; PRs #3261, #3262); the lane's measures, unchecked by the coordinator and by triage.",
- "note": "Filed Nov 13 (measured, PR #3261 reviewer): the guard reads a round marker on any line, a fenced block included. Decide: line 1 only, or skip fenced blocks. A guard verdict changes. Guard or check: yes. Scope is the reviewer marker only (triage, 20:37 CST Nov 13).\nA fence-skip build sits on branch spawn-marker-skip-fences-2 (draft #3339, closed Dec 24, not on main). Build it on `opens_fence` in hooks/shared_names.py. On main, hooks/guard_agent_spawn.py still counts a fenced `Round N of 3` or `Try N of 3` (audit, Dec 24). Debt note spawn-guard-marker-any-line. Not started.",
- "updatedAt": "2026-12-24T16:35:51-06:00"
+ "note": "Filed Nov 13 (measured, PR #3261 reviewer): the guard reads a round marker on any line, a fenced block included. Decide: line 1 only, or skip fenced blocks. A guard verdict changes. Guard or check: yes. Scope is the reviewer marker only (triage, 20:37 CST Nov 13).\nA fence-skip build sits on branch spawn-marker-skip-fences-2 (draft #3339, closed Dec 24, not on main). Build it on `opens_fence` in hooks/shared_names.py. On main, hooks/guard_agent_spawn.py still counts a fenced `Round N of 3` or `Try N of 3` (audit, Dec 24). Debt note spawn-guard-marker-any-line. Not started. Done 2026-12-24: PR 5771 merged.",
+ "updatedAt": "2026-12-24T18:57:33-06:00"
 }
