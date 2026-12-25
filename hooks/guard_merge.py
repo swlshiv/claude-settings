@@ -24,7 +24,7 @@ import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nes
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, BRIEF_MARKDOWN_LEAD, LANE_BRIEF_LINE_START, SOURCE_REPO_URL as _SOURCE_REPO, is_lane_record, lane_title_parts, record_repos  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -2406,11 +2406,10 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
-ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
+ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the title of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
-ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session's own record does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
@@ -2585,6 +2584,12 @@ def _tags_name_lane_merge_repo(tags) -> bool:
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
+def _record_proves_step(record, step: str) -> bool:
+    """True when the own record is a lane on `step` in LANE_MERGE_REPO: its title opens `Lane <step>:` and its sources name the repo."""
+    parts = lane_title_parts(record.get("title")) if isinstance(record, dict) else None
+    return bool(parts) and parts[0] == step and LANE_MERGE_REPO.lower() in record_repos(record)
+
+
 def _lease_names_for(role: str):
     """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
     one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
@@ -2598,8 +2603,9 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
     Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
-    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by a cs-build:lane tag of the own
-    newest record with the cs-step tag of its --step and a cs-repo tag naming the lane-merge repo. `cwd` is kept for the callers' signature.
+    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its own newest record: a title
+    `Lane <step>:` of its --step and session_context.sources naming the lane-merge repo (_record_proves_step). No tag is read. `cwd` is kept for the
+    callers' signature.
     Cost: none for a call with no role flag; else, for a lane call, one transcript read, and no lease is read.
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
@@ -2617,10 +2623,9 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
             try:  # cost: one transcript read, only on a lane's role-flag call
                 from override import remote_session_id
                 own_id = remote_session_id()
-                tags, _tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+                record, _stale = own_session.session_record(transcript, own_id) if own_id and transcript else (None, False)
                 step = role_step_of(segment)
-                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
-                if tags is not None and ROLE_TAG_PREFIX + role in tags and step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags):
+                if step and _record_proves_step(record, step):
                     continue
             except Exception:
                 pass
@@ -3172,21 +3177,24 @@ RECORD_LEASE_STEP = (
     "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
     "that session. "
 )
-RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
+RECORD_LANE_STEP = (
+    ", and this session is a lane. A lane takes no hat: send a step change to the triage session. A standing session "
+    "whose hat lease lapsed reads as a lane: it takes its hat again, then retries. "
+)
 RECORD_FORM_TEXT = (
     "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
-    "commit exists. A cloud session that holds the triage tag: run get_session (no argument) alone in its own turn, "
-    "then retry. "
+    "commit exists. A cloud lane's push is judged by its own record: run get_session (no argument) alone in its own "
+    "turn, then retry. "
     + RECORD_CITE
 )
 RECORD_REASON = RECORD_WRITER_TEXT + RECORD_LEASE_STEP + RECORD_FORM_TEXT
 RECORD_LANE_REASON = RECORD_WRITER_TEXT + RECORD_LANE_STEP + RECORD_FORM_TEXT
 RECORD_MATCH = "git push to the record branch"
-RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane-tagged session's refusal, which record_reason words without the lease steps
+RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane's refusal, which record_reason words without the lease steps
 
 # A push whose folder still holds a variable or a substitution after the command's own assignments are read: the
 # folder is the shell's to know, so the push's repo and record branch are unknown. A cloud triage proof reads the
@@ -3215,19 +3223,24 @@ def record_reason(matched: str) -> str:
     return RECORD_LANE_REASON if matched == RECORD_LANE_MATCH else RECORD_REASON
 
 
-def _own_proved_tags(transcript: str):
-    """The tags of the own newest get_session record when no set_session_tags call follows it, else None.
-    Fails closed: no cloud id (a local session), no transcript or any read error is None."""
+def _own_lane_title(transcript: str, root):
+    """The title of this cloud session's own newest get_session record when the session is a lane, "" for a lane with no
+    title, else None. A lane is a session whose record marks one (shared_names.is_lane_record) and that holds no hat lease
+    on the origin of the checkout at `root`. No tag is read. Fails closed: no cloud id (a local session), no transcript, no
+    record or any read error is None. Cost: one transcript read, and for a lane record one read of the hat leases."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after:
-                return tags
+        record = own_session.own_record(transcript, own_id)[2] if own_id and transcript else None
+        if record is None or not is_lane_record(record):
+            return None
+        from guard_load_brake import _holds_hat  # late: that module imports this one at call time
+        if _holds_hat(root, own_id):
+            return None
+        title = record.get("title")
+        return title if isinstance(title, str) else ""
     except Exception:
-        pass
-    return None
+        return None
 
 
 LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
@@ -3347,17 +3360,17 @@ HANDOFF_SLUG =re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # no `/` and no `.`, so 
 HANDOFF_PATH = re.compile(r"roadmap/outbox/(" + HANDOFF_SLUG.pattern + r")-handoff\.md")
 
 
-def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tags) -> bool:
-    """True when a lane's (or a local session's, whose `tags` is None) push of `args` to the record branch sends only commits that each change one path
+def _lane_handoff_holds(args, where: str, overrides, root: str, destination, title) -> bool:
+    """True when a lane's (or a local session's, whose `title` is None) push of `args` to the record branch sends only commits that each change one path
     against their parent, that path is roadmap/outbox/<slug>-handoff.md in every commit, the change is an add
-    or a modify, and the slug is the lane's own: a slug of one of its cs-step tags, else its checkout's branch
+    or a modify, and the slug is the lane's own: the slug its title opens with, else its checkout's branch
     with a leading `lane/` cut. The range is the commits from the record branch's origin tip to the pushed
     source, read per commit, so a file added in one commit and removed in a later one is seen. Fails closed:
     a force, a lease of any form, `--force-if-includes`, a `+` refspec, a delete, a mirror, `--tags`,
     `--follow-tags`, an unnamed remote or source, no origin tip, an unreadable range, a merge or root commit,
     a rename, a delete or an empty range is False. Cost: two git processes, `rev-list --parents` for the
-    range and one `diff-tree --stdin` for every commit's paths (a `symbolic-ref` follows only when no cs-step
-    tag names the slug)."""
+    range and one `diff-tree --stdin` for every commit's paths (a `symbolic-ref` follows only when the title
+    names another slug or none)."""
     named = push_refspecs(args)  # None for a mirror, `--all`, a delete or a tags-only push
     if named is None or not named[0] or destination is None or not push_is_plain(args):
         return False
@@ -3394,7 +3407,8 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
     if len(slugs) != 1:  # every commit names the one own handoff path
         return False
     slug = slugs.pop()
-    if slug in [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in (tags or ()) if str(t).startswith(ARCHIVE_STEP_PREFIX)]:
+    parts = lane_title_parts(title)
+    if parts and parts[0] == slug:
         return True
     branch = _git(root, "symbolic-ref", "-q", "--short", "HEAD")
     if branch is None or branch.returncode != 0:
@@ -3405,12 +3419,12 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
 def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
     name `roadmap`, and the own record proves neither the triage role nor a lane's own handoff push, else ''.
-    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane-tagged session), or `RECORD_FOLDER_MATCH` plus the unread variable names when
+    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane), or `RECORD_FOLDER_MATCH` plus the unread variable names when
     the push goes to `roadmap` from a folder the command names with a variable or substitution it does not assign.
     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
     read only after a push reaches the branch. `session_id` is the hook payload's id, which a local session's
-    triage lease is read for. Triage is allowed with no diff read. A lane, or a local session with no tags, is allowed only for its own handoff
+    triage lease is read for. Triage is allowed with no diff read. A lane (_own_lane_title), or a local session, is allowed only for its own handoff
     file (`_lane_handoff_holds`), which reads the pushed range's paths in two git processes."""
     for segment in split_segments(stripped):
         for args, where, overrides in _push_calls(segment, stripped, cwd):
@@ -3434,14 +3448,14 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             unread = _unread_folder_names(where)
             if unread and DEFAULT_RECORD_BRANCH in destinations:
                 return RECORD_FOLDER_MATCH + unread
-            tags = _own_proved_tags(transcript)
-            # A cloud lane (tag proves it) or a local session (no cloud flag and no cloud id, so no tags) may push its own handoff; a cloud
-            # session with no record may not, though it too reads tags None.
+            title = _own_lane_title(transcript, proof_root)
+            # A cloud lane (its record proves it) or a local session (no cloud flag and no cloud id) may push its own handoff; a cloud
+            # session with no record may not.
             from override import remote_session_id
-            lane = tags is not None and LANE_TAG in tags
-            local = tags is None and not is_cloud() and not remote_session_id()
+            lane = title is not None
+            local = not is_cloud() and not remote_session_id()
             if ((lane or local) and len(destinations) == 1 and root
-                    and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
+                    and _lane_handoff_holds(args, where, overrides, root, destinations[0], title)):
                 continue
             return RECORD_LANE_MATCH if lane else RECORD_MATCH
     return ""
@@ -3449,29 +3463,15 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
 
 TRUST_TOOLS = ("mcp__claude-code-remote__confirm_repository_trust", "mcp__claude-code-remote__request_computer_folder")
 TRUST_REASON = (
-    "trust-card-in-build: this call opens an owner card that blocks every message into the session, and "
-    "this session's own record does not prove it has no cs-build tag. A cs-build session hands the act to "
-    "the owner or to an untagged session. A session with no record yet: run get_session (no "
-    "argument) alone in its own turn, then retry."
+    "this call opens an owner card that blocks every message into the session. No session may make it. Session "
+    "tags are retired, so running get_session alone and then a retry does not lift this. Tell the owner what needs "
+    "trust or which folder is needed, and let the owner do it."
 )
 
 
-def trust_card_hit(tool: str, transcript: str) -> str:
-    """Return the tool name when it opens a trust card and the own record does not prove an untagged
-    session, else ''. Fails closed: any error in the reads is a refusal, because the guard-wide crash
-    path fails open."""
-    if tool not in TRUST_TOOLS:
-        return ""
-    try:  # cost: one transcript read, only on these two calls
-        from override import remote_session_id
-        own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after and not any(str(t).startswith(ROLE_TAG_PREFIX) for t in tags):
-                return ""
-    except Exception:
-        pass
-    return tool
+def trust_card_hit(tool: str) -> str:
+    """Return the tool name when it opens a trust card, else ''. Every session is refused; the owner's override lifts it."""
+    return tool if tool in TRUST_TOOLS else ""
 
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
@@ -3561,13 +3561,6 @@ def _read_status(module, exc):
 
 ARCHIVE_STRANDED_MATCH = "archive of a lane with a branch that has no pull request"
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-# A source URL on github.com (https, ssh or scp form, an optional www., any case, an optional path after owner/name): `repo`
-# is its owner/name, and is None when the host is github.com but the rest is no owner/name. Another host does not match.
-_SOURCE_REPO = re.compile(
-    r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?(?:www\.)?github\.com(?=[/:]|\Z)"
-    r"(?:[/:](?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?\Z)?",
-    re.IGNORECASE,
-)
 _AHEAD = ("ahead", "diverged")
 _CONTAINED = ("behind", "identical")  # a compare of base...head where the head is already in the base
 
@@ -3855,9 +3848,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
 BRIEF_TOOL = "mcp__claude-code-remote__send_message"
 # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
 # (LANE_BRIEF_MARKER, shared_names).
-TOPIC_TAG_PREFIX = TOPIC_TAG
-_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief may open with markdown: a heading, bold, a quote
-_BRIEF_MARKER_LINE = re.compile(_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
+_MARKDOWN_LEAD = BRIEF_MARKDOWN_LEAD
+_BRIEF_MARKER_LINE = LANE_BRIEF_LINE_START
 _BRIEF_LINE = re.compile(
     _MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
     re.IGNORECASE)
@@ -3867,29 +3859,25 @@ BRIEF_NO_RECORD_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_STALE_REASON = (
-    "a set_session_tags call on the target followed this session's newest record of it, so the guard cannot tell "
-    "which topic or steps the lane holds now. Run get_session on the target alone, in its own turn, then retry. "
+    "a set_session_tags call on the target followed this session's newest record of it, so the guard cannot tell "  # glossary-ok: session-tiers is the decision's file name
+    "what the lane holds now. Run get_session on the target alone, in its own turn, then retry. "
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_TOPIC_REASON = (
-    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "
-    "`Lane brief: <step>. Topic: <topic>.` with the lane's own cs-topic. Work on another topic goes to a new "
-    "lane: start one with create_session. (decision session-tiers, a lane holds one topic)"
-)
-BRIEF_STEP_REASON = (
-    "this brief names a step the lane does not carry, and the lane has no cs-topic tag to judge its Topic by. "
-    "Work on another step goes to a new lane: start one with create_session. "
+    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "  # glossary-ok: session-tiers is the decision's file name
+    "`Lane brief: <step>. Topic: <topic>.` with the topic in the lane's title, `Lane <branch slug>: <topic>`. "
+    "Work on another topic goes to a new lane: start one with create_session. "
     "(decision session-tiers, a lane holds one topic)"
 )
-BRIEF_START_TOPIC_REASON = (
-    "this start's brief names a topic that the start's cs-topic tag does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
-    "cs-topic tag to the brief's Topic, or put the lane's own topic on the brief's first line: "
-    "`Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
-)
-BRIEF_START_STEP_REASON = (
-    "this start carries no cs-topic tag, and no cs-step tag for the brief's step, to judge its brief by. Add a "  # glossary-ok: session-tiers is the decision's file name
-    "cs-topic tag that matches the brief's Topic, or a cs-step tag for its step. "
+BRIEF_NO_TITLE_REASON = (
+    "the lane's title is not `Lane <branch slug>: <topic>`, so the guard cannot read its topic. A lane holds one "  # glossary-ok: session-tiers is the decision's file name
+    "topic. Title the lane that way, run get_session on it alone, then retry. "
     "(decision session-tiers, a lane holds one topic)"
+)
+BRIEF_START_TITLE_REASON = (
+    "this start's brief names a topic that the start's title does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
+    "title to `Lane <branch slug>: <topic>` with the brief's Topic, or put the title's topic on the brief's first "
+    "line: `Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
 )
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
@@ -3904,36 +3892,30 @@ BRIEF_GRANT_REASON = (
 )
 
 
-def topic_hit(first: str, tags, start: bool = False):
-    """(matched, reason) when the brief line `first` names a topic the lane holding `tags` does not hold, else None.
-    A lane with a cs-topic tag is judged by the brief's Topic, an older lane without one by the brief's step against
-    its cs-step tags. The one judge for a send_message brief and a create_session start prompt. `start` picks the
-    start's reasons, which name the missing tag, in place of the steer to start a new lane."""
+def title_topic_hit(first: str, title, reason: str):
+    """(matched, reason) when the lane titled `title` does not hold the Topic of the brief line `first`, else None. The
+    lane's topic is the rest of its title after `Lane <slug>:`, compared without case. A title of another form holds no
+    readable topic, which is refused."""
+    parts = lane_title_parts(title)
+    if not parts or not parts[1]:
+        return "lane brief to a lane with no lane-form title", BRIEF_NO_TITLE_REASON
     found = _BRIEF_LINE.match(first)
-    step, topic = (found.group("step"), found.group("topic")) if found else (None, None)
-    topics = [str(t)[len(TOPIC_TAG_PREFIX):].strip() for t in tags if str(t).startswith(TOPIC_TAG_PREFIX)]
-    topics = [t for t in topics if t]
-    if topics:
-        if (topic or "").lower() not in [t.lower() for t in topics]:
-            return "lane brief for topic " + str(topic) + " to a lane on " + ", ".join(topics), \
-                BRIEF_START_TOPIC_REASON if start else BRIEF_TOPIC_REASON
-        return None
-    steps = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
-    if step not in steps:
-        return "lane brief for step " + str(step) + " to a lane with no topic tag", \
-            BRIEF_START_STEP_REASON if start else BRIEF_STEP_REASON
+    topic = found.group("topic") if found else None
+    if (topic or "").lower() != parts[1].lower():
+        return "lane brief for topic " + str(topic) + " to a lane on " + parts[1], reason
     return None
 
 
-def brief_hit(tool: str, tool_input, transcript: str):
+def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this send_message is a lane brief for a topic the target lane does not
     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
-    create_session that made it) has no cs-build:lane tag passes. A lane with a cs-topic tag is judged by the
-    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A
-    create_session call that tags a lane is judged the same way, by its prompt against its own tags, with no
-    transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
+    create_session that made it) is no lane (shared_names.is_lane_record) passes, and so does one that holds a live hat
+    lease on the origin of the checkout at `cwd` (guard_load_brake._holds_hat), read only for a brief that would be
+    refused. A lane's topic is read from its title (title_topic_hit). No tag is read. A lane create_session is judged the
+    same way by its prompt, against its own title, with no transcript read. Fails closed: any error in the reads is a
+    refusal, because the guard-wide crash path fails open."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
@@ -3954,34 +3936,41 @@ def brief_hit(tool: str, tool_input, transcript: str):
     if grant is not None and not grant_line_holds_words(grant):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
-        return topic_hit(first, lane_tags(tool_input), start=True)
+        return title_topic_hit(first, tool_input.get("title"), BRIEF_START_TITLE_REASON)
     target = tool_input.get("session_id")
-    try:  # cost: one transcript read per brief
-        tags, tagged_after = _own_session_read(transcript, target, created=True) \
-            if transcript and isinstance(target, str) and target else (None, False)
-    except Exception:
-        tags, tagged_after = None, False
-    if tags is None:
+    record, stale = None, False
+    if transcript and isinstance(target, str) and target:  # cost: one transcript read per brief
+        record, stale = own_session.session_record(transcript, target)
+    if record is None:
         return "lane brief to a target with no record", BRIEF_NO_RECORD_REASON
-    if ARCHIVE_LANE_TAG not in tags:
+    if not is_lane_record(record):
         return None
-    if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
-        return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
-    return topic_hit(first, tags)
+    if stale:  # a set_session_tags call on the target followed its record, so the record may no longer hold
+        hit = "lane brief to a target whose record is stale", BRIEF_STALE_REASON
+    else:
+        hit = title_topic_hit(first, record.get("title"), BRIEF_TOPIC_REASON)
+    if hit:
+        try:
+            from guard_load_brake import _holds_hat  # late: that module imports this one at call time
+            if _holds_hat(cwd, target):
+                return None
+        except Exception:
+            pass
+    return hit
 
 
 # ---- one lane per step (rule lane-step-dup)
 STEP_DUP_TAIL = " (decision session-tiers, a step has one lane)"  # glossary-ok: session-tiers is the decision's file name
 STEP_DUP_REASON = (
-    "session %s is live and carries cs-step:%s in the same repo, so this would start a second lane on one step. "
+    "session %s is live on step %s in the same repo, so this would start a second lane on one step. "
     "Send the work to that session with send_message instead." + STEP_DUP_TAIL
 )
 STEP_DUP_UNKNOWN_REASON = (
-    "this session's transcript does not prove that no other live session carries cs-step:%s in this repo: it holds "
+    "this session's transcript does not prove that no other live session is on step %s in this repo: it holds "
     "no whole list_sessions read (a read with no cursor, then reads that each pass the last session id of the page "
     "before as after_id, the last with has_more false, none with tags or mine), the brief's target has no current "
-    "record, or the subject has no cs-repo tag. Run list_sessions in its own turn that way, run get_session on the "
-    "target alone, check that the target or the new lane carries a cs-repo tag, then retry." + STEP_DUP_TAIL
+    "record, or the subject names no repo. Run list_sessions in its own turn that way, run get_session on the "
+    "target alone, check that the target's record or the new lane's source_url names its repo, then retry." + STEP_DUP_TAIL
 )
 
 
@@ -3991,83 +3980,96 @@ STEP_PR_REASON = (
 )
 STEP_PR_READ_REASON = (
     "the open pull requests of this repo, or the subject's record, could not be read, so the guard cannot tell whether "
-    "a lane pull request holds cs-step:%s. Retry once gh answers and the target has a current record." + STEP_DUP_TAIL
+    "a lane pull request holds step %s. Retry once gh answers and the target has a current record." + STEP_DUP_TAIL
 )
 _STEP_CONTINUES = re.compile(r"\b(?:continues|replaces)\s+#(\d+)", re.IGNORECASE)  # a brief that names the pull request it takes over
 
 
-def _tag_values(tags, prefix: str):
-    """The lower-cased, non-empty values of the tags that start with `prefix`, stripped."""
-    return [v.lower() for v in (str(t)[len(prefix):].strip() for t in tags if str(t).startswith(prefix)) if v]
+def _record_steps(record):
+    """The step a session record holds, lower case, as a list: the slug its title opens with, else none."""
+    parts = lane_title_parts(record.get("title"))
+    return [parts[0].lower()] if parts else []
 
 
-def _step_call(tool: str, tool_input):
+def _brief_step(lines):
+    """[step] of the Lane brief line that opens `lines` after any Grant line, lower case, else []."""
+    if lines and lines[0].startswith(LANE_GRANT_MARKER):
+        lines = lines[1:]
+    found = _BRIEF_LINE.match(lines[0]) if lines and _BRIEF_MARKER_LINE.match(lines[0]) else None
+    return [found.group("step").lower()] if found else []
+
+
+def _step_call(tool: str, tool_input, transcript: str):
     """(steps, target) of a lane brief (a send_message whose first non-blank line after any Grant line is `Lane brief:
-    <step>. Topic: <topic>.`) or of a create_session tagged cs-step:<step>, else None. Steps are lower case; `target`
-    is the brief's session id, None for a create."""
+    <step>. Topic: <topic>.`) or of a create_session on a step, else None. Steps are lower case; `target` is the brief's
+    session id, None for a create. A create's steps are, for a lane start, the slug of its title and of its brief line.
+    They are read only when the payload names a transcript, which every harness call does: with no list of live sessions
+    to read, they name nothing to hold against it."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
         message = tool_input.get("message")
-        lines = [line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else []
-        if lines and lines[0].startswith(LANE_GRANT_MARKER):
-            lines = lines[1:]
-        found = _BRIEF_LINE.match(lines[0]) if lines and _BRIEF_MARKER_LINE.match(lines[0]) else None
-        return ([found.group("step").lower()], tool_input.get("session_id")) if found else None
+        steps = _brief_step([line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else [])
+        return (steps, tool_input.get("session_id")) if steps else None
     if tool == CREATE_SESSION_TOOL:
-        tags = tool_input.get("tags")
-        steps = _tag_values(tags, ARCHIVE_STEP_PREFIX) if isinstance(tags, list) else []
+        if not transcript or not is_lane_create_session(tool, tool_input):
+            return None
+        prompt = tool_input.get("prompt")
+        lines = [line.strip() for line in prompt.splitlines() if line.strip()] if isinstance(prompt, str) else []
+        steps = list(dict.fromkeys(_record_steps(tool_input) + _brief_step(lines)))
         return (steps, None) if steps else None
     return None
 
 
 def _step_subject(tool_input, transcript: str, target):
-    """(tags, mine) of the subject of a step call: the create's own tags, or the target's newest record in the
-    transcript, and the steps that subject carries. Raises ValueError when a brief's target has no current record."""
+    """(repos, mine) of the subject of a step call: the repo of the create's source_url (record_repos of it, read as a
+    record), or of the target's newest record in the transcript with the steps that record holds. Raises ValueError when
+    a brief's target has no current record."""
     if target is None:
-        return tool_input["tags"], []
-    tags, tagged_after = _own_session_read(transcript, target, created=True) \
-        if transcript and isinstance(target, str) and target else (None, False)
-    if tags is None or tagged_after:
+        source = {"git_repository": {"url": tool_input.get("source_url")}}
+        return record_repos({"session_context": {"sources": [source]}}), []
+    record, stale = None, False
+    if transcript and isinstance(target, str) and target:
+        record, stale = own_session.session_record(transcript, target)
+    if record is None or stale:
         raise ValueError("no current record of the target")
-    return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
+    return record_repos(record), _record_steps(record)
 
 
 def step_dup_hit(tool: str, tool_input, transcript: str):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
-    brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
-    brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
+    brief or a create_session on a step (_step_call). It is refused when another live session, not the
+    brief's target, is on that step (_record_steps) and names a repo the subject names (_step_subject); the reason names that
     session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
-    Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
+    Steps and repos match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
-    carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
+    carrier found, no whole list read, a brief whose target has no current record, or a subject that names no repo is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
     Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written, no
     process, no extra tool call."""
-    call = _step_call(tool, tool_input)
+    call = _step_call(tool, tool_input, transcript)
     if call is None:
         return None
     steps, target = call
     try:
-        subject, mine = _step_subject(tool_input, transcript, target)
+        repos, mine = _step_subject(tool_input, transcript, target)
         steps = [s for s in steps if s not in mine]
         if not steps:
             return None
-        repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
         if not repos:
-            raise ValueError("no cs-repo tag")
+            raise ValueError("no repo")
         rows, whole = own_session.list_sessions_read(transcript)
-        live = [(sid, tags) for sid, (tags, archived) in rows.items() if not archived]
+        live = [(sid, record) for sid, (record, archived) in rows.items() if not archived]
         # A session a create_session of this transcript started is no row unless a later read showed it; a row,
         # archived or not, is newer than the create and decides.
-        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if sid not in rows]
-        for sid, tags in live:
+        live += [(sid, record) for sid, record in own_session.created_sessions(transcript).items() if sid not in rows]
+        for sid, record in live:
             if sid == target:
                 continue
             for step in steps:
-                if step in _tag_values(tags, ARCHIVE_STEP_PREFIX) and repos & set(_tag_values(tags, ARCHIVE_REPO_PREFIX)):
+                if step in _record_steps(record) and repos & record_repos(record):
                     return "lane step " + step + " carried by " + sid, STEP_DUP_REASON % (sid, step)
         if not whole:
             raise ValueError("no whole list read")
@@ -4078,21 +4080,21 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
 
 def step_pr_hit(tool: str, tool_input, transcript: str):
     """Return (matched, reason) when this call would start a second lane on a step an open lane pull request holds, else
-    None (rule lane-step-dup, part two). The call is a step call (_step_call). An open pull request in a cs-repo of the
+    None (rule lane-step-dup, part two). The call is a step call (_step_call). An open pull request in a repo of the
     subject whose head is lane_head_refs(step) refuses it, and the reason names the pull request. The brief's own text
     (the message of a brief, the prompt of a create) lifts it when it says `continues #N` or `replaces #N` and N is
     such an open pull request, whichever the list reads first; any other N lifts nothing. A brief to a target that carries the step passes too. The
     read is open_pull_rows, the one reader lane-closes-after-records uses. A failed read, a repo tag that is no
     owner/name, or a brief target with no current record is a refusal: the guard-wide crash path fails open.
-    Cost: one paged gh read per cs-repo tag, for each step call."""
-    call = _step_call(tool, tool_input)
+    Cost: one paged gh read per repo, for each step call."""
+    call = _step_call(tool, tool_input, transcript)
     if call is None:
         return None
     steps, target = call
     text = tool_input.get("message" if tool == BRIEF_TOOL else "prompt")
     taken = set(_STEP_CONTINUES.findall(text)) if isinstance(text, str) else set()
     try:
-        subject, mine = _step_subject(tool_input, transcript, target)
+        repos, mine = _step_subject(tool_input, transcript, target)
         steps = [s for s in steps if s not in mine]
         if not steps:
             return None
@@ -4100,9 +4102,9 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
         if module is None:
             raise RuntimeError("the merge tool could not be loaded")
         first = None
-        for repo in dict.fromkeys(_tag_values(subject, ARCHIVE_REPO_PREFIX)):
+        for repo in sorted(repos):
             if not _REPO_NAME.fullmatch(repo):
-                raise ValueError("not an owner/name repo tag")
+                raise ValueError("not an owner/name repo")
             with module.shared_deadline(MERGE_READ_TIMEOUT):
                 pulls = open_pull_rows(module, repo)
             for row in pulls:
@@ -4340,7 +4342,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
 
 def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
-    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
+    None. A lane start is a create_session that starts a lane (its prompt). A lane brief is a send_message whose first
     non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
     Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
@@ -4393,7 +4395,7 @@ def _bare_ids_in(text: str) -> list[str]:
 
 
 def brief_roster_hit(tool: str, tool_input, cwd: str):
-    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that tags a
+    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that starts a
     lane (its prompt), and a send_message with a line that starts LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word
     marker (ROLE_BRIEF_MARKERS), whatever session it goes to (its message). An id inside backticks or double quotes is
     data and passes. The send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
@@ -4422,7 +4424,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
 TARGET_ROSTER_REASON = (
     "the target session id is in no roster source: not the id of a live hat lease, and not in "
     "what your own list_sessions, get_session and create_session results show for this repo. A hand-typed id can wake "
-    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page, tag cs-repo:<owner>/<name>) "
+    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page) "
     "and take it from there, then send again. "
     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
 )
@@ -4440,30 +4442,29 @@ def _parent_targets():
 
 
 def _sender_facts(transcript: str, own_id):
-    """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos named by the cs-repo
-    tags of the sender's own newest record, lowercased, or None when that record is unread or carries none. The
-    checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its own record
-    says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the lanes
-    the sender created, {id: tags}. Each is empty or None when the transcript does not read."""
+    """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos the
+    session_context.sources of the sender's own newest record name, lowercased, or None when that record is unread or
+    names none. The checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its
+    own record says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the
+    lanes the sender created, {id: record}. Each is empty or None when the transcript does not read."""
     if not (own_id and transcript):
         return None, None, {}
-    try:
-        tags, parent, made = own_session.own_record_and_created(transcript, own_id)
-    except Exception:
-        return None, None, {}
-    slugs = {t[len(REPO_TAG):].lower() for t in tags or () if isinstance(t, str) and t.startswith(REPO_TAG)}
-    return slugs or None, parent, made
+    record, made = own_session.record_and_created(transcript, own_id)
+    if record is None:
+        return None, None, made
+    parent = record.get("parent_session_id")
+    return record_repos(record) or None, parent if isinstance(parent, str) else None, made
 
 
 def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
-    every lane the sender created whatever its cs-repo tag, and every id the sender's own transcript shows from
-    list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
-    record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
-    it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
-    transcript reads (own_session.own_record_and_created, own_session.sessions_seen), on a send_message only; no
+    every lane the sender created whatever its repo, and every id the sender's own transcript shows from
+    list_sessions, get_session and create_session whose sources name the sender's repo (the sources of its own
+    record; with none read, every sighting counts). No session tag is read. A lane has no row, so it counts only when the
+    sender saw or made it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease
+    refs, two transcript reads (own_session.record_and_created, own_session.sessions_seen), on a send_message only; no
     network, no file. Fails open with one stderr line when neither source reads, and on any error: the roster is advice
     about an id."""
     if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
@@ -4486,7 +4487,7 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         known = {row[2] for row in rows or () if row[2]} | set(made)
         if parent:
             known.add(parent)
-        known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}
+        known |= {sid for sid, record in seen or () if slugs is None or record_repos(record) & slugs}
         if target in known:
             return None
         if rows is None:
