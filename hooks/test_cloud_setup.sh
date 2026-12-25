@@ -626,6 +626,82 @@ caseVREF() {
   fi
 }
 
+# notice_fault <case>: why <case>/cfg/CLAUDE.md is not the failed-install notice for that run's verdict ($v), or nothing.
+# No line of it may read as an `@<path>/CLAUDE.md` pointer: a later session would take it for an installed rules file.
+notice_fault() {
+  md="$1/cfg/CLAUDE.md"
+  [ -f "$md" ] || { echo "no CLAUDE.md in the config folder"; return; }
+  if ! grep -qF -- "${v#claude-settings setup: }" "$md"; then echo "it does not hold the verdict"
+  elif ! grep -qi 'fail' "$md"; then echo "it does not say the install failed"
+  elif ! grep -qE '/[^[:space:]]+\.log' "$md"; then echo "it names no log path"
+  elif ! grep -qi 'guard' "$md"; then echo "it does not say that no guard is active"
+  elif grep -qE '^[[:space:]]*@.*CLAUDE\.md' "$md"; then echo "a line of it looks like a pointer"
+  fi
+}
+
+# ---- n1: each verdict but installed leaves a notice in CLAUDE.md, in a config folder made if missing, never over a file ----
+caseN1() {
+  for kind in nosource exit1 timeout missing; do
+    name="n1-$kind: a failed install writes the CLAUDE.md notice, and keeps a CLAUDE.md that exists"
+    c=$(new_case "caseN1$kind")
+    extra=
+    case $kind in
+      nosource) fake_curl "$c" fail ;;
+      exit1) add_checkout "$c"; exiting_install "$c" 1; fake_curl "$c" fail ;;
+      timeout) add_checkout "$c"; printf '#!/bin/sh\nsleep 30\n' > "$c/roots/claude-settings/install.sh"
+        fake_curl "$c" fail; extra="CLAUDE_SETTINGS_SETUP_CAP=2" ;;
+      missing) add_checkout "$c"; exiting_install "$c" 0; fake_curl "$c" fail ;;
+    esac
+    rm -rf "$c/cfg"
+    run_setup "$c" n1 "$extra"
+    v=$(verdict_text "$c/out-n1.txt")
+    why=$(notice_fault "$c")
+    if [ "$rc" -ne 0 ]; then
+      bad "$name" "exit $rc: $(brief "$c/out-n1.txt")"
+    elif [ -n "$why" ]; then
+      bad "$name" "$why (verdict: $v)"
+    else
+      printf 'a person wrote this\n' > "$c/cfg/CLAUDE.md"
+      run_setup "$c" n1b "$extra"
+      if [ "$(cat "$c/cfg/CLAUDE.md")" != "a person wrote this" ]; then
+        bad "$name" "an existing CLAUDE.md was changed"
+      else
+        ok "$name"
+      fi
+    fi
+  done
+}
+
+# ---- n2: a later good install replaces the notice with the pointer, and backs the notice up ----
+caseN2() {
+  name="n2: a good install after a failed one replaces the notice with the pointer and backs the notice up"
+  c=$(new_case caseN2)
+  fake_curl "$c" fail
+  run_setup "$c" n2a
+  v=$(verdict_text "$c/out-n2a.txt")
+  why=$(notice_fault "$c")
+  if [ -n "$why" ]; then
+    bad "$name" "the failed run: $why"
+    return
+  fi
+  cp "$c/cfg/CLAUDE.md" "$c/notice"
+  add_checkout "$c"
+  run_setup "$c" n2b
+  kept=""
+  for b in "$c/cfg"/CLAUDE.md.bak.*; do
+    [ -f "$b" ] && cmp -s "$b" "$c/notice" && kept=1
+  done
+  if [ "$(verdict_text "$c/out-n2b.txt")" != "claude-settings setup: installed" ]; then
+    bad "$name" "the second run did not install: $(brief "$c/out-n2b.txt")"
+  elif ! grep -qE '^@.*/CLAUDE\.md$' "$c/cfg/CLAUDE.md"; then
+    bad "$name" "CLAUDE.md is not the pointer after a good install: $(brief "$c/cfg/CLAUDE.md")"
+  elif [ -z "$kept" ]; then
+    bad "$name" "no CLAUDE.md.bak file holds the notice"
+  else
+    ok "$name"
+  fi
+}
+
 caseSweep() {
   name="sweep: the first request of a run removes an old sibling run folder and keeps a new one"
   sroot="$RUN/sweep-root"
@@ -702,6 +778,8 @@ run caseV
 run caseVF1
 run caseVF2
 run caseVREF
+run caseN1
+run caseN2
 run caseSweep
 run caseAlias1
 

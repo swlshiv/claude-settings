@@ -985,6 +985,140 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(found, [guard_merge.LANE_MERGE_REPO.lower()])
 
 
+class SessionStartChildRepoTests(SessionStartLaneRouteTests):
+    """A child repo says at session start what it lacks (roadmap step c-lag), and names the owner's standing grants, which sit in the
+    pointer checkout's .claude/CLAUDE.md and load in no other repo."""
+
+    # The lane route class holds the fixture this class reuses; its own cases run there only.
+    test_the_route_prints_once_in_each_listed_repo_of_the_owner = None
+    test_no_route_in_an_unlisted_repo_or_a_listed_one_of_another_owner = None
+    test_no_route_in_a_listed_repo_locally_or_on_a_lane_branch = None
+    test_a_list_that_cannot_be_read_leaves_another_repo_with_no_route = None
+    test_claude_settings_keeps_its_route_with_no_list_and_no_added_python_start = None
+    test_the_route_of_another_repo_costs_at_most_one_python_start = None
+    test_the_route_opens_the_draft_with_a_typed_boolean_and_a_session_line = None
+    test_outside_claude_settings_the_route_limits_the_merge_to_the_step_branch = None
+    test_the_mail_line_prints_once_in_each_merge_repo_on_any_branch = None
+    test_the_mail_line_names_the_mailbox_the_wait_and_the_triage = None
+    test_no_mail_line_locally_or_outside_the_merge_repos = None
+    test_a_list_that_cannot_be_read_leaves_the_mail_line_to_claude_settings = None
+    test_a_cloud_session_off_a_lane_branch_gets_the_route_once = None
+    test_the_route_prints_for_a_detached_checkout_and_any_case_of_the_repo = None
+    test_the_route_prints_for_an_scp_form_origin = None
+    test_no_route_for_the_same_name_under_another_owner = None
+    test_no_route_on_a_lane_branch = None
+    test_no_route_outside_the_cloud = None
+    test_no_route_in_another_repo_or_with_no_origin = None
+    test_the_hook_names_the_lane_merge_repo_of_the_guard = None
+
+    LAG = "child repo:"
+    GRANTS = ".claude/CLAUDE.md"
+    NAMES = ("Made-up grant one", "Made-up grant two", "Made-up grant three")
+
+    def pointer_grants(self):
+        """The fixture pointer clone's grants file: three grants with long bodies, and bold text outside that section."""
+        path = os.path.join(self.root, "pointer", ".claude", "CLAUDE.md")
+        rows = "".join("- **%s** (owner, 2026-01-02; typed: \"yes\"). A session may do this act. %s\n" % (name, "Long body. " * 30)
+                       for name in self.NAMES)
+        self.put(path, "# This repo\n\n- **Not a grant above** text.\n\n## Standing grants\n\n%s\n## Other\n\n- **Not a grant below**.\n" % rows)
+        return path
+
+    def repo_at(self, slug):
+        """The primary checkout's origin reads as github.com/<slug>; git reaches a local bare repo through insteadOf."""
+        if vcs(self.primary, "remote").stdout.split():
+            vcs(self.primary, "remote", "remove", "origin")
+        bare = os.path.join(self.root, *slug.split("/"))
+        if not os.path.isdir(bare):
+            os.makedirs(bare)
+            vcs(bare, "init", "-q", "--bare", "-b", "main", ".")
+        vcs(self.primary, "config", "url.%s.insteadOf" % bare.replace("\\", "/"), "https://github.com/%s" % slug)
+        vcs(self.primary, "remote", "add", "origin", "https://github.com/%s" % slug)
+
+    def make_in_shape(self):
+        self.put(os.path.join(self.primary, ".claude", "layout-extras.json"), '{"kinds": {}, "rolled-out": true}\n')
+        self.put(os.path.join(self.primary, ".github", "stamp.json"),
+                 '{"merge": {"requiredChecks": ["all-jobs-passed"], "readyChecks": ["Unit tests"]}}\n')
+        self.put(os.path.join(self.primary, ".github", "workflows", "ci.yml"),
+                 "jobs:\n  checks:\n    steps:\n      - name: Unit tests\n        run: true\n")
+        vcs(self.primary, "add", "-f", ".claude/layout-extras.json", ".github")
+        vcs(self.primary, "commit", "-q", "-m", "setup")
+
+    def lag_lines(self, **run):
+        lines = self.run_hook(**run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return [line for line in lines if line.startswith(self.LAG)]
+
+    def grant_lines(self, **run):
+        return [line for line in self.run_hook(**run) if self.GRANTS in line]
+
+    def test_a_lagging_child_gets_one_line_and_an_in_shape_or_foreign_repo_none(self):
+        self.listed_clone()
+        self.repo_at(self.CHILD)
+        lines = self.lag_lines()
+        self.assertEqual(len(lines), 1, "no single child repo line in a child with no stamp and no layout mark: %r" % lines)
+        found = re.match(r"child repo: (\d+) setup item\(s\) missing: (.+); details: python3 (\S+)/lint/compliance_probes\.py lag \.$",
+                         lines[0])
+        self.assertTrue(found, "the line is not the stated form: %r" % lines[0])
+        self.assertEqual(found.group(1), "2", "want the two items, layout mark and stamp: %r" % lines[0])
+        self.assertIn("stamp", found.group(2), lines[0])
+        self.assertTrue(os.path.isfile(os.path.join(native_path(found.group(3)), "lint", "compliance_probes.py")),
+                        "the details command names no script: %r" % lines[0])
+        with self.subTest("another owner's repo"):
+            self.repo_at(self.STRANGER)
+            self.assertEqual(self.lag_lines(), [])
+        with self.subTest("claude-settings itself"):
+            self.repo_at(children.SELF)
+            self.assertEqual(self.lag_lines(), [])
+        with self.subTest("a child in shape"):
+            self.make_in_shape()
+            self.repo_at(self.CHILD)
+            self.assertEqual(self.lag_lines(), [])
+        with self.subTest("a stamp that cannot be read"):
+            with open(os.path.join(self.primary, ".github", "stamp.json"), "wb") as handle:
+                handle.write(b"\xff\xfe{}")
+            lines = self.lag_lines()
+            self.assertEqual(len(lines), 1, "an unread child is silent: %r" % lines)
+            self.assertIn("unknown", lines[0])
+
+    def test_a_child_repo_and_a_folder_with_no_checkout_name_the_grants(self):
+        self.listed_clone()
+        path = self.pointer_grants()
+        outside = self.outside_a_git_tree()
+        self.repo_at(self.CHILD)
+        for case, run in (("a repo of the owner", {}), ("no checkout", {"session_cwd": outside})):
+            with self.subTest(case):
+                lines = self.grant_lines(**run)
+                self.assertEqual(len(lines), 1, "no single grants line: %r" % lines)
+                self.assertIn(path.replace("\\", "/"), lines[0].replace("\\", "/"), "the file is not named by its absolute path")
+                for name in self.NAMES:
+                    self.assertIn(name, lines[0])
+                for other in ("Not a grant", "Long body"):
+                    self.assertNotIn(other, lines[0])
+                self.assertLess(len(lines[0]), 400, lines[0])
+        with self.subTest("the names are read live"):
+            self.put(path, "## Standing grants\n\n- **A new grant** (owner). Text.\n")
+            self.assertIn("A new grant", " ".join(self.grant_lines()))
+        with self.subTest("another owner's repo"):
+            self.repo_at(self.STRANGER)
+            self.assertEqual(self.grant_lines(), [])
+        with self.subTest("claude-settings itself"):
+            self.repo_at(children.SELF)
+            self.assertEqual(self.grant_lines(), [])
+
+    def test_a_grants_file_that_cannot_be_read_is_said(self):
+        self.listed_clone()
+        path = self.pointer_grants()
+        os.remove(path)
+        self.repo_at(self.CHILD)
+        lines = self.grant_lines()
+        self.assertEqual(len(lines), 1, "a pointer checkout whose grants file cannot be read says nothing: %r" % lines)
+        self.assertLess(len(lines[0]), 400, lines[0])
+        with self.subTest("no pointer checkout"):
+            os.remove(os.path.join(self.config, "CLAUDE.md"))
+            self.hook = HOOK
+            self.assertEqual(self.grant_lines(), [])
+
+
 class SessionStartMergeRoleTests(unittest.TestCase):
     """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
     runner or a coordinator proves it with its hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).

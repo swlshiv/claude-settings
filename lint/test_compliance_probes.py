@@ -2894,6 +2894,133 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
                 self.assertTrue(line.startswith("  edited-tests: %s - " % want), line)
 
 
+LAG_PIN = "0123456789abcdef0123456789abcdef01234567"
+LAG_RAW = "https://raw.githubusercontent.com/swlshiv/claude-settings/%s/lint/ste_lint.py" % LAG_PIN
+LAG_STEPS = "jobs:\n  checks:\n    steps:\n      - name: Unit tests\n        run: python3 -m unittest\n"
+
+
+class ChildLag(unittest.TestCase):
+    """`lag <child>`: the setup a child repo lacks (roadmap step c-lag), one indented line per item. Each case starts from a child
+    that is in shape and changes one thing, so the one item line is that thing's. The child list read is the real docs/children.txt."""
+
+    LISTED = "swlshiv/banchi"
+    WORKFLOW = ".github/workflows/ci.yml"
+    CONFIG = ".github/stamp.json"
+
+    def child(self, slug=LISTED, extras=None, merge=None, stamp=None, workflow=LAG_STEPS, files=(), test_file=True):
+        repo = Repo(self).git("remote", "add", "origin", "https://github.com/%s.git" % slug)
+        if extras is not False:
+            repo.write(EXTRAS, extras if isinstance(extras, str) else
+                       json.dumps(dict({"kinds": {}, "rolled-out": True}, **(extras or {}))))
+        if stamp is not False:
+            merge = dict({"requiredChecks": ["all-jobs-passed"], "readyChecks": ["Unit tests"]}, **(merge or {}))
+            repo.write(self.CONFIG, stamp if stamp is not None else
+                       json.dumps({"merge": {k: v for k, v in merge.items() if v is not None}}))
+        repo.write(self.WORKFLOW, workflow)
+        if test_file:
+            repo.write("tests/test_a.py")
+        for rel, text in files:
+            repo.write(rel, text)
+        return repo
+
+    def clean(self, case, **child):
+        code, out = self.child(**child).run("lag")
+        self.assertEqual(code, 0, "%s: a child with no gap is not exit 0: %r" % (case, out))
+        self.assertTrue(out.startswith("lag: in shape"), "%s: a child with no gap is not `lag: in shape`: %r" % (case, out))
+
+    def one_item(self, case, *named, **child):
+        """`named`: words the one item line holds, in any letter case."""
+        code, out = self.child(**child).run("lag")
+        lines = out.splitlines()
+        self.assertEqual(code, 1, "%s: a gap is not exit 1: %r" % (case, out))
+        self.assertEqual(lines[0], "lag: out - 1 item(s)", "%s: the verdict line: %r" % (case, out))
+        items = [line for line in lines[1:] if line.startswith("  ")]
+        self.assertEqual(len(items), 1, "%s: want one item line: %r" % (case, out))
+        for word in named:
+            self.assertIn(word.lower(), items[0].lower(), "%s: the item line does not name it: %r" % (case, out))
+
+    def test_a_child_in_shape_and_claude_settings_itself(self):
+        with open(os.path.join(os.path.dirname(HERE), "docs", "children.txt"), encoding="utf-8") as handle:
+            self.assertIn(self.LISTED + " ", handle.read(), "scope: the listed child of these cases left docs/children.txt")
+        self.clean("in shape")
+        self.clean("a listed repo of the owner outside the org", slug="compassdc/q_max")
+        code, out = self.child(slug="swlshiv/claude-settings", stamp=False, extras=False).run("lag")
+        self.assertEqual((code, out.startswith("lag: n/a")), (0, True), "claude-settings itself is not `lag: n/a`: %r" % out)
+
+    def test_a_repo_missing_from_the_child_list_or_the_layout_mark(self):
+        self.one_item("not listed", "children.txt", slug="swlshiv/made-up-unlisted")
+        self.one_item("no extras file", "layout-extras.json", extras=False)
+        self.one_item("no rolled-out mark", "rolled-out", extras='{"kinds": {}}')
+        self.one_item("rolled-out is the string", "rolled-out", extras='{"kinds": {}, "rolled-out": "true"}')
+
+    def test_an_app_or_screen_repo_without_its_kind_or_duo_poses(self):
+        ios = (("ios/project.yml", "targets:\n  App:\n    platform: iOS\n"),)
+        web = (("web/index.html", "<p>Don't</p>\n"),)
+        self.one_item("iOS app, no kind", "kind", files=ios)
+        self.one_item("screen repo, no kind", "kind", files=web)
+        self.one_item("iOS devices without the Duo poses", "duo", files=ios,
+                      extras={"kind": "ios", "devices": ["iphone-regular"]})
+        self.one_item("iOS devices with one Duo pose", "duo", files=ios,
+                      extras={"kind": "ios", "devices": ["iphone-duo-folded", "iphone-regular"]})
+        self.clean("iOS kind, the default devices", files=ios, extras={"kind": "ios"})
+        self.clean("iOS kind, both Duo poses listed", files=ios,
+                   extras={"kind": "ios", "devices": ["iphone-duo-folded", "iphone-duo-unfolded"]})
+        self.clean("web kind", files=web, extras={"kind": "web"})
+
+    def test_a_merge_config_that_is_missing_or_holds_no_merge_key(self):
+        self.one_item("no stamp.json", "stamp.json", stamp=False)
+        self.one_item("no merge block", "stamp.json", "merge", stamp='{"defaultBranch": "main", "kinds": []}')
+        self.one_item("empty merge block", "stamp.json", "merge", stamp='{"merge": {}}')
+
+    def test_a_merge_that_runs_no_test(self):
+        none = {"requiredChecks": "none", "readyChecks": None}
+        self.one_item("none, tests, no list", "test", merge=none)
+        self.one_item("none, tests, both lists empty", "test", merge=dict(none, lintSuites=[]))
+        self.clean("none with readyChecks", merge={"requiredChecks": "none"})
+        self.clean("none with lintSuites", merge=dict(none, lintSuites=["Unit tests"]))
+        self.clean("none with no test file", merge=none, test_file=False)
+
+    def test_a_claude_settings_file_fetched_at_a_fixed_commit(self):
+        run = LAG_STEPS + "      - run: curl -fsSL %s -o l.py\n" % LAG_RAW
+        ref = LAG_STEPS + ("      - uses: actions/checkout@v4\n        with:\n          repository: swlshiv/claude-settings\n"
+                           "          ref: %s\n" % LAG_PIN)
+        env = LAG_STEPS + "env:\n  CLAUDE_SETTINGS_REF: \"%s\"\n" % LAG_PIN
+        for case, workflow in (("URL", run), ("ref:", ref), ("env value", env)):
+            self.one_item(case, "ci.yml", workflow=workflow)
+        self.one_item("a script path with a space", "get lint.sh",
+                      files=(("tools/get lint.sh", "curl -fsSL %s -o l.py\n" % LAG_RAW),))
+        self.clean("a uses: pin is the ci group's", workflow=LAG_STEPS +
+                   "      - uses: swlshiv/claude-settings/actions/code-check@%s\n" % LAG_PIN)
+        self.clean("a commented-out fetch", workflow=LAG_STEPS + "      # was: curl %s\n" % LAG_RAW)
+        self.clean("the stable branch", workflow=LAG_STEPS + "      - run: curl %s\n" % LAG_RAW.replace(LAG_PIN, "stable"))
+        self.clean("another repo's commit", workflow=LAG_STEPS +
+                   "      - run: curl %s\n" % LAG_RAW.replace("swlshiv/claude-settings", "someone/else"))
+
+    def test_a_pin_with_its_reason_is_listed_as_pinned_on_purpose(self):
+        workflow = LAG_STEPS + "      - run: curl %s  # pinned: a later copy breaks the release build\n" % LAG_RAW
+        _, out = self.child(workflow=workflow).run("lag")
+        items = [line for line in out.splitlines() if "pinned on purpose" in line]
+        self.assertEqual(len(items), 1, "a pin whose own comment says why is not listed as pinned on purpose: %r" % out)
+        self.assertIn("ci.yml", items[0], out)
+
+    def test_a_ready_check_that_no_workflow_holds(self):
+        self.one_item("no such step", "Typecheck", merge={"readyChecks": ["Unit tests", "Typecheck"]})
+        self.one_item("the name only in a comment", "Typecheck", merge={"readyChecks": ["Typecheck"]},
+                      workflow=LAG_STEPS + "      # - name: Typecheck\n")
+        self.clean("a quoted name with a comment", workflow=LAG_STEPS.replace("Unit tests", '"Unit tests"  # fast'))
+        self.clean("a job:step row", merge={"readyChecks": ["records:STE lint"]},
+                   workflow=LAG_STEPS + "  records:\n    steps:\n      - name: STE lint\n        run: true\n")
+
+    def test_a_file_that_cannot_be_read_is_unknown(self):
+        for case, rel, raw in (("stamp.json not UTF-8", self.CONFIG, b"\xff\xfe{}"), ("stamp.json empty", self.CONFIG, b""),
+                               ("stamp.json not JSON", self.CONFIG, b"{"), ("extras not JSON", EXTRAS, b"{")):
+            repo = self.child()
+            with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                handle.write(raw)
+            code, out = repo.run("lag")
+            self.assertEqual((code, out.startswith("lag: unknown")), (2, True), "%s is not `lag: unknown`: %r" % (case, out))
+
+
 class Playwright(unittest.TestCase):
     WORKFLOW = ".github/workflows/ci.yml"
 
@@ -6896,10 +7023,13 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
     needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
 
     def test_a_clean_child_with_every_row_read_passes(self):
-        code, lines, calls = self.strict(self.child())
+        self.assertIn("lag", load_probes().GROUPS, "GROUPS holds no `lag` group")
+        # A lagging child: strict does not count the lag group yet, so its miss is neither run nor printed.
+        code, lines, calls = self.strict(self.child(), lag=("lag: out - 1 item(s)\n  no stamp.json\n", 1))
         self.assertEqual((code, len(lines)), (0, 1), "want the pass line alone, exit 0: %r" % lines)
         self.assertTrue(lines[-1].startswith(self.PASS), lines)
-        self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard"}, "every group runs, and scorecard never")
+        self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard", "lag"},
+                         "every group runs, and scorecard and lag never")
 
     def test_each_grade_that_passes_prints_no_line(self):
         code, lines, _ = self.strict(
