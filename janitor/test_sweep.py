@@ -13018,6 +13018,10 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         write(os.path.join(staged, "s.txt"), "clean on disk\n")
         kept["staged"] = staged, "dirty: a github-token shape in file s.txt"
 
+        lone = self.conflicted("lone", **sides)  # unmerged paths, and no open merge to give them back
+        os.remove(os.path.join(self.vcs(lone, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
+        kept["lone"] = lone, "dirty: the index holds an unmerged path"
+
         sub = self.conflicted("sub", **sides)
         shas = (self.head(ctl), self.head(sub), self.head(self.repo))
         entries = "".join("160000 %s %d\tsub\n" % (sha, stage) for stage, sha in enumerate(shas, 1))
@@ -13067,9 +13071,10 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.change(tree, {target: text})
             self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
 
-        def rival():
+        def rival(*texts):
             self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
-            self.change(self.repo, {target: "rival\n"})
+            for text in texts or ("rival\n",):
+                self.change(self.repo, {target: text})
             self.vcs(self.repo, "checkout", "-q", "main")
 
         if operation == "rebase":
@@ -13087,6 +13092,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             stops("revert", "--no-edit", "HEAD~1")
             self.vcs(tree, "checkout", "HEAD", "--", target)
             marks = ("REVERT_HEAD",)
+        elif operation == "series":  # two picks, the first one's conflict undone: only `sequencer` is left
+            commits("ours\n")
+            rival("one\n", "two\n")
+            stops("cherry-pick", "rival-" + name + "~1", "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
+            marks = ("sequencer",)
         elif operation == "am":
             commits("ours\n")
             rival()
@@ -13114,7 +13126,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         rows = (("rebase", "a rebase is in progress"), ("rebase-autostash", "a rebase is in progress"),
                 ("cherry-pick", "a cherry-pick is in progress"), ("revert", "a revert is in progress"),
                 ("am", "an am is in progress"), ("bisect", "a bisect is in progress"),
-                ("merge-autostash", "a merge autostash is held"))
+                ("merge-autostash", "a merge autostash is held"),
+                ("series", "a cherry-pick or revert series is in progress"))
         kept = []
         for operation, reason in rows:
             for state in ("clean", "dirty"):
