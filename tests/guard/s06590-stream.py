@@ -1112,6 +1112,41 @@ sh("waiter: a loop under a comment holding an apostrophe, MEASURED wrongly allow
    "# the merge driver's shape\nwhile true; do sleep 5; done", "deny", "waiter")
 sh("waiter: a `#` inside a word is not a comment, so the loop after it still denies",
    "echo fix#3; while true; do sleep 5; done", "deny", "waiter")
+# A pause counts as looped only inside a loop: from `do`, or from the `while` or `until` of its test, to `done`.
+# A pause before a loop or after it is one short pause.
+for _label, _command in (
+        ("a short pause ahead of a for loop", "sleep 8; git fetch -q origin; for b in a b; do git log -1 $b; done; tail -3 f"),
+        ("a short pause after a for loop", "for f in a b; do cat $f; done; sleep 5; ls"),
+        ("a short pause ahead of a while loop", "sleep 5; while read -r l; do echo $l; done < f"),
+):
+    sh("waiter: %s is allowed" % _label, _command, "allow", cwd=NOGIT)
+# Each form below still pauses inside a loop, or cannot be told apart from one, so it stays refused. An inner
+# loop's `done` does not close the outer loop, and a function a loop calls may hold the pause.
+for _label, _command in (
+        ("an inner for right after do", "for i in 1 2; do for j in 1; do ls; done; sleep 1; done"),
+        ("an inner for in a subshell", "while true; do (for j in 1; do ls; done); sleep 5; done"),
+        ("an inner for in a substitution", "while true; do echo $(for j in 1; do ls; done); sleep 5; done"),
+        ("an inner for in an assigned substitution", "while true; do x=$(for j in 1; do ls; done); sleep 5; done"),
+        ("an inner for in a case arm", "while true; do case x in x) for j in 1; do ls; done;; esac; sleep 5; done"),
+        ("a timed loop", "time for i in 1 2; do ls; sleep 5; done"),
+        ("a negated loop", "! while true; do ls; sleep 5; done"),
+        ("a pause that is the whole while test", "while sleep 5; do ls; done"),
+        ("a pause late in an until test", "until ls; sleep 5; do ls; done"),
+        ("a loop split over lines", "while true\ndo\n  sleep 5\ndone"),
+        ("a pause in a function that a while loop calls", "f(){ ls; sleep 10; }; while ! f; do :; done"),
+        ("a pause in a function that a for loop calls", "f() { sleep 10; ls; }; for i in $(seq 50); do f; done"),
+        ("a pause in a function keyword form that a loop calls",
+         "function f { ls; sleep 10; }; while ! f; do :; done"),
+        ("two short pauses after a loop", "for f in a; do cat $f; done; sleep 5; sleep 5"),
+):
+    sh("waiter: %s stays refused" % _label, _command, "deny", "waiter", cwd=NOGIT)
+sh("waiter: a PowerShell pause after a foreach loop stays refused",
+   "foreach ($f in $a) { $f }; Start-Sleep -Seconds 5", "deny", "waiter", tool="PowerShell", cwd=NOGIT)
+# The refusal names a way out for a short pause, and for the session's own background command.
+add("waiter: the refusal tells a short pause to use one `sleep` under 25 s, a literal time or a --timeout", "deny",
+    "waiter", cwd=NOGIT, carries=("`sleep", "literal time", "--timeout` under 25"), command="sleep 30")
+add("waiter: the refusal tells the main session to end the turn for its own background command", "deny",
+    "waiter", cwd=NOGIT, carries=("end the turn",), command="sleep 30")
 
 
 # ------------------------------------------------------------------ ci-wait: no gh run watch at all
@@ -1125,7 +1160,7 @@ sh("waiter: a `#` inside a word is not a comment, so the loop after it still den
 # Rule name: waiter. Case names start "ci-wait:", so MUTATE_ONLY=ci-wait picks them out.
 # The read-only allow cases and the data cases pin that no read and no text that only names the
 # command is refused.
-# A refusal's reason may name no pause (`sleep` is in FORBIDDEN_IN_A_REASON) and no settings file.
+# A refusal's reason may name no settings file. A waiter reason may name one short pause (names_the_target).
 CI_WAIT_REMEDY = "CI-wake"  # the remedy names the CI-wake notice
 # The remedy never names the refused call, its flag, or bin/merge: the ruling says Claude's own wait
 # ends in a merge, so the remedy points at the CI-wake notice only.

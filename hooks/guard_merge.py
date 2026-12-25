@@ -527,7 +527,7 @@ def _gh_only_reads(segment: str) -> bool:
     if git:
         return git[0] in READ_ONLY_GIT_WORDS + ("add",) and not any(arg.startswith("--output") for arg in git[1])
     index = resolve_command(tokens) if tokens else None
-    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS + ("wc",)
+    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS
 
 
 def _gh_call_file(name: str, what: str, folder, call):
@@ -2355,10 +2355,12 @@ def _replaying(top):
 def _readable_commit_message(args, bodies, read_file=None):
     """The message of a `git commit` call that the guard can read, else None: an unreadable one (`_commit_message`), an
     `--amend` with no `-m`, and an `-m` with a `$` or a backtick but no heredoc body (a substitution it cannot read).
-    The text of a message file holds no substitution, so those two marks leave it readable."""
+    The text of a message file holds no substitution, so there only the `-m` and `--trailer` values typed beside it are
+    read for those two marks."""
     readable, message = _commit_message(args, bodies, read_file)
     from_file = readable and read_file is not None and not _commit_message(args, bodies)[0]
-    if not readable or message is None or (not bodies and not from_file and set(message) & set("$`")):
+    typed = _commit_message(args, bodies, lambda path: "")[1] if from_file else message
+    if not readable or message is None or (not bodies and set(typed or "") & set("$`")):
         return None
     return message
 

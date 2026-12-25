@@ -1,0 +1,1 @@
+- splitter-drops-mid-word-hash: `split_segments` in hooks/guard_core.py reads a `#` after an escaped space or `;` as a comment, though bash reads it as part of a word, so a command after it is in no segment; the audit hold's read check judges the raw text first, and other rules that read segments were not traced (2026-12-25). Seen: 2026-12-25 x1

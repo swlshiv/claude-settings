@@ -2645,7 +2645,7 @@ class MainRunVerdict(tm.Env):
         _rc, text, _word, line = self.judged(self.NO_VERDICT, self.NEW_SHA, runs, jobs, **reads)
         self.assert_first_holder(line, text)
 
-    def test_a_merge_with_no_push_run_reads_the_first_red_of_its_covering_run_and_says_it_covers_several_merges(self):
+    def test_a_merge_with_no_push_run_reads_the_first_red_of_its_covering_run_and_names_it_as_the_first_push_run_that_holds_it(self):
         runs, jobs, reads = self.shared_push("failure", [main_job("scope", "success"), self.red_job("checks", 9102)])
         _rc, text, _word, line = self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG}, **reads)
         self.assertIn("test_new", line, "the line names no failing test of the covering run:\n" + text)
