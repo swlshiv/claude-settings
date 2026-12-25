@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5bfde0007b1d708864c995b2d15174c82bec6b0a
+Built from commit aabb3adb95e3f223f84276029b20791012a585df
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -687,6 +687,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `layout-legacy-repos` | The layout's `legacy-repos` map lets two named repos keep their `todo` kind in a place of their own: q_max at `specs/todo.md`, home at `records`. | [`docs/debts/layout-legacy-repos.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-legacy-repos.md) |
 | `layout-writer-key-stale` | The extras key `page-writer` holds the page writer's session id, or none. | [`docs/debts/layout-writer-key-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-writer-key-stale.md) |
 | `leftover-temp-skips-untested` | No test covers the session-end skip, the deadline keep, or the exit 1 after a failed removal in the leftover temp-folder step. | [`docs/debts/leftover-temp-skips-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/leftover-temp-skips-untested.md) |
+| `limits-line-vs-ruling-check` | A lane wrote an unmet part of an owner ruling under Limits in a decision record, and did not tell the owner. | [`docs/debts/limits-line-vs-ruling-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/limits-line-vs-ruling-check.md) |
 | `linked-nm-prefix-workspace` | `npm ci -w sub`, and a plain `npm ci` run inside a workspace member, write the root's `node_modules` (npm 10). | [`docs/debts/linked-nm-prefix-workspace.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/linked-nm-prefix-workspace.md) |
 | `linked-tree-cites-old-decision` | install.sh and hooks/test_install_src.sh cite merge-reinstalls-from-main for the rule that a linked worktree is allowed only at <clone>-live, detached at main. | [`docs/debts/linked-tree-cites-old-decision.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/linked-tree-cites-old-decision.md) |
 | `lint-hang-default-unmeasured` | Lane lint gives each suite the 600 s hang default through `bin/ci-job`, and no `--lint-unknown-ok` reason lifts a hang. | [`docs/debts/lint-hang-default-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lint-hang-default-unmeasured.md) |
