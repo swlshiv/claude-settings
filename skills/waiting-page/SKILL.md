@@ -12,7 +12,7 @@ A lane writes an item only as the page writer, when it holds the triage lease. W
 question in its report, and sends it to its parent in the same turn. The page writer writes the item with `home` set to the roadmap step the answer feeds (the receiver), and reads the answer at its wake. At that wake it tells the lane that holds the step ("Read the answers"). That lane, or its next try, takes the answer from the step's note and its brief. Not built: the route from a lane to triage.
 
 Every repo's page is the same template. The page is fixed. All content lives in its database,
-through the ArtifactData tool (on a moved repo, in git: see "The writer"). Two exceptions are stored in the page itself: a design mockup (see
+through the ArtifactData tool (on a moved repo, in git: see "On a moved repo: git in place of ArtifactData"). Two exceptions are stored in the page itself: a design mockup (see
 "Add a design") and the roadmap block (see "Update the roadmap block"). Rule `questions-go-to-owner` (questions go to the owner) sends each
 question here. Decision `questions-go-to-owner` holds the rulings.
 
@@ -33,6 +33,22 @@ The rest of the page's rules live in sibling files under `reference/`. Read a fi
 | Update the roadmap block | `reference/repo-pages.md` | The roadmap block is rebuilt. |
 | Update a repo's pages | `reference/repo-pages.md` | A batch changes `page.html`. Also before a write that sets a ruling, `reply`, `replied`, `lastAnswer`, `earlier`, `lane`, `waits`, `multi` or `ranked`, and when a design is republished. |
 | Add a design | `reference/designs.md` | An option needs a mockup picture. |
+
+## On a moved repo: git in place of ArtifactData
+
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the page's data is in git: the record branch `roadmap`, folder `waiting/`. Each step in this file that names an `ArtifactData` call takes the git form below. Fetch first (`git fetch origin roadmap`), and read `origin/roadmap`, never a local copy.
+
+| The step names | A moved repo does |
+|---|---|
+| `ArtifactData get <collection>/<id>` | `git show origin/roadmap:waiting/<collection>/<id>.json`. The collections are `items`, `answers`, `receipts`, `asks`, `groups` and `meta`. |
+| `ArtifactData get meta/page` | Never. That doc is frozen on the old page. The writer is the holder of `lease/triage`. The page mark is `git show origin/roadmap:waiting/meta/page.json`. |
+| `ArtifactData list <collection>`, every doc | `git archive --format=tar -o <scratch>/waiting.tar origin/roadmap waiting`, then `tar -x -f <scratch>/waiting.tar -C <scratch>`. The docs are at `<scratch>/waiting/<collection>/<id>.json`. Git has no page size cap, so there is no `query.limit` and no `next_cursor`. |
+| `ArtifactData set`, `update`, `str_replace`, `delete` or `batch` | Write one file, `{"writes": [...]}`, in the batch shape `store_write.py` reads (`op`, `collection`, `doc_id`, and `data` or `file_path`; an update of a field, or `{"__delete__": true}`, as the rules above say). Then run `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --writes <file>` in a checkout whose origin holds the branch and the `lease/triage` lease. One call is one commit and one push. An ask takes an `update` of the fields a session writes (`ASK_SESSION_FIELDS`). `store_write.py` refuses a `set` or a `delete` of an ask. |
+| Version flags (`--item-version`, `--answer-version`, `--receipt-version`), `if_version` and the `unpinned:` line | None. The `--tip` you read pins the whole batch. A branch that moved since your read is refused (`tip`). |
+| `ArtifactData get` with `out_dir`, the fetch for `page_grant.py` | Only for a late answer still on the old page. An answer saved on the hosted page comes as mail: see "On a moved repo" under "Read the answers". |
+| `ArtifactData update meta/page` with only `woke` | None on a moved repo: see "Read the answers". |
+| `export_page.py --check` after cards are written | Skip it. The page reads the store, so there is no page copy to check. |
+| The lists that `stale_pages.py --items`, `--answers`, `--unread` and `--parked` read | One check: `ROADMAP_STEPS_FOLDER=<roadmap checkout>/roadmap/data/steps python3 ~/.claude/skills/waiting-page/stale_pages.py --store <scratch>/waiting`. It prints the wait, kept-answer, found-false, home-not-step, answer, lane-missing and parked lines, then the next item number. Exit 2 means unknown, exit 1 a line to act on, exit 0 clean. |
 
 ## Find the page
 
@@ -290,7 +306,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`):
 
 - The writer is the holder of `lease/triage` (`lease show triage`). Never read `ArtifactData get meta/page`: that doc is frozen there.
-- Each write this file shows as an `ArtifactData` call is a `store_write.py` batch instead: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --writes <file>`. Run it in a checkout whose origin holds the branch and the lease. The code takes the record branch only when it is named `roadmap`.
+- Each write this file shows as an `ArtifactData` call is a `store_write.py` batch instead: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --writes <file>`. Run it in a checkout whose origin holds the branch and the lease. The code takes the record branch only when it is named `roadmap`. The table in "On a moved repo: git in place of ArtifactData" gives the other forms.
 
 ## Chat first
 
@@ -554,7 +570,7 @@ before the item closes. End of a wait: when the
    home). Steps 1 and 2 are then one write, never two: fetch `items/<id>` and `answers/<id>` (and `receipts/<id>`, if it exists) with `ArtifactData get` and `out_dir`, then run
    `python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>] [--done] [--delivered-to <addr> --msg <message id>]`
    and pass its `writes` to one `ArtifactData batch`. The helper refuses an answer whose `at` is before the item's `lastAnswer.at`: a later answer holds the item, so write nothing from the older one. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
-   Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch.
+   Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch. On a moved repo there is no version to pass: the `--tip` you read pins the batch (see "On a moved repo: git in place of ArtifactData").
    An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text. When `--unread` printed a `notify-step-lane` line for the item, message that line's address instead: the step's lane wins over the item's.
    A closed item with no receipt reads "Filing pending" on the page, so never close with a plain `update`. The writer never closes a follow-up (an answer with `followup: true`, a task with a note, or a comment-only mark, with a note that is not the legacy note and not `act: "park"` or `"close"`): the helper refuses `--close-batch` for it, with or without `--reply`. Answer it with `--reply-batch` (step 4): the item returns waiting with the pick kept and a one-line reply. Only the owner's That answers it (`act: "close"`) or a park closes it, with no reply needed. The exceptions are a decision's pick with a note and no follow-up, no comment-only mark and no owner message left uncovered: a plain "None of these" closes with `--reply`, as the busy-lane rule says (owner, 2026-11-01 17:44 CST, decision `rework-leaves-page`), and so does a pick saved before the follow-up mark (decision `answered-returns-waiting`: it keeps its old reading, a pick with a note asks nothing). The helper refuses either without a reply. An item a chat answer already closed is never refused: the close only writes its receipt and deletes the answer. An answer whose cleared note box left an owner message in `messages` is refused too: a follow-up's message always (a reply at or after it does not close it), any other answer's until the item's reply is at or after that message; a `--reply` on the close covers neither, so answer it with `--reply-batch`. A `none` answer with a clear
    direction becomes a roadmap step, sent to triage, if the repo has a roadmap (its record branch exists:

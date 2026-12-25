@@ -38,11 +38,14 @@ Open items: <items collection URL> or none
 Never copy item ids here: a copy goes stale. The successor rewrites `owner` on each open item in
 that collection to itself.>
 
+On a moved repo, the Open items line names the store's folder in place of a URL: `origin/roadmap`, folder `waiting/items`. Each open item is one `waiting/items/<id>.json` there (skill waiting-page, "On a moved repo: git in place of ArtifactData").
+
 Watch: <page URL>
 
 <One `Watch:` line for each page this role owns. The successor runs `ArtifactComments` action `watch`
 on each URL first, before any other act. `Watch: none` is allowed only with `Open items: none`.
-`scripts/check_handoff.py` checks both lines.>
+`scripts/check_handoff.py` checks both lines. On a moved repo there is no page to watch: write `Watch: none`, and the
+Open items line names the store folder. `check_handoff.py` accepts neither form yet, so its check fails there.>
 
 ## Sessions
 

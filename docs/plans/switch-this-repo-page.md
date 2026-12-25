@@ -1,6 +1,6 @@
 # Plan: switch claude-settings' waiting page to the hosted page
 
-Status: A1 and A2 are open pull requests, A3 is merged, A4 is reviewed on its lane, A5 is on lane/hosted-page-words. A6 and the switch are not built. Base: origin/main 71056e754d, written 2026-12-25 06:56 CST. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
+Status (read from GitHub 2026-12-25 11:15 CST): A1 is open pull request 5895, A2 is open pull request 5897, A3 is merged as pull request 5894 (commit 59f14c905). A4 is reviewed on its lane, A5 is on lane/hosted-page-words. A6 and the switch are not built. Base: origin/main 71056e754d, written 2026-12-25 06:56 CST. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
 
 Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
 
@@ -45,7 +45,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - Send waits until the mark is read, so a failed read never writes to the old store. An unmarked repo sends again once the read works.
   - An option he picked and never sent shows as "Not sent:" with its name.
 - After the merge, triage republishes the old page by its normal routine.
-- Done state: open pull request 5895.
+- Done state: open pull request 5895 (read 2026-12-25 11:15 CST).
 
 ### A2, store writer takes over
 
@@ -57,7 +57,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - An export deletes each answer that git holds for an open item the page no longer lists. An answer the page still lists stays.
   - `--status <file>` commits `waiting/status.json`, alone or with writes. It makes no commit when only `builtAt` changed.
   - `export_check` skips a repo whose origin mark is true. With the mark false, it still blocks.
-- Done state: open pull request 5897.
+- Done state: open pull request 5897 (read 2026-12-25 11:15 CST).
 
 ### A3, old answers stay honest
 
@@ -69,7 +69,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - An answer git never held: counted, judged against git's item.
 - Cost: one fetch and at most 8 git starts, marked repos only. An unmarked repo pays at most one git start and no fetch.
 - Known gap: the mark is read from the last fetched record branch. A checkout that has not fetched since the switch reads as not switched. Triage pushes the switch itself, so its own checkout knows.
-- Done state: merged as commit 59f14c905.
+- Done state: merged as pull request 5894, commit 59f14c905 (read 2026-12-25 11:15 CST).
 
 ### A4, deploy settings
 
@@ -84,8 +84,8 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 - Files: `skills/waiting-page/SKILL.md`, `skills/waiting-page/reference/routing-and-sessions.md`, `skills/waiting-page/reference/republish.md`, `skills/waiting-page/reference/repo-pages.md`, `skills/waiting-page/reference/copies-and-accounts.md`, `skills/waiting-page/reference/designs.md`, `skills/project-ops/templates/brief-triage.md`, `skills/roadmap/SKILL.md`, `docs/decisions/page-moves-off-claude-artifacts.md`.
 - Keep both paths, hosted and artifact. Four other repos still use the artifact path.
 - Changes:
-  - A writer writes no `woke` on a hosted repo (`SKILL.md`, the `woke` rule, line 418).
-  - A hosted repo's writer address comes from the triage lease, not `ArtifactData get meta/page`. That read beats the lease (`SKILL.md` lines 277 to 278; `lint/report_guard.py` lines 3043 to 3045).
+  - A writer writes no `woke` on a hosted repo (`SKILL.md`, the sentence "On a moved repo the writer writes no `woke`" in "Read the answers").
+  - A hosted repo's writer address comes from the triage lease, not `ArtifactData get meta/page`. That read beats the lease (`SKILL.md`, the bullet "The writer is the holder of `lease/triage`" under "The writer"; `lint/report_guard.py` lines 3043 to 3045).
   - Triage's routine runs `roadmap build --status-json` to a scratch path, then `store_write.py --status` commits it.
 - Facts for the builder, from the planner's read: `stale_pages.py --close-batch` already prints the `{"writes": [...]}` shape that `store_write.py` reads. `--unread` wants four list files, not the store folder. The hosted path uses the lines `store_write.py` prints.
 - Red first: no test is named in the sources. The builder names one before the edit.
@@ -101,7 +101,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 ## (b) The switch
 
-Gate: A1 to A5 are on stable.
+Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py --store` and `roadmap/build.py --items-from` (both on `lane/page-checks-read-git`, merged into this lane).
 
 ### His acts, one message and one paste
 
@@ -117,7 +117,7 @@ Gate: A1 to A5 are on stable.
 
 ### Triage, one sitting, in this order
 
-7. Route every unread answer. Start the doorbell with `--also repo/swlshiv-claude-settings`.
+7. Route every unread answer. Start the doorbell with `--also repo/swlshiv-claude-settings`. Then clear the old backlog, so that a new line after the switch shows at once: run `stale_pages.py --store <scratch>/waiting` on a fresh archive of `origin/roadmap` (the moved-repo table in `skills/waiting-page/SKILL.md`), and clear each line it lists. A `kept-answer` line prints its remedy. `answer-unread`, `answer-needs-reply` and `park-answer-old` print none, so follow the section that names the act: "Read the answers" and "Route and close", the park branch. Read each answer before any delete: no answer of his is deleted unread. Counts on 2026-12-25: the old modes printed 81 kept-answer, 49 answer-unread, 10 answer-needs-reply and 6 park-answer-old lines (146 in all). A `--store` run on `origin/roadmap` on the same day printed 0, 19, 3 and 6. The two reads differ, so count on the day.
 8. `ArtifactData update meta/page {hosted: true}` on the old page. Old Send off. From here, neither page sends until step 10.
 9. Wait 10 seconds. Add a throwaway worktree at the record branch's tip. List all six collections, read the page file, and run `export_page.py --from-session` there. It commits in that worktree and does not push. Triage's own worktree never holds this commit before the push.
 10. Check the local commit both ways:

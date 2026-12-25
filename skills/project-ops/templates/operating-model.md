@@ -155,6 +155,8 @@ parent, or miss a message while busy.
      ask, then updates `owner` to itself, pinned with `if_version`. Only the incoming writer writes
      `writer`, since the outgoing one is archived at step 4.
 
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), there is no page to watch. Steps 1 and 5 skip the watch and the comment read. The successor reads the store since the time in the hand-off file: `waiting/answers` and `waiting/asks` on `origin/roadmap`, read as the table in skill waiting-page, "On a moved repo: git in place of ArtifactData" says. It also reads its mail with `mail read --addr repo/<owner>-<repo>`. It rewrites `owner` on each inherited open item, and on each ask with no `reply` whose `owner` is the old writer, in one `store_write.py` batch at the `--tip` it read. The writer is the holder of `lease/triage`: the successor takes that lease at its start, and sets no `writer` in `meta/page`. Where the repo has a `page-writer` key, it updates that key in a PR, as above.
+
 ## Autopilot
 
 - Never wait on the owner. A step that needs the owner's answer gets a note line
