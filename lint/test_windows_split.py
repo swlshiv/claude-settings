@@ -70,7 +70,7 @@ LINT_FAMILY = lint_family(MERGE_CONFIG)  # the checks.yml jobs of the lint famil
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
 SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 8, "checks-guard": 4, "checks-install-checkout": 4, "shell-macos": 2,
-                "checks-merge-git": 2, "checks-windows-sweep": 2}
+                "checks-merge-git": 2, "checks-windows-sweep": 3}
 
 # The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
 CAP_75_JOBS = (
@@ -94,8 +94,9 @@ WINDOWS_MERGE_JOBS = family("checks-windows-merge")
 # They are no shards: an id that ends in a number would read as one (shard_base).
 WINDOWS_MERGE_PARTS = ("checks-windows-merge-state", "checks-windows-merge-reads")
 WINDOWS_GUARD_JOBS = family("checks-windows-guard")
-WINDOWS_SWEEP_SHARDS = family("checks-windows-sweep")  # the janitor fixture suite (SWEEP_SHARD); the mutation test has a job of its own
-WINDOWS_SWEEP_MUTATION_JOB = "checks-windows-sweep-mutation"
+WINDOWS_SWEEP_SHARDS = family("checks-windows-sweep")  # the janitor fixture suite (SWEEP_SHARD); the mutation test has jobs of its own
+# The two halves of the Windows sweep mutation test (MUTATE_SHARD). A letter, since an id that ends in a number reads as a shard (shard_base).
+WINDOWS_SWEEP_MUTATION_JOBS = ("checks-windows-sweep-mutation", "checks-windows-sweep-mutation-b")
 LINUX_GUARD_JOBS = family("checks-guard")
 INSTALL_JOBS = family("checks-install-checkout")
 # The install suite's second family: the two macOS shell jobs (shell-macos, shell-macos-2), one shard each (SHARD_COUNTS). Neither is on
@@ -320,7 +321,6 @@ LINUX_SUITES = {
     "python3 skills/roadmap/test_build.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_shared_resources.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_ios_mockup.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 lint/test_compliance_probes.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_check_glossary.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_retired_names.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_widening_copies.py": (SCOPE_DOC_DECISIONS_RULES_SKILLS, None),
@@ -464,7 +464,7 @@ def rest_flag(job, cmd):
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
 WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS, *WINDOWS_MERGE_PARTS,
-                         *WINDOWS_SWEEP_SHARDS, WINDOWS_SWEEP_MUTATION_JOB, *WINDOWS_REST_JOBS)
+                         *WINDOWS_SWEEP_SHARDS, *WINDOWS_SWEEP_MUTATION_JOBS, *WINDOWS_REST_JOBS)
 # The guard mutation test's Linux shard jobs, in shard order: shard i of 8 runs in job i with MUTATE_SHARD=i/8 (cut F; 3 to 8 shards).
 MUTATE_JOB = "checks-mutate-guard"
 MUTATE_JOBS = [MUTATE_JOB] + [MUTATE_JOB + "-" + letter for letter in "bcdefgh"]
@@ -793,7 +793,7 @@ FLAG_OF = {GUARD_JOB: "guard", MUTATE_JOB: "guard", SHOOT_JOB: "shoot", "checks-
            **{name: "checks_guard" for name in LINUX_GUARD_JOBS[1:]}, FIXTURELESS_JOB: "checks_guard"}
 FLAG_OF.update({name: "shoot" for name in PAGE_SUITE_JOBS})
 # Each other Windows sweep job reads the flag that checks-windows-sweep reads.
-FLAG_OF.update({name: "checks_windows_sweep" for name in (*WINDOWS_SWEEP_SHARDS[1:], WINDOWS_SWEEP_MUTATION_JOB)})
+FLAG_OF.update({name: "checks_windows_sweep" for name in (*WINDOWS_SWEEP_SHARDS[1:], *WINDOWS_SWEEP_MUTATION_JOBS)})
 FLAG_OF.update({name: "guard" for name in MUTATE_JOBS})
 # The lint jobs run on every PR with no scope condition: the Linux jobs, read from their one home CHECKS_SUITE_JOBS.
 LINT_JOBS = CHECKS_SUITE_JOBS
@@ -870,7 +870,10 @@ def placement_problems(text):
         problems.append(f"{SLICE!r} runs {len(homes)} times on windows-latest: {homes}, want 1 in checks-windows-merge")
     for cmd in REQUIRED:
         homes = [(n, st) for n, j in wj.items() for st in j["steps"] if key(st) == cmd]
-        if len(homes) > 1:
+        if len(homes) > 1 and cmd == WINDOWS_MUTATE_CMD:  # its two halves, held by sweep_mutation_problems
+            if sweep_mutation_problems(text):
+                problems.append(f"{cmd!r} runs {len(homes)} times on windows-latest: {[n for n, _ in homes]}, and they are not its two halves")
+        elif len(homes) > 1:
             problems += placed_shard_problems(text, [cmd]) if cmd in PLACED_SHARDS else shard_problems(cmd, homes)
         elif len(homes) != 1 or any(isinstance(st.get("env"), dict) and SHARD_VAR.get(n) in st["env"]
                                     for n, st in homes):
@@ -1372,7 +1375,7 @@ DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request
 SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS + WINDOWS_MERGE_PARTS}, **WINDOWS_REST_FLAGS}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
-SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", *WINDOWS_SWEEP_SHARDS, WINDOWS_SWEEP_MUTATION_JOB)
+SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", *WINDOWS_SWEEP_SHARDS, *WINDOWS_SWEEP_MUTATION_JOBS)
 
 
 def starts_on_merge_group(job):
@@ -1773,7 +1776,9 @@ INSTALL_LOG_VAR = "VERDICT_LOG"
 # with the suite's own `if:` and env: its variable's i/n value and nothing else.
 SILENT_UNDO_CMD = "python3 lint/test_check_silent_undo.py"
 SILENT_UNDO_SHARD_VAR = "SILENT_UNDO_SHARD"
-IN_JOB_SHARDS = ((SILENT_UNDO_CMD, SILENT_UNDO_SHARD_VAR, 4, "checks"),)
+COMPLIANCE_CMD = "python3 lint/test_compliance_probes.py"
+COMPLIANCE_SHARD_VAR = "COMPLIANCE_SHARD"
+IN_JOB_SHARDS = ((SILENT_UNDO_CMD, SILENT_UNDO_SHARD_VAR, 4, "checks"), (COMPLIANCE_CMD, COMPLIANCE_SHARD_VAR, 4, "checks-14"))
 
 
 def in_job_shard_problems(text, cmd, var, n, job):
@@ -1821,7 +1826,7 @@ def install_shard_problems(text):
 
 def linux_split_problems(text):
     """Each LINUX_SUITES command runs in exactly one LINUX_SPLIT job, with the `if:` and `shell:` pinned for it. The install suite
-    and the silent-undo suite are no LINUX_SUITES rows: their shards are install_shard_problems' (IN_JOB_SHARDS for the second)."""
+    and the IN_JOB_SHARDS suites are no LINUX_SUITES rows: their shards are install_shard_problems'."""
     problems = job_env_problems(text, LINUX_SPLIT)
     for cmd, (want_if, want_shell) in LINUX_SUITES.items():
         homes = split_homes(text, LINUX_SPLIT, cmd)
@@ -2751,7 +2756,7 @@ class LintToolSplit(unittest.TestCase):
         ("checks-3", "Widening copies suite", "checks-11", "Checks step scope suite"),
         ("checks-4", "Stop-hook guard fixture suite (shard 1 of 2)", "checks-12", "Stop-hook guard fixture suite (shard 2 of 2)"),
         ("checks-8", "Scope detector fixture suite", "checks-13", "Touched-test selector fixture suite"),
-        ("checks-5", "Job runner fixture suite (bin/ci-job)", "checks-14", "Compliance probes fixture suite"),
+        ("checks-5", "Job runner fixture suite (bin/ci-job)", "checks-14", "Compliance probes fixture suite (shard 1 of 4)"),
     )
     # New jobs that took their old job's only comment lint: they keep the comment-delta clause, and the old job has none.
     DELTA_MOVES = ("checks-11",)
@@ -3716,6 +3721,38 @@ def runs_with_values(job, st, event, values, draft=False, action=None):
     return expr is None or eval_with(expr, event, values, draft=draft, action=action)
 
 
+MAC_MUTATE_CMD = "python3 janitor/mutate_sweep.py"
+WINDOWS_MUTATE_CMD = "python janitor/mutate_sweep.py"
+SWEEP_MUTATE_VAR = "MUTATE_SHARD"
+
+
+def sweep_mutation_problems(text):
+    """No sliced run of the sweep mutation test passes as the whole. Windows: the command runs in the WINDOWS_SWEEP_MUTATION_JOBS and
+    in no other job, and the step envs hold MUTATE_SHARD i/n for i in 1..n, each once, and nothing else. macOS: it runs once, whole,
+    with no env (the Linux run is a LINUX_SUITES row). No job-level or workflow-level env sets a slice."""
+    problems = []
+    top = re.search(r"^env:[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)*)", text, re.M)
+    if top and SWEEP_MUTATE_VAR in top.group(1):
+        problems.append(f"the workflow-level env sets {SWEEP_MUTATE_VAR}")
+    jobs = job_names(text)
+    n = len(WINDOWS_SWEEP_MUTATION_JOBS)
+    rows = ((WINDOWS_MUTATE_CMD, WINDOWS_SWEEP_MUTATION_JOBS, [{SWEEP_MUTATE_VAR: f"{i}/{n}"} for i in range(1, n + 1)]),
+            (MAC_MUTATE_CMD, MACOS_SWEEP_JOBS, [{}]))
+    for cmd, allowed, envs in rows:
+        homes = split_homes(text, MACOS_JOBS if cmd == MAC_MUTATE_CMD else jobs, cmd)
+        names = [job for job, _ in homes]
+        problems += job_env_problems(text, names)
+        want = sorted(allowed) if len(envs) > 1 else None
+        if (want is not None and sorted(names) != want) or (want is None and (len(names) != 1 or names[0] not in allowed)):
+            problems.append(f"{cmd!r} runs in {names}, want once in each of {list(allowed)}" if want else
+                            f"{cmd!r} runs in {names}, want once in one of {list(allowed)}")
+        got = sorted((step_env(st) for _, st in homes), key=repr)
+        if got != sorted(envs, key=repr):
+            problems.append(f"{cmd!r} step envs are {got}, want {envs}")
+        problems += [f"{job}: the step runs {run_lines(st)}, want {cmd!r} alone" for job, st in homes if run_lines(st) != [cmd]]
+    return problems
+
+
 class SweepOnReadyPull(unittest.TestCase):
     """R62, "each suite once per batch, on the batch PR", on checks.yml. The two janitor sweep mutation steps (macOS and Windows)
     run on a ready pull_request, as they do on push, schedule and dispatch. Each case reads the real file."""
@@ -3731,8 +3768,8 @@ class SweepOnReadyPull(unittest.TestCase):
         return homes[0]
 
     def sweep_steps(self):
-        return [("macOS", MACOS_SWEEP_JOBS, "python3 janitor/mutate_sweep.py"),
-                ("Windows", [WINDOWS_SWEEP_MUTATION_JOB], "python janitor/mutate_sweep.py")]
+        return [("macOS", MACOS_SWEEP_JOBS, MAC_MUTATE_CMD),
+                *(("Windows", [job], WINDOWS_MUTATE_CMD) for job in WINDOWS_SWEEP_MUTATION_JOBS)]
 
     def test_the_macos_sweep_mutation_runs_on_a_ready_pull_request(self):
         # Named failure: the macOS sweep step's if still excludes pull_request, so a ready PR skips the mutation test.
@@ -3744,11 +3781,12 @@ class SweepOnReadyPull(unittest.TestCase):
 
     def test_the_windows_sweep_mutation_runs_on_a_ready_pull_request(self):
         # Named failure: the Windows sweep step's if still excludes pull_request, so a ready PR skips the mutation test.
-        _, cmd_jobs, cmd = self.sweep_steps()[1]
-        job, st = self.sweep_home(cmd_jobs, cmd)
-        expr = unwrap(step_key(st, "if"))
-        self.assertIsNotNone(expr, f"{job} sweep step has no if")
-        self.assertTrue(eval_if(expr, "pull_request", "true"), f"{job} sweep step does not run on a ready pull_request: {expr}")
+        for _, cmd_jobs, cmd in self.sweep_steps()[1:]:
+            with self.subTest(job=cmd_jobs[0]):
+                job, st = self.sweep_home(cmd_jobs, cmd)
+                expr = unwrap(step_key(st, "if"))
+                self.assertIsNotNone(expr, f"{job} sweep step has no if")
+                self.assertTrue(eval_if(expr, "pull_request", "true"), f"{job} sweep step does not run on a ready pull_request: {expr}")
 
     def test_both_sweep_mutations_run_on_a_ready_pull_request_whatever_their_platform_flag_says(self):
         # Named failure: a sweep step is conditioned on its platform's scope flag, so a ready PR whose flag is false skips the mutation.
@@ -3769,13 +3807,43 @@ class SweepOnReadyPull(unittest.TestCase):
                 with self.subTest(job=job, event=event):
                     self.assertTrue(eval_if(expr, event, "true"), f"{label} sweep step does not run on {event}: {expr}")
 
-    def test_both_sweep_mutations_run_the_full_suite_with_no_env(self):
-        # Control, green on the old code: the ready-PR run takes the full mutation test, not a slice with its own env.
-        for label, cmd_jobs, cmd in self.sweep_steps():
-            job, st = self.sweep_home(cmd_jobs, cmd)
-            with self.subTest(job=job):
-                self.assertEqual(step_env(st), {}, f"{label} sweep step has an env: {step_env(st)}")
-                self.assertEqual(run_lines(st), [cmd], f"{label} sweep step runs {run_lines(st)}, want {cmd}")
+    def test_both_sweep_mutations_run_every_mutant_once_and_no_slice_passes_as_the_whole(self):
+        # Named failure: a sliced mutation run reads as the whole run, so the mutants outside the slice are never run.
+        a, b = WINDOWS_SWEEP_MUTATION_JOBS
+        code = "needs.scope.outputs.sweep == 'true'"
+
+        def half(value, cmd=WINDOWS_MUTATE_CMD):
+            return ("windows-latest", [(cmd, code, None, {SWEEP_MUTATE_VAR: value} if value else {})])
+
+        def doc(a_job=half("1/2"), b_job=half("2/2"), mac=half("", MAC_MUTATE_CMD), extra=()):
+            linux = ("ubuntu-latest", [(MAC_MUTATE_CMD, code, None, {})])  # the Linux run, which LINUX_SUITES holds
+            jobs = {a: a_job, "checks-rest": linux, "checks-macos-sweep": mac, **dict(extra)}
+            if b_job:
+                jobs[b] = b_job
+            return split_doc(jobs)
+
+        self.assertEqual(sweep_mutation_problems(doc()), [], "the two halves, and macOS whole")
+        bad = {
+            "a missing half": doc(b_job=None),
+            "the same half twice": doc(b_job=half("1/2")),
+            "a third job with the command": doc(extra=[("checks-windows-x", half("1/2"))]),
+            "a half as the only run": doc(a_job=half("1/2"), b_job=None),
+            "a half on Windows with no value": doc(b_job=half("")),
+            "a value in the job env": doc().replace("    needs: scope\n", "    needs: scope\n    env:\n      MUTATE_SHARD: 1/2\n", 1),
+            "a value in the workflow env": "env:\n  MUTATE_SHARD: 1/2\n" + doc(),
+            "a slice on macOS": doc(mac=half("1/2", MAC_MUTATE_CMD)),
+            "macOS missing": doc(mac=half("", "true")),
+        }
+        for label, text in bad.items():
+            with self.subTest(defect=label):
+                self.assertTrue(sweep_mutation_problems(text), label)
+        # placement_problems counts the two halves as one run of the suite, and no other pair.
+        def counted(text):
+            return [p for p in placement_problems(text) if p.startswith(repr(WINDOWS_MUTATE_CMD))]
+
+        self.assertEqual(counted(doc()), [], "the two halves read as the suite run twice")
+        self.assertTrue(counted(doc(b_job=half("1/2"))), "the same half twice reads as one run of the suite")
+        self.assertEqual(sweep_mutation_problems(self.text), [], "checks.yml")
 
 
 class WindowsSweepJobs(unittest.TestCase):
@@ -3799,11 +3867,19 @@ class WindowsSweepJobs(unittest.TestCase):
         same = lambda st: {k: v for k, v in st.items() if k not in ("name", "env", "with")}
         for i, name in enumerate(WINDOWS_SWEEP_SHARDS, 1):
             with self.subTest(job=name):
+                self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml")
                 self.assertEqual(self.jobs[name]["if"], self.jobs[base]["if"], f"{name}: its job-level if is not {base}'s")
                 self.assertEqual([same(st) for st in self.jobs[name]["steps"]], [same(st) for st in self.jobs[base]["steps"]],
                                  f"{name}: its steps are not {base}'s")
                 suite = [st for st in self.jobs[name]["steps"] if st.get("run") == SHARD_CMD[base]]
                 self.assertEqual([st.get("env") for st in suite], [{SHARD_VAR[base]: f"{i}/{count}"}], f"{name}: wrong shard value")
+        # The two halves of the mutation test are alike in the same way; sweep_mutation_problems holds their values.
+        first, second = WINDOWS_SWEEP_MUTATION_JOBS
+        with self.subTest(job=second):
+            self.assertIn(second, self.jobs, f"{second} is not a job in checks.yml")
+            self.assertEqual(self.jobs[second]["if"], self.jobs[first]["if"], f"{second}: its job-level if is not {first}'s")
+            self.assertEqual([same(st) for st in self.jobs[second]["steps"]], [same(st) for st in self.jobs[first]["steps"]],
+                             f"{second}: its steps are not {first}'s")
 
 
 class ReadyPullShards(unittest.TestCase):
@@ -5169,6 +5245,7 @@ SHARD_SUITES = (
     ("linux prose judge", LINUX_PROSE_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("linux main-run", LINUX_MAIN_RUN_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("windows guard", GUARD_CMD, GUARD_VAR, WINDOWS_GUARD_JOBS),
+    ("windows sweep", SHARD_CMD["checks-windows-sweep"], SHARD_VAR["checks-windows-sweep"], WINDOWS_SWEEP_SHARDS),
     ("linux guard", LINUX_GUARD, GUARD_VAR, LINUX_GUARD_JOBS),
     ("install checkout-detection", INSTALL_CMD, INSTALL_VAR, INSTALL_JOBS),
 )
@@ -5275,6 +5352,9 @@ class ShardFamilies(unittest.TestCase):
                         self.assertNotIn(job, self.needs, f"{ALL_JOBS_PASSED_JOB} needs {job}, which a ready pull request skips")
                     else:
                         self.assertIn(job, self.needs, f"{ALL_JOBS_PASSED_JOB} does not need {job}: {self.needs}")
+        for job in WINDOWS_SWEEP_MUTATION_JOBS:  # no shard family, so no SHARD_SUITES row names them
+            with self.subTest(job=job):
+                self.assertIn(job, self.needs, f"{ALL_JOBS_PASSED_JOB} does not need {job}: {self.needs}")
 
     def test_ci_done_needs_every_shard_job(self):
         # Named failure: a shard job is missing from ci-done's needs, so a red run posts no wake comment for it.
@@ -5282,6 +5362,9 @@ class ShardFamilies(unittest.TestCase):
             for job in family:
                 with self.subTest(suite=label, job=job):
                     self.assertIn(job, self.ci_done, f"ci-done does not need {job}: {self.ci_done}")
+        for job in WINDOWS_SWEEP_MUTATION_JOBS:
+            with self.subTest(job=job):
+                self.assertIn(job, self.ci_done, f"ci-done does not need {job}: {self.ci_done}")
 
     def test_the_install_shard_variable_is_set_once_per_shard_job(self):
         # Named failure: INSTALL_SRC_SHARD is set at job level or beside another shard, so one shard's value reaches other steps.
@@ -5923,6 +6006,8 @@ class BackgroundSuites(unittest.TestCase):
 
     def test_each_suite_step_of_a_listed_job_runs_in_the_background_and_of_no_other(self):
         from test_ci_scope import runs_suite  # lazy: test_ci_scope imports this module
+        self.assertEqual([job for *_, job in IN_JOB_SHARDS if job not in BACKGROUND_JOBS], [],
+                         "these jobs hold the shards of one suite and are not listed to run them side by side")
         in_row = []
         for job in BACKGROUND_JOBS:
             suites = [st for st in every_step(self.text, job) if runs_suite(st)]

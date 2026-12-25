@@ -8593,6 +8593,30 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                 self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
 
 
+class ShardWiring(unittest.TestCase):
+    """COMPLIANCE_SHARD=<i>/<n> is read by this file's entry point. A bad value fails loudly and runs nothing."""
+
+    ONE_TEST = "ScreenSuffixesOneHome.test_compliance_probes_reads_the_one_home"  # one fast case, named by -k
+
+    def run_one(self, shard):
+        env = {k: v for k, v in os.environ.items() if k != "COMPLIANCE_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["COMPLIANCE_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores COMPLIANCE_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "COMPLIANCE_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("COMPLIANCE_SHARD", r.stdout + r.stderr, "the shard error does not name COMPLIANCE_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "COMPLIANCE_SHARD=2/1 ran tests")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
