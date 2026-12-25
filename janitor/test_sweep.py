@@ -15664,6 +15664,35 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
             self.assertTwinRemoved(twin)
             self.expect_unsent(repo, sha, tree, "lane-edge", "edit five lines below the token")
 
+    def test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines(self):
+        def crlf_over_lf(name, head, disk):
+            """A repository whose HEAD blob holds HEAD with LF ends, and one tree whose file holds DISK with CRLF."""
+            repo, tree, twin = self.holding(name, {"f.txt": head})
+            blob = subprocess.run([VCS, "-C", tree, "cat-file", "blob", "HEAD:f.txt"], capture_output=True,
+                                  timeout=10).stdout
+            require(blob == head.encode("utf-8"), "HEAD's blob does not hold the LF text: %r" % blob[:40])
+            with open(os.path.join(tree, "f.txt"), "wb") as handle:
+                handle.write(disk.replace("\n", "\r\n").encode("utf-8"))
+            return repo, tree, twin
+
+        with self.subTest(edit="sixth line after the token"):
+            self.require_shape(self.OLD_LINE, "github-token")
+            repo, tree, twin = crlf_over_lf("crlf", self.edited_below(0), self.edited_below(6))
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            # `archived` reads in text mode, so CRLF and LF stored ends compare the same
+            self.assertEqual(self.archived(repo, "lane-crlf", "f.txt"), self.edited_below(6),
+                             "a CRLF edit beside a token HEAD holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-crlf", "CRLF edit six lines below an old token")
+        with self.subTest(edit="value on the token line"):
+            old, new = ("pass" + "word = " + value + "\n" for value in ("Zq7" * 4, "Wm8" * 4))
+            self.require_shape(new, "password")
+            repo, tree, twin = crlf_over_lf("crlfv", old, new)
+            sha = self.blob_of(tree, "f.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-crlfv", "CRLF file with a changed value beside the same name")
+
     def test_an_old_token_beside_a_staged_edit_is_archived(self):
         self.require_shape(self.OLD_LINE, "github-token")
         repo, tree, twin = self.holding("stg", {"f.txt": self.edited_below(0)})
@@ -15797,9 +15826,11 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                     target = "HEAD^{tree}"
                     held = run_vcs(tree, "rev-parse", "HEAD:f.txt").stdout.strip()
                     listed = run_vcs(tree, "ls-tree", "HEAD").stdout.replace(held, stand)
-                    built = subprocess.run(["git", "-C", tree, "mktree"], input=listed, capture_output=True, text=True)
-                    require(built.returncode == 0, "mktree failed: %s" % built.stderr.strip())
-                    stand = built.stdout.strip()
+                    # bytes: a text pipe on Windows sends CRLF, and mktree then keeps the CR in each name
+                    built = subprocess.run([VCS, "-C", tree, "mktree"], input=listed.encode("utf-8"),
+                                           capture_output=True, timeout=10)
+                    require(built.returncode == 0, "mktree failed: %r" % built.stderr)
+                    stand = built.stdout.decode("ascii").strip()
                 old = run_vcs(tree, "rev-parse", target).stdout.strip()
                 require(run_vcs(tree, "replace", old, stand).returncode == 0, "git replace failed")
                 require(run_vcs(tree, "cat-file", "blob", "HEAD:f.txt").stdout == stand_in,
