@@ -55,7 +55,7 @@ Only the program of commit ba5bd1e47 is deployed, as the test page (decision `pa
 - `GET /state` carries the same answer as `takesSends`, and leaves the field out when the mark cannot be read. It reads the mark file only for an allowed, unnamed address whose view does not carry `meta.page.hosted: true`. The page hides every control that sends only when the field is `false`. Cite: core.mjs `readRoute`; `noSends` in `skills/waiting-page/page.html`.
 - Before that, it reads `GET /repos/{owner}/{repo}` of the address's store repo, and writes only when `full_name` is that repo exactly. A case variant, a renamed repo or a moved one gets 400 naming both. A repo the read cannot see gets 502. A 301 on this one read is fetched once by hand, on `https://api.github.com/` only. Cite: core.mjs `misnamed` and `readRepo`; core.test.mjs "a send to an address in another case than the repo's name gets 400 with the right name, and writes nothing".
 - Cost: two GitHub reads for each send (one for a named address), plus a token request while the read App's token is cold.
-- `SEND_ONLY_ADDRS` allows an address it lists, or every address when it is `*`; `POST /send` and `POST /undo` give any other 400. Unset or empty, they refuse every address. wrangler.toml sets it to the test address. Cite: core.mjs `writeAllowed`; core.test.mjs "POST /send with SEND_ONLY_ADDRS unset refuses every address and writes nothing" and "the committed wrangler.toml holds POST /send and POST /undo to the test address alone".
+- `SEND_ONLY_ADDRS` allows an address it lists, or every address when it is `*`; `POST /send` and `POST /undo` give any other 400. Unset or empty, they refuse every address. wrangler.toml sets it to `*`. Cite: core.mjs `writeAllowed`; core.test.mjs "POST /send with SEND_ONLY_ADDRS unset refuses every address and writes nothing" and "the committed wrangler.toml lets a repo marked hosted send and undo, and no other, so the deploy alone opens nothing".
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
   as a grant: `page_grant.py --mail` never counts `choice` `none`, which a comment with no pick holds, or a park, which holds no choice.
@@ -158,7 +158,7 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the store repo and branch of an address outside the org, or one that reads another repo's store. Once the read App is set, a private repo outside the account cannot be read |
 | `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App that reads and writes mail, and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `READ_APP_ID`, `READ_INSTALLATION_ID` | var | the read-only App for the view, status, design, page mark and repo list reads, and its install on the org |
+| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, design, page mark and repo list reads, and its install on the org |
 | `READ_APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key. With none of the three `READ_` names set, those reads use the mail App, and `GET /repos` gets 500; set in part, they get 500 |
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |
@@ -167,7 +167,7 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`), the form GitHub downloads, is refused with a 500. Convert each App's key before you put it, the read App's too:
 `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`, then `wrangler secret put READ_APP_PRIVATE_KEY < <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY`, `READ_APP_ID`, `READ_INSTALLATION_ID` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
 
 ## Test
 
