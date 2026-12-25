@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 7b0ede22ac32ddfb31b37bb996321b3b6eb61e80
+Built from commit 11dd35989daeb64aeaae9cc3f1f2b5bd2eebf261
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 827b0df4f04b11ebc25bb7df965c8fa74b93d244
+Built from store commit 8507e4350565aa2163082efd7a68cb9cdf8cc527
 
-Built from records commit 7b0ede22ac32ddfb31b37bb996321b3b6eb61e80
+Built from records commit 11dd35989daeb64aeaae9cc3f1f2b5bd2eebf261
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -55,6 +55,8 @@ Built from records commit 7b0ede22ac32ddfb31b37bb996321b3b6eb61e80
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
 - record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
+- record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above)." — machine-load-brake, no step
+- record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
