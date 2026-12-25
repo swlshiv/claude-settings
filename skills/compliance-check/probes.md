@@ -53,7 +53,7 @@ session transcripts, not a repo.
 | Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned <!-- hand:design-records n/a --> |
 | Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md docs/decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit) | each cited id has a short plain name beside it <!-- hand:cited-id-names --> |
 | Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste --> |
-| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no bloat or double-negative check (STE011, STE013). The Design probe counts the UI files | report the gap with its count; do not build a UI linter <!-- probe:design --> |
+| Output | the Design probe's `ui copy` item: `lint/ste_lint.py` reads the text of each app screen file. CI's STE step reads Markdown only | `ui copy` is `pass` <!-- probe:design --> |
 | Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` <!-- none --> |
 | Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |
 
@@ -88,7 +88,7 @@ that the branch has none. `unknown - waiting copy: no record branch` says that t
 | sizes named, themes named | `shoot.json` names them, or takes shoot's default (1440, 820 and 390; light and dark), the house sizes |
 | screenshot command | `shoot.json` exists, so the shared `bin/shoot` runs (decision shoot-is-one-shared-command, one shared screenshot command). The repo's own command is `partial` |
 | token file | one token source (`tokens.*`, `design-tokens.*`). A test file, and a file that says it is generated, do not count |
-| ui copy | never graded: the known STE gap in the Output row |
+| ui copy | `ste_lint` reads every app screen file (`screen_files` in `lint/ui_suffixes.py`) with 0 errors. An error is `gap`. A file it cannot read, or a kind with no reader, is `unknown`. The `pass` line names the text no reader covers |
 
 Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each size and theme, and put the result in the
 `screen-checks` reading. Edit no file for it.
