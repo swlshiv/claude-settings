@@ -4,6 +4,9 @@ Messages are files `mail/<addr>/<id>.md` on refs/heads/mail of MAILBOX_REPO. bin
 calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAILBOX_CACHE, else ~/.claude/mail.git) and only
 plumbing touches it, never a working tree. No log is written.
 
+A turn start also reads the repo's page address, repo/<owner>-<repo>, on the same grep and log, and lists none of that mail:
+page mail past the row page-mail-overdue-seconds gives one line, its count and oldest age (decision session-messages).
+
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
 the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
@@ -36,6 +39,7 @@ REF = "refs/heads/mail"
 # hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
+PAGE_SENDER = "page/"  # the `from` mark of the waiting page's Worker
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
@@ -320,6 +324,12 @@ def repo_slug(start):
     return "%s-%s" % parts if parts else None
 
 
+def page_addr(cwd):
+    """repo/<owner>-<repo>, where the waiting page sends this checkout's mail, or None."""
+    slug = repo_slug(cwd)
+    return "repo/%s" % slug if slug else None
+
+
 def own_addrs(session_id, cwd, env):
     """This session's addresses, most specific first. Cloud: cloud/<id>, where the id `cse_X` is `session_X`. Local:
     pc/<host>/<owner>-<repo>[/<session id>]."""
@@ -384,6 +394,26 @@ def render(messages, now):
     return lines
 
 
+def page_overdue(messages, addr, now):
+    """The one line for page mail at `addr` past the row page-mail-overdue-seconds, else none. It names no message, since only
+    the holder of lease/triage takes one. A message of unknown age counts: it is not known to be fresh. The row is read
+    only when page mail is open."""
+    sent = [m["sent"] for m in messages if m["addr"] == addr and m["from"].startswith(PAGE_SENDER)]
+    if not sent:
+        return []
+    limit = limits.limit("page-mail-overdue-seconds")
+    late = [at for at in sent if at is None or now - at > limit]
+    if not late:
+        return []
+    past = "over %s" % age(0, limit)
+    if None in late:
+        past, oldest = past + " or of unknown age", "unknown"
+    else:
+        oldest = age(min(late), now)
+    return ["mail: %d page message(s) to this repo waiting %s, oldest %s. Tell the triage holder, or take `lease/triage` "
+            "if it is free." % (len(late), past, oldest)]
+
+
 def listing_path(env, addrs):
     return os.path.join(cache_path(env), "listing-%s.json" % hashlib.sha1("\n".join(sorted(addrs)).encode()).hexdigest()[:12])
 
@@ -414,24 +444,30 @@ def held(env):
 
 
 def turn_start_lines(payload, env):
-    """The lines a UserPromptSubmit hook prints: one per open message, or one "mail unknown: <reason>". Nothing when
-    MAILBOX_REPO is unset, the session has no address, or the platform is held (`held`)."""
+    """The lines a UserPromptSubmit hook prints: one per open message and the late page mail line (page_overdue), or one
+    "mail unknown: <reason>". Nothing when MAILBOX_REPO is unset, the session has no address, or the platform is held
+    (`held`)."""
     if not env.get("MAILBOX_REPO") or held(env):
         return []
     try:
-        addrs = own_addrs((payload or {}).get("session_id"), (payload or {}).get("cwd"), env)
+        cwd = (payload or {}).get("cwd")
+        addrs = own_addrs((payload or {}).get("session_id"), cwd, env)
         if not addrs:
             return []
         tip = remote_tip(env, bound=REMOTE_BOUND)
         if not tip:
             return []
-        path = listing_path(env, addrs)
+        page = page_addr(cwd)
+        read = addrs + [page] if page else addrs
+        path = listing_path(env, read)
         saved = read_listing(path)
         if saved.get("tip") != tip:
             fetch(env, FETCH_BOUND)
-            saved = {"tip": tip, "messages": open_messages(env, tip, addrs, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
+            saved = {"tip": tip, "messages": open_messages(env, tip, read, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
             write_json(path, saved)
-        return render(saved["messages"], time.time())
+        now = time.time()
+        own = [m for m in saved["messages"] if m["addr"] in addrs]
+        return render(own, now) + page_overdue(saved["messages"], page, now)
     except Exception as error:  # a MailError, or a bug: advisory, so it never blocks the prompt
         return ["mail unknown: %s" % error]
 
