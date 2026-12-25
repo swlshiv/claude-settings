@@ -121,6 +121,10 @@ The sweep keeps `main`, `master` and the default branch itself.
 
 The sweep keeps a worktree that holds uncommitted or untracked work.
 
+The sweep keeps a worktree with an edit that git hides: a file under
+assume-unchanged or skip-worktree that differs from the index. The reason names
+the first such path.
+
 The sweep keeps a worktree that a live session stands in.
 
 The sweep keeps a worktree that holds a lock, and it names the holder. A stale

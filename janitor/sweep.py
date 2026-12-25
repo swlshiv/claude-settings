@@ -749,6 +749,7 @@ NO_TRACKING = "the remote-tracking refs could not be read"
 NO_DIRTY = "the dirty files could not be read"
 NO_UNPUSHED = "the unpushed commits could not be read"
 UNMERGED_PATH = "the index holds an unmerged path"
+NO_HIDDEN = "the files under assume-unchanged or skip-worktree could not be read"
 
 
 def _blind(path: str, what: str):
@@ -759,6 +760,55 @@ def _blind(path: str, what: str):
 def _is_blind(reason: str) -> bool:
     """True for the reason of a keep that a failed read made, named or not."""
     return reason.startswith("unreadable-subject")
+
+
+def _hidden_edit_keep(path: str):
+    """The keep decision for tree PATH when a file under assume-unchanged or skip-worktree is on disk and
+    differs from its index entry, so git status does not show the edit, or when a read failed. Else None."""
+    # Without the setting, git shows no skip-worktree bit on a present file outside a sparse cone.
+    listed = git_reads._git(path, "-c", "sparse.expectFilesOutsideOfPatterns=true",
+                            "ls-files", "-v", "-s", "-z", binary=True)
+    if listed is None or listed.returncode != 0:
+        return _blind(path, NO_HIDDEN)
+    differs, files = [], {}  # FILES: {name: blob} of the flagged regular files on disk
+    for record in listed.stdout.split(b"\0"):
+        head, _, raw = record.partition(b"\t")
+        parts = head.decode("ascii", "replace").split()
+        if len(parts) != 4 or not (parts[0].islower() or parts[0] == "S"):  # lowercase: assume-unchanged
+            continue
+        mode, blob, name = parts[1], parts[2], os.fsdecode(raw)
+        full = os.path.join(path, name)
+        try:
+            kind = os.lstat(full).st_mode
+            if mode == "120000" and stat.S_ISLNK(kind):
+                target = os.fsencode(os.readlink(full))
+                made = hashlib.new("sha256" if len(blob) == 64 else "sha1", b"blob %d\0" % len(target) + target)
+                if made.hexdigest() != blob:
+                    differs.append(name)
+            elif mode.startswith("100") and stat.S_ISREG(kind):
+                files[name] = blob
+            elif not (mode == "160000" and stat.S_ISDIR(kind) and not os.listdir(full)):
+                differs.append(name)  # another type than the index holds
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return _blind(path, NO_HIDDEN)
+    if files:
+        # One run, with the filters and line endings of each path applied. A name that could end or open a
+        # line of the input is C-quoted.
+        asked = b"".join(
+            (b'"%s"' % raw.replace(b"\\", b"\\\\").replace(b'"', b'\\"').replace(b"\n", b"\\n").replace(b"\r", b"\\r")
+             if raw.startswith(b'"') or b"\n" in raw or b"\r" in raw else raw) + b"\n"
+            for raw in map(os.fsencode, files))
+        hashed = git_reads._git(path, "hash-object", "--stdin-paths", stdin=asked, binary=True)
+        made = [] if hashed is None or hashed.returncode != 0 else hashed.stdout.decode("ascii", "replace").split()
+        if len(made) != len(files):
+            return _blind(path, NO_HIDDEN)
+        differs += [name for (name, blob), got in zip(files.items(), made) if got != blob]
+    if not differs:
+        return None
+    return {"path": path, "action": "keep", "reason":
+            "hidden-edit: %s differs from the index under assume-unchanged or skip-worktree" % min(differs)}
 
 
 def _merged_read(where: str, path: str, batch=None):
@@ -1007,8 +1057,12 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     if dirty_tree:
         dirty = []
 
+    def going(decision):
+        # Asked only of a tree that would otherwise go, so a kept tree costs nothing.
+        return (_hidden_edit_keep(path) if decision["action"] == "reap" else None) or decision
+
     def settle(decision):
-        return _dirty_verdict(where, entry, path, decision) if dirty_tree else decision
+        return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
     if dirty is None:
         return _blind(path, NO_STATUS)
@@ -1104,7 +1158,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                        "reason": "removable: " + ("stale agent lock" if stale_agent_lock else "own agent lock"),
                        "unlock": True, "lock_reason": holder})
     if to_archive:
-        return _unpushed_verdict(where, entry, path, {"path": path, "action": "reap"})
+        return going(_unpushed_verdict(where, entry, path, {"path": path, "action": "reap"}))
     return settle({"path": path, "action": "reap", "reason": "removable"})
 
 
@@ -3228,6 +3282,14 @@ def remove_worktree(root: str, path: str, decision: dict):
         return
     if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
         decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
+        return
+    hidden = _hidden_edit_keep(path)
+    if hidden:
+        if decision.get("unlocked"):  # the agent-end reap lifted the lock before it stopped processes
+            decision["relocked"] = relock_worktree(root, path, decision)
+        decision.update(action="keep", reason=hidden["reason"])
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
         return
     if not unlock_for_removal(root, path, decision):
         return
