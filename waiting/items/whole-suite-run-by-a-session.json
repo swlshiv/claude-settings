@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-25T06:54:19Z",
+  "alone": true,
+  "context": "Goal: a change is tested once, not in two places at the same time\nProblem (goal): a session ran the whole guard suite for an hour while the merge queue ran the same one, and only your word can widen the refusal\nBased on (measured): at 21:05 CST Dec 24 the run stopped at its one hour limit with no verdict, and the queue ran the suite from 21:39 CST\nBased on (read): the agent-full-lint record says the session's own call passes\nDeparts from: main refuses only an agent's whole run \u2014 a session's own whole run is refused too\nWaiting on: nothing stopped; the page writer files the build when you answer\nYou asked about this in the translator lane at 00:53 CST Dec 25.",
+  "home": "session-whole-suite-run-unguarded",
+  "kind": "decision",
+  "n": 1394,
+  "options": [
+    {
+      "gain": "You never pay for the same hour of tests twice.",
+      "how": "The same refusal that stops an agent also stops the session, and prints how to run one family.",
+      "id": "refuse-session-too",
+      "key": "a",
+      "label": "Refuse it for sessions too",
+      "lose": "A session cannot run the whole suite on purpose without your override."
+    },
+    {
+      "gain": "A session can run the whole suite when it thinks it needs to.",
+      "how": "Only agents are refused, and sessions are trusted to choose.",
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Leave it as it is",
+      "lose": "The same double run can happen again."
+    }
+  ],
+  "port": false,
+  "rank": 40,
+  "rankAt": "2026-12-25T06:54:19Z",
+  "rankWhy": "You asked how it ran in both places, and it costs an hour each time.",
+  "recommended": "a",
+  "ref": "step:session-whole-suite-run-unguarded, a session's own whole run is not refused",
+  "repo": "swlshiv/claude-settings",
+  "short": "Whole suite by a session",
+  "shown": [
+    {
+      "id": "refuse-session-too",
+      "key": "a",
+      "label": "Refuse it for sessions too"
+    },
+    {
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Leave it as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should a session also be refused when it runs the whole guard suite itself?",
+  "why": "A session has the same cheaper route as an agent, so the refusal costs it little."
+}
