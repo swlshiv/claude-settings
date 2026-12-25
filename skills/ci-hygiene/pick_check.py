@@ -48,10 +48,12 @@ from workflow_steps import job_block, job_names, run_body, step_blocks, step_key
 import layout  # noqa: E402  the home of the design folder's path
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
+from select_words import select_argv, takes_many  # noqa: E402
 from shared_names import SETTINGS_REPO  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
+MOST_PATH_CHARS = 20000  # the most characters of paths in one run of many
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 RED_RUNS = os.path.join("skills", "ci-hygiene", "red_runs")  # under --root: the stored red runs that checkout replays
 KNOWN_DEFECTS = ".github/known-defects.json"  # under --root: the planted defects that `mutate_guard --known-defects` replays
@@ -150,17 +152,50 @@ def changes(root, count):
     return found
 
 
-def select(root, command, path):
-    """(the lines `command` prints for `path`, None), or (None, why it failed)."""
-    argv = [part.replace("{path}", path) for part in command]
+def run_select(root, command, paths):
+    """(the output of `command` for `paths`, None), or (None, why it failed). The reason names the command for the
+    first path alone."""
+    argv = select_argv(command, *paths)
+    shown = " ".join(select_argv(command, paths[0]))
     try:
         # Its own process group, which `request_stop` can kill from another thread, under the hang stop alone.
         code, output, hung = mutate_shared.run_in_group(argv, root, stderr=sys.stderr)
     except (OSError, RuntimeError) as error:  # RuntimeError: the run was stopped
-        return None, "did not run (%s): %s" % (error, " ".join(argv))
+        return None, "did not run (%s): %s" % (error, shown)
     if hung or code != 0:
-        return None, "%s: %s" % ("hung" if hung else "exited %d" % code, " ".join(argv))
-    return [line.strip() for line in output.splitlines() if line.strip()], None
+        return None, "%s: %s" % ("hung" if hung else "exited %d" % code, shown)
+    return output, None
+
+
+def select(root, command, path):
+    """(the lines `command` prints for `path`, None), or (None, why it failed)."""
+    output, why = run_select(root, command, [path])
+    return (None, why) if why else ([line.strip() for line in output.splitlines() if line.strip()], None)
+
+
+def select_many(root, command, paths):
+    """{path: what `select` answers for it}, from one run of a command that `takes_many`. A failed run
+    is asked again path by path, so each reason names its own path."""
+    output, why = run_select(root, command, paths)
+    if why:
+        return {path: select(root, command, path) for path in paths}
+    found, lines = {}, []
+    for line in output.splitlines():
+        if line.startswith("== "):
+            lines = found.setdefault(line[3:], [])
+        elif line.strip():
+            lines.append(line.strip())
+    return {path: (found[path], None) if path in found else select(root, command, path) for path in paths}
+
+
+class Shared:
+    """One path's answer in a run of many, read as a future is."""
+
+    def __init__(self, run, path):
+        self.run, self.path = run, path
+
+    def result(self):
+        return self.run.result()[self.path]
 
 
 def swallowed(segments, ends, at):
@@ -304,7 +339,7 @@ def needs_no_test(root, path):
 
 
 class Selects:
-    """The `select` asks of one run: each (command, path) runs once, at most one per core at a time. Leaving the block
+    """The `select` asks of one run: each (command, path) is asked once, at most one run per core at a time. Leaving the block
     on an error stops the asks still running: a failed read or a signal leaves no process behind."""
 
     def __init__(self, root):
@@ -326,6 +361,22 @@ class Selects:
         if (command, path) not in self.asked:
             self.asked[command, path] = self.pool.submit(select, self.root, command, path)
         return self.asked[command, path]
+
+    def ask_all(self, command, paths):
+        """`ask` of each path. A command that takes many paths reads the repository once for all of them."""
+        new = [path for path in dict.fromkeys(paths) if (command, path) not in self.asked]
+        while new and takes_many(command):  # a command line holds 32767 characters on Windows
+            size, count = 0, 0
+            while count < len(new) and (not count or size + len(new[count]) < MOST_PATH_CHARS):
+                size, count = size + len(new[count]) + 3, count + 1
+            batch, new = new[:count], new[count:]
+            if len(batch) == 1:
+                self.ask(command, batch[0])
+                continue
+            run = self.pool.submit(select_many, self.root, command, batch)
+            self.asked.update(((command, path), Shared(run, path)) for path in batch)
+        for path in new:
+            self.ask(command, path)
 
     def answer(self, command, path):
         return self.ask(command, path).result()
@@ -551,10 +602,9 @@ def replay(root, name, parts, is_test, every, selects, said=None):
             judged = [(case["run"], failed, None if pick is None else pick | (always - free if records_only(changed) else always))
                       for (_, case, changed, failed), pick in zip(live, picks)]
     else:
-        for _, _, changed, _ in live:  # all asks start before the first answer is read, so they run side by side
-            for _, item in changed:
-                for part in parts:
-                    selects.ask(tuple(part["select"]), item)
+        # all asks start before the first answer is read, so they run side by side
+        for part in parts:
+            selects.ask_all(tuple(part["select"]), [item for _, _, changed, _ in live for _, item in changed])
         for _, case, changed, failed in live:
             chosen = set()
             for _, item in changed:
@@ -611,9 +661,9 @@ def judge(args, selects):
     defects, no_defects = planted_defects(args.root)
     asked, unread = defect_plan(defects, held, every)
     # All asks start before the first answer is read, so they run side by side. `selects` runs each path once.
-    for path in [path for change in history for path in change] + [path for _, path, _ in asked]:
-        for part in parts:
-            selects.ask(tuple(part["select"]), path)
+    wanted = [path for change in history for path in change] + [path for _, path, _ in asked]
+    for part in parts:
+        selects.ask_all(tuple(part["select"]), wanted)
     for number, change in enumerate(history, 1):
         print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
         for path in change:
