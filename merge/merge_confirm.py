@@ -75,7 +75,6 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         with _m.timed_phase("lock"):
             token = _m.take_merge_lock(lock, base)
     host.use_memo = False  # a merge reads each state fresh (Host.use_memo)
-    host.before_wait = getattr(lock, "extend_for", None) if token is not None else None  # a rate wait extends the lock first (standing-merge-grant), so the fixed TTL need not cover it
     tmp = wt = claim_sha = None
     no_ci = _m.waits_on_no_check(m.get("requiredChecks"))  # "none" and "first-proof" wait on no job, so a claim pushes and merges in one run and no run of main is read (Host.base_state) (decision private-repos-no-ci)
     needs_proof = _m.needs_head_proof(m.get("requiredChecks"))  # "first-proof": CI is live on the base, so the head needs a proof as a list does, and "none" reads no run (decision merge-needs-current-base)
@@ -94,8 +93,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         host.take_base = base
         if info["draft"]:  # it turned draft after the first read: the draft step, never a merge
             if token is not None:
-                lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
-            token = host.before_wait = None
+                lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap: no wait runs under the lock
+            token = None
             why = draft_refusal(info) if draft_refusal else None  # the step marks the pull request ready, so the draft rule is judged on this read too
             if why:
                 raise _m.Stop(why + " " + _m.ROLE_CITE)
@@ -110,7 +109,6 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         if refused:
             raise _m.Stop(f"{refused} #{n} was not claimed or merged. {_m.HEAD_CONFIG_CITE}")
         lane_head = _m.head_under_claims(wt, cfgrel, base, info["head"]) if base == cfg["defaultBranch"] else info["head"]  # the head a cited run and the relayed yes name
-        _m.extend_lock(lock, _m.UNDO_CHECK_LOCK_SECONDS)
         _m.undo_check(wt, base_ref, info.get("body", ""), lambda url: host.cited_run(url), lane_head)
         _m.refuse_dropped_lane(wt, base_ref, info["head"])
         stale, stands = _m.holds_base(wt, base_ref, info["head"])  # rule M3: a clean merge-tree against the tip, read before the claim
@@ -183,6 +181,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                 claim_sha = info["head"]
                 _m.say(f"merge: resumed. {branch} already holds the claim {resumed}.")
             if trailer:  # the head was read green above, before this push cancels its run
+                _m.require_lock(lock)
                 claim_sha = _m.commit_claim(wt, trailer)
                 _m.push_branch(wt, branch)
                 pushed = True
@@ -225,7 +224,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         try:  # after the push only a Stop may leave. A read that could not run is unknown (Unproven); any other error reverts the claim first
             def prove(stop):
                 """Read the branch against the base tip fetched now.
-                stop(why) refuses. It waits on no CI run; the undo and debt checks run under a lock extended before each."""
+                stop(why) refuses. It waits on no CI run."""
                 c, out, _ = _m.retry_net(lambda: _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"), getattr(host, "pause", _m.time.sleep), what=f"the fetch of {base}")
                 if _m.is_net(c, out):  # a network error is not a refusal: the claim stays
                     raise _m.NetStop(f"network error on the fetch of origin {base}, still failing after {_m.NET_RETRIES} retries. The claim stays on {branch}. Run again to resume.\n{out}")
@@ -240,7 +239,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                         unproven("a check could not read the history", str(e))
                     except _m.Stop as e:
                         stop(str(e))
-                _m.extend_lock(lock, _m.UNDO_CHECK_LOCK_SECONDS)  # outside checked: a lock that cannot be extended is a NetStop, and the claim stays
+                _m.require_lock(lock)  # outside checked: a lost lock is a NetStop, and the claim stays
                 checked(lambda: _m.undo_check(wt, base_ref, info.get("body", ""), lambda url: host.cited_run(url), lane_head))
                 try:  # the config is the base tip's, read just after the fetch
                     stamp_cfg = _m.base_stamp_config(wt, tmp, cfgrel, base_ref)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
@@ -279,17 +278,16 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                         if not kept:
                             raise
                         raise _m.Held(f"{e} The claim {kept[:9]} stays on {branch}, and the next run resumes it. {_m.LOCK_CITE}") from e
-                    host.before_wait = getattr(lock, "extend_for", None)
-
                     def unlock():
                         nonlocal token
                         if token is not None:
                             lock.release(base, token)
-                            token = host.before_wait = None
+                            token = None
 
                     clash = _m.queue_clash(host, wt, n, sha, base_ref)
                     if clash:
                         fail(clash)
+                    _m.require_lock(lock)
                     return _m.enqueue_step(host, n, sha, info, lifts, fail, unlock)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
@@ -301,6 +299,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
                 tip_c, tip = 1, ""
             plan_base = tip.strip() if tip_c == 0 and tip.strip() else None
             host.commit_message = _m.lift_message(lifts)
+            _m.require_lock(lock)
             merging = True
             with _m.timed_phase("merge-call"):
                 commit, msg = host.merge(n, m["method"], sha)
@@ -315,7 +314,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         _m.say(_m.MERGED_AS_LINE.format(n=n, commit=commit[:9]))
-        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
+        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
     finally:
         if wt:
             _m.drop_worktree(root, tmp, wt)

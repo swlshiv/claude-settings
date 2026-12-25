@@ -401,7 +401,7 @@ class Held(Stop):
     pass
 
 # The cite each refusal prints, in the house form (decision <slug>, <gloss>). Message text only.
-LOCK_CITE = "(decision merge-lock, one run holds the merge lock for a bounded time and never waits on a lock that could expire)"
+LOCK_CITE = "(decision merge-lock, one run holds the merge lock until its release, and only a holder proven gone loses it)"
 PIN_CITE = "(decision main-branch-protection, the merge tool reads the check names from the protection)"
 BASE_CITE = "(decision merge-needs-current-base, a merge needs a green run that holds for the current base)"
 GRANT_CITE = "(decision standing-merge-grant, a pull request GitHub reads BLOCKED or BEHIND never merges)"
@@ -969,22 +969,33 @@ def pid_alive(pid):
 # ------------------------------------------------------------------ the GitHub half (the seam)
 
 PUSHED_HEAD_WAIT = "GitHub to show the pushed head"
-PUSHED_HEAD_WAIT_MINUTES = 5  # --lane-lint's bound on that wait; a push shows on GitHub in seconds, so a head still missing after this is not lag
 
-def wait_pushed_head(host, n, info, end, want=None):
-    """The one wait for GitHub to show a pushed head: read pull request `n` again until its head is no longer the one in `info` (the head
-    before the push), or `end` (a `host.now()` time) passes. With `want`, it ends only on that head, so a third head GitHub shows on the way
-    does not end it. -> the fresh info, or None at `end`. fetch_pr_head calls it. It prints one wait line."""
-    stale, said = info["head"], False
-    while (info["head"] != want) if want else (info["head"] == stale):
-        if not said:
-            say("merge: waiting on " + PUSHED_HEAD_WAIT)
-            said = True
-        if host.now() >= end:
-            return None
+def wait_pushed_head(host, n, info, want):
+    """The one wait for GitHub to show the head `want` that origin's branch holds: read pull request `n` (`info` is the read before the wait) until it shows it.
+    It has no time bound and ends on an event: -> the fresh info once GitHub shows `want`; Stop when origin's branch leaves `want`, the pull request is not open
+    or its base changes; NetStop when a read still fails after its retries. A head in another repository refuses before any wait, because origin's branch never
+    gives it. Cost per poll, one poll a host.minute: one pull request read and one `git ls-remote`."""
+    if info["head"] == want:
+        return info
+    if info.get("head_repo") != info.get("base_repo"):
+        raise Stop(f"the head of #{n} is in {info.get('head_repo')}, not in {info.get('base_repo')}, so origin's branch never gives it and no wait can end.")
+    branch, base = info["branch"], info["base"]
+    ref = f"refs/heads/{branch}"
+    say(f"merge: waiting on {PUSHED_HEAD_WAIT}: #{n}, head {want[:9]}. The wait has no time limit; stop this run to end it.")
+    while True:
         host.pause(host.minute)
         info = host.pr(n)
-    return info
+        if info["head"] == want:
+            return info
+        if info["state"] != "OPEN":
+            raise Stop(f"the pull request #{n} is {info['state']}, not open, so the wait for {want[:9]} ended.")
+        if info["base"] != base:
+            raise Stop(f"the base of the pull request changed from {base} to {info['base']} during the wait {BASE_CITE}.")
+        c, out, _ = retry_net(lambda: git(host.cwd or ".", "ls-remote", "origin", ref), time.sleep, what=f"the read of origin {branch}")  # time.sleep: host.pause paces the polls, not the retries of one read
+        if c:
+            raise (NetStop if is_net(c, out) else UnknownStop)(f"the read of origin's {branch} failed, so the wait for {want[:9]} ended: {out}")
+        if [line.split()[0] for line in out.splitlines() if line.split()[1:] == [ref]] != [want]:
+            raise Stop(f"{branch} moved on origin from {want[:9]} during the wait.")
 
 class RecordBody(str):
     """A review record comment's text, with the id of the comment it came from as `cid` (None when the read gave none). It is a str, so every reader of a
@@ -1244,7 +1255,7 @@ def unjudged_config(head, base, path=DEFAULT_CONFIG):
 
 def fetch_pr_head(root, info, base, host=None, n=None):
     """Fetch, and check that the head is the one gh named. -> `info`, or the fresh read of pull request `n` once GitHub showed the pushed head.
-    Raises Stop on a head that differs. With `host`, a head that lags origin waits, bounded, for GitHub to show that head (wait_pushed_head),
+    Raises Stop on a head that differs. With `host`, a head that lags origin waits for GitHub to show that head (wait_pushed_head),
     and the base GitHub then shows must be the one read before the wait; with none, a lagging head refuses at once."""
     for ref in (base, info["branch"]):
         c, out = git(root, "fetch", "-q", "origin", f"+refs/heads/{ref}:refs/remotes/origin/{ref}")
@@ -1252,11 +1263,10 @@ def fetch_pr_head(root, info, base, host=None, n=None):
             raise Stop(f"git fetch origin {ref} failed: {out}{unjudged_config(info['head'], base) if ref == base else ''} {UNKNOWN_CITE}")
     got = git(root, "rev-parse", f"refs/remotes/origin/{info['branch']}")[1]
     if got != info["head"] and host is not None:
-        stale = info["head"]
-        info = wait_pushed_head(host, n, info, host.now() + PUSHED_HEAD_WAIT_MINUTES * 60, want=got)
-        if info is None:
-            raise Stop(f"{got[:9]} is pushed to origin, but GitHub never showed it: after {PUSHED_HEAD_WAIT_MINUTES} minutes the pull request still did not read it "
-                       f"(it first read {stale[:9]}). Run again. Nothing was claimed. {GREEN_CITE}")
+        try:
+            info = wait_pushed_head(host, n, info, want=got)
+        except Stop as e:
+            raise type(e)(f"{e} Run again. Nothing was claimed. {GREEN_CITE}") from e
         if info["base"] != base:
             raise Stop(f"the base of the pull request changed from {base} to {info['base']} during the wait {BASE_CITE}. Run again. Nothing was claimed.")
     if got != info["head"]:
@@ -1874,9 +1884,6 @@ STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "stat
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
 STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
 
-LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
-UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
-
 # The three merge-lock waits live in hooks/limits.json, each row holding its measure. They are read where used, never at import, so merge.py loads
 # in a tree that has no limits file (the lane lint's tool copy). A missing file or row stops the run that needs the wait, and says why.
 # ENQUEUE_LOCK_WAIT_SECONDS: a queue run meets a live lock before its enqueue span and waits this long for it, then refuses; a PUT merge does not wait.
@@ -1895,8 +1902,8 @@ def lock_limit(name):
 ENQUEUE_SPAN = "enqueue (the queue read, the merge-trees, the guard section number reads and the enqueue call)"  # what a queue run does under the merge lock
 
 def take_merge_lock(lock, base, patient=False, span=ENQUEUE_SPAN):
-    """The one place the merge lock is taken, for every path (confirm), always for the fixed LOCK_TTL_SECONDS.
-    `patient` (a queue run before its enqueue span, which holds the lock for the queue read, the merge-trees, the guard section number reads and the enqueue call: the hold is unmeasured): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
+    """The one place the merge lock is taken, for every path (confirm).
+    `patient` (a queue run before its enqueue span, which holds the lock for the queue read, the merge-trees, the guard section number reads and the enqueue call: the hold is unmeasured): a held lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
     pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
     remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
     sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops.
@@ -1909,8 +1916,7 @@ def take_merge_lock(lock, base, patient=False, span=ENQUEUE_SPAN):
     said = False
     while True:
         try:
-            token = lock.acquire(base, LOCK_TTL_SECONDS)
-            return token
+            return lock.acquire(base, None)  # no time to live: the lock stays until its release or its holder's death
         except Held as e:
             if tries <= 0 or time.monotonic() >= deadline:
                 raise
@@ -1920,20 +1926,20 @@ def take_merge_lock(lock, base, patient=False, span=ENQUEUE_SPAN):
             tries -= 1
             getattr(lock, "pause", time.sleep)(poll_seconds)
 
-def extend_lock(lock, wait):
-    """Before a long check under the lock: lengthen it to cover `wait` s. A lock with no extend_for (a backend that never extends) is left alone."""
-    extend = getattr(lock, "extend_for", None)
-    if extend:
-        extend(wait)
+def require_lock(lock):
+    """Before the claim push and before the merge call: stop unless the merge lock is still this run's. A lock with no check_held is left alone."""
+    check = getattr(lock, "check_held", None)
+    if check:
+        check()
 
 def wait_claimed_head(host, n, sha, branch):
-    """Wait, bounded, for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds. No check is waited on."""
+    """Wait for GitHub to show the head `sha` this run pushed, so the merge call names a head GitHub holds (wait_pushed_head). No check is waited on."""
     fresh = host.pr(n)
     if fresh["head"] != sha:
-        fresh = wait_pushed_head(host, n, fresh, host.now() + PUSHED_HEAD_WAIT_MINUTES * 60, want=sha)
-        if fresh is None:
-            raise Stop(f"{sha[:9]} is pushed to {branch}, but GitHub never showed it: after {PUSHED_HEAD_WAIT_MINUTES} minutes the pull request still did not read it. "
-                       f"The claim stays on {branch}. Nothing was merged. Run again: it merges the pushed head {QUEUE_CITE}")
+        try:
+            wait_pushed_head(host, n, fresh, want=sha)
+        except Stop as e:
+            raise type(e)(f"{e} The claim stays on {branch}. Nothing was merged. Run again: it merges the pushed head {QUEUE_CITE}") from e
 
 NONE_BLOCKED = ("merge.requiredChecks is \"none\", so this tool reads no branch protection, and GitHub reads the pull request BLOCKED: the base's branch protection "
                 "requires a check this head does not report. Name that check in merge.requiredChecks, or change the branch protection, and run again. " + BASE_CITE)
@@ -3104,8 +3110,6 @@ drop_worktree = _tr.drop_worktree
 
 _lk = load_family("merge_lock.py")  # the merge lock family: the lock ref, its holder and the GitLock and GhLock backends; each name stays readable as merge.<name>
 SESSION_MAX = _lk.SESSION_MAX
-LOCK_MARGIN = _lk.LOCK_MARGIN
-LOCK_MAX_HOLD = _lk.LOCK_MAX_HOLD
 lock_ref = _lk.lock_ref
 old_lock_ref = _lk.old_lock_ref
 refuse_old_lock = _lk.refuse_old_lock
