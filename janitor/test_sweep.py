@@ -13447,6 +13447,7 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     commit = AgentWorktreeReapTests.commit
     run_sweep = AgentWorktreeReapTests.run_sweep
     lines_about = AgentWorktreeReapTests.lines_about
+    _session = SameRunBranchCutTests._session
 
     FLAG = "--archive-branches"
     TOKEN = AgentWorktreeReapTests.TOKEN
@@ -13537,6 +13538,8 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
                            ("--branches", lambda: self.archiving("--branches")),
                            ("--tier1", lambda: self.archiving("--tier1")),
                            ("a deadline", lambda: self.archiving("--session-end", "--deadline-seconds", "3600")),
+                           ("--session-end with no deadline", lambda: self.archiving("--session-end")),
+                           ("a deadline with no --session-end", lambda: self.archiving("--deadline-seconds", "3600")),
                            ("a preview", lambda: self.archiving(flags=()))):
             with self.subTest(run=label):
                 out = run()
@@ -13623,6 +13626,34 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
         out = self.archiving()
         self.assertArchivedThenCut("control", control, out)
         self.assertKeptWhy("trunk", trunk, out, "default")
+
+    def test_the_branch_of_a_tree_removed_in_this_run_stays_while_its_holder_session_is_live(self):
+        """The tree's verdict is stubbed to reap, as if it was read before the session started. Once that
+        run has removed the tree, a later run takes the branch, so only the session held it."""
+        held, control = self.free("held-live"), self.free("control")
+        tree = os.path.join(self.base, "tree-live")
+        self.git("worktree", "add", "-q", tree, "held-live")
+        self._session(tree, "live")
+        git_reads, reads = sys.modules["git_reads"], []
+        records = git_reads.session_records
+
+        def stale_reap(where, entry, *args, **kwargs):
+            reads.append(git_reads.worktree_live_session(entry["path"]))
+            return {"path": entry["path"], "action": "reap", "reason": "stub: verdict read before the session"}
+
+        # only this case's record: another case's record of a removed folder makes every read unknown
+        with mock.patch.object(git_reads, "session_records",
+                               lambda: [r for r in records() if r.get("cwd") == tree]), \
+                mock.patch.object(sweep, "decide_worktree", side_effect=stale_reap):
+            out = self.archiving()
+        self.assertEqual(reads, [True], "scope: the holder's session does not read live")
+        self.assertFalse(os.path.isdir(tree), "scope: the run did not remove the tree")
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local("held-live"), held, "the branch of a live holder's tree was cut")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "the live holder's branch was pushed")
+        with mock.patch.object(git_reads, "session_records", lambda: []):
+            out = self.archiving()
+        self.assertArchivedThenCut("held-live", held, out)
 
     # ---- the secret checks
 
@@ -13760,8 +13791,8 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     # ---- the cap
 
     def test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest(self):
-        cap, rest = getattr(sweep, "ARCHIVE_BRANCH_CAP", 50), 3
-        names = ["b%03d" % i for i in range(cap + rest)]
+        cap, rest = getattr(sweep, "ARCHIVE_BRANCH_CAP", 50), 2
+        names = ["b%03d" % i for i in range(cap + rest + 1)]
         stream = "".join("commit refs/heads/%s\ncommitter c <c@example.invalid> 1700000000 +0000\n"
                          "data %d\n%s\nfrom refs/heads/main^0\nM 100644 inline %s.txt\ndata %d\n%s\n"
                          % (n, len(n), n, n, len(n), n) for n in names)
@@ -13773,10 +13804,13 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
             with open(self.reflog(name), "a", encoding="utf-8"):
                 pass
             self.touched(name, at - len(names))
+        self.bare_hook(self.repo, "pre-receive", names[0], "exit 1")  # the longest idle one's push is refused
         out = self.archiving()
-        self.assertEqual(self.archive_refs(self.repo), names[:cap], "not the %d longest idle" % cap)
-        self.assertEqual([n for n in names if self.local(n)], names[cap:])
-        for name in names[cap:]:
+        self.assertKeptWhy(names[0], self.local(names[0]), out, "archive push failed")
+        self.assertEqual(self.archive_refs(self.repo), names[1:cap + 1],
+                         "not the %d longest idle after the refused one" % cap)
+        self.assertEqual([n for n in names if self.local(n)], [names[0], *names[cap + 1:]])
+        for name in names[cap + 1:]:
             self.assertKeptWhy(name, self.local(name), out, "cap")
         counted = [line for line in out.splitlines() if not line.startswith("  branch ")
                    and re.search(r"\b%d\b" % rest, line) and re.search(r"\bcap\b", line)]
