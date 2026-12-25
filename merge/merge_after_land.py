@@ -125,11 +125,13 @@ def cut_local(root, branch, merged):
     held = holder(root, branch)
     if held:
         first = _m.git(root, "worktree", "list", "--porcelain")[1].partition("\n")[0]  # the main worktree is listed first
-        if not remove_held_tree(root, branch, held, merged):
-            return root
         main = first.removeprefix("worktree ").strip()
-        if main and not _m.os.path.isdir(root) and _m.os.path.isdir(main):
-            root = main
+        home = main if main and _m.os.path.isdir(main) else root
+        removed = remove_held_tree(home, branch, held, merged)  # from `home`: Windows refuses a removal by a git that stands in the tree
+        if not _m.os.path.isdir(root):  # also after a removal that reported an error with the folder already gone
+            root = home
+        if not removed:
+            return root
     inside = _m.ancestor(root, f"refs/heads/{branch}", merged)
     if inside is None:
         _m.say(f"merge: {branch} kept here: git could not tell whether its tip is in the merged head {merged[:9]} "
