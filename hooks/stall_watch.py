@@ -8,7 +8,7 @@ Modes:
   worktree agent (in_agent_worktree) gets `export CLAUDE_AGENT_ID=<id>; <command>` only: no wrapper, no stall report.
 - --stop: At Stop, lists each open background job whose output file did not change for
   the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter. It
-  also blocks once while the title still reads `bz` and no own agent or workflow is open (title_status.busy_line).
+  also blocks once while the title still reads `bz` and no own agent or workflow is open, and when a title the session set breaks the form (title_status.stop_line).
 
 Planned pause (pause_seconds, one parse for --hook and --stop): the one `sleep` that has a command after it,
   anywhere in a background command, is a known silent wait, so the quiet time starts after it. The length is
@@ -288,6 +288,11 @@ try:
     from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge_queue.py builds QUEUED_LINE from it)
 except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
     MERGE_ENQUEUED_LINE = None
+try:
+    from shared_names import MERGE_CLAIM_PUSHED_READ  # the claim line of a confirm that merged nothing
+    CLAIM_STEP = re.compile(MERGE_CLAIM_PUSHED_READ, re.M)
+except ImportError:  # without it a claim step reads as a merge, as before
+    CLAIM_STEP = None
 try:
     from shared_names import (GH_DEFAULT_LOGIN, GREEN_UNQUEUED_RULE, MERGE_ENQUEUED_AT_LINE, MERGED_AS_LINE,  # the green, unqueued check's names
                               MERGED_BY_QUEUE_LINE, NEXT_STEP_SUFFIX, OWN_OUTSIDE_ORG, SETTINGS_ORG)
@@ -2589,6 +2594,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
     merged = []  # [merge call id, PR] for each merge of the session that names its PR: the PRs known merged
     closing = {}  # merge call id -> (PR, the waits it takes)
+    confirms = {}  # `merge N --confirm` call id -> its folder
     queued = {}  # PR -> the waits of merge calls that count as no merge, kept for a later merge of that PR
     owing = set()  # check-in ids a merge took: one that names a PR not yet merged is listed when that PR merges
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
@@ -2655,7 +2661,9 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
             for ev in events:
                 if unqueued is not None:
                     unqueued.see(ev, prs)
-                if ev[0] in ("green", "tried", "launched", "ended", "unowe", "markfolder"):  # read by the green, unqueued check alone
+                if ev[0] == "tried":
+                    confirms[ev[2]] = rec.get("cwd")
+                if ev[0] in ("green", "tried", "launched", "ended", "unowe", "markfolder"):  # no wait changes on these
                     continue
                 if ev[0] == "placed":
                     placed[ev[1]] = (ev[2], ev[3])
@@ -2695,8 +2703,9 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                             app_refusal(refused, inp_text, ev[2])
                             app_refusal(bare_refused, inp_text, ev[2])
                     res = rec.get("toolUseResult")
-                    # An enqueue merged nothing, and a call moved to the background shows no outcome.
-                    unlanded = not ev[3] and ((MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2])
+                    # An enqueue or a claim step merged nothing, and a call moved to the background shows no outcome.
+                    claim = CLAIM_STEP.search(ev[2]) if CLAIM_STEP and not ev[3] and ev[1] in confirms else None
+                    unlanded = not ev[3] and (claim or (MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2])
                                               or (isinstance(res, dict) and res.get("backgroundTaskId")))
                     if ev[3]:  # an errored or refused ready call started no watch
                         watching = [hold for hold in watching if hold[0][6] != ev[1]]
@@ -2706,6 +2715,11 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
                     if (ev[3] or unlanded) and ev[1] in closing:
                         number, waits = closing.pop(ev[1])
                         queued[number] = queued.get(number, []) + waits
+                    # A claim step pushed a new head. A cloud session has no watch, so it opens an uncovered wait.
+                    if claim and cloud:
+                        replaced(wait or last)
+                        marks = []
+                        wait, last = [claim.group(1), set(), None, "ready", confirms[ev[1]], True, None], None
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -3317,14 +3331,13 @@ def other_checks(call, queue):
                 out["reason"] = (out["reason"] + " " + MAIL_WAIT_REMEDY) if "reason" in out else MAIL_WAIT_REMEDY
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         pass
-    try:  # the busy-title backstop (decision session-title-status)
-        if jobs is not None and not flows and not any(spec[4] for spec in jobs[0].values()):
-            import title_status  # imported here: only a Stop needs it
-            line = title_status.busy_line(title_status.newest_title(call["transcript_path"]) or "") \
-                if title_status.rename_tool() else None
-            if line:
-                out["decision"] = "block"
-                out["reason"] = (out["reason"] + " " + line) if "reason" in out else line
+    try:  # the title backstop: a stale `bz`, or a title out of form (decision session-title-status)
+        import title_status  # imported here: only a Stop needs it
+        idle = jobs is not None and not flows and not any(spec[4] for spec in jobs[0].values())
+        line = title_status.stop_line(call["transcript_path"], idle)
+        if line:
+            out["decision"] = "block"
+            out["reason"] = (out["reason"] + " " + line) if "reason" in out else line
     except Exception:  # advisory: a title is never worth a failed Stop
         pass
     return out
