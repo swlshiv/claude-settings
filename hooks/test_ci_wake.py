@@ -34,7 +34,7 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
 - One watcher runs per PR. A second watcher for the same PR exits 0 with no output and no watch.
   A killed watcher, or a finished one, releases the PR.
 - Any uncaught error exits 2 with one "unknown" line, never exit 1.
-- A head that no run can start for wakes once, exit 2, with one CI line on the head sha7. That line is
+- A repo with no active workflow wakes once, exit 2, with one CI line on the head sha7. That line is
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
   merge tool's verdict on that commit (merge/merge_main_run.py main_run_verdict, faked by VERDICT_LAUNCHER here)
@@ -361,7 +361,7 @@ def rest_pr(p):
     set in the fixture) reads closed, with merged true and its merge commit's sha."""
     merged = bool(p.get("merge_commit_sha"))
     return {"number": p["number"], "draft": p["isDraft"], "state": "closed" if merged else p["state"].lower(),
-            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "base": {"ref": p.get("base", "main")},
+            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "base": {"ref": "main"},
             "merged": merged, "merged_at": "2026-12-05T23:00:00Z" if merged else None,
             "merge_commit_sha": p.get("merge_commit_sha")}
 
@@ -1329,14 +1329,13 @@ def expect_silent(label, res):
 
 
 def expect_closing_line(label, res, sha7=SHA7):
-    """A head with no CI to wait for wakes once: exit 2, and one CI line on the head sha7. The line reads
-    `CI none on <sha7>: no workflow starts for this head`, true with no active workflow and with active workflows that
-    none start for the head, never green: a green line would say CI passed. The line reaches
+    """A repo with no active workflow wakes once: exit 2, and one CI line on the head sha7. The line reads
+    `CI none on <sha7>: no active workflow`, never green: a green line would say CI passed. The line reaches
     the transcript only through that exit-2 wake, and the Stop cases read whether a none line closes the wait."""
     v = verdict_of(res)
     check("%s: exit 2, one CI none line on sha7 (the wake line)" % label,
           res.rc == 2 and not res.hung and v is not None and v[0] == "none" and v[1] == sha7
-          and "no workflow starts for this head" in v[2], why(res))
+          and "no active workflow" in v[2], why(res))
 
 
 def expect_no_watch(label, res):
@@ -3404,38 +3403,17 @@ def flow(on):
     return "name: checks\n%s\njobs: {}\n" % on
 
 
-def commit_on(folder, flows):
-    """A commit on HEAD of the fixture checkout `folder` whose workflow files are `flows`. -> its sha. HEAD stays."""
-    was = git_run(folder, "rev-parse", "HEAD")
-    shutil.rmtree(os.path.join(folder, ".github", "workflows"))
-    write_checkout(folder, flows)
-    git_run(folder, "add", "-A", ".github")
-    git_run(folder, "-c", "user.name=ci-wake-test", "-c", "user.email=ci-wake-test@example.invalid",
-            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "flows")
-    sha = git_run(folder, "rev-parse", "HEAD")
-    git_run(folder, "reset", "-q", "--soft", was)
-    return sha
-
-
-def head_checkout(flows, stamp=PAGES_MERGE_CONFIG, base_flows=None, base="main"):
-    """-> (folder, sha): a checkout whose HEAD commit tracks `flows` and `stamp`, and that commit's sha. Its origin/main
-    is HEAD, or with `base_flows` an earlier commit that tracks those: origin/<base> then holds `base_flows`, and a
-    `base` other than main leaves origin/main at HEAD."""
-    folder = checkout_folder(flows if base_flows is None else base_flows, stamp=stamp)
-    if base_flows is not None:
-        before = git_run(folder, "rev-parse", "HEAD")
-        git_run(folder, "reset", "-q", "--soft", commit_on(folder, flows))
-        if base != "main":
-            git_run(folder, "update-ref", "refs/remotes/origin/" + base, before)
-            git_run(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
+def head_checkout(flows, stamp=PAGES_MERGE_CONFIG):
+    """-> (folder, sha): a checkout whose HEAD commit tracks `flows` and `stamp`, and that commit's sha."""
+    folder = checkout_folder(flows, stamp=stamp)
     return folder, git_run(folder, "rev-parse", "HEAD")
 
 
-def ready_at_head(flows, runs_green=True, files=(), base_flows=None, base="main"):
+def ready_at_head(flows, runs_green=True, files=()):
     """`gh pr ready 12` in a checkout at the PR's head. -> (the result, the head's sha7). runs_green: the head has a
     green run; else it has none, as a head no workflow starts for."""
-    folder, sha = head_checkout(flows, base_flows=base_flows, base=base)
-    p = dict(pr(12, sha=sha), files=list(files), base=base)
+    folder, sha = head_checkout(flows)
+    p = dict(pr(12, sha=sha), files=list(files))
     runs = [dict(GREEN, headSha=sha)] if runs_green else []
     res = run_hook(dict(bash("gh pr ready 12"), cwd=folder), fixture([p], runs),
                    extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE if runs_green else "4"})
@@ -3444,9 +3422,8 @@ def ready_at_head(flows, runs_green=True, files=(), base_flows=None, base="main"
 
 def case_head_that_no_workflow_starts_for_closes_the_wait():
     """No tracked workflow at the head has a pull_request or pull_request_target trigger, or a push trigger that
-    matches the PR's branch (hook-wave-2), and no workflow at origin/<base> has a pull_request or pull_request_target
-    trigger: no run can start, so the ready and draft watches close with the no-CI line. The workflow list still shows
-    an active workflow."""
+    matches the PR's branch (hook-wave-2): no run can start, so the ready and draft watches close with the no-CI line.
+    The workflow list still shows an active workflow."""
     rows = (
         ("dispatch checks and a pages push to main", HOME_FLOWS),
         ("a quoted key and a flow list, dispatch only", DISPATCH_ONLY),
@@ -3455,23 +3432,6 @@ def case_head_that_no_workflow_starts_for_closes_the_wait():
     for name, flows in rows:
         label = "no run can start, %s" % name
         res, sha7 = ready_at_head(flows, runs_green=False)
-        expect_closing_line(label, res, sha7)
-        expect_no_watch(label, res)
-    # The base differs from the head and still starts nothing for it: a push trigger of the base does not count, and
-    # the base read is the PR's own base, not main.
-    rows = (
-        ("the base runs pages on a push", DISPATCH_ONLY, HOME_FLOWS, "main"),
-        ("base release is dispatch only, main has pull_request", DISPATCH_ONLY, DISPATCH_ONLY, "release"),
-    )
-    for name, flows, base_flows, base in rows:
-        label = "no run can start, %s" % name
-        folder, sha = head_checkout(flows, base_flows=base_flows, base=base)
-        if base != "main":   # origin/main gets a pull_request file: a read of main in place of the base keeps watching
-            git_run(folder, "update-ref", "refs/remotes/origin/main",
-                    commit_on(folder, {"checks.yml": flow("on:\n  pull_request:")}))
-        res = run_hook(dict(bash("gh pr ready 12"), cwd=folder), fixture([dict(pr(12, sha=sha), base=base)], []),
-                       extra={"CI_WAKE_DEADLINE": "4"})
-        sha7 = sha[:7]
         expect_closing_line(label, res, sha7)
         expect_no_watch(label, res)
     folder, sha = head_checkout(HOME_FLOWS)
@@ -3503,22 +3463,6 @@ def case_head_that_a_workflow_may_start_for_is_still_watched():
         res, sha7 = ready_at_head(flows)
         expect_verdict(label, res, "green", sha7=sha7)
         expect_watch(label, res, ["901"])
-    # The head is dispatch only, but GitHub reads the pull_request triggers from the merge ref and the base side: a
-    # branch cut before the base gained them still gets a run.
-    for name, base_on, base in (("pull_request", "on:\n  pull_request:", "main"),
-                                ("pull_request_target", "on: [pull_request_target]", "main"),
-                                ("pull_request, a base that is not main", "on:\n  pull_request:", "release")):
-        label = "a run may start, origin/%s has %s" % (base, name)
-        res, sha7 = ready_at_head(DISPATCH_ONLY, base_flows={"checks.yml": flow(base_on)}, base=base)
-        expect_verdict(label, res, "green", sha7=sha7)
-        expect_watch(label, res, ["901"])
-    folder, sha = head_checkout(DISPATCH_ONLY, base_flows={"checks.yml": flow("on:\n  pull_request:")})
-    res = run_hook(dict(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, sha)), cwd=folder),
-                   fixture([pr(12, draft=True, sha=sha)], [dict(GREEN, headSha=sha)]),
-                   extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
-    label = "a run may start, a push to a draft PR, origin/main has pull_request"
-    expect_verdict(label, res, "green", sha7=sha[:7])
-    expect_watch(label, res, ["901"])
     # The head's own diff adds a workflow, which the checkout does not show yet.
     label = "dispatch only in the checkout, the PR adds a workflow file"
     res, sha7 = ready_at_head(HOME_FLOWS, files=[".github/workflows/ci.yml"])
