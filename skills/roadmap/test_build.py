@@ -2229,6 +2229,9 @@ class ItemsFromStore(UpkeepFixture):
     def store(self, docs, name="waiting"):
         items = pathlib.Path(self.tmp.name) / name / "items"
         items.mkdir(parents=True)
+        meta = items.parent / "meta"  # the file every store folder holds
+        meta.mkdir()
+        (meta / "page.json").write_text("{}", encoding="utf-8")
         for doc_id, data in docs.items():
             (items / (doc_id + ".json")).write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
         return str(items.parent)
@@ -2269,6 +2272,18 @@ class ItemsFromStore(UpkeepFixture):
         live, stalled = self.live_blocks(self.store({"q": doc}, name="homeless"))
         self.assertIsNone(live["pageItems"], "a doc with no home key left a list of items")
         self.assertEqual(stalled.get("itemsWhy"), "unknown (an items row has the wrong shape)", stalled)
+
+    def test_a_folder_with_no_meta_page_reads_the_items_unknown(self):
+        self.publish(sessions=[], items=[self.item(99, status="open", lane="y")])
+        store = pathlib.Path(self.store({"q": self.row_and_doc()[1]}, name="record/waiting"))
+        empty = pathlib.Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        for shape, folder in (("the record root", store.parent), ("an empty folder", empty)):
+            with self.subTest(shape=shape):
+                live, stalled = self.live_blocks(str(folder))
+                self.assertIsNone(live["pageItems"], "a folder with no meta/page.json reads as a store")
+                self.assertIsNone(stalled["items"], "a folder with no meta/page.json left a list of stalled items")
+                self.assertTrue(str(stalled.get("itemsWhy")).startswith("unknown"), stalled)
 
     def test_a_doc_with_no_lane_key_reads_as_an_unrouted_item(self):
         self.publish(sessions=[])

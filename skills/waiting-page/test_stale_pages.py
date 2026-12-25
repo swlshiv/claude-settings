@@ -5853,8 +5853,7 @@ class StoreRun(FolderCase):
         for collection, entries in docs.items():
             for doc_id, data in entries.items():
                 self.put(collection, doc_id, json.dumps(data))
-        if meta is not None:
-            self.put("meta", "page", json.dumps(meta))
+        self.put("meta", "page", json.dumps(meta or {}))  # the file every store folder holds
 
     def store_run(self, env=None, folder=None):
         r = self.run_script("--store", folder or self.folder, home=self.tmp.name, extra_env=env)
@@ -5930,6 +5929,7 @@ class StoreRun(FolderCase):
                 self.clear_store()
                 folder = self.folder
                 if collection == "a file for a folder":
+                    self.write_waiting({})
                     write_text(os.path.join(self.folder, "items"), "not a folder")
                 elif collection == "no store folder":
                     folder = os.path.join(self.tmp.name, "absent")
@@ -5940,6 +5940,31 @@ class StoreRun(FolderCase):
                 self.assert_unknown(r.returncode, r.stdout)
                 self.assertEqual([line for line in output_lines(r.stdout) if line.endswith(": clean")], [],
                                  "an unread store reads clean: " + r.stdout)
+
+    def test_a_folder_with_no_meta_page_is_unknown(self):
+        record = os.path.join(self.tmp.name, "record")  # the record root: the store is one level below it
+        write_text(os.path.join(record, "waiting", "meta", "page.json"), "{}")
+        write_text(os.path.join(record, "waiting", "items", "q.json"), json.dumps({"n": 3, "status": "closed"}))
+        empty = os.path.join(self.tmp.name, "empty")
+        os.mkdir(empty)
+        for shape, folder in (("the record root", record), ("an empty folder", empty)):
+            with self.subTest(shape=shape):
+                r = self.store_run(folder=folder)
+                self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                                 "a folder with no meta/page.json reads as an empty store: " + r.stdout + r.stderr)
+                lines = output_lines(r.stdout)
+                self.assertEqual(len(lines), 1, "want one line: " + r.stdout)
+                self.assertRegex(lines[0], r"^unknown: .*meta[/\\]page\.json")
+
+    def test_an_item_number_that_is_not_a_whole_number_is_unknown(self):
+        self.write_waiting({"items": {"five": {"n": 5, "kind": "task", "status": "closed"},
+                                      "text-nine": {"n": "9", "kind": "task", "status": "closed"}}})
+        r = self.store_run()
+        self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                         "an item with a text n is skipped: " + r.stdout + r.stderr)
+        unknown = [line for line in output_lines(r.stdout) if line.startswith("unknown:")]
+        self.assertEqual(len(unknown), 1, "want one unknown line: " + r.stdout)
+        self.assertIn("text-nine", unknown[0], "the line does not name the item")
 
 
 if __name__ == "__main__":
