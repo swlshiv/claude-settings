@@ -13070,16 +13070,20 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.assertIsNone(self.archive_sha(self.repo, "wt-" + name), "a push reached the archive")
 
     def test_a_stopped_merge_is_kept_when_origin_cannot_be_read(self):
-        """Only the reads made once the dirty state is looked at fail: the run's earlier reads of origin answer."""
+        """Only the first read of origin made once the dirty state is looked at fails, the merge check's own: every
+        other read answers, so no later check can keep the tree for it."""
         tree = self.conflicted("noread", theirs={"noread.txt": "theirs\n"}, pushed=True)
-        judging, real = [], sweep._archive_opt_out
+        judging, failed, real = [], [], sweep._archive_opt_out
 
         def opt_out(*args):
             judging.append(True)
             return real(*args)
 
         def fail(argv, cwd):
-            return bool(judging) and _git_command(argv) == "ls-remote"
+            if not judging or failed or _git_command(argv) != "ls-remote":
+                return False
+            failed.append(True)
+            return True
 
         with mock.patch.object(sweep, "_archive_opt_out", opt_out):
             out = self.run_sweep(5, fail=fail, watch=_git_children)
